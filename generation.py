@@ -1,0 +1,1701 @@
+"""Asynchronous generation pipeline, token charging, free trial rules, and history.
+
+Flow:
+1. POST /api/enhance validates the image, checks capacity and atomically
+   reserves one unit of quota (paid token, free trial credit, or admin bypass).
+2. The source image is uploaded to Kie.ai and a Nano Banana 3 task is created
+   using a paced submission limiter (Kie limit: 20 new tasks / 10s).
+3. A background poller watches every processing task and marks the row success
+   or refunds quota on failure. The result is NOT downloaded or saved to disk.
+4. 8image stores only the Kie task ID (plus metadata). When the owner opens or
+   downloads an image, we look the task up with Kie's recordInfo, stream the
+   result through our authenticated endpoint, and apply the watermark on the
+   fly when required. Kie keeps task media for 14 days, so history access ends
+   after 14 days.
+"""
+
+import io
+import hashlib
+import logging
+import math
+import os
+import random
+import sqlite3
+import threading
+import time
+import uuid
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor
+
+from flask import Blueprint, Response, jsonify, request, stream_with_context
+from PIL import Image, ImageDraw, ImageFont, ImageOps
+from werkzeug.utils import secure_filename
+
+import auth
+import analytics
+import captcha
+import config
+import db
+import kie_service
+import moderation
+
+logger = logging.getLogger(__name__)
+
+generation_bp = Blueprint("generation", __name__, url_prefix="/api")
+
+# ── Watermark configuration ───────────────────────────────────────────
+WATERMARK_TEXT = "8thfloorhq"
+WATERMARK_FONT_PATH = os.path.join(
+    config.ASSETS_DIR, "fonts", "SpaceGrotesk-Variable.ttf"
+)
+WATERMARK_COLOR = (249, 115, 22)   # #f97316 (brand orange)
+WATERMARK_OPACITY = 0.75
+WATERMARK_WIDTH_RATIO = 0.86       # text spans ~86% of image width
+
+IMAGE_SIGNATURES = (
+    (b"\xff\xd8\xff", "image/jpeg", "jpg"),
+    (b"\x89PNG\r\n\x1a\n", "image/png", "png"),
+    (b"RIFF", "image/webp", "webp"),
+)
+
+HEIF_BRANDS = {b"heic", b"heix", b"hevc", b"hevx", b"heif", b"mif1", b"msf1"}
+try:  # optional dependency; enables HEIC/HEIF uploads from iPhone photos
+    from pillow_heif import register_heif_opener
+
+    register_heif_opener()
+    HEIF_SUPPORTED = True
+except Exception:  # pragma: no cover - exercised only when dependency missing
+    HEIF_SUPPORTED = False
+
+
+# ── Helpers ───────────────────────────────────────────────────────────
+def detect_image_type(raw: bytes):
+    """Detect JPEG/PNG/WebP/HEIC and return (mime, ext)."""
+    for signature, mime, ext in IMAGE_SIGNATURES:
+        if raw.startswith(signature):
+            if ext == "webp" and raw[8:12] != b"WEBP":
+                continue
+            return mime, ext
+    if len(raw) >= 12 and raw[4:8] == b"ftyp" and raw[8:12] in HEIF_BRANDS:
+        return "image/heic", "heic"
+    return None, None
+
+
+def prepare_upload_image(raw: bytes):
+    """Validate an upload and convert HEIC/HEIF to PNG for Kie.
+
+    Returns (raw_bytes, mime, ext, original_ext) or raises ValueError with a
+    user-safe message. Only HEIC/HEIF is re-encoded; other formats are sent
+    byte-for-byte.
+    """
+    mime, ext = detect_image_type(raw)
+    if not mime:
+        raise ValueError(
+            "Unsupported image format. Please upload a JPEG, PNG, WebP, or HEIC image."
+        )
+    if ext != "heic":
+        return raw, mime, ext, ext
+    if not HEIF_SUPPORTED:
+        raise ValueError(
+            "HEIC/HEIF images aren't supported on this server yet. Please convert the photo to JPEG first."
+        )
+    try:
+        with Image.open(io.BytesIO(raw)) as src:
+            src.load()
+            normalized = ImageOps.exif_transpose(src)
+            if normalized.mode in ("RGBA", "LA", "P"):
+                normalized = normalized.convert("RGBA")
+            else:
+                normalized = normalized.convert("RGB")
+            buf = io.BytesIO()
+            normalized.save(buf, format="PNG")
+            converted = buf.getvalue()
+    except Exception as exc:
+        raise ValueError("That HEIC image could not be read. Please try another photo.") from exc
+    return converted, "image/png", "png", "heic"
+
+
+def _load_watermark_font(size: int):
+    font = ImageFont.truetype(WATERMARK_FONT_PATH, size)
+    try:
+        font.set_variation_by_axes([700])
+    except Exception:
+        pass
+    return font
+
+
+def apply_watermark(image_bytes: bytes) -> bytes:
+    """Return a PNG with a large, centered, orange 8thfloorhq watermark.
+
+    Drawn on demand in memory (never saved). RGB images are watermarked
+    directly with an alpha-blended text layer to avoid allocating two extra
+    full-size RGBA buffers for 8K (65 MP) results.
+    """
+    with Image.open(io.BytesIO(image_bytes)) as src:
+        src.load()
+        has_alpha = src.mode in ("RGBA", "LA", "PA") or (
+            src.mode == "P" and "transparency" in src.info
+        )
+        if has_alpha:
+            base = src.convert("RGBA")
+            target = Image.new("RGBA", base.size, (0, 0, 0, 0))
+            draw = ImageDraw.Draw(target)
+        else:
+            base = src.convert("RGB")
+            target = base
+            draw = ImageDraw.Draw(base, "RGBA")
+
+    width, height = base.size
+    target_width = width * WATERMARK_WIDTH_RATIO
+    base_size = max(12, int(width * 0.25))
+    font = _load_watermark_font(base_size)
+    bbox = draw.textbbox((0, 0), WATERMARK_TEXT, font=font)
+    measured_width = max(1, bbox[2] - bbox[0])
+    font_size = max(12, int(base_size * target_width / measured_width))
+    font = _load_watermark_font(font_size)
+
+    bbox = draw.textbbox((0, 0), WATERMARK_TEXT, font=font)
+    text_width = bbox[2] - bbox[0]
+    text_height = bbox[3] - bbox[1]
+    x = (width - text_width) / 2 - bbox[0]
+    y = (height - text_height) / 2 - bbox[1]
+
+    r, g, b = WATERMARK_COLOR
+    alpha = int(255 * WATERMARK_OPACITY)
+    draw.text((x, y), WATERMARK_TEXT, font=font, fill=(r, g, b, alpha))
+
+    result = Image.alpha_composite(base, target) if has_alpha else base
+    buf = io.BytesIO()
+    result.save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def purge_legacy_local_images() -> int:
+    """Remove any locally-stored result files left by older 8image versions.
+
+    Current versions never write user images to disk. Successful rows that have
+    a Kie task ID keep working (the image is fetched from Kie on demand); rows
+    without a task ID can no longer be served and are marked expired.
+    """
+    removed = 0
+    legacy_dir = config.LEGACY_GENERATIONS_DIR
+    if os.path.isdir(legacy_dir):
+        for name in os.listdir(legacy_dir):
+            path = os.path.join(legacy_dir, name)
+            if not os.path.isfile(path):
+                continue
+            if not name.lower().endswith((".png", ".jpg", ".jpeg", ".webp", ".tmp")):
+                continue
+            try:
+                os.remove(path)
+                removed += 1
+            except OSError:
+                logger.warning("Could not remove legacy local image %s", path)
+        try:
+            os.rmdir(legacy_dir)
+        except OSError:
+            pass
+    try:
+        with db.db_connection() as conn:
+            with db.transaction(conn):
+                cur = conn.execute(
+                    """
+                    UPDATE generations SET file_name = NULL, file_size = NULL, output_url = NULL
+                    WHERE file_name IS NOT NULL OR file_size IS NOT NULL OR output_url IS NOT NULL
+                    """
+                )
+                conn.execute(
+                    """
+                    UPDATE generations SET file_expired = 1
+                    WHERE status = 'success' AND task_id IS NULL AND file_expired = 0
+                    """
+                )
+    except Exception:
+        logger.exception("Could not clean up legacy image references in the database")
+        return removed
+    if removed or cur.rowcount:
+        logger.info(
+            "Purged legacy local image storage (%d file(s) removed, %d row(s) cleared). "
+            "8image no longer stores generated images.",
+            removed,
+            cur.rowcount if cur else 0,
+        )
+    return removed
+
+
+# ── Errors ────────────────────────────────────────────────────────────
+class QuotaError(Exception):
+    def __init__(self, message: str, code: str = "insufficient_tokens", status: int = 402):
+        super().__init__(message)
+        self.code = code
+        self.status = status
+
+
+class CapacityError(Exception):
+    def __init__(self, message: str, code: str = "capacity_reached", status: int = 429):
+        super().__init__(message)
+        self.code = code
+        self.status = status
+
+
+class SubmissionError(Exception):
+    pass
+
+
+class BusyError(Exception):
+    pass
+
+
+# ── Kie submission pacing ─────────────────────────────────────────────
+class SlidingWindowLimiter:
+    """At most `limit` submissions per `window` seconds across all threads."""
+
+    def __init__(self, limit: int, window: float):
+        self.limit = max(1, int(limit))
+        self.window = float(window)
+        self._times: deque[float] = deque()
+        self._lock = threading.Lock()
+
+    def acquire(self, timeout: float = 25.0) -> None:
+        deadline = time.monotonic() + timeout
+        while True:
+            now = time.monotonic()
+            with self._lock:
+                while self._times and now - self._times[0] >= self.window:
+                    self._times.popleft()
+                if len(self._times) < self.limit:
+                    self._times.append(now)
+                    return
+                wait_for = self._times[0] + self.window - now
+            if time.monotonic() + wait_for > deadline:
+                raise BusyError("Server is at capacity right now. Please try again in a moment.")
+            time.sleep(max(0.05, min(wait_for, 0.25)))
+
+    def snapshot(self) -> dict:
+        now = time.monotonic()
+        with self._lock:
+            while self._times and now - self._times[0] >= self.window:
+                self._times.popleft()
+            return {
+                "window": self.window,
+                "limit": self.limit,
+                "used": len(self._times),
+                "remaining": self.limit - len(self._times),
+            }
+
+
+_submit_limiter = SlidingWindowLimiter(
+    config.KIE_SUBMIT_LIMIT, config.KIE_SUBMIT_WINDOW_SECONDS
+)
+_capacity_lock = threading.Lock()
+
+
+def _friendly_kie_error(exc: kie_service.KieError) -> str:
+    code = exc.code
+    msg = str(exc)
+    if code == 401:
+        return "Kie.ai authentication failed — the server API key is invalid."
+    if code == 402:
+        return "The 8image Kie.ai account is out of credits. Please contact support."
+    if code == 429:
+        return "Kie.ai rate limit reached. Please try again shortly."
+    if code == 433:
+        return "The 8image Kie.ai API key spend cap was reached. Please contact support."
+    if code == 455:
+        return "Kie.ai is temporarily unavailable for maintenance. Please try again shortly."
+    return msg
+
+
+def _submit_with_retries(image_url: str) -> str:
+    """Create a Kie task with official 429/500/455 backoff behaviour."""
+    last_error: Exception | None = None
+    for attempt in range(4):
+        try:
+            _submit_limiter.acquire()
+        except BusyError as exc:
+            raise SubmissionError(str(exc)) from exc
+        try:
+            return kie_service.create_task(image_url)
+        except kie_service.KieError as exc:
+            last_error = exc
+            if exc.code in (429, 500, 455) and attempt < 3:
+                base = 2.5 if exc.code == 429 else 1.0
+                delay = base * (2 ** attempt) * random.uniform(0.7, 1.3)
+                logger.warning(
+                    "Kie.ai createTask code=%s — retrying in %.1fs (attempt %d/4)",
+                    exc.code,
+                    delay,
+                    attempt + 1,
+                )
+                time.sleep(delay)
+                continue
+            raise SubmissionError(_friendly_kie_error(exc)) from exc
+    raise SubmissionError(_friendly_kie_error(last_error) if isinstance(last_error, kie_service.KieError) else "Kie.ai task could not be created.")
+
+
+# ── Quota / generation persistence ────────────────────────────────────
+def reserve_generation(
+    conn: sqlite3.Connection,
+    user_id: int,
+    watermark_requested: bool,
+    original_filename: str,
+    client_ip: str | None = None,
+) -> sqlite3.Row:
+    """Atomically spend quota and insert a processing generation row.
+
+    Priority: admin (unlimited) → paid token → free trial credit. Free trial
+    generations always have the watermark forced on. Paid/admin generations
+    default to watermark off and honour the requested toggle.
+    """
+    gen_id = uuid.uuid4().hex
+    ts = time.time()
+    with db.transaction(conn):
+        user = db.get_user_by_id(conn, user_id)
+        if user is None or not user["is_active"]:
+            raise QuotaError("Your account is not active.", "auth_required", 401)
+
+        # Email verification gate for free trial credits. It applies only when
+        # SMTP is configured so local/self-hosted instances without email keep
+        # working; paid tokens and admin accounts are never gated.
+        if (
+            not user["is_admin"]
+            and int(user["token_balance"]) <= 0
+            and int(user["free_generations_remaining"]) > 0
+            and config.EMAIL_ENABLED
+            and config.EMAIL_VERIFICATION_REQUIRED_FOR_FREE_TRIAL
+            and not user["email_verified"]
+        ):
+            raise QuotaError(
+                "Verify your email address to unlock your free trial enhancements. "
+                "Check your inbox or resend the verification link from the banner above.",
+                "email_verification_required",
+                403,
+            )
+
+        # Network-level free-trial cap: stops one person from farming free
+        # images by creating many accounts on the same connection.
+        if (
+            not user["is_admin"]
+            and int(user["token_balance"]) <= 0
+            and int(user["free_generations_remaining"]) > 0
+            and config.FREE_TRIAL_IP_DAILY_LIMIT > 0
+            and client_ip
+        ):
+            used_today = conn.execute(
+                """
+                SELECT COUNT(*) AS c FROM generations
+                WHERE mode = 'free' AND ip = ? AND created_ts >= ?
+                """,
+                (client_ip, ts - 86400),
+            ).fetchone()["c"]
+            if used_today >= config.FREE_TRIAL_IP_DAILY_LIMIT:
+                raise QuotaError(
+                    "The free trial limit for this network has been reached today. "
+                    "Top up tokens to keep enhancing.",
+                    "free_trial_ip_limit",
+                    429,
+                )
+
+        if user["is_admin"]:
+            mode = "admin"
+            charged = 0
+            watermark = 1 if watermark_requested else 0
+        elif user["token_balance"] > 0:
+            cur = conn.execute(
+                "UPDATE users SET token_balance = token_balance - 1 "
+                "WHERE id = ? AND token_balance > 0",
+                (user_id,),
+            )
+            if cur.rowcount != 1:
+                raise QuotaError("You are out of tokens. Top up to keep enhancing.", "insufficient_tokens", 402)
+            mode = "paid"
+            charged = 1
+            watermark = 1 if watermark_requested else 0
+            new_balance = int(user["token_balance"]) - 1
+            db.record_token_tx(
+                conn,
+                user_id,
+                -1,
+                "generation",
+                reason="8K enhancement",
+                generation_id=gen_id,
+                balance_after=new_balance,
+            )
+        elif user["free_generations_remaining"] > 0:
+            cur = conn.execute(
+                "UPDATE users SET free_generations_remaining = free_generations_remaining - 1 "
+                "WHERE id = ? AND free_generations_remaining > 0",
+                (user_id,),
+            )
+            if cur.rowcount != 1:
+                raise QuotaError("You are out of credits. Top up to keep enhancing.", "insufficient_tokens", 402)
+            mode = "free"
+            charged = 0
+            watermark = 1  # Free trial images cannot remove the watermark.
+            db.record_token_tx(
+                conn,
+                user_id,
+                0,
+                "free_generation",
+                reason="Free trial enhancement (watermark required)",
+                generation_id=gen_id,
+                balance_after=int(user["token_balance"]),
+            )
+        else:
+            entry = config.entry_pack()
+            entry_text = f"from ${entry['amount_usd']}" if entry else ""
+            raise QuotaError(
+                f"You are out of credits. Top up {entry_text} to keep enhancing.",
+                "insufficient_tokens",
+                402,
+            )
+
+        conn.execute(
+            """
+            INSERT INTO generations
+                (id, user_id, status, mode, tokens_charged, watermark,
+                 original_filename, ip, created_at, created_ts)
+            VALUES (?, ?, 'processing', ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                gen_id,
+                user_id,
+                mode,
+                charged,
+                watermark,
+                original_filename[:200],
+                client_ip,
+                db.now_iso(ts),
+                ts,
+            ),
+        )
+        analytics.record_event(
+            conn,
+            "generation_started",
+            user_id=user_id,
+            meta={"mode": mode, "watermark": bool(watermark)},
+        )
+        return conn.execute("SELECT * FROM generations WHERE id = ?", (gen_id,)).fetchone()
+
+
+def mark_failed_and_refund(
+    gen_id: str,
+    error: str,
+    *,
+    moderation_status: str | None = None,
+    moderation_reason: str | None = None,
+) -> bool:
+    """Mark a processing generation failed and restore its quota exactly once."""
+    ts = time.time()
+    with db.db_connection() as conn:
+        with db.transaction(conn):
+            gen = conn.execute("SELECT * FROM generations WHERE id = ?", (gen_id,)).fetchone()
+            if gen is None or gen["status"] != "processing":
+                return False
+            # Admin generations keep `refunded` false for reporting clarity,
+            # but the row still moves to failed.
+            conn.execute(
+                """
+                UPDATE generations SET
+                    status = 'failed', error = ?, finished_at = ?, finished_ts = ?,
+                    duration_seconds = ?,
+                    moderation_status = COALESCE(?, moderation_status),
+                    moderation_reason = COALESCE(?, moderation_reason)
+                WHERE id = ? AND status = 'processing'
+                """,
+                (
+                    (error or "Generation failed.")[:1000],
+                    db.now_iso(ts),
+                    ts,
+                    max(0.0, ts - float(gen["created_ts"])),
+                    moderation_status,
+                    (moderation_reason or "")[:300] or None,
+                    gen_id,
+                ),
+            )
+            analytics.record_event(
+                conn,
+                "generation_failed",
+                user_id=gen["user_id"],
+                meta={
+                    "mode": gen["mode"],
+                    "moderation_status": moderation_status or gen["moderation_status"] or "clear",
+                },
+            )
+            if gen["refunded"]:
+                return True
+            if gen["mode"] == "paid" and int(gen["tokens_charged"]) > 0:
+                conn.execute(
+                    "UPDATE users SET token_balance = token_balance + 1 WHERE id = ?",
+                    (gen["user_id"],),
+                )
+                user = db.get_user_by_id(conn, gen["user_id"])
+                db.record_token_tx(
+                    conn,
+                    gen["user_id"],
+                    1,
+                    "refund",
+                    reason="Generation failed — token refunded",
+                    generation_id=gen_id,
+                    balance_after=int(user["token_balance"]) if user else None,
+                )
+                conn.execute("UPDATE generations SET refunded = 1 WHERE id = ?", (gen_id,))
+            elif gen["mode"] == "free":
+                conn.execute(
+                    "UPDATE users SET free_generations_remaining = free_generations_remaining + 1 WHERE id = ?",
+                    (gen["user_id"],),
+                )
+                user = db.get_user_by_id(conn, gen["user_id"])
+                db.record_token_tx(
+                    conn,
+                    gen["user_id"],
+                    0,
+                    "free_refund",
+                    reason="Free trial generation failed — free credit restored",
+                    generation_id=gen_id,
+                    balance_after=int(user["token_balance"]) if user else None,
+                )
+                conn.execute("UPDATE generations SET refunded = 1 WHERE id = ?", (gen_id,))
+            return True
+
+
+def mark_success(gen_id: str, credits_consumed) -> bool:
+    """Mark the generation successful. No image bytes are downloaded or saved."""
+    ts = time.time()
+    credits = float(credits_consumed) if credits_consumed else float(config.KIE_CREDITS_PER_IMAGE)
+    cost_usd = round(credits * config.KIE_CREDIT_USD_VALUE, 6)
+    with db.db_connection() as conn:
+        with db.transaction(conn):
+            gen = conn.execute("SELECT * FROM generations WHERE id = ?", (gen_id,)).fetchone()
+            if gen is None or gen["status"] != "processing":
+                return False
+            conn.execute(
+                """
+                UPDATE generations SET
+                    status = 'success', output_url = NULL, file_name = NULL, file_size = NULL,
+                    error = NULL, finished_at = ?, finished_ts = ?, duration_seconds = ?,
+                    credits_consumed = ?, cost_usd = ?
+                WHERE id = ? AND status = 'processing'
+                """,
+                (
+                    db.now_iso(ts),
+                    ts,
+                    max(0.0, ts - float(gen["created_ts"])),
+                    credits,
+                    cost_usd,
+                    gen_id,
+                ),
+            )
+            analytics.record_event(
+                conn,
+                "generation_succeeded",
+                user_id=gen["user_id"],
+                meta={"mode": gen["mode"]},
+            )
+    return True
+
+
+def serialize_generation(row, *, include_admin: bool = False) -> dict:
+    now = time.time()
+    retention_seconds = config.HISTORY_RETENTION_DAYS * 86400
+    finished_ts = float(row["finished_ts"]) if row["finished_ts"] else None
+    expired = bool(row["file_expired"])
+    if row["status"] == "success":
+        if not row["task_id"]:
+            expired = True
+        elif finished_ts is not None and now - finished_ts > retention_seconds:
+            expired = True
+    expires_at = None
+    if row["status"] == "success" and row["task_id"] and finished_ts is not None:
+        expires_at = db.now_iso(finished_ts + retention_seconds)
+    file_available = bool(row["status"] == "success" and row["task_id"] and not expired)
+    payload = {
+        "id": row["id"],
+        "status": row["status"],
+        "mode": row["mode"],
+        "watermark": bool(row["watermark"]),
+        "tokens_charged": int(row["tokens_charged"]),
+        "refunded": bool(row["refunded"]),
+        "original_filename": row["original_filename"],
+        "created_at": row["created_at"],
+        "finished_at": row["finished_at"],
+        "duration_seconds": row["duration_seconds"],
+        "error": row["error"],
+        "file_available": file_available,
+        "file_expired": expired,
+        "file_size": None,
+        "expires_at": expires_at,
+        "file_url": f"/api/generations/{row['id']}/file" if file_available else None,
+        "download_url": f"/api/generations/{row['id']}/file?download=1" if file_available else None,
+        "thumb_url": f"/api/generations/{row['id']}/thumb" if file_available else None,
+        "direct_available": bool(file_available and not row["watermark"]),
+        "moderation_status": row["moderation_status"] or "clear",
+    }
+    if include_admin:
+        keys = row.keys()
+        payload.update(
+            {
+                "user_id": row["user_id"],
+                "user_email": row["user_email"] if "user_email" in keys else None,
+                "task_id": row["task_id"],
+                "credits_consumed": row["credits_consumed"],
+                "cost_usd": row["cost_usd"],
+                "moderation_reason": row["moderation_reason"],
+            }
+        )
+    return payload
+
+
+def serialize_edit(row) -> dict:
+    return {
+        "id": row["id"],
+        "generation_id": row["generation_id"],
+        "label": row["label"],
+        "preset_id": row["preset_id"],
+        "rotation": float(row["rotation"]),
+        "crop": {
+            "x": float(row["crop_x"]),
+            "y": float(row["crop_y"]),
+            "w": float(row["crop_w"]),
+            "h": float(row["crop_h"]),
+        },
+        "out_w": int(row["out_w"]),
+        "out_h": int(row["out_h"]),
+        "created_at": row["created_at"],
+    }
+
+
+def _edits_for_generation(conn: sqlite3.Connection, generation_id: str) -> list[dict]:
+    rows = conn.execute(
+        "SELECT * FROM generation_edits WHERE generation_id = ? ORDER BY created_ts ASC, id ASC",
+        (generation_id,),
+    ).fetchall()
+    return [serialize_edit(row) for row in rows]
+
+
+def _edits_map(conn: sqlite3.Connection, generation_ids: list[str]) -> dict[str, list[dict]]:
+    if not generation_ids:
+        return {}
+    placeholders = ",".join("?" for _ in generation_ids)
+    rows = conn.execute(
+        f"SELECT * FROM generation_edits WHERE generation_id IN ({placeholders}) "
+        "ORDER BY created_ts ASC, id ASC",
+        generation_ids,
+    ).fetchall()
+    result: dict[str, list[dict]] = {}
+    for row in rows:
+        result.setdefault(row["generation_id"], []).append(serialize_edit(row))
+    return result
+
+
+# ── On-demand Kie result lookup (no images are stored by 8image) ──────
+class ResultUnavailableError(Exception):
+    def __init__(self, message: str, *, expired: bool = False, status: int = 502):
+        super().__init__(message)
+        self.expired = expired
+        self.status = status
+
+
+_RESULT_URL_TTL_SECONDS = 240
+_RESULT_URL_CACHE_MAX = 256
+_result_url_cache: dict[str, tuple[float, str]] = {}
+_result_url_lock = threading.Lock()
+
+
+def _remember_result_url(task_id: str, url: str) -> None:
+    now = time.time()
+    with _result_url_lock:
+        _result_url_cache[task_id] = (now, url)
+        if len(_result_url_cache) > _RESULT_URL_CACHE_MAX:
+            for key, (saved_at, _url) in list(_result_url_cache.items()):
+                if now - saved_at > _RESULT_URL_TTL_SECONDS:
+                    _result_url_cache.pop(key, None)
+            while len(_result_url_cache) > _RESULT_URL_CACHE_MAX:
+                oldest = min(_result_url_cache, key=lambda key: _result_url_cache[key][0])
+                _result_url_cache.pop(oldest, None)
+
+
+def _forget_result_url(task_id: str) -> None:
+    with _result_url_lock:
+        _result_url_cache.pop(task_id, None)
+
+
+def _resolve_result_url(task_id: str, *, force: bool = False) -> str:
+    """Return a fresh-enough Kie result URL for a task ID, using recordInfo.
+
+    Only the task ID is persisted. The resolved URL is kept in a small
+    in-memory cache for a few minutes to avoid hammering recordInfo; it is
+    never written to the database or disk.
+    """
+    now = time.time()
+    if not force:
+        with _result_url_lock:
+            cached = _result_url_cache.get(task_id)
+        if cached and now - cached[0] < _RESULT_URL_TTL_SECONDS:
+            return cached[1]
+    try:
+        task = kie_service.get_task(task_id)
+    except kie_service.KieError as exc:
+        if exc.code in (404, 422):
+            raise ResultUnavailableError(
+                "This image is no longer available at Kie.ai. Images are kept for 14 days.",
+                expired=True,
+                status=410,
+            ) from exc
+        if exc.code == 429:
+            raise ResultUnavailableError(
+                "Kie.ai is rate limiting image lookups right now. Please try again in a moment.",
+                status=503,
+            ) from exc
+        logger.warning("Kie recordInfo failed for task %s: %s", task_id, exc)
+        raise ResultUnavailableError(
+            "Could not reach Kie.ai to retrieve this image. Please try again shortly."
+        ) from exc
+
+    state = str(task.get("state") or "").lower()
+    if state == "fail":
+        raise ResultUnavailableError(
+            "Kie.ai reports this generation failed.", expired=True, status=410
+        )
+    if state != "success":
+        raise ResultUnavailableError(
+            "This generation is still processing. Please try again in a moment.", status=409
+        )
+    url = kie_service.extract_result_url(task)
+    if not url:
+        raise ResultUnavailableError(
+            "Kie.ai did not return an image for this task. It may have expired."
+        )
+    _remember_result_url(task_id, url)
+    return url
+
+
+def _mark_file_expired(gen_id: str) -> None:
+    with db.db_connection() as conn:
+        with db.transaction(conn):
+            conn.execute("UPDATE generations SET file_expired = 1 WHERE id = ?", (gen_id,))
+            conn.execute(
+                "DELETE FROM generation_thumbnails WHERE generation_id = ?", (gen_id,)
+            )
+
+
+# ── Background polling worker ─────────────────────────────────────────
+class GenerationWorker:
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._started = False
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+        self._pool: ThreadPoolExecutor | None = None
+        self._inflight: set[str] = set()
+        self._inflight_lock = threading.Lock()
+        self._last_cleanup = 0.0
+
+    def start(self) -> None:
+        with self._lock:
+            if self._started:
+                return
+            self._started = True
+            self._stop.clear()
+            self._pool = ThreadPoolExecutor(
+                max_workers=max(1, config.POLL_WORKERS),
+                thread_name_prefix="8image-poll",
+            )
+            self._thread = threading.Thread(
+                target=self._loop, name="8image-worker", daemon=True
+            )
+            self._thread.start()
+            logger.info(
+                "Generation worker started (poll every %.1fs, %s poll workers, timeout %ss).",
+                config.POLL_INTERVAL_SECONDS,
+                config.POLL_WORKERS,
+                config.GENERATION_TIMEOUT_SECONDS,
+            )
+
+    def stop(self) -> None:
+        self._stop.set()
+        if self._thread:
+            self._thread.join(timeout=3)
+        if self._pool:
+            self._pool.shutdown(wait=False, cancel_futures=True)
+        self._started = False
+
+    def _loop(self) -> None:
+        try:
+            self.recover_orphans()
+            self._cleanup_expired(force=True)
+        except Exception:
+            logger.exception("Worker startup recovery failed")
+        while not self._stop.is_set():
+            try:
+                self._tick()
+            except Exception:
+                logger.exception("Generation worker tick failed")
+            self._stop.wait(max(0.1, config.POLL_INTERVAL_SECONDS))
+
+    def recover_orphans(self) -> None:
+        """Rows whose createTask request never completed are safe to refund."""
+        with db.db_connection() as conn:
+            rows = conn.execute(
+                "SELECT id FROM generations WHERE status = 'processing' AND task_id IS NULL"
+            ).fetchall()
+        for row in rows:
+            logger.warning("Recovering orphaned generation %s (no Kie task id)", row["id"])
+            mark_failed_and_refund(
+                row["id"],
+                "Generation was interrupted before it started. Your credit was restored.",
+            )
+
+    def _cleanup_expired(self, force: bool = False) -> None:
+        days = config.HISTORY_RETENTION_DAYS
+        if days <= 0:
+            return
+        now = time.time()
+        if not force and now - self._last_cleanup < 6 * 3600:
+            return
+        self._last_cleanup = now
+        cutoff = now - days * 86400
+        expired = 0
+        with db.db_connection() as conn:
+            rows = conn.execute(
+                """
+                SELECT id FROM generations
+                WHERE status = 'success' AND file_expired = 0
+                  AND (task_id IS NULL OR finished_ts IS NULL OR finished_ts < ?)
+                """,
+                (cutoff,),
+            ).fetchall()
+            for row in rows:
+                with db.transaction(conn):
+                    conn.execute(
+                        "UPDATE generations SET file_expired = 1 WHERE id = ?",
+                        (row["id"],),
+                    )
+                    conn.execute(
+                        "DELETE FROM generation_thumbnails WHERE generation_id = ?",
+                        (row["id"],),
+                    )
+                expired += 1
+        if expired:
+            logger.info(
+                "Retention: marked %d generation(s) older than %d days as expired "
+                "(metadata kept for accounting; no images stored locally).",
+                expired,
+                days,
+            )
+
+    def _tick(self) -> None:
+        now = time.time()
+        timeout = max(5, config.GENERATION_TIMEOUT_SECONDS)
+        with db.db_connection() as conn:
+            rows = conn.execute(
+                "SELECT id, task_id, created_ts FROM generations WHERE status = 'processing'"
+            ).fetchall()
+
+        for row in rows:
+            if now - float(row["created_ts"]) > timeout:
+                logger.warning("Generation %s timed out after %ss", row["id"], timeout)
+                mark_failed_and_refund(
+                    row["id"],
+                    "Generation timed out. Your credit was restored automatically.",
+                )
+                continue
+            task_id = row["task_id"]
+            if not task_id:
+                continue
+            with self._inflight_lock:
+                if task_id in self._inflight:
+                    continue
+                self._inflight.add(task_id)
+            assert self._pool is not None
+            self._pool.submit(self._poll_one, row["id"], task_id)
+
+        self._cleanup_expired()
+
+    def _poll_one(self, gen_id: str, task_id: str) -> None:
+        try:
+            task = kie_service.get_task(task_id)
+            state = str(task.get("state") or "").lower()
+            if state == "success":
+                result_url = kie_service.extract_result_url(task)
+                if not result_url:
+                    logger.error("Generation %s succeeded without an output URL", gen_id)
+                    mark_failed_and_refund(
+                        gen_id,
+                        "Kie.ai completed the task without returning an image. Your credit was restored.",
+                    )
+                    return
+
+                credits = task.get("creditsConsumed") or task.get("credits_consumed")
+                # Remember the URL briefly so the browser's immediately
+                # following image request does not need another recordInfo
+                # call. This is in-memory only; the DB stores just task_id.
+                _remember_result_url(task_id, result_url)
+                if mark_success(gen_id, credits):
+                    logger.info(
+                        "Generation %s succeeded (task=%s). Image remains hosted at Kie.ai; "
+                        "8image stores only the task ID.",
+                        gen_id,
+                        task_id,
+                    )
+                return
+
+            if state == "fail":
+                fail_msg = task.get("failMsg") or task.get("failCode") or "Generation failed."
+                logger.warning("Generation %s failed: %s", gen_id, fail_msg)
+                policy_message = moderation.classify_failure(str(fail_msg))
+                if policy_message:
+                    mark_failed_and_refund(
+                        gen_id,
+                        policy_message,
+                        moderation_status="rejected",
+                        moderation_reason=str(fail_msg)[:300],
+                    )
+                else:
+                    mark_failed_and_refund(
+                        gen_id,
+                        f"Kie.ai task failed: {fail_msg}. Your credit was restored.",
+                    )
+                return
+
+            # Still generating / queued — the next tick will poll again.
+        except kie_service.KieError as exc:
+            if exc.code == 429:
+                logger.info("Kie.ai polling rate limit for task %s", task_id)
+            else:
+                logger.warning("Polling task %s failed: %s", task_id, exc)
+        except Exception:
+            logger.exception("Unexpected poll error for generation %s", gen_id)
+        finally:
+            with self._inflight_lock:
+                self._inflight.discard(task_id)
+
+    def stats(self) -> dict:
+        with self._inflight_lock:
+            inflight = len(self._inflight)
+        return {"inflight_polls": inflight}
+
+
+worker = GenerationWorker()
+
+
+# ── Routes ────────────────────────────────────────────────────────────
+def _require_user():
+    user = auth.get_current_user()
+    if user is None:
+        return None, (jsonify({"error": "Please sign in to continue.", "code": "auth_required"}), 401)
+    return user, None
+
+
+@generation_bp.post("/enhance")
+def enhance():
+    user, error = _require_user()
+    if error:
+        return error
+    if not config.KIE_API_KEY:
+        return jsonify({"error": "KIE_API_KEY is not configured in .env. Add your key and restart."}), 500
+    if "image" not in request.files:
+        return jsonify({"error": "No image file provided."}), 400
+    file = request.files["image"]
+    if not file.filename:
+        return jsonify({"error": "Empty filename."}), 400
+
+    raw = file.read()
+    if not raw:
+        return jsonify({"error": "The uploaded file is empty."}), 400
+    if len(raw) > config.MAX_UPLOAD_MB * 1024 * 1024:
+        return jsonify({"error": f"Image is too large. Maximum size is {config.MAX_UPLOAD_MB} MB."}), 413
+
+    try:
+        upload_raw, mime, ext, original_ext = prepare_upload_image(raw)
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+    if len(upload_raw) > config.MAX_UPLOAD_MB * 1024 * 1024:
+        return jsonify({
+            "error": (
+                f"Image is too large after conversion. Maximum size is {config.MAX_UPLOAD_MB} MB."
+            )
+        }), 413
+
+    moderation_decision = moderation.moderate_image(upload_raw, mime)
+    if not moderation_decision.get("allowed"):
+        logger.warning(
+            "Upload rejected by moderation for user=%s categories=%s",
+            user["id"],
+            ",".join(moderation_decision.get("categories") or []),
+        )
+        return jsonify({
+            "error": moderation_decision.get("reason") or moderation.PRE_UPLOAD_REJECTION_MESSAGE,
+            "code": "content_rejected",
+        }), 400
+
+    client_ip = request.remote_addr or "unknown"
+    using_free_trial = (
+        not user["is_admin"]
+        and int(user["token_balance"]) <= 0
+        and int(user["free_generations_remaining"]) > 0
+    )
+    if (
+        using_free_trial
+        and config.EMAIL_ENABLED
+        and config.EMAIL_VERIFICATION_REQUIRED_FOR_FREE_TRIAL
+        and not user["email_verified"]
+    ):
+        return jsonify({
+            "error": (
+                "Verify your email address to unlock your free trial enhancements. "
+                "Check your inbox or resend the verification link from the banner above."
+            ),
+            "code": "email_verification_required",
+            "user": db.public_user(user, db.get_db()),
+        }), 403
+    if using_free_trial and captcha.enabled():
+        if not captcha.verify_token(str(request.form.get("captcha_token", "")), client_ip):
+            return jsonify({
+                "error": "Please complete the human verification and try again.",
+                "code": "captcha_failed",
+            }), 400
+
+    watermark_requested = str(request.form.get("watermark", "off")).strip().lower() in (
+        "on", "1", "true", "yes"
+    )
+    original_filename = secure_filename(file.filename) or f"photo.{original_ext}"
+
+    conn = db.get_db()
+    try:
+        with _capacity_lock:
+            active_total = conn.execute(
+                "SELECT COUNT(*) AS c FROM generations WHERE status = 'processing'"
+            ).fetchone()["c"]
+            if active_total >= config.MAX_ACTIVE_GENERATIONS:
+                raise CapacityError(
+                    "All generation slots are busy right now. Please try again in a few moments."
+                )
+            if not user["is_admin"]:
+                active_user = conn.execute(
+                    "SELECT COUNT(*) AS c FROM generations WHERE user_id = ? AND status = 'processing'",
+                    (user["id"],),
+                ).fetchone()["c"]
+                if active_user >= config.MAX_ACTIVE_PER_USER:
+                    raise CapacityError(
+                        f"You can have up to {config.MAX_ACTIVE_PER_USER} images generating at once. "
+                        "Wait for one to finish and try again.",
+                        code="user_concurrency_limit",
+                    )
+            gen_row = reserve_generation(
+                conn,
+                user["id"],
+                watermark_requested,
+                original_filename,
+                client_ip=client_ip,
+            )
+    except QuotaError as exc:
+        refreshed = db.get_user_by_id(conn, user["id"])
+        return jsonify({
+            "error": str(exc),
+            "code": exc.code,
+            "user": db.public_user(refreshed, conn),
+        }), exc.status
+    except CapacityError as exc:
+        return jsonify({"error": str(exc), "code": exc.code}), exc.status
+
+    gen_id = gen_row["id"]
+    try:
+        image_url = kie_service.upload_image(upload_raw, mime, ext)
+        task_id = _submit_with_retries(image_url)
+    except Exception as exc:
+        message = str(exc) if isinstance(exc, SubmissionError) else "Could not start the generation."
+        if not isinstance(exc, (SubmissionError, kie_service.KieError)):
+            logger.exception("Unexpected error starting generation %s", gen_id)
+        else:
+            logger.error("Generation %s could not start: %s", gen_id, exc)
+        mark_failed_and_refund(gen_id, message)
+        refreshed = db.get_user_by_id(conn, user["id"])
+        return jsonify({
+            "error": f"{message} Your credit was not used.",
+            "code": "generation_start_failed",
+            "user": db.public_user(refreshed, conn),
+        }), 502
+
+    try:
+        with db.transaction(conn):
+            conn.execute(
+                "UPDATE generations SET task_id = ?, input_url = NULL WHERE id = ?",
+                (task_id, gen_id),
+            )
+    except Exception:
+        logger.exception("Could not save task id for generation %s", gen_id)
+        mark_failed_and_refund(gen_id, "Could not queue the generation. Your credit was restored.")
+        refreshed = db.get_user_by_id(conn, user["id"])
+        return jsonify({
+            "error": "Could not queue the generation. Your credit was restored.",
+            "code": "generation_start_failed",
+            "user": db.public_user(refreshed, conn),
+        }), 500
+
+    logger.info(
+        "Generation queued: id=%s user=%s mode=%s watermark=%s task=%s",
+        gen_id,
+        user["id"],
+        gen_row["mode"],
+        bool(gen_row["watermark"]),
+        task_id,
+    )
+    row = conn.execute("SELECT * FROM generations WHERE id = ?", (gen_id,)).fetchone()
+    refreshed = db.get_user_by_id(conn, user["id"])
+    return jsonify({
+        "generation": serialize_generation(row),
+        "user": db.public_user(refreshed, conn),
+    }), 202
+
+
+@generation_bp.get("/generations/<gen_id>")
+def get_generation(gen_id: str):
+    user, error = _require_user()
+    if error:
+        return error
+    conn = db.get_db()
+    row = conn.execute("SELECT * FROM generations WHERE id = ?", (gen_id,)).fetchone()
+    if row is None or (row["user_id"] != user["id"] and not user["is_admin"]):
+        return jsonify({"error": "Generation not found."}), 404
+    payload = serialize_generation(row)
+    payload["edits"] = _edits_for_generation(conn, gen_id)
+    return jsonify({"generation": payload})
+
+
+# ── Media helpers: availability, thumbnails, direct CDN URLs, edits ───
+def _generation_available_error(conn, row, gen_id: str):
+    """Return an error response if the result cannot be served, else None."""
+    if row["status"] != "success":
+        code = "generation_failed" if row["status"] == "failed" else "not_ready"
+        return jsonify({"error": "This image is not available.", "code": code}), 409
+    retention_seconds = config.HISTORY_RETENTION_DAYS * 86400
+    finished_ts = float(row["finished_ts"]) if row["finished_ts"] else None
+    expired = (
+        bool(row["file_expired"])
+        or not row["task_id"]
+        or finished_ts is None
+        or time.time() - finished_ts > retention_seconds
+    )
+    if expired:
+        if not row["file_expired"]:
+            _mark_file_expired(gen_id)
+        return jsonify({
+            "error": (
+                "This image has expired. Kie.ai stores generated images for "
+                f"{config.HISTORY_RETENTION_DAYS} days and 8image does not keep the full-resolution image."
+            ),
+            "code": "image_expired",
+        }), 410
+    return None
+
+
+def _make_thumbnail_jpeg(raw: bytes) -> bytes:
+    """Decode an image and return a small JPEG preview (no EXIF)."""
+    with Image.open(io.BytesIO(raw)) as src:
+        src.load()
+        img = ImageOps.exif_transpose(src)
+        if img.mode in ("RGBA", "LA") or (
+            img.mode == "P" and "transparency" in img.info
+        ):
+            rgba = img.convert("RGBA")
+            background = Image.new("RGB", rgba.size, (18, 18, 20))
+            background.paste(rgba, mask=rgba.split()[-1])
+            img = background
+        elif img.mode != "RGB":
+            img = img.convert("RGB")
+        limit = max(64, int(config.THUMBNAIL_MAX_DIM))
+        img.thumbnail((limit, limit), Image.Resampling.LANCZOS)
+        buf = io.BytesIO()
+        img.save(buf, format="JPEG", quality=82, optimize=True)
+        return buf.getvalue()
+
+
+def _store_thumbnail(conn: sqlite3.Connection, gen_id: str, data: bytes) -> None:
+    ts = time.time()
+    conn.execute(
+        """
+        INSERT INTO generation_thumbnails
+            (generation_id, mime, data, created_at, created_ts)
+        VALUES (?, 'image/jpeg', ?, ?, ?)
+        ON CONFLICT(generation_id) DO UPDATE SET
+            mime = 'image/jpeg', data = excluded.data,
+            created_at = excluded.created_at, created_ts = excluded.created_ts
+        """,
+        (gen_id, sqlite3.Binary(data), db.now_iso(ts), ts),
+    )
+
+
+_thumb_locks_guard = threading.Lock()
+_thumb_locks: dict[str, threading.Lock] = {}
+
+
+def _thumbnail_lock(gen_id: str) -> threading.Lock:
+    with _thumb_locks_guard:
+        lock = _thumb_locks.get(gen_id)
+        if lock is None:
+            lock = threading.Lock()
+            _thumb_locks[gen_id] = lock
+        return lock
+
+
+def _generate_thumbnail_from_kie(task_id: str) -> bytes:
+    """Slow fallback: fetch the full result once and reduce it to a preview."""
+    last_error: kie_service.KieError | None = None
+    upstream = None
+    for force in (False, True):
+        try:
+            url = _resolve_result_url(task_id, force=force)
+            upstream = kie_service.stream_result(url)
+            break
+        except ResultUnavailableError:
+            raise
+        except kie_service.KieError as exc:
+            last_error = exc
+            _forget_result_url(task_id)
+            if force:
+                raise
+    if upstream is None:
+        raise last_error or kie_service.KieError("Could not fetch source image.", code=502)
+    try:
+        raw = upstream.content
+    finally:
+        upstream.close()
+    return _make_thumbnail_jpeg(raw)
+
+
+@generation_bp.get("/generations/<gen_id>/thumb")
+def generation_thumb(gen_id: str):
+    user, error = _require_user()
+    if error:
+        return error
+    conn = db.get_db()
+    row = conn.execute("SELECT * FROM generations WHERE id = ?", (gen_id,)).fetchone()
+    if row is None or (row["user_id"] != user["id"] and not user["is_admin"]):
+        return jsonify({"error": "Generation not found."}), 404
+    unavailable = _generation_available_error(conn, row, gen_id)
+    if unavailable:
+        return unavailable
+    thumb = conn.execute(
+        "SELECT mime, data FROM generation_thumbnails WHERE generation_id = ?", (gen_id,)
+    ).fetchone()
+    if thumb is None:
+        wants_generate = str(request.args.get("generate", "")).lower() in ("1", "true", "yes")
+        if not wants_generate:
+            return jsonify({
+                "error": "Preview not ready yet.",
+                "code": "thumb_missing",
+            }), 404
+        with _thumbnail_lock(gen_id):
+            conn = db.get_db()
+            thumb = conn.execute(
+                "SELECT mime, data FROM generation_thumbnails WHERE generation_id = ?",
+                (gen_id,),
+            ).fetchone()
+            if thumb is None:
+                try:
+                    jpeg = _generate_thumbnail_from_kie(row["task_id"])
+                except ResultUnavailableError as exc:
+                    if exc.expired:
+                        _forget_result_url(row["task_id"])
+                        _mark_file_expired(gen_id)
+                        return jsonify({
+                            "error": "This image is no longer available at Kie.ai.",
+                            "code": "image_expired",
+                        }), 410
+                    return jsonify({"error": str(exc), "code": "kie_unavailable"}), exc.status
+                except kie_service.KieError as exc:
+                    logger.warning("Thumbnail fallback failed for %s: %s", gen_id, exc)
+                    return jsonify({
+                        "error": "Could not prepare a preview right now. Please try again.",
+                        "code": "kie_unavailable",
+                    }), 502
+                except Exception:
+                    logger.exception("Could not build thumbnail for %s", gen_id)
+                    return jsonify({"error": "Could not prepare a preview right now."}), 500
+                with db.transaction(conn):
+                    _store_thumbnail(conn, gen_id, jpeg)
+                thumb = conn.execute(
+                    "SELECT mime, data FROM generation_thumbnails WHERE generation_id = ?",
+                    (gen_id,),
+                ).fetchone()
+    if thumb is None:
+        return jsonify({"error": "Preview not available.", "code": "thumb_missing"}), 404
+    data = bytes(thumb["data"])
+    etag = hashlib.sha256(data).hexdigest()[:32]
+    if request.headers.get("If-None-Match") in (f'"{etag}"', etag):
+        response = Response(status=304)
+        response.set_etag(etag)
+        response.headers["Cache-Control"] = "private, max-age=86400"
+        return response
+    response = Response(data, mimetype=thumb["mime"] or "image/jpeg")
+    response.set_etag(etag)
+    response.headers["Cache-Control"] = "private, max-age=86400"
+    return response
+
+
+@generation_bp.post("/generations/<gen_id>/thumb")
+def upload_generation_thumb(gen_id: str):
+    """Store a small browser-generated preview (fast path; no extra Kie fetch)."""
+    user, error = _require_user()
+    if error:
+        return error
+    conn = db.get_db()
+    row = conn.execute("SELECT * FROM generations WHERE id = ?", (gen_id,)).fetchone()
+    if row is None or (row["user_id"] != user["id"] and not user["is_admin"]):
+        return jsonify({"error": "Generation not found."}), 404
+    unavailable = _generation_available_error(conn, row, gen_id)
+    if unavailable:
+        return unavailable
+    raw = request.get_data(cache=False)
+    if not raw:
+        return jsonify({"error": "No preview image provided."}), 400
+    if len(raw) > config.THUMBNAIL_UPLOAD_MAX_BYTES:
+        return jsonify({"error": "Preview image is too large."}), 413
+    try:
+        thumb = _make_thumbnail_jpeg(raw)
+    except Exception:
+        return jsonify({"error": "Could not read that preview image."}), 400
+    with db.transaction(conn):
+        _store_thumbnail(conn, gen_id, thumb)
+    return jsonify({"ok": True, "thumb_url": f"/api/generations/{gen_id}/thumb"})
+
+
+@generation_bp.get("/generations/<gen_id>/source")
+def generation_source_url(gen_id: str):
+    """Return Kie's CDN URL for clean results so downloads bypass our server.
+
+    Watermarked results must always go through /file so the watermark is
+    applied on the fly. The URL is only returned to the owner (or an admin).
+    """
+    user, error = _require_user()
+    if error:
+        return error
+    conn = db.get_db()
+    row = conn.execute("SELECT * FROM generations WHERE id = ?", (gen_id,)).fetchone()
+    if row is None or (row["user_id"] != user["id"] and not user["is_admin"]):
+        return jsonify({"error": "Generation not found."}), 404
+    unavailable = _generation_available_error(conn, row, gen_id)
+    if unavailable:
+        return unavailable
+    if row["watermark"]:
+        return jsonify({
+            "error": "This result is watermarked and must be downloaded through 8image.",
+            "code": "watermark_required",
+        }), 409
+    try:
+        url = _resolve_result_url(row["task_id"])
+    except ResultUnavailableError as exc:
+        if exc.expired:
+            _forget_result_url(row["task_id"])
+            _mark_file_expired(gen_id)
+            return jsonify({
+                "error": "This image is no longer available at Kie.ai.",
+                "code": "image_expired",
+            }), 410
+        return jsonify({"error": str(exc), "code": "kie_unavailable"}), exc.status
+    return jsonify({"url": url})
+
+
+MAX_EDITS_PER_GENERATION = 20
+
+
+def _parse_edit_payload(data: dict) -> dict:
+    if not isinstance(data, dict):
+        raise ValueError("Invalid edit payload.")
+    crop = data.get("crop")
+    if not isinstance(crop, dict):
+        raise ValueError("Missing crop.")
+    try:
+        x = float(crop.get("x", 0))
+        y = float(crop.get("y", 0))
+        w = float(crop.get("w", 1))
+        h = float(crop.get("h", 1))
+        rotation = float(data.get("rotation", 0))
+    except (TypeError, ValueError):
+        raise ValueError("Edit values must be numbers.")
+    if not all(math.isfinite(v) for v in (x, y, w, h, rotation)):
+        raise ValueError("Edit values must be finite.")
+    if not (-180 <= rotation <= 180):
+        raise ValueError("Rotation must be between -180 and 180 degrees.")
+    if not (0 <= x <= 1 and 0 <= y <= 1 and 0.001 <= w <= 1 and 0.001 <= h <= 1):
+        raise ValueError("Crop values are out of range.")
+    if x + w > 1.001 or y + h > 1.001:
+        raise ValueError("Crop extends outside the image.")
+    x = max(0.0, min(x, 1.0 - w))
+    y = max(0.0, min(y, 1.0 - h))
+    out_w = data.get("out_w")
+    out_h = data.get("out_h")
+    if (
+        isinstance(out_w, bool)
+        or isinstance(out_h, bool)
+        or not isinstance(out_w, int)
+        or not isinstance(out_h, int)
+    ):
+        try:
+            out_w = int(out_w)
+            out_h = int(out_h)
+        except (TypeError, ValueError):
+            raise ValueError("Output dimensions are invalid.")
+    if not (1 <= out_w <= 16384 and 1 <= out_h <= 16384):
+        raise ValueError("Output dimensions must be between 1 and 16384 px.")
+    label = " ".join(str(data.get("label", "")).split())[:80] or "Edited"
+    preset_id = str(data.get("preset_id", "custom")).strip()[:40] or "custom"
+    return {
+        "label": label,
+        "preset_id": preset_id,
+        "rotation": rotation,
+        "crop_x": x,
+        "crop_y": y,
+        "crop_w": w,
+        "crop_h": h,
+        "out_w": out_w,
+        "out_h": out_h,
+    }
+
+
+@generation_bp.post("/generations/<gen_id>/edits")
+def save_generation_edit(gen_id: str):
+    """Save an edited version as a reusable recipe (no extra image bytes)."""
+    user, error = _require_user()
+    if error:
+        return error
+    conn = db.get_db()
+    row = conn.execute("SELECT * FROM generations WHERE id = ?", (gen_id,)).fetchone()
+    if row is None or row["user_id"] != user["id"]:
+        return jsonify({"error": "Generation not found."}), 404
+    unavailable = _generation_available_error(conn, row, gen_id)
+    if unavailable:
+        return unavailable
+    try:
+        parsed = _parse_edit_payload(request.get_json(silent=True) or {})
+    except ValueError as exc:
+        return jsonify({"error": str(exc), "code": "invalid_edit"}), 400
+    existing = conn.execute(
+        "SELECT COUNT(*) AS c FROM generation_edits WHERE generation_id = ?", (gen_id,)
+    ).fetchone()["c"]
+    if existing >= MAX_EDITS_PER_GENERATION:
+        return jsonify({
+            "error": f"You can save up to {MAX_EDITS_PER_GENERATION} edits per image. Delete one to save another.",
+            "code": "edit_limit",
+        }), 400
+    edit_id = uuid.uuid4().hex
+    ts = time.time()
+    with db.transaction(conn):
+        conn.execute(
+            """
+            INSERT INTO generation_edits
+                (id, generation_id, user_id, label, preset_id, rotation,
+                 crop_x, crop_y, crop_w, crop_h, out_w, out_h, created_at, created_ts)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                edit_id,
+                gen_id,
+                user["id"],
+                parsed["label"],
+                parsed["preset_id"],
+                parsed["rotation"],
+                parsed["crop_x"],
+                parsed["crop_y"],
+                parsed["crop_w"],
+                parsed["crop_h"],
+                parsed["out_w"],
+                parsed["out_h"],
+                db.now_iso(ts),
+                ts,
+            ),
+        )
+    edit = conn.execute("SELECT * FROM generation_edits WHERE id = ?", (edit_id,)).fetchone()
+    logger.info("Saved edit: id=%s generation=%s user=%s", edit_id, gen_id, user["id"])
+    return jsonify({"edit": serialize_edit(edit)}), 201
+
+
+@generation_bp.delete("/generations/<gen_id>/edits/<edit_id>")
+def delete_generation_edit(gen_id: str, edit_id: str):
+    user, error = _require_user()
+    if error:
+        return error
+    conn = db.get_db()
+    row = conn.execute("SELECT id, user_id FROM generations WHERE id = ?", (gen_id,)).fetchone()
+    if row is None or row["user_id"] != user["id"]:
+        return jsonify({"error": "Generation not found."}), 404
+    with db.transaction(conn):
+        deleted = conn.execute(
+            "DELETE FROM generation_edits WHERE id = ? AND generation_id = ? AND user_id = ?",
+            (edit_id, gen_id, user["id"]),
+        )
+    if deleted.rowcount == 0:
+        return jsonify({"error": "Saved edit not found."}), 404
+    logger.info("Deleted edit: id=%s generation=%s user=%s", edit_id, gen_id, user["id"])
+    return jsonify({"ok": True})
+
+
+@generation_bp.get("/generations/<gen_id>/file")
+def generation_file(gen_id: str):
+    user, error = _require_user()
+    if error:
+        return error
+    conn = db.get_db()
+    row = conn.execute("SELECT * FROM generations WHERE id = ?", (gen_id,)).fetchone()
+    if row is None or (row["user_id"] != user["id"] and not user["is_admin"]):
+        return jsonify({"error": "Generation not found."}), 404
+    if row["status"] != "success":
+        code = "generation_failed" if row["status"] == "failed" else "not_ready"
+        return jsonify({"error": "This image is not available.", "code": code}), 409
+
+    retention_seconds = config.HISTORY_RETENTION_DAYS * 86400
+    finished_ts = float(row["finished_ts"]) if row["finished_ts"] else None
+    expired = (
+        bool(row["file_expired"])
+        or not row["task_id"]
+        or finished_ts is None
+        or time.time() - finished_ts > retention_seconds
+    )
+    if expired:
+        if not row["file_expired"]:
+            _mark_file_expired(gen_id)
+        return jsonify({
+            "error": (
+                "This image has expired. Kie.ai stores generated images for "
+                f"{config.HISTORY_RETENTION_DAYS} days and 8image does not keep a copy."
+            ),
+            "code": "image_expired",
+        }), 410
+
+    task_id = row["task_id"]
+
+    def open_upstream(force: bool = False):
+        url = _resolve_result_url(task_id, force=force)
+        return kie_service.stream_result(url)
+
+    def expired_response():
+        _forget_result_url(task_id)
+        _mark_file_expired(gen_id)
+        return jsonify({
+            "error": (
+                "This image is no longer available at Kie.ai. Generated images are kept "
+                f"for {config.HISTORY_RETENTION_DAYS} days."
+            ),
+            "code": "image_expired",
+        }), 410
+
+    upstream = None
+    try:
+        upstream = open_upstream(False)
+    except ResultUnavailableError as exc:
+        if exc.expired:
+            return expired_response()
+        return jsonify({"error": str(exc), "code": "kie_unavailable"}), exc.status
+    except kie_service.KieError as exc:
+        # The cached URL may have expired; try one fresh recordInfo lookup.
+        _forget_result_url(task_id)
+        try:
+            upstream = open_upstream(True)
+        except ResultUnavailableError as retry_exc:
+            if retry_exc.expired:
+                return expired_response()
+            return jsonify({"error": str(retry_exc), "code": "kie_unavailable"}), retry_exc.status
+        except kie_service.KieError as retry_exc:
+            # A CDN error is usually transient (the image is still fresh and
+            # recordInfo says the task succeeded). Do not permanently expire a
+            # paid result because of a temporary download failure.
+            logger.warning("Kie result download failed for %s: %s", gen_id, retry_exc)
+            return jsonify({
+                "error": "Could not download this image from Kie.ai right now. Please try again.",
+                "code": "kie_unavailable",
+            }), 502
+    except Exception:
+        logger.exception("Unexpected error resolving result for %s", gen_id)
+        return jsonify({
+            "error": "Could not retrieve this image right now. Please try again.",
+            "code": "kie_unavailable",
+        }), 502
+
+    download = str(request.args.get("download", "")).lower() in ("1", "true", "yes")
+    filename = f"8image-{row['id'][:8]}.png"
+
+    def common_headers(response):
+        response.headers["Cache-Control"] = "private, max-age=600"
+        if download:
+            response.headers["Content-Disposition"] = f'attachment; filename="{filename}"'
+        return response
+
+    if row["watermark"]:
+        # Watermarking needs the whole image in memory. Nothing is written to disk.
+        try:
+            raw = upstream.content
+        except Exception:
+            logger.exception("Could not read Kie result bytes for %s", gen_id)
+            upstream.close()
+            return jsonify({
+                "error": "Could not download this image from Kie.ai right now. Please try again.",
+                "code": "kie_unavailable",
+            }), 502
+        finally:
+            upstream.close()
+        try:
+            final_bytes = apply_watermark(raw)
+        except Exception:
+            logger.exception("Could not watermark image for generation %s", gen_id)
+            return jsonify({
+                "error": "Could not prepare the watermarked image. Please try again.",
+            }), 500
+        return common_headers(Response(final_bytes, mimetype="image/png"))
+
+    def generate():
+        try:
+            for chunk in upstream.iter_content(chunk_size=256 * 1024):
+                if chunk:
+                    yield chunk
+        finally:
+            upstream.close()
+
+    response = Response(stream_with_context(generate()), mimetype="image/png")
+    upstream_length = upstream.headers.get("Content-Length")
+    if upstream_length and not upstream.headers.get("Content-Encoding"):
+        response.headers["Content-Length"] = upstream_length
+    return common_headers(response)
+
+
+@generation_bp.get("/history")
+def history():
+    user, error = _require_user()
+    if error:
+        return error
+    try:
+        limit = int(request.args.get("limit", 24))
+        offset = int(request.args.get("offset", 0))
+    except ValueError:
+        return jsonify({"error": "Invalid pagination values."}), 400
+    limit = max(1, min(limit, 100))
+    offset = max(0, offset)
+    conn = db.get_db()
+    cutoff = time.time() - config.HISTORY_RETENTION_DAYS * 86400
+    where = (
+        "user_id = ? AND created_ts >= ? "
+        "AND NOT (status = 'success' AND (file_expired = 1 OR task_id IS NULL "
+        "OR finished_ts IS NULL OR finished_ts < ?))"
+    )
+    params = (user["id"], cutoff, cutoff)
+    total = conn.execute(
+        f"SELECT COUNT(*) AS c FROM generations WHERE {where}", params
+    ).fetchone()["c"]
+    rows = conn.execute(
+        f"SELECT * FROM generations WHERE {where} ORDER BY created_ts DESC LIMIT ? OFFSET ?",
+        (*params, limit, offset),
+    ).fetchall()
+    edits = _edits_map(conn, [row["id"] for row in rows])
+    items = []
+    for row in rows:
+        payload = serialize_generation(row)
+        payload["edits"] = edits.get(row["id"], [])
+        items.append(payload)
+    return jsonify({
+        "items": items,
+        "total": total,
+        "limit": limit,
+        "offset": offset,
+        "has_more": offset + len(rows) < total,
+        "retention_days": config.HISTORY_RETENTION_DAYS,
+    })

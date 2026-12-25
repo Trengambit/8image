@@ -1,0 +1,555 @@
+import { useEffect, useRef, useState } from "react";
+import {
+  Check,
+  Crop,
+  Info,
+  Move,
+  RotateCcw,
+  RotateCw,
+  Undo2,
+  X,
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
+import {
+  CROP_GROUPS,
+  CUSTOM_PRESET,
+  FULL_CROP,
+  MAX_CUSTOM_DIM,
+  MIN_CUSTOM_DIM,
+  ORIGINAL_PRESET,
+  capCustomDimensions,
+  clamp,
+  fitCropToAspect,
+  normalizeAngle,
+  normalizedCropAspect,
+  presetById,
+  renderEditedCanvas,
+  resizeCrop,
+} from "@/lib/editor";
+import { cn } from "@/lib/utils";
+
+const NUMBER_INPUT =
+  "w-full rounded-xl border border-border bg-black/50 px-3 py-2 text-sm text-white outline-none transition-colors focus:border-orange-500/60 focus:ring-2 focus:ring-orange-500/20";
+
+function isWholeNumber(text) {
+  return /^\d+$/.test(String(text).trim());
+}
+
+function draftLabel(presetId, customValid, customW, customH) {
+  if (presetId === ORIGINAL_PRESET) return "Original";
+  if (presetId === CUSTOM_PRESET) {
+    return customValid ? `Custom ${customW} × ${customH}` : "Custom";
+  }
+  return presetById(presetId)?.label || "Crop";
+}
+
+export function ImageEditor({ open, image, value, onApply, onCancel }) {
+  const [rotation, setRotation] = useState(0);
+  const [presetId, setPresetId] = useState(ORIGINAL_PRESET);
+  const [customW, setCustomW] = useState("1080");
+  const [customH, setCustomH] = useState("1080");
+  const [outW, setOutW] = useState(1080);
+  const [outH, setOutH] = useState(1080);
+  const [crop, setCrop] = useState({ ...FULL_CROP });
+  const [previewUrl, setPreviewUrl] = useState(null);
+  const [dragging, setDragging] = useState(false);
+  const stageRef = useRef(null);
+  const dragCleanupRef = useRef(null);
+
+  // Load the applied edit (or defaults) whenever the modal opens.
+  useEffect(() => {
+    if (!open || !image) return;
+    const W = image.naturalWidth;
+    const H = image.naturalHeight;
+    const current = value || {};
+    setRotation(Number(current.rotation || 0));
+    setPresetId(current.presetId || ORIGINAL_PRESET);
+    setOutW(current.outW || W);
+    setOutH(current.outH || H);
+    setCrop(current.crop ? { ...current.crop } : { ...FULL_CROP });
+    setCustomW(String(current.customW || Math.min(W, MAX_CUSTOM_DIM)));
+    setCustomH(String(current.customH || Math.min(H, MAX_CUSTOM_DIM)));
+    setDragging(false);
+  }, [open, image, value]);
+
+  // Full-stage preview, with rotation auto-zoomed to fill the stage.
+  useEffect(() => {
+    if (!open || !image) return;
+    const canvas = renderEditedCanvas(
+      image,
+      {
+        rotation,
+        crop: FULL_CROP,
+        outW: image.naturalWidth,
+        outH: image.naturalHeight,
+      },
+      1400
+    );
+    setPreviewUrl(canvas.toDataURL("image/jpeg", 0.93));
+  }, [open, image, rotation]);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const onKey = (e) => {
+      if (e.key === "Escape") onCancel?.();
+    };
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [open, onCancel]);
+
+  useEffect(() => {
+    return () => {
+      if (dragCleanupRef.current) dragCleanupRef.current();
+    };
+  }, []);
+
+  if (!open || !image) return null;
+
+  const W = image.naturalWidth;
+  const H = image.naturalHeight;
+  const stageAspect = W / H;
+  const customWidth = isWholeNumber(customW) ? Number.parseInt(customW, 10) : NaN;
+  const customHeight = isWholeNumber(customH) ? Number.parseInt(customH, 10) : NaN;
+  const customValid =
+    Number.isInteger(customWidth) &&
+    Number.isInteger(customHeight) &&
+    customWidth >= MIN_CUSTOM_DIM &&
+    customWidth <= MAX_CUSTOM_DIM &&
+    customHeight >= MIN_CUSTOM_DIM &&
+    customHeight <= MAX_CUSTOM_DIM;
+  const canApply = presetId !== CUSTOM_PRESET || customValid;
+  const label = draftLabel(presetId, customValid, customWidth, customHeight);
+  const targetW = presetId === CUSTOM_PRESET && customValid ? customWidth : outW;
+  const targetH = presetId === CUSTOM_PRESET && customValid ? customHeight : outH;
+
+  const applyPreset = (nextId) => {
+    setPresetId(nextId);
+    if (nextId === ORIGINAL_PRESET) {
+      setOutW(W);
+      setOutH(H);
+      setCrop(fitCropToAspect(W, H, W / H));
+      return;
+    }
+    if (nextId === CUSTOM_PRESET) {
+      const fallbackW = Number.isFinite(customWidth) ? customWidth : outW || W;
+      const fallbackH = Number.isFinite(customHeight) ? customHeight : outH || H;
+      const capped = capCustomDimensions(
+        clamp(fallbackW, MIN_CUSTOM_DIM, MAX_CUSTOM_DIM),
+        clamp(fallbackH, MIN_CUSTOM_DIM, MAX_CUSTOM_DIM)
+      );
+      // If the previous dims were valid use them as-is; otherwise use capped.
+      const nextW = customValid ? fallbackW : capped.w;
+      const nextH = customValid ? fallbackH : capped.h;
+      setCustomW(String(nextW));
+      setCustomH(String(nextH));
+      setOutW(nextW);
+      setOutH(nextH);
+      setCrop(fitCropToAspect(W, H, nextW / nextH));
+      return;
+    }
+    const preset = presetById(nextId);
+    if (!preset) return;
+    setCustomW(String(preset.w));
+    setCustomH(String(preset.h));
+    setOutW(preset.w);
+    setOutH(preset.h);
+    setCrop(fitCropToAspect(W, H, preset.w / preset.h));
+  };
+
+  const updateCustom = (which, raw) => {
+    const nextWText = which === "w" ? raw : customW;
+    const nextHText = which === "h" ? raw : customH;
+    if (which === "w") setCustomW(raw);
+    else setCustomH(raw);
+    if (!isWholeNumber(nextWText) || !isWholeNumber(nextHText)) return;
+    const w = Number.parseInt(nextWText, 10);
+    const h = Number.parseInt(nextHText, 10);
+    if (
+      w < MIN_CUSTOM_DIM ||
+      w > MAX_CUSTOM_DIM ||
+      h < MIN_CUSTOM_DIM ||
+      h > MAX_CUSTOM_DIM
+    ) {
+      return;
+    }
+    setOutW(w);
+    setOutH(h);
+    setCrop(fitCropToAspect(W, H, w / h));
+  };
+
+  const rotateBy = (delta) => setRotation((r) => normalizeAngle(r + delta));
+
+  const startDrag = (e, action) => {
+    if (!stageRef.current) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (dragCleanupRef.current) dragCleanupRef.current();
+    const rect = stageRef.current.getBoundingClientRect();
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const startCrop = crop;
+    const normAspect = normalizedCropAspect(W, H, targetW / targetH);
+
+    const onMove = (ev) => {
+      if (ev.cancelable) ev.preventDefault();
+      const dx = (ev.clientX - startX) / rect.width;
+      const dy = (ev.clientY - startY) / rect.height;
+      if (action === "move") {
+        setCrop({
+          ...startCrop,
+          x: clamp(startCrop.x + dx, 0, Math.max(0, 1 - startCrop.w)),
+          y: clamp(startCrop.y + dy, 0, Math.max(0, 1 - startCrop.h)),
+        });
+      } else {
+        setCrop(resizeCrop(startCrop, action, dx, dy, normAspect));
+      }
+    };
+    const cleanup = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", cleanup);
+      window.removeEventListener("pointercancel", cleanup);
+      dragCleanupRef.current = null;
+      setDragging(false);
+    };
+    dragCleanupRef.current = cleanup;
+    setDragging(true);
+    window.addEventListener("pointermove", onMove, { passive: false });
+    window.addEventListener("pointerup", cleanup);
+    window.addEventListener("pointercancel", cleanup);
+  };
+
+  const handleReset = () => {
+    setRotation(0);
+    setPresetId(ORIGINAL_PRESET);
+    setOutW(W);
+    setOutH(H);
+    setCrop({ ...FULL_CROP });
+  };
+
+  const handleApply = () => {
+    if (!canApply) return;
+    onApply({
+      rotation,
+      crop,
+      presetId,
+      outW: targetW,
+      outH: targetH,
+      customW: String(targetW),
+      customH: String(targetH),
+      label,
+    });
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-[85] flex items-center justify-center bg-black/85 p-2 backdrop-blur-sm sm:p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Edit and crop image"
+      onClick={() => {
+        if (!dragging) onCancel?.();
+      }}
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="flex max-h-[96vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-border bg-[#0b0b0c] shadow-[0_30px_80px_rgba(0,0,0,0.7)]"
+      >
+        <div className="flex items-start justify-between gap-3 border-b border-border/70 px-4 py-3.5 sm:px-5">
+          <div>
+            <h2 className="flex items-center gap-2 font-display text-base font-semibold text-white">
+              <Crop className="h-4 w-4 text-orange-400" />
+              Edit &amp; crop
+            </h2>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              Rotate freely with automatic zoom — no black edges — and crop to exact platform
+              dimensions.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onCancel}
+            aria-label="Close editor"
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-border text-muted-foreground transition-colors hover:border-orange-500/50 hover:text-foreground"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        <div className="grid min-h-0 flex-1 gap-0 overflow-y-auto lg:grid-cols-[minmax(0,1fr)_320px]">
+          {/* Stage */}
+          <div className="flex min-h-[240px] items-center justify-center bg-black/70 p-3 [--stage-h:42vh] sm:p-5 sm:[--stage-h:58vh]">
+            <div
+              className="w-full"
+              style={{ maxWidth: `calc(var(--stage-h) * ${stageAspect})` }}
+            >
+              <div
+                ref={stageRef}
+                data-testid="editor-stage"
+                className="relative w-full touch-none select-none overflow-hidden rounded-md bg-black"
+                style={{ aspectRatio: `${W} / ${H}` }}
+              >
+                {previewUrl && (
+                  <img
+                    src={previewUrl}
+                    alt="Rotated preview"
+                    draggable={false}
+                    className="pointer-events-none absolute inset-0 h-full w-full object-cover"
+                  />
+                )}
+                <div
+                  data-testid="editor-crop"
+                  aria-label="Crop frame — drag to move"
+                  className={cn(
+                    "absolute touch-none border-2 border-orange-500 shadow-[0_0_0_9999px_rgba(0,0,0,0.64)]",
+                    dragging ? "cursor-grabbing" : "cursor-move"
+                  )}
+                  style={{
+                    left: `${crop.x * 100}%`,
+                    top: `${crop.y * 100}%`,
+                    width: `${crop.w * 100}%`,
+                    height: `${crop.h * 100}%`,
+                  }}
+                  onPointerDown={(e) => startDrag(e, "move")}
+                >
+                  {/* Rule-of-thirds guides */}
+                  <span className="pointer-events-none absolute inset-y-0 left-1/3 w-px bg-white/20" />
+                  <span className="pointer-events-none absolute inset-y-0 left-2/3 w-px bg-white/20" />
+                  <span className="pointer-events-none absolute inset-x-0 top-1/3 h-px bg-white/20" />
+                  <span className="pointer-events-none absolute inset-x-0 top-2/3 h-px bg-white/20" />
+                  {["nw", "ne", "sw", "se"].map((pos) => (
+                    <span
+                      key={pos}
+                      role="button"
+                      tabIndex={-1}
+                      onPointerDown={(e) => startDrag(e, pos)}
+                      aria-label={`Resize crop from ${pos} corner`}
+                      className={cn(
+                        "absolute flex h-9 w-9 touch-none items-center justify-center",
+                        pos === "nw" && "-left-4 -top-4 cursor-nwse-resize",
+                        pos === "ne" && "-right-4 -top-4 cursor-nesw-resize",
+                        pos === "sw" && "-bottom-4 -left-4 cursor-nesw-resize",
+                        pos === "se" && "-bottom-4 -right-4 cursor-nwse-resize"
+                      )}
+                    >
+                      <span className="h-4 w-4 rounded-full border-2 border-orange-500 bg-black shadow-[0_0_0_2px_rgba(0,0,0,0.45)]" />
+                    </span>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Controls */}
+          <div className="flex flex-col gap-5 border-t border-border/70 p-4 sm:p-5 lg:border-l lg:border-t-0">
+            <section>
+              <label
+                htmlFor="editor-preset"
+                className="mb-1.5 block font-display text-[10px] font-medium uppercase tracking-[0.18em] text-muted-foreground"
+              >
+                Platform / crop size
+              </label>
+              <select
+                id="editor-preset"
+                data-testid="editor-preset"
+                value={presetId}
+                onChange={(e) => applyPreset(e.target.value)}
+                className="h-10 w-full rounded-xl border border-border bg-black/50 px-3 text-sm text-foreground outline-none transition-colors focus:border-orange-500/60"
+              >
+                <option value={ORIGINAL_PRESET}>
+                  Original — {W} × {H}
+                </option>
+                {CROP_GROUPS.map((group) => (
+                  <optgroup key={group.label} label={group.label}>
+                    {group.presets.map((preset) => (
+                      <option key={preset.id} value={preset.id}>
+                        {preset.label} — {preset.w} × {preset.h}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
+                <option value={CUSTOM_PRESET}>Custom size…</option>
+              </select>
+
+              {presetId === CUSTOM_PRESET ? (
+                <div className="mt-3">
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div>
+                      <label
+                        htmlFor="editor-custom-w"
+                        className="mb-1 block text-[11px] text-muted-foreground"
+                      >
+                        Width (px)
+                      </label>
+                      <input
+                        id="editor-custom-w"
+                        data-testid="editor-custom-w"
+                        type="number"
+                        min={MIN_CUSTOM_DIM}
+                        max={MAX_CUSTOM_DIM}
+                        step="1"
+                        inputMode="numeric"
+                        value={customW}
+                        onChange={(e) => updateCustom("w", e.target.value)}
+                        className={NUMBER_INPUT}
+                      />
+                    </div>
+                    <div>
+                      <label
+                        htmlFor="editor-custom-h"
+                        className="mb-1 block text-[11px] text-muted-foreground"
+                      >
+                        Height (px)
+                      </label>
+                      <input
+                        id="editor-custom-h"
+                        data-testid="editor-custom-h"
+                        type="number"
+                        min={MIN_CUSTOM_DIM}
+                        max={MAX_CUSTOM_DIM}
+                        step="1"
+                        inputMode="numeric"
+                        value={customH}
+                        onChange={(e) => updateCustom("h", e.target.value)}
+                        className={NUMBER_INPUT}
+                      />
+                    </div>
+                  </div>
+                  {!customValid && (
+                    <p className="mt-2 text-[11px] text-red-300">
+                      Enter whole numbers between {MIN_CUSTOM_DIM} and {MAX_CUSTOM_DIM} px.
+                    </p>
+                  )}
+                </div>
+              ) : null}
+
+              <div className="mt-2.5 flex items-center justify-between gap-2 text-[11px]">
+                <span className="truncate text-muted-foreground">{label}</span>
+                <span
+                  data-testid="editor-target-dims"
+                  className="shrink-0 font-display font-medium tabular-nums text-orange-300"
+                >
+                  {targetW} × {targetH} px
+                </span>
+              </div>
+            </section>
+
+            <section className="border-t border-border/60 pt-4">
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <label
+                  htmlFor="editor-rotation"
+                  className="font-display text-[10px] font-medium uppercase tracking-[0.18em] text-muted-foreground"
+                >
+                  Rotation
+                </label>
+                <span className="font-display text-xs font-semibold tabular-nums text-orange-300">
+                  {Math.round(rotation)}°
+                </span>
+              </div>
+              <input
+                id="editor-rotation"
+                data-testid="editor-rotation"
+                type="range"
+                min="-180"
+                max="180"
+                step="1"
+                value={rotation}
+                onChange={(e) => setRotation(Number(e.target.value))}
+                className="h-2 w-full cursor-pointer accent-orange-500"
+              />
+              <div className="mt-1 flex justify-between font-display text-[9px] text-muted-foreground/70">
+                <span>-180°</span>
+                <span>-90°</span>
+                <span>0°</span>
+                <span>90°</span>
+                <span>180°</span>
+              </div>
+              <div className="mt-3 flex items-center gap-1.5">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => rotateBy(-90)}
+                  className="flex-1"
+                  aria-label="Rotate left 90 degrees"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" /> -90°
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setRotation(0)}
+                  className="flex-1"
+                  aria-label="Reset rotation"
+                >
+                  <Undo2 className="h-3.5 w-3.5" /> 0°
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => rotateBy(90)}
+                  className="flex-1"
+                  aria-label="Rotate right 90 degrees"
+                >
+                  +90° <RotateCw className="h-3.5 w-3.5" />
+                </Button>
+              </div>
+            </section>
+
+            <p className="flex items-start gap-1.5 rounded-xl border border-border/60 bg-black/30 p-2.5 text-[11px] leading-relaxed text-muted-foreground">
+              <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-orange-400/80" />
+              <span>
+                <strong className="font-medium text-foreground">No black edges:</strong> the
+                image zooms automatically to fill the frame at every angle.
+                <span className="mt-1 flex items-center gap-1">
+                  <Move className="h-3 w-3 text-orange-400/80" /> Drag the orange frame to move
+                  the crop · drag a corner to resize.
+                </span>
+              </span>
+            </p>
+
+            <div className="mt-auto flex flex-col gap-2 pt-1">
+              <Button
+                type="button"
+                data-testid="editor-apply"
+                onClick={handleApply}
+                disabled={!canApply}
+                className="w-full"
+              >
+                <Check className="h-4 w-4" />
+                Apply crop &amp; rotation
+              </Button>
+              <div className="flex gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={handleReset}
+                  className="flex-1"
+                >
+                  <Undo2 className="h-3.5 w-3.5" /> Reset
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  data-testid="editor-cancel"
+                  onClick={onCancel}
+                  className="flex-1"
+                >
+                  Cancel
+                </Button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

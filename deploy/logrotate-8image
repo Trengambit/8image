@@ -1,0 +1,11 @@
+# /etc/logrotate.d/8image
+/srv/8image/app/8image-log.txt /var/log/8image-backup.log {
+    daily
+    rotate 14
+    missingok
+    notifempty
+    compress
+    delaycompress
+    copytruncate
+    create 0640 8image 8image
+}

@@ -1,0 +1,434 @@
+"""SQLite data layer for 8image.
+
+A single lightweight SQLite database stores users, linked OAuth accounts,
+generations, purchases and the token ledger. WAL mode plus short IMMEDIATE
+transactions keep concurrent request threads and the background poller safe.
+"""
+
+import os
+import sqlite3
+import time
+from contextlib import contextmanager
+from datetime import datetime, timezone
+
+from flask import g
+
+import config
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS users (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    password_hash TEXT,
+    name TEXT,
+    avatar_url TEXT,
+    is_admin INTEGER NOT NULL DEFAULT 0,
+    is_active INTEGER NOT NULL DEFAULT 1,
+    token_balance INTEGER NOT NULL DEFAULT 0 CHECK (token_balance >= 0),
+    free_generations_remaining INTEGER NOT NULL DEFAULT 3
+        CHECK (free_generations_remaining >= 0),
+    session_version INTEGER NOT NULL DEFAULT 1,
+    signup_ip TEXT,
+    signup_source TEXT,
+    signup_medium TEXT,
+    signup_campaign TEXT,
+    signup_referrer TEXT,
+    email_verified INTEGER NOT NULL DEFAULT 0,
+    email_verified_at TEXT,
+    stripe_customer_id TEXT,
+    totp_secret TEXT,
+    totp_enabled INTEGER NOT NULL DEFAULT 0,
+    totp_last_step INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    created_ts REAL NOT NULL,
+    last_login_at TEXT,
+    last_login_ts REAL
+);
+
+CREATE TABLE IF NOT EXISTS oauth_accounts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    provider TEXT NOT NULL,
+    provider_user_id TEXT NOT NULL,
+    provider_email TEXT,
+    provider_username TEXT,
+    created_at TEXT NOT NULL,
+    UNIQUE (provider, provider_user_id)
+);
+
+CREATE TABLE IF NOT EXISTS generations (
+    id TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    task_id TEXT,
+    status TEXT NOT NULL DEFAULT 'processing',
+    mode TEXT NOT NULL,
+    tokens_charged INTEGER NOT NULL DEFAULT 0,
+    refunded INTEGER NOT NULL DEFAULT 0,
+    watermark INTEGER NOT NULL DEFAULT 0,
+    original_filename TEXT,
+    input_url TEXT,
+    output_url TEXT,
+    file_name TEXT,
+    file_size INTEGER,
+    file_expired INTEGER NOT NULL DEFAULT 0,
+    ip TEXT,
+    moderation_status TEXT NOT NULL DEFAULT 'clear',
+    moderation_reason TEXT,
+    error TEXT,
+    created_at TEXT NOT NULL,
+    created_ts REAL NOT NULL,
+    finished_at TEXT,
+    finished_ts REAL,
+    duration_seconds REAL,
+    credits_consumed REAL,
+    cost_usd REAL NOT NULL DEFAULT 0
+);
+
+CREATE INDEX IF NOT EXISTS idx_generations_user
+    ON generations (user_id, created_ts DESC);
+CREATE INDEX IF NOT EXISTS idx_generations_status
+    ON generations (status, created_ts);
+CREATE INDEX IF NOT EXISTS idx_generations_task
+    ON generations (task_id);
+
+CREATE TABLE IF NOT EXISTS purchases (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    stripe_session_id TEXT NOT NULL UNIQUE,
+    stripe_payment_intent TEXT,
+    pack_id TEXT NOT NULL,
+    amount_cents INTEGER NOT NULL,
+    tokens INTEGER NOT NULL,
+    currency TEXT NOT NULL DEFAULT 'usd',
+    status TEXT NOT NULL DEFAULT 'pending',
+    tax_cents INTEGER NOT NULL DEFAULT 0,
+    refunded_cents INTEGER NOT NULL DEFAULT 0,
+    refunded_at TEXT,
+    refund_reason TEXT,
+    stripe_refund_id TEXT,
+    tokens_clawed INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    created_ts REAL NOT NULL,
+    paid_at TEXT,
+    paid_ts REAL
+);
+
+CREATE INDEX IF NOT EXISTS idx_purchases_user
+    ON purchases (user_id, created_ts DESC);
+
+CREATE TABLE IF NOT EXISTS token_transactions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    delta INTEGER NOT NULL,
+    type TEXT NOT NULL,
+    reason TEXT,
+    generation_id TEXT,
+    purchase_id INTEGER,
+    actor_user_id INTEGER,
+    stripe_session_id TEXT,
+    balance_after INTEGER,
+    created_at TEXT NOT NULL,
+    created_ts REAL NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_token_tx_user
+    ON token_transactions (user_id, created_ts DESC);
+
+CREATE TABLE IF NOT EXISTS password_resets (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    token_hash TEXT NOT NULL UNIQUE,
+    expires_ts REAL NOT NULL,
+    used INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    created_ts REAL NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_password_resets_user
+    ON password_resets (user_id, created_ts DESC);
+
+CREATE TABLE IF NOT EXISTS email_verifications (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    token_hash TEXT NOT NULL UNIQUE,
+    expires_ts REAL NOT NULL,
+    used INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    created_ts REAL NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_email_verifications_user
+    ON email_verifications (user_id, created_ts DESC);
+
+CREATE TABLE IF NOT EXISTS analytics_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    visitor_id TEXT,
+    path TEXT,
+    referrer TEXT,
+    utm_source TEXT,
+    utm_medium TEXT,
+    utm_campaign TEXT,
+    meta TEXT,
+    created_at TEXT NOT NULL,
+    created_ts REAL NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_analytics_events_name_ts
+    ON analytics_events (name, created_ts);
+CREATE INDEX IF NOT EXISTS idx_analytics_events_user_ts
+    ON analytics_events (user_id, created_ts);
+
+CREATE TABLE IF NOT EXISTS generation_thumbnails (
+    generation_id TEXT PRIMARY KEY REFERENCES generations(id) ON DELETE CASCADE,
+    mime TEXT NOT NULL DEFAULT 'image/jpeg',
+    data BLOB NOT NULL,
+    created_at TEXT NOT NULL,
+    created_ts REAL NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS generation_edits (
+    id TEXT PRIMARY KEY,
+    generation_id TEXT NOT NULL REFERENCES generations(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    label TEXT NOT NULL,
+    preset_id TEXT NOT NULL,
+    rotation REAL NOT NULL DEFAULT 0,
+    crop_x REAL NOT NULL DEFAULT 0,
+    crop_y REAL NOT NULL DEFAULT 0,
+    crop_w REAL NOT NULL DEFAULT 1,
+    crop_h REAL NOT NULL DEFAULT 1,
+    out_w INTEGER NOT NULL,
+    out_h INTEGER NOT NULL,
+    created_at TEXT NOT NULL,
+    created_ts REAL NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_generation_edits_generation
+    ON generation_edits (generation_id, created_ts DESC);
+CREATE INDEX IF NOT EXISTS idx_generation_edits_user
+    ON generation_edits (user_id, created_ts DESC);
+
+CREATE TABLE IF NOT EXISTS admin_recovery_codes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    code_hash TEXT NOT NULL,
+    used INTEGER NOT NULL DEFAULT 0,
+    used_at TEXT,
+    created_at TEXT NOT NULL,
+    created_ts REAL NOT NULL,
+    UNIQUE (user_id, code_hash)
+);
+
+CREATE TABLE IF NOT EXISTS app_meta (
+    key TEXT PRIMARY KEY,
+    value TEXT
+);
+"""
+
+
+def now_iso(ts: float | None = None) -> str:
+    dt = datetime.fromtimestamp(ts if ts is not None else time.time(), tz=timezone.utc)
+    return dt.isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+def connect(db_path: str | None = None) -> sqlite3.Connection:
+    path = db_path or config.DB_PATH
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    conn = sqlite3.connect(path, timeout=20.0, isolation_level=None)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")
+    conn.execute("PRAGMA busy_timeout = 15000")
+    return conn
+
+
+def get_db() -> sqlite3.Connection:
+    """Request-scoped connection."""
+    conn = getattr(g, "_db", None)
+    if conn is None:
+        conn = connect()
+        g._db = conn
+    return conn
+
+
+def close_db(_exc=None) -> None:
+    conn = getattr(g, "_db", None)
+    if conn is not None:
+        try:
+            conn.close()
+        finally:
+            g._db = None
+
+
+@contextmanager
+def db_connection():
+    """Fresh connection for background threads / scripts."""
+    conn = connect()
+    try:
+        yield conn
+    finally:
+        conn.close()
+
+
+@contextmanager
+def transaction(conn: sqlite3.Connection):
+    """Serialized write transaction."""
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        yield conn
+    except Exception:
+        conn.execute("ROLLBACK")
+        raise
+    else:
+        conn.execute("COMMIT")
+
+
+def init_db(db_path: str | None = None) -> None:
+    conn = connect(db_path)
+    try:
+        conn.executescript(SCHEMA)
+        _migrate(conn)
+        if db_path is None:
+            conn.execute("PRAGMA journal_mode = WAL")
+    finally:
+        conn.close()
+
+
+def _ensure_column(conn: sqlite3.Connection, table: str, column: str, ddl: str) -> bool:
+    columns = {row["name"] for row in conn.execute(f"PRAGMA table_info({table})").fetchall()}
+    if column not in columns:
+        conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
+        return True
+    return False
+
+
+def _migrate(conn: sqlite3.Connection) -> None:
+    """Add columns introduced after the first release to existing databases."""
+    _ensure_column(conn, "users", "session_version", "INTEGER NOT NULL DEFAULT 1")
+    _ensure_column(conn, "users", "signup_ip", "TEXT")
+    _ensure_column(conn, "users", "signup_source", "TEXT")
+    _ensure_column(conn, "users", "signup_medium", "TEXT")
+    _ensure_column(conn, "users", "signup_campaign", "TEXT")
+    _ensure_column(conn, "users", "signup_referrer", "TEXT")
+    email_verified_added = _ensure_column(
+        conn, "users", "email_verified", "INTEGER NOT NULL DEFAULT 0"
+    )
+    _ensure_column(conn, "users", "email_verified_at", "TEXT")
+    if email_verified_added:
+        # Accounts created before email verification existed are grandfathered
+        # as verified so enabling SMTP later does not lock out existing users.
+        conn.execute("UPDATE users SET email_verified = 1, email_verified_at = created_at")
+    _ensure_column(conn, "users", "stripe_customer_id", "TEXT")
+    _ensure_column(conn, "users", "totp_secret", "TEXT")
+    _ensure_column(conn, "users", "totp_enabled", "INTEGER NOT NULL DEFAULT 0")
+    _ensure_column(conn, "users", "totp_last_step", "INTEGER NOT NULL DEFAULT 0")
+    _ensure_column(conn, "generations", "ip", "TEXT")
+    _ensure_column(conn, "generations", "moderation_status", "TEXT NOT NULL DEFAULT 'clear'")
+    _ensure_column(conn, "generations", "moderation_reason", "TEXT")
+    _ensure_column(conn, "purchases", "tax_cents", "INTEGER NOT NULL DEFAULT 0")
+    _ensure_column(conn, "purchases", "refunded_cents", "INTEGER NOT NULL DEFAULT 0")
+    _ensure_column(conn, "purchases", "refunded_at", "TEXT")
+    _ensure_column(conn, "purchases", "refund_reason", "TEXT")
+    _ensure_column(conn, "purchases", "stripe_refund_id", "TEXT")
+    _ensure_column(conn, "purchases", "tokens_clawed", "INTEGER NOT NULL DEFAULT 0")
+
+
+# ── Helpers ───────────────────────────────────────────────────────────
+def get_user_by_id(conn: sqlite3.Connection, user_id: int):
+    return conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+
+
+def get_user_by_email(conn: sqlite3.Connection, email: str):
+    return conn.execute(
+        "SELECT * FROM users WHERE email = ? COLLATE NOCASE", (email.lower(),)
+    ).fetchone()
+
+
+def get_user_oauth_providers(conn: sqlite3.Connection, user_id: int) -> list[str]:
+    rows = conn.execute(
+        "SELECT provider FROM oauth_accounts WHERE user_id = ? ORDER BY provider",
+        (user_id,),
+    ).fetchall()
+    return [r["provider"] for r in rows]
+
+
+def public_user(row, conn: sqlite3.Connection | None = None) -> dict:
+    """Safe user payload for the browser (never includes password hashes)."""
+    if row is None:
+        return None
+    providers = []
+    if conn is not None:
+        try:
+            providers = get_user_oauth_providers(conn, row["id"])
+        except sqlite3.Error:
+            providers = []
+    keys = row.keys()
+    return {
+        "id": row["id"],
+        "email": row["email"],
+        "name": row["name"] or "",
+        "avatar_url": row["avatar_url"],
+        "is_admin": bool(row["is_admin"]),
+        "is_active": bool(row["is_active"]),
+        "unlimited_tokens": bool(row["is_admin"]),
+        "token_balance": int(row["token_balance"]),
+        "free_generations_remaining": int(row["free_generations_remaining"]),
+        "created_at": row["created_at"],
+        "last_login_at": row["last_login_at"],
+        "has_password": bool(row["password_hash"]),
+        "oauth_providers": providers,
+        "two_factor_enabled": bool(row["totp_enabled"]),
+        "email_verified": bool(row["email_verified"]) if "email_verified" in keys else False,
+        "email_verified_at": row["email_verified_at"] if "email_verified_at" in keys else None,
+    }
+
+
+def record_token_tx(
+    conn: sqlite3.Connection,
+    user_id: int,
+    delta: int,
+    tx_type: str,
+    *,
+    reason: str | None = None,
+    generation_id: str | None = None,
+    purchase_id: int | None = None,
+    actor_user_id: int | None = None,
+    stripe_session_id: str | None = None,
+    balance_after: int | None = None,
+) -> None:
+    ts = time.time()
+    conn.execute(
+        """
+        INSERT INTO token_transactions
+            (user_id, delta, type, reason, generation_id, purchase_id,
+             actor_user_id, stripe_session_id, balance_after, created_at, created_ts)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            user_id,
+            delta,
+            tx_type,
+            reason,
+            generation_id,
+            purchase_id,
+            actor_user_id,
+            stripe_session_id,
+            balance_after,
+            now_iso(ts),
+            ts,
+        ),
+    )
+
+
+def get_meta(conn: sqlite3.Connection, key: str, default: str | None = None):
+    row = conn.execute("SELECT value FROM app_meta WHERE key = ?", (key,)).fetchone()
+    return row["value"] if row else default
+
+
+def set_meta(conn: sqlite3.Connection, key: str, value: str) -> None:
+    conn.execute(
+        "INSERT INTO app_meta (key, value) VALUES (?, ?) "
+        "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        (key, value),
+    )

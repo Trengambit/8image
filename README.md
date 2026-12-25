@@ -1,0 +1,986 @@
+<p align="center">
+  <img src="8image.png" alt="8image logo" width="140" />
+</p>
+
+<h1 align="center">8image</h1>
+
+<p align="center">
+  <strong>Turn everyday phone photos into 8K, DSLR-quality images — without changing what's in them.</strong>
+</p>
+
+<p align="center">
+  <img alt="Python" src="https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white" />
+  <img alt="Flask" src="https://img.shields.io/badge/Flask-3.x-000000?logo=flask&logoColor=white" />
+  <img alt="React" src="https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=black" />
+  <img alt="Vite" src="https://img.shields.io/badge/Vite-6-646CFF?logo=vite&logoColor=white" />
+  <img alt="Tailwind CSS" src="https://img.shields.io/badge/Tailwind-3-06B6D4?logo=tailwindcss&logoColor=white" />
+  <img alt="Stripe" src="https://img.shields.io/badge/Stripe-Checkout-635BFF?logo=stripe&logoColor=white" />
+  <img alt="SQLite" src="https://img.shields.io/badge/SQLite-3-003B57?logo=sqlite&logoColor=white" />
+</p>
+
+---
+
+## Overview
+
+**8image** is a self-hosted SaaS for photo enhancement powered by
+[Kie.ai's Nano Banana 3](https://docs.kie.ai/market/google/nano-banana-3) (`nano-banana-3`)
+at **8K PNG**. Users create an account, get **3 free watermarked enhancements**, then buy
+prepaid token packs with **Stripe Checkout** and generate clean images at **1 token per image**.
+
+Key product rules:
+
+- **Volume token pricing:** $5 → 15, $10 → 40, $20 → 90, $50 → 250, $200 → 1,200 tokens.
+  Bigger packs are cheaper per image; every tier is profitable (see margin table below).
+- **No full-resolution images are stored by 8image.** 8image persists the Kie task ID, metadata,
+  saved crop/rotation recipes, and a small compressed preview thumbnail (≤1,280 px, in SQLite) so
+  History loads fast. Kie.ai keeps full-resolution media for **14 days**; history, viewing and
+  downloads end after 14 days to match Kie's retention. Nothing is written as image files to disk.
+- **Clean results download directly from Kie's Cloudflare CDN** (via a short-lived URL returned only
+  to the owner); watermarked results still stream through 8image's on-the-fly watermark proxy.
+- **Free trial = watermark required.** Paid/admin generations default to no watermark.
+- **Instagram-style editor:** arbitrary-angle rotation with automatic zoom so there are never
+  black edges, plus crop presets for Instagram, YouTube, Shorts/TikTok, Facebook, X, LinkedIn,
+  Pinterest, wallpapers and custom W × H. Output is exported at the exact target dimensions.
+- **Accounts & security:** email/password, optional password reset by email, Google/GitHub/
+  Facebook/Instagram OAuth, change password, sign out other devices, CSRF protection, and an
+  admin role that cannot be claimed by registration, request fields or OAuth email matching.
+  When SMTP is configured, email/password sign-ups receive a verification link (free-trial
+  generations require verification; paid tokens and admin accounts never do).
+- **Abuse & moderation:** optional Cloudflare Turnstile CAPTCHA on sign-up and free-trial
+  generations, disposable-email blocking, per-IP sign-up/free-trial daily caps, optional pre-upload
+  OpenAI image moderation, and Kie content-policy failure classification with automatic refunds.
+- **Marketing site & growth basics:** a public landing page at `/` for logged-out visitors with
+  real before/after samples, live pricing table and FAQ; Open Graph/Twitter tags, a 1200×630 share
+  image, canonical URLs, JSON-LD, `robots.txt`, `sitemap.xml` and web manifest; privacy-friendly
+  first-party analytics (cookie-less, no raw IPs, Do Not Track respected); and public
+  `/contact` + `/report-abuse` pages.
+- **Admin panel:** live revenue/Kie cost/margin, per-tier margin table, users (tokens, enable/
+  disable, ledger), generations (moderation filter), purchases (Stripe refunds), **Analytics**
+  (visitor → signup → generated → paid funnel, sources and daily activity), TOTP **2FA** with
+  recovery codes, and capacity/scaling ceiling.
+- **Billing:** Stripe Checkout, Customer Portal ("Manage billing & invoices"), optional Stripe Tax,
+  admin-initiated full refunds with optional unused-token clawback, and refund webhook sync.
+- **Account:** self-service JSON data export and permanent account deletion, password management,
+  session revocation, token ledger. Deletion is blocked while a recent pending Stripe Checkout
+  exists so a payment cannot land after the account is gone.
+- **Editor & History:** saved edits are stored as crop/rotation recipes (not extra image files) and
+  can be re-downloaded from History; thumbnails are generated in the browser after generation and
+  stored in SQLite.
+
+> **Cost basis (verified 2026-12-25):** Nano Banana 3 @ 8K costs **18 Kie credits**.
+> Kie credits are **≈ $0.005 each**, so our cost is **$0.09 per image**. Sources:
+> [Kie Nano Banana 3 pricing](https://kie.ai/nano-banana-3),
+> [Kie billing rules](https://docs.kie.ai/common-api/billing-and-failed-tasks),
+> [Kie media retention](https://docs.kie.ai/getting-started).
+
+---
+
+## Pricing & unit economics
+
+| Pack | Price | Tokens | $ / image | Savings vs Starter | Kie cost | Gross margin | Est. Stripe fee* | Net profit | Net margin† |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Starter | $5 | 15 | $0.333 | — | $1.35 | $3.65 (73.0%) | $0.45 | $3.21 | 64.1% |
+| Creator | $10 | 40 | $0.250 | 25% | $3.60 | $6.40 (64.0%) | $0.59 | $5.81 | 58.1% |
+| Growth | $20 | 90 | $0.222 | 33% | $8.10 | $11.90 (59.5%) | $0.88 | $11.02 | 55.1% |
+| Pro | $50 | 250 | $0.200 | 40% | $22.50 | $27.50 (55.0%) | $1.75 | $25.75 | 51.5% |
+| Studio | $200 | 1,200 | $0.167 | 50% | $108.00 | $92.00 (46.0%) | $6.10 | $85.90 | 43.0% |
+
+\* Estimated Stripe processing fee for a US domestic card: **2.9% + $0.30 per checkout**
+(`STRIPE_FEE_PERCENT`, `STRIPE_FEE_FIXED_CENTS`). Actual fees vary by card, country, currency,
+Stripe Billing/Radar fees, disputes and tax.
+† Net profit as a share of what the customer pays (the admin panel also reports net margin on
+Stripe net revenue: 70.4%, 61.7%, 57.6%, 53.4%, 44.3%). Before hosting, refunds, tax and FX.
+**Every tier is profitable.** The thin end is the $200 pack: after Stripe it still keeps about
+$85.90 per sale, and our cost could rise to about **$0.162/image** (+79%) before that pack breaks
+even. If Kie changes pricing, update `KIE_CREDITS_PER_IMAGE`, `KIE_CREDIT_USD_VALUE` or
+`KIE_COST_PER_IMAGE_USD`; the admin table recomputes automatically.
+
+Packs are defined server-side in `config.DEFAULT_TOKEN_PACKS` and can be overridden with
+`TOKEN_PACKS="5:15,10:40,20:90,50:250,200:1200"`. 50 tokens is labelled "Most popular" and the
+200 pack "Lowest per image" in the UI; both are visually highlighted to steer bulk purchases.
+Prices and token quantities never come from the browser or from Stripe metadata.
+
+### Token, free trial & watermark policy
+
+- New accounts get **3 free generations** (`FREE_GENERATIONS_PER_USER=3`).
+- **Free trial generations always have the watermark on** — the UI locks the toggle and the
+  backend ignores `watermark=off` for free generations.
+- **Paid tokens are used before remaining free credits.** Paid generations default to
+  **watermark off**; the toggle is enabled if the user wants it.
+- If paid tokens reach zero, generation falls back to free trial credits (watermark forced on)
+  before returning "out of credits".
+- Quota is reserved atomically in SQLite before Kie is called, and **refunded exactly once** on
+  upload/createTask failure, Kie failure, timeout or unexpected processing failure.
+- **Admins have unlimited tokens** (`∞`) and are never charged.
+
+---
+
+## What's included
+
+### Accounts, auth & security
+- **Email + password** (scrypt via Werkzeug), 30-day signed HttpOnly SameSite=Lax session cookie,
+  CSRF token required on every state-changing API call (except the Stripe-signed webhook).
+- **OAuth 2.0** login for **Google, GitHub, Facebook and Instagram** (authorization code + state,
+  access tokens discarded). Instagram uses Instagram API with Instagram Login
+  (`instagram_business_basic`, professional accounts only, no email returned → stable
+  `instagram_<id>@oauth.local` placeholder).
+- Verified OAuth emails link to an existing **non-admin** account with the same email.
+- **Admin protection (defense in depth):**
+  - The admin flag lives only in the `users` table; request JSON (`is_admin`, `role`, balance,
+    free credits), query parameters, headers and session keys are ignored. Mass assignment is not
+    possible.
+  - The configured `ADMIN_EMAIL` address and all `@oauth.local` placeholders are reserved and
+    cannot be self-registered.
+  - OAuth identities can **never** link to or claim an admin account, even if a provider reports
+    a verified email equal to `ADMIN_EMAIL` or an existing OAuth link belongs to an admin.
+  - `/api/admin/*` has an explicit server guard on every request (blueprint-level `before_request`
+    plus per-route checks); non-admins get `403`, anonymous users `401`. The `/admin` SPA route
+    itself contains no sensitive data.
+  - `users.session_version` invalidates all existing cookies when a password is changed/reset,
+    when "sign out other devices" is used, when an admin password is synced from `.env`, and when
+    an account is disabled. A disabled user's live session stops working on the next request.
+  - Forged/unsigned cookies are ignored; admin API responses are `Cache-Control: no-store`.
+- **Password management:** `/account` lets users change or set a password (OAuth-only accounts
+  can add one), sign out all other browsers, and browse their token ledger.
+- **Email verification:** when SMTP is configured, new email/password accounts get a one-time
+  verification link (`email_verifications`, hashed token, 48h TTL) and a persistent in-app banner
+  with resend/refresh actions. With the default `EMAIL_VERIFICATION_REQUIRED_FOR_FREE_TRIAL=1`,
+  unverified accounts can still sign in and buy tokens, but must verify before spending free-trial
+  credits. OAuth accounts are treated as verified; existing accounts created before this feature
+  are grandfathered. Without SMTP, verification is inactive and free trials are not gated.
+- **Forgot password:** `/reset-password` requests a one-time link (hashed token in
+  `password_resets`, 30-minute TTL, single use). Delivery requires SMTP (`SMTP_*` in `.env`);
+  without SMTP the page clearly says email isn't configured and disables the form. A successful
+  reset revokes all old sessions and never reveals whether an email exists.
+- **Optional transactional email:** verification links, password reset links and purchase receipts
+  via any SMTP provider. Receipts show subtotal, tax and total paid when Stripe Tax is used.
+  Without `SMTP_HOST`/`SMTP_FROM`, no email is sent and the app keeps working.
+- Login/sign-up/password-reset rate limiting by IP (and email for resets).
+- **CAPTCHA & free-trial abuse controls:** when `TURNSTILE_SITE_KEY` + `TURNSTILE_SECRET_KEY` are
+  set, sign-up and free-trial generations require a Cloudflare Turnstile token (paid generations
+  never do). Built-in disposable-email domains are blocked (`DISPOSABLE_EMAIL_DOMAINS`), sign-ups
+  are capped per IP per 24h (`SIGNUPS_PER_IP_DAILY_LIMIT`, default 8), and free generations are
+  capped per IP per 24h (`FREE_TRIAL_IP_DAILY_LIMIT`, default 10). Both limits are persisted in
+  SQLite rather than only in memory.
+- **Admin two-factor authentication:** admins enable TOTP (RFC 6238) from **Admin → Security**.
+  Setup shows a QR code and setup key; enabling returns 8 single-use recovery codes (hashed at
+  rest). Admin login then requires a TOTP or recovery code; TOTP replay within the same 30s step
+  is rejected and challenges are rate-limited (5 attempts / 10 minutes). Disabling requires the
+  admin password plus a current TOTP/recovery code and revokes all other sessions. Set
+  `RESET_ADMIN_2FA=1` for one restart only if both device and recovery codes are lost.
+- **Self-service data controls:** `GET /api/account/export` downloads a JSON copy of profile,
+  OAuth links, generation metadata, saved edits, purchases and token ledger; `POST
+  /api/account/delete` permanently deletes the account and cascaded rows after password (or
+  `DELETE` confirmation for OAuth-only accounts) verification. Admin accounts cannot be
+  self-deleted. Deletion returns `409 pending_checkout` while a Stripe Checkout created in the
+  last 25 hours is still pending, so a payment cannot be credited to a deleted account.
+- **Content moderation:** optional pre-upload OpenAI omni-moderation (`MODERATION_PROVIDER=openai`
+  + `OPENAI_API_KEY`) uses a downscaled copy of the upload and rejects severe categories before
+  quota is charged or Kie is called. Kie failure messages that look policy-related are classified
+  as content rejections (generic message, full refund, `moderation_status=rejected`, visible to
+  admins with a filter). Kie's own safety filter remains the second layer.
+
+### Asynchronous generation pipeline (no local full-res image storage)
+1. `POST /api/enhance` validates auth, image format/size (JPEG/PNG/WebP/**HEIC/HEIF**, 50 MB
+   default) and optional pre-upload moderation, checks CAPTCHA for free-trial use when enabled,
+   checks capacity (global + per-user in-flight limits), applies the per-IP free-trial daily cap,
+   and atomically reserves quota.
+   HEIC/HEIF is converted to PNG server-side (with EXIF orientation applied); the browser also
+   converts HEIC via lazily-loaded `heic2any` for preview/upload compatibility.
+2. The source image is uploaded to Kie and a Nano Banana 3 task is created using a paced
+   submission limiter (**18 submissions / 10s**) with jittered retries for Kie `429/500/455`.
+   Only the returned **task ID** is stored (input/output URLs are not persisted).
+3. A background worker (started with the app) polls `recordInfo` for every processing task. On
+   success it marks the row successful and stores Kie's reported credits/cost. It does **not**
+   download or save the image. Kie policy refusals are classified into a generic content-policy
+   error with a full refund and `moderation_status='rejected'`.
+4. When an authenticated owner (or admin) opens or downloads an image, `GET
+   /api/generations/<id>/file` resolves the task ID through Kie `recordInfo` (short in-memory URL
+   cache), streams the result from Kie through our server, and applies the watermark **on the fly**
+   in memory when the generation requires it. Clean results can instead use `GET
+   /api/generations/<id>/source`, which returns the signed Kie CDN URL to the owner; the browser
+   then downloads directly from Kie's Cloudflare CDN (with automatic fallback to `/file`). No
+   full-resolution bytes touch disk or the database.
+5. Rows orphaned before a task ID was saved are failed and refunded. Tasks exceeding
+   `GENERATION_TIMEOUT_SECONDS` (default 480s) are failed and refunded. Restarts resume polling
+   rows that already have a task ID.
+
+### History & retention (14 days = Kie.ai retention)
+- **Kie keeps generated media for 14 days** (task logs/metadata for up to 2 months).
+- 8image stores the Kie task ID, metadata, saved crop/rotation recipes, and a small preview
+  thumbnail (JPEG, ≤`THUMBNAIL_MAX_DIM` = 1,280 px) in SQLite. `HISTORY_RETENTION_DAYS` is fixed
+  at **14**, matching Kie; it is not configurable to a longer period.
+- **Thumbnails:** after a generation finishes, the browser already has the full result loaded for
+  editing, so it generates a 1,280 px JPEG preview and uploads it to `POST /api/generations/<id>/thumb`
+  (stored as a BLOB in `generation_thumbnails`, no EXIF, no disk files). History cards and the
+  lightbox use `/thumb` (`Cache-Control: private, max-age=86400`, ETag/304), so the grid never
+  downloads 120 MB PNGs. If a thumbnail is missing (e.g. the tab was closed early), the first
+  request with `?generate=1` fetches the result once from Kie, stores the preview, and subsequent
+  requests are fast. Thumbnails are deleted on expiry and account deletion.
+- **Saved edits:** `POST /api/generations/<id>/edits` stores `{label, preset_id, rotation, crop,
+  out_w, out_h}` as a recipe (max 20 per generation). History shows each saved edit with a
+  client-rendered preview and its own **Download PNG** (renders the full affine transform from the
+  original full result) and delete button; recipes do not contain extra image bytes.
+- `/history` lists the last 14 days newest-first: thumbnails, saved edits, status, mode, watermark
+  badge, duration, refunds, lightbox and **Download PNG**. Processing items auto-refresh. Expired
+  or unavailable images are excluded; a cleanup task marks old success rows `file_expired=1`,
+  deletes their thumbnails, and keeps accounting metadata (`cost_usd`, credits) for admin
+  reporting.
+- Image endpoints return `410 image_expired` after 14 days or when Kie reports the task gone;
+  transient Kie CDN errors return `502` and do **not** permanently expire a fresh paid result.
+- Files are private: only the owner or an admin may fetch a generation. Image responses use
+  `Cache-Control: private, max-age=600`; all other API responses are `no-store`.
+- Edited crops/rotations are exported client-side at full target resolution. Clean downloads use
+  Kie's CDN directly; watermarked downloads still go through `/file` so the watermark is applied.
+
+### Stripe top-ups
+- Hosted **Stripe Checkout** (mode `payment`) with server-defined packs. Browser sends only a
+  pack id.
+- Fulfilment is **idempotent** from both the signature-verified webhook
+  (`POST /api/stripe/webhook`) and the post-checkout confirmation call
+  (`POST /api/billing/confirm`).
+- Entitlement comes from the server-side `purchases` row created at checkout (or the current pack
+  catalog if no row exists) — **never** from Stripe metadata or the browser. A paid session whose
+  pre-tax subtotal (`amount_subtotal`, or `amount_total − tax`) does not match the expected pack
+  price is refused. Tax is stored separately (`purchases.tax_cents`) and never counted as token
+  revenue.
+- Handles `checkout.session.completed`, `checkout.session.async_payment_succeeded`,
+  `checkout.session.expired`, `checkout.session.async_payment_failed`, and `charge.refunded`
+  (idempotent refund sync + token clawback).
+- **Stripe Customer:** a Customer is created lazily and stored in `users.stripe_customer_id`;
+  Checkout uses it. `POST /api/billing/portal` opens the hosted **Stripe Customer Portal**
+  ("Manage billing & invoices" on the Billing page) for invoices/payment methods; activate the
+  portal in the Stripe dashboard first. Optional `STRIPE_PORTAL_CONFIGURATION_ID`.
+- **Stripe Tax:** `STRIPE_TAX_ENABLED=1` adds `automatic_tax`, address collection and customer
+  address updates to Checkout. Activate Stripe Tax in the dashboard first.
+- **Refunds:** **Admin → Purchases → Refund** calls `stripe.Refund.create` for the remaining
+  amount, records `refunded_cents`/`status=refunded`/reason/refund id, and optionally removes
+  unused tokens from the customer's balance (up to tokens purchased; ledgered as `admin_debit`).
+  Full refunds are supported; Stripe dashboard refunds are synced by the `charge.refunded`
+  webhook. Refunds are idempotent and never issue twice.
+- Purchases and every token movement are written to `purchases` / `token_transactions`.
+- Optional receipt email is sent once after fulfilment when SMTP is enabled; with Stripe Tax it
+  shows subtotal, tax and total paid.
+- **To go live:** add `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET`, set `PUBLIC_BASE_URL`,
+  register the webhook (see [Stripe setup](#stripe-setup)). Until then the billing page shows
+  "Payments aren't live yet" and top-up buttons are disabled. Admins cannot top up.
+
+### Admin panel (`/admin`)
+Only `is_admin` accounts can load admin APIs; everyone else sees "Admins only".
+- **Overview:** users, paid customers, images, revenue, Kie cost, gross margin, active slots,
+  unredeemed-token/free-trial liabilities, **Token economics** with the full per-pack margin table
+  (Kie cost, gross margin, estimated Stripe fee, net profit, net margin, savings vs Starter,
+  best price/image and margin range), usage mix and the live **Capacity & scaling ceiling**.
+  It also states image storage: no full-res files, task IDs + preview thumbnails, 14-day retention,
+  plus refund totals and moderation-rejected counts.
+- **Users:** search/paginate, auth providers, balance, free credits, usage, spend, last
+  generation, status. **Add/remove tokens** (with ledger reason), **Ledger** modal showing the
+  user's full token history (with pagination), and **disable/enable**. Disabled users cannot sign
+  in and their existing sessions are revoked.
+- **Generations:** filter by status/source/moderation/user, thumbnails (with on-demand fallback),
+  lightbox, download, tokens charged, Kie cost, watermark, duration, errors, refunds, moderation
+  rejected badge. Auto-refreshes while processing.
+- **Purchases:** audit Stripe checkout amounts, tax, tokens, status, refunds, session/payment IDs;
+  **Refund** modal issues a full remaining refund through Stripe with an optional token clawback.
+- **Analytics:** first-party, cookie-less funnel (unique visitors, signups, verified emails,
+  activated users who generated, paying customers, net revenue), period switch (7/30/90 days),
+  daily signup/generation/purchase chart, first-touch source table and top pages. Funnel
+  stages come from the database, so they remain accurate when visitors block analytics.
+- **Security:** enable/disable TOTP 2FA, QR code + setup key, 8 copyable recovery codes, regenerate
+  codes, status/remaining count; a warning banner appears while admin 2FA is off.
+- Admin actions are ledgered with the acting admin id and reason.
+
+### Generator & editor
+- Drag-and-drop or click upload: JPEG, PNG, WebP, HEIC/HEIF up to 50 MB.
+- Before/after cards, single-image lightbox, **Maximize Both** compare view.
+- Quick **Rotate Left/Right** and **Reset Edits** in the toolbar.
+- **Edit & Crop** modal:
+  - **Instagram-style free rotation** from -180° to 180° (slider, numeric readout, ±90° buttons).
+    Every angle is auto-zoomed to cover the stage, so black edges/letterboxing never appear; the
+    image stays full-frame at 90°, 37°, 180°, etc.
+  - **Platform crop presets** with a visible outline and draggable/resizable corners:
+    - Social: Instagram Post (1080×1080), Portrait (1080×1350), Landscape (1080×566),
+      Story/Reels (1080×1920), Facebook Post (1200×630), Facebook Cover (851×315), X Post
+      (1600×900), X Header (1500×500), LinkedIn Post (1200×627), LinkedIn Banner (1584×396),
+      Pinterest Pin (1000×1500).
+    - Video: YouTube Thumbnail (1280×720), YouTube Banner (2560×1440), YouTube Shorts
+      (1080×1920), TikTok (1080×1920).
+    - Screens: HD Wallpaper (1920×1080), 4K Wallpaper (3840×2160), Phone Wallpaper (1170×2532).
+    - **Custom** width × height (64–8192 px) plus Original.
+  - Rule-of-thirds guides, drag-to-move crop, aspect-locked corner resize, live target dimension
+    readout, Reset, Cancel and **Apply crop & rotation**.
+- Export renders the exact affine transform (rotation + auto-zoom + crop) to a PNG at the target
+  dimensions, with high-quality smoothing; downloaded filenames include the preset and dimensions.
+- **Save edit to History** stores the current crop/rotation recipe; saved edits can be re-downloaded
+  or deleted from History (they expire with the source image at 14 days).
+- When Turnstile is configured, the Generator shows a human check for free-trial generations only.
+- Watermark toggle with trial/paid rules described above.
+- Responsive layouts on desktop and 390px mobile with no horizontal overflow.
+
+### Legal pages & compliance scaffolding
+- Public pages: `/terms`, `/privacy`, `/refunds`, `/acceptable-use`, plus `/contact` and
+  `/report-abuse`, linked from the footer and landing page. They reflect the real product behavior:
+  no 8image full-resolution storage, small preview thumbnails and edit recipes in the DB, Kie.ai
+  14-day media retention, Stripe processing + tax + refunds, token packs, Turnstile/moderation
+  providers, 2FA, email verification, first-party cookie-less analytics, and self-service
+  export/delete/report abuse.
+- `/` is a public landing page for logged-out visitors (before/after slider using real sample
+  results, how-it-works, features, live pricing from the server pack catalog, FAQ, final CTA);
+  logged-in users see the Generator at `/`. `/login` and `/signup` host the auth screens.
+  `/contact` and `/report-abuse` open prefilled mailto drafts to `support@8thfloorhq.com` (no
+  server-side message store).
+- **These policies are templates drafted for this codebase — have a qualified lawyer review
+  them, add your legal entity/address/jurisdiction, and complete Google/Meta app review before
+  public launch.**
+
+### Branding
+- Logo generated with **Nano Banana 3** via `tools/generate_logo.py` (orange infinity loop +
+  aperture + photo frame on black). Candidates are in `assets/logo-candidates/`; `candidate-1`
+  was cropped into `assets/logo.png`. `make_icon.py` derives `8image.ico`, `8image.png` and the
+  `frontend/public/` favicon/PWA icons.
+- Inter for body, **Space Grotesk** for display text and the `8thfloorhq` watermark.
+
+---
+
+## Kie.ai limits, concurrency & scaling
+
+Confirmed from Kie's official docs on 2026-12-25
+([rate limits & concurrency](https://docs.kie.ai/common-api/rate-limits-and-concurrency),
+[getting started](https://docs.kie.ai/getting-started),
+[zero-charge billing](https://docs.kie.ai/common-api/billing-and-failed-tasks)):
+
+| Limit | Kie default | What 8image does |
+| --- | --- | --- |
+| `createTask` | **20 requests / 10s per account** (~120/min) | Paces at **18 / 10s** (~108/min); retries `429/500/455` with jittered exponential backoff |
+| Running tasks | **No hard cap**; Kie says default supports **100+ concurrent** | `MAX_ACTIVE_GENERATIONS=100`, `MAX_ACTIVE_PER_USER=2`; excess gets a clear retry message and is not charged |
+| `recordInfo` | **10 req/s per taskId** | Worker polls each task every 2.5s; file lookups use a short in-memory URL cache |
+| Large uploads | **30 / 60s per account** | One upload per generation |
+| `429` | Rejected, not queued, not charged | We never create a task for a rejected request; quota is refunded if start fails |
+| Failed tasks | Zero net credits | User token/free credit is refunded automatically |
+| NB3 8K latency | **P50 38s / P90 103s** (7-day) | 480s timeout with refund; frontend polls up to 9 minutes |
+| Media retention | **14 days** (logs 2 months) | Images are fetched from Kie on demand; 8image stores only task IDs |
+
+**Practical ceiling:** at ~108 paced submissions/minute and ~103s P90 render time, a single Kie
+account sustains roughly **100–180 concurrent renders**. The app's `MAX_ACTIVE_GENERATIONS=100`
+is the first ceiling; Kie's 20/10s submission limit is the second.
+
+**When to scale:**
+1. Watch the admin Capacity panel (`active/max`, submission limiter, 429 warnings in
+   `8image-log.txt`).
+2. Raise `MAX_ACTIVE_GENERATIONS` (and `WAITRESS_THREADS` if uploads/image streaming are heavy)
+   within Kie's ~100+ comfort zone. With on-demand proxying, each image view/download holds a
+   Waitress thread while streaming from Kie, so size threads accordingly.
+3. If you sustain Kie 429s or need >120 new tasks/min, request a custom rate limit from Kie
+   support and raise `KIE_SUBMIT_LIMIT` / `KIE_SUBMIT_WINDOW_SECONDS` as well.
+4. Set Kie API-key hourly/daily/total spend caps and low-balance alerts.
+5. For multiple app instances, move to Kie `callBackUrl` webhooks, Redis/RQ or similar, Postgres
+   and object storage rather than SQLite + in-process polling.
+
+---
+
+## Architecture
+
+```mermaid
+flowchart LR
+    subgraph Browser["React + Vite SPA"]
+      UI[Auth / Generator + Editor / History / Billing / Account / Admin / Legal]
+    end
+    subgraph Flask["Flask + Waitress"]
+      AUTH[auth.py<br/>sessions, CSRF, OAuth, passwords, email hooks]
+      GEN[generation.py<br/>quota, async tickets, poller, stream/watermark proxy]
+      BILL[billing.py<br/>Stripe Checkout + webhook + ledger]
+      ADM[admin.py<br/>stats, economics, users, ledger]
+      MAIL[email_service.py<br/>SMTP reset + receipts]
+      DB[(SQLite<br/>users, generations, purchases, ledgers)]
+    end
+    KIE[Kie.ai API + CDN<br/>upload, createTask, recordInfo, media]
+    STRIPE[Stripe Checkout + Webhooks]
+    OAUTH[Google / GitHub / Facebook / Instagram]
+    SMTP[SMTP provider optional]
+
+    UI --> AUTH
+    UI --> GEN
+    UI --> BILL
+    UI --> ADM
+    AUTH --> DB
+    AUTH <--> OAUTH
+    AUTH --> MAIL
+    GEN --> DB
+    GEN -->|upload + createTask| KIE
+    GEN -->|poll| KIE
+    GEN -->|stream result on view/download| KIE
+    BILL --> DB
+    BILL --> STRIPE
+    BILL --> MAIL
+    STRIPE -->|signed webhook| BILL
+    ADM --> DB
+    MAIL --> SMTP
+```
+
+No image files are stored on disk by 8image: `DATA_DIR` contains only the SQLite database (plus
+WAL/SHM files), which includes small preview thumbnail BLOBs and edit recipes. Full-resolution
+images remain at Kie and are fetched by task ID (or directly from Kie's CDN for clean results).
+
+### Code layout
+
+```text
+8image/
+├── app.py                  # Flask app, SEO HTML injection, robots/sitemap, static SPA serving, security headers
+├── config.py               # env, token packs + margin economics, retention, SMTP, Stripe/OAuth, analytics, capacity
+├── db.py                   # SQLite schema, migrations, transactions, token ledger, thumbnails, edits, 2FA, analytics
+├── auth.py                 # email/password, sessions + session_version, CSRF, email verification, 2FA challenge, OAuth
+├── analytics.py            # first-party cookie-less event collection + admin funnel/source/daily aggregation
+├── captcha.py              # Cloudflare Turnstile verification (sign-up + free trial)
+├── two_factor.py           # TOTP RFC 6238, QR data URL, recovery code helpers
+├── moderation.py           # optional OpenAI image moderation + Kie policy-failure classification
+├── account.py              # self-service data export + account deletion
+├── email_service.py        # optional SMTP: verification, password reset + purchase receipt emails
+├── kie_service.py          # Kie upload/createTask/recordInfo/stream; prompt
+├── generation.py           # quota/refunds, worker, on-demand stream/watermark, thumbnails, direct CDN, saved edits
+├── billing.py              # Checkout, Customers, Tax, Portal, refunds, webhook, fulfilment, transactions
+├── admin.py                # stats/economics/analytics/users/tokens/status/generations/purchases/refunds/2FA/ledger
+├── tools/generate_logo.py  # Nano Banana 3 logo-candidate generator
+├── tools/generate_landing_samples.py  # enhanced real landing samples via Kie (one-off)
+├── tools/make_og_image.py  # builds frontend/public/og-image.png (1200×630 share image)
+├── make_icon.py            # derives .ico/.png/favicons from assets/logo.png
+├── tests/test_saas_backend.py
+├── assets/                 # logo.png, logo-candidates/, fonts/SpaceGrotesk + OFL
+├── instance/               # SQLite DB only (git-ignored); no image writes
+├── frontend/
+│   ├── public/             # logo/favicon assets, samples/*.jpg, og-image.png, site.webmanifest
+│   └── src/
+│       ├── App.jsx         # auth state, SPA routing, public landing/auth/legal/contact routes, analytics page views
+│       ├── lib/analytics.js      # fire-and-forget first-party event helper (respects Do Not Track)
+│       ├── lib/attribution.js    # first-touch UTM/referrer capture + anonymous visitor id in localStorage
+│       ├── lib/api.js      # fetch wrapper, CSRF, routing, formatters, unauthorized event
+│       ├── lib/media.js    # direct-CDN/proxy fetch, image blob loading, downloads, edit mapping
+│       ├── lib/editor.js   # presets + rotation/crop math (auto-zoom, affine render, fit/resize)
+│       ├── components/     # ImageEditor, CaptchaWidget, EmailVerifyBanner, Shell, Modal, Logo, ui primitives
+│       └── pages/          # Landing, Auth, VerifyEmail, Contact, Generator, History, Billing, Account, Admin, Legal, ResetPassword
+├── .env.example
+├── start.bat / start.sh / start.command / launch.vbs / stop.bat
+└── README.md
+```
+
+---
+
+## Requirements
+
+- Python 3.10+ (tested on 3.13)
+- Node.js 18+ and npm (to build the frontend)
+- A Kie.ai account with credits and API key — <https://kie.ai/api-key>
+- Optional: SMTP provider (email verification, password reset + receipts)
+- Optional: Stripe account (test or live keys + webhook secret)
+- Optional: OAuth apps for the providers you enable
+
+---
+
+## Quick start
+
+### 1. Install & configure
+
+```bash
+cp .env.example .env        # skip if .env already exists
+# edit .env: KIE_API_KEY, SECRET_KEY, ADMIN_EMAIL, ADMIN_PASSWORD, SAAS_MODE
+pip install -r requirements.txt
+cd frontend && npm install && npm run build && cd ..
+```
+
+On this checkout the virtualenv already includes `stripe`, `pillow-heif` and the other
+requirements; the frontend is built to `frontend/dist`; `.env` contains a generated `SECRET_KEY`,
+the admin account, and `SAAS_MODE=1`.
+
+### 2. Run
+
+```bash
+python app.py               # serves http://127.0.0.1:5000 with Waitress
+```
+
+or use `start.bat` / `launch.vbs` (Windows), `./start.sh` (Linux), or `start.command` (macOS).
+Launchers install missing Python deps, build the frontend if `frontend/dist/index.html` is
+missing, and start the server. Set `OPEN_BROWSER=0` to stop local browser auto-open.
+
+Frontend development with hot reload:
+
+```bash
+python app.py               # backend on :5000
+cd frontend && npm run dev  # Vite on :5173, proxies /api, /heartbeat, /bye, /client-log
+```
+
+### 3. Sign in
+
+- **Admin:** seeded from `ADMIN_EMAIL` / `ADMIN_PASSWORD`. On this checkout the generated
+  credentials are in `.env`; **change the password before production** and restart. See
+  `ADMIN_PASSWORD` sync behavior in the config table. `/admin` is only rendered for admins and
+  every admin API checks the database role.
+- **Regular users:** visitors see the public landing page at `/`; register at `/signup` with
+  email/password, or use an OAuth provider once its client id/secret are configured. Signed-in
+  users see the Generator at `/`.
+
+> `.env` is git-ignored. Never commit real keys or admin passwords. Rotate any leaked key at the
+> provider immediately.
+
+---
+
+## Configuration reference
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `KIE_API_KEY` | _(required)_ | Kie.ai API key. Missing key blocks generation with a clear error. |
+| `SECRET_KEY` | dev fallback | Signs Flask session cookies/CSRF tokens. Use a long random value. |
+| `PUBLIC_BASE_URL` | request host | Public origin used for OAuth callback URLs, verification/reset links, Stripe redirects, canonical URLs, `robots.txt`, `sitemap.xml` and social share images. **Set this in production** (e.g. `https://8image.example.com`). |
+| `SAAS_MODE` | `1` | **1 (on):** SaaS mode — background jobs, polling and Stripe webhooks keep running when no browser tab is open. **0 (off):** local-only mode — the server shuts down ~8s after the last browser tab closes (plus a 15-minute heartbeat fallback). Use `0` only for local desktop use. |
+| `ADMIN_EMAIL` / `ADMIN_PASSWORD` | — | Bootstrap admin. If an admin with `ADMIN_EMAIL` exists, its password and active state are synced from `.env` on restart; when changed, existing admin sessions are revoked. The address is reserved from registration and OAuth. |
+| `STRIPE_SECRET_KEY` | — | Stripe secret key. Empty disables Checkout. |
+| `STRIPE_WEBHOOK_SECRET` | — | Stripe webhook signing secret; required for production fulfilment. |
+| `STRIPE_PORTAL_CONFIGURATION_ID` | — | Optional Customer Portal configuration id (`bpc_...`); otherwise Stripe's default portal config. |
+| `STRIPE_TAX_ENABLED` | `0` | Enable Stripe Tax on Checkout (activate Stripe Tax in the dashboard first). |
+| `TURNSTILE_SITE_KEY` / `TURNSTILE_SECRET_KEY` | — | Cloudflare Turnstile keys. Both set = CAPTCHA on sign-up + free-trial generations. |
+| `FREE_TRIAL_IP_DAILY_LIMIT` | `10` | Free generations per IP per rolling 24h (0 disables). |
+| `SIGNUPS_PER_IP_DAILY_LIMIT` | `8` | New accounts per IP per rolling 24h (0 disables). |
+| `DISPOSABLE_EMAIL_DOMAINS` | built-in list | Extra disposable domains to block; `off` disables the built-in list. |
+| `EMAIL_VERIFICATION_TTL_HOURS` | `48` | Lifetime of one-time email verification links (when SMTP is configured). |
+| `EMAIL_VERIFICATION_REQUIRED_FOR_FREE_TRIAL` | `1` | Require a verified email before spending free-trial credits. Paid tokens/admins are never gated; `0` disables the gate. Inactive without SMTP. |
+| `ANALYTICS_ENABLED` | `1` | First-party, cookie-less event collection for Admin → Analytics. `0` disables browser/server event rows (database funnel still works). |
+| `ANALYTICS_EVENT_IP_LIMIT` | `120` | Max client analytics events per IP per 60 seconds. |
+| `MODERATION_PROVIDER` / `OPENAI_API_KEY` | — | Optional `openai` pre-upload image moderation; unset = rely on Kie filters. |
+| `OPENAI_MODERATION_MODEL` | `omni-moderation-latest` | OpenAI moderation model used when enabled. |
+| `RESET_ADMIN_2FA` | — | Set `1` for one restart to clear admin TOTP/recovery codes if locked out; remove afterwards. |
+| `TOTP_ISSUER` | `8image` | Issuer label shown in authenticator apps. |
+| `GOOGLE_…`, `GITHUB_…`, `FACEBOOK_…`, `INSTAGRAM_…` | — | OAuth client id/secret pairs. |
+| `TOKEN_PACKS` | `5:15,10:40,20:90,50:250,200:1200` | USD:tokens for each prepaid pack. |
+| `KIE_CREDITS_PER_IMAGE` | `18` | Kie credits per 8K Nano Banana 3 image (cost basis). |
+| `KIE_CREDIT_USD_VALUE` | `0.005` | USD value of one Kie credit. |
+| `KIE_COST_PER_IMAGE_USD` | derived `0.09` | Direct override for cost per image. |
+| `STRIPE_FEE_PERCENT` / `STRIPE_FEE_FIXED_CENTS` | `2.9` / `30` | Assumptions used only for the admin after-Stripe margin view. |
+| `FREE_GENERATIONS_PER_USER` | `3` | Free trial generations for new accounts. |
+| `SMTP_HOST` / `SMTP_PORT` | — / `587` | SMTP server for verification, password resets and receipts. Empty disables all email and email verification. |
+| `SMTP_USERNAME` / `SMTP_PASSWORD` | — | SMTP credentials (optional if server allows unauthenticated relay). |
+| `SMTP_FROM` | — | From address (e.g. `8image <no-reply@your-domain.com>`); required to enable email. |
+| `SMTP_STARTTLS` / `SMTP_SSL` | `1` / `0` | STARTTLS on port 587; set `SMTP_SSL=1` for implicit TLS (usually port 465, `SMTP_STARTTLS=0`). |
+| `PASSWORD_RESET_TTL_MINUTES` | `30` | One-time reset link lifetime. |
+| `DATA_DIR` | `./instance` | SQLite DB location. No image files are written here; small preview thumbnails live in SQLite. |
+| `THUMBNAIL_MAX_DIM` | `1280` | Long-edge limit for stored History preview thumbnails. |
+| `MAX_UPLOAD_MB` | `50` | Upload size limit (Kie accepts up to 50 MB per reference image). |
+| `MAX_ACTIVE_GENERATIONS` | `100` | Global in-flight generation ceiling. |
+| `MAX_ACTIVE_PER_USER` | `2` | Per-user in-flight ceiling (admins bypass per-user, not global). |
+| `KIE_SUBMIT_LIMIT` / `KIE_SUBMIT_WINDOW_SECONDS` | `18` / `10` | App-side createTask pacing (Kie limit is 20/10s). |
+| `GENERATION_TIMEOUT_SECONDS` | `480` | Task timeout before failing and refunding. |
+| `POLL_INTERVAL_SECONDS` / `POLL_WORKERS` | `2.5` / `8` | Background poller cadence and pool size. |
+| `COOKIE_SECURE` | auto | `1` forces Secure cookies; auto-on when `PUBLIC_BASE_URL` starts with `https://`. |
+| `TRUST_PROXY` | off | Set `1` behind one trusted reverse proxy so client IP/scheme/host are honoured. |
+| `HOST` / `PORT` | `127.0.0.1` / `5000` | Bind address/port. Use `0.0.0.0` only behind a reverse proxy/firewall. |
+| `WAITRESS_THREADS` | `32` | HTTP worker threads. |
+| `OPEN_BROWSER` | `1` | Set `0` to stop local browser auto-open. |
+| `SESSION_DAYS` | `30` | Session cookie lifetime. |
+
+**Image retention** is fixed at **14 days** to match Kie's media retention; there is no
+`HISTORY_RETENTION_DAYS` override.
+
+---
+
+## OAuth setup
+
+Email/password works out of the box. For each provider, create an OAuth/OIDC app and add:
+
+```text
+<PUBLIC_BASE_URL>/api/auth/oauth/<provider>/callback
+```
+
+Local examples (`PUBLIC_BASE_URL=http://127.0.0.1:5000`):
+
+```text
+http://127.0.0.1:5000/api/auth/oauth/google/callback
+http://127.0.0.1:5000/api/auth/oauth/github/callback
+http://127.0.0.1:5000/api/auth/oauth/facebook/callback
+http://127.0.0.1:5000/api/auth/oauth/instagram/callback
+```
+
+Then put the client id/secret in `.env` and restart. Buttons for unconfigured providers stay
+disabled with a tooltip.
+
+- **Google** — Google Cloud Console → APIs & Services → Credentials → OAuth client ID (Web
+  application). Scopes: `openid email profile`. Only `email_verified: true` addresses are treated
+  as verified.
+- **GitHub** — Settings → Developer settings → OAuth Apps → New OAuth App. Scopes:
+  `read:user user:email`. Only verified addresses from `/user/emails` are trusted; the public
+  profile email is never used for account linking (users without a verified email get a
+  `github_<id>@oauth.local` placeholder).
+- **Facebook** — developers.facebook.com → Create App → Facebook Login → Settings; add the
+  redirect URI. Scopes: `email public_profile`. Outside testers, Meta requires App Review/Live
+  mode, a Privacy Policy URL, and a Data Deletion callback/instructions.
+- **Instagram** — Meta app → add the Instagram product → **Instagram API with Instagram Login**.
+  Scope: `instagram_business_basic`. Only Instagram Business/Creator accounts can authorize;
+  personal accounts are unsupported by Meta. No email is returned, so these accounts use
+  `instagram_<id>@oauth.local`. Complete Meta app review/business verification before public use.
+
+Notes:
+- OAuth state is stored in the signed session with a 15-minute expiry and validated on callback.
+- Only the provider account link is stored (`oauth_accounts`); access tokens are discarded.
+- Verified provider emails link to an existing **non-admin** account with the same email;
+  otherwise a new account is created with the 3 free credits.
+- **Admin accounts cannot be accessed through OAuth.** The configured `ADMIN_EMAIL` and all
+  `@oauth.local` placeholders are rejected for registration and OAuth. To use an admin account,
+  sign in with email/password.
+
+---
+
+## Stripe setup
+
+1. In the Stripe Dashboard (test mode first), copy the **Secret key** into `STRIPE_SECRET_KEY`
+   and restart. Top-up buttons become enabled.
+2. Register a webhook endpoint:
+   - URL: `<PUBLIC_BASE_URL>/api/stripe/webhook`
+   - Events: `checkout.session.completed`, `checkout.session.async_payment_succeeded`,
+     `checkout.session.expired`, `checkout.session.async_payment_failed`, `charge.refunded`
+   - Copy the signing secret into `STRIPE_WEBHOOK_SECRET` and restart.
+3. Local development without a public URL:
+
+   ```bash
+   stripe listen --forward-to http://127.0.0.1:5000/api/stripe/webhook
+   ```
+
+4. Test with card `4242 4242 4242 4242`, any future expiry/CVC. After payment Stripe redirects to
+   `/?checkout=success&session_id=...`; the app confirms, credits once, shows a notice and moves
+   to the billing page. The webhook uses the same idempotent path.
+5. **Customer Portal:** in Stripe Dashboard → Settings → Billing → Customer portal, activate the
+   portal and choose what customers can manage (invoices, payment methods, billing history). Optional
+   custom configuration id via `STRIPE_PORTAL_CONFIGURATION_ID`.
+6. **Stripe Tax:** activate Stripe Tax in the dashboard, then set `STRIPE_TAX_ENABLED=1`.
+   Checkout then collects a billing address and adds applicable tax; the app stores tax separately
+   and validates the pre-tax subtotal against the pack price.
+7. Production: switch to live keys, set `PUBLIC_BASE_URL=https://your-domain.com`, enable
+   HTTPS/`COOKIE_SECURE`, and register the live webhook (including `charge.refunded`).
+
+Notes:
+- Packs are code-defined in `config.topup_packs()`; no Stripe Products/Prices are required.
+- Fulfilment ignores token counts in Stripe metadata and rejects amount mismatches. The amount
+  charged is always based on the pack selected at checkout.
+- A Stripe Customer is created on first checkout and reused; placeholder `@oauth.local` accounts
+  have no email on the Customer (Checkout collects it where needed).
+- A receipt email is sent after fulfilment only when SMTP is enabled.
+- Refunds are issued from **Admin → Purchases → Refund** (full remaining amount; optional token
+  clawback). Refunds initiated in the Stripe dashboard are synced by the `charge.refunded` webhook.
+  Partial refunds from Stripe are recorded; the admin UI's refund action always refunds the
+  remaining balance.
+
+---
+
+## API reference (summary)
+
+All `/api/*` endpoints except the Stripe webhook are same-origin JSON (multipart for upload).
+State-changing calls require `X-CSRF-Token` from `GET /api/auth/me`. Protected requests without a
+valid session return `401 auth_required`; non-admin admin calls return `403 forbidden`.
+
+### Auth
+| Method | Path | Purpose |
+| --- | --- | --- |
+| GET | `/api/auth/me` | Current user, CSRF token, OAuth availability, Turnstile config, email-verification requirement, analytics flag, 2FA-pending flag, public token packs, public config. |
+| POST | `/api/auth/register` | `{email, password, name?, captcha_token?, attribution?, visitor_id?}` → account + 3 free credits, logs in. Sends a verification email when SMTP is configured. Blocks disposable domains, CAPTCHA failures and per-IP sign-up caps. |
+| POST | `/api/auth/login` | `{email, password}` → auth payload, or `{two_factor_required:true, csrf_token}` for a 2FA admin challenge. |
+| POST | `/api/auth/2fa/verify` | `{code}` (TOTP or recovery code) completes the pending admin login challenge. |
+| POST | `/api/auth/verify-email` | `{token}` → verifies the email address; single-use token. |
+| POST | `/api/auth/verify-email/resend` | Signed-in unverified user → sends a fresh verification email (rate-limited; 400 `email_not_configured` without SMTP). |
+| POST | `/api/auth/logout` | Clears the session. |
+| POST | `/api/auth/password` | `{current_password?, new_password}` → set/change password, revokes other sessions. |
+| POST | `/api/auth/sessions/revoke` | Sign out every other browser; current session remains. |
+| POST | `/api/auth/password/forgot` | `{email}` → generic response; emails a one-time reset link if SMTP is configured. |
+| POST | `/api/auth/password/reset` | `{token, new_password}` → resets password, revokes all sessions. |
+| GET | `/api/auth/oauth/<provider>/start?next=/path` | Redirects to provider with state. |
+| GET | `/api/auth/oauth/<provider>/callback` | Validates state, exchanges code, links/creates non-admin user. |
+
+### Generations & history
+| Method | Path | Purpose |
+| --- | --- | --- |
+| POST | `/api/enhance` | Multipart `image` + `watermark=on\|off` (+ `captcha_token` for free trial when configured). Returns `202 {generation, user}`. Supports HEIC/HEIF, moderation pre-check, IP cap. |
+| GET | `/api/generations/<id>` | Owner/admin status incl. `file_available`, `thumb_url`, `direct_available`, `edits`, `expires_at`, refund, `moderation_status`. |
+| GET | `/api/generations/<id>/file` | Owner/admin image proxied from Kie (`?download=1` attachment). `410 image_expired` after 14 days. |
+| GET | `/api/generations/<id>/source` | Owner/admin clean (unwatermarked) result: returns Kie CDN URL for direct download; `409 watermark_required` for watermarked results. |
+| GET | `/api/generations/<id>/thumb` | Owner/admin preview JPEG from SQLite; `?generate=1` builds and caches it from Kie if missing. |
+| POST | `/api/generations/<id>/thumb` | Owner/admin uploads a small JPEG/PNG/WebP preview (≤2 MB); server re-encodes to ≤1,280 px JPEG in SQLite. |
+| POST | `/api/generations/<id>/edits` | Save an edit recipe `{label, preset_id, rotation, crop{x,y,w,h}, out_w, out_h}` (max 20/generation). |
+| DELETE | `/api/generations/<id>/edits/<edit_id>` | Delete a saved edit recipe. |
+| GET | `/api/history?limit=24&offset=0` | Current user's last-14-days generations newest-first, including `edits`. |
+| GET | `/api/account/export` | Download a JSON export of the current user's profile, OAuth links, generations, edits, purchases and token ledger. |
+| POST | `/api/account/delete` | `{password}` (or `{confirm:"DELETE"}` for OAuth-only users) permanently deletes the account (non-admin). Returns `409 pending_checkout` if a recent Stripe Checkout is still pending. |
+
+### Billing
+| Method | Path | Purpose |
+| --- | --- | --- |
+| GET | `/api/billing/overview` | Public packs, Stripe/tax/portal availability, purchases (incl. tax/refunds), balance. |
+| POST | `/api/billing/checkout` | `{pack_id}` → Stripe Checkout URL + pending purchase. |
+| POST | `/api/billing/confirm` | `{session_id}` → retrieves session and fulfils once. |
+| POST | `/api/billing/portal` | Opens the Stripe Customer Portal; returns `{url}`. |
+| GET | `/api/billing/transactions?limit=50&offset=0` | Current user's token ledger. |
+| POST | `/api/stripe/webhook` | Stripe-signed webhook (no CSRF; signature verified). |
+
+### Admin (`is_admin` required; blueprint-level + per-route guard)
+| Method | Path | Purpose |
+| --- | --- | --- |
+| GET | `/api/admin/stats` | Users, generations, revenue, Kie cost, margin, **per-pack economics**, capacity. |
+| GET | `/api/admin/analytics?days=30` | First-party funnel: unique visitors, signups/verified/generated/paid cohort, daily series, sources, top pages, event counts. |
+| GET | `/api/admin/users?q=&page=&limit=` | Search/paginate users with usage/spend. |
+| POST | `/api/admin/users/<id>/tokens` | `{delta:int, reason?}` → add/remove tokens (ledgered). |
+| POST | `/api/admin/users/<id>/status` | `{is_active:bool}` → disable/enable user (revokes sessions). |
+| GET | `/api/admin/users/<id>/transactions?page=&limit=` | User's token ledger for admin review. |
+| GET | `/api/admin/generations?status=&mode=&moderation=&q=&page=&limit=` | All generations for review/download (moderation filter). |
+| GET | `/api/admin/purchases?page=&limit=` | Purchase audit trail incl. tax/refunds/token clawback state. |
+| POST | `/api/admin/purchases/<id>/refund` | `{reason?, revoke_tokens:bool}` → Stripe refund of remaining amount + local ledger update. |
+| GET | `/api/admin/2fa/status` | `{enabled, recovery_codes_remaining}`. |
+| POST | `/api/admin/2fa/setup` | Generates a pending TOTP secret, otpauth URI and QR data URL. |
+| POST | `/api/admin/2fa/enable` | `{code}` → enables 2FA and returns 8 recovery codes once. |
+| POST | `/api/admin/2fa/disable` | `{password, code}` → disables 2FA; revokes other sessions. |
+| POST | `/api/admin/2fa/recovery-codes` | `{code}` → replaces recovery codes and returns the new set once. |
+
+### Utility
+| Method | Path | Purpose |
+| --- | --- | --- |
+| GET | `/robots.txt` | Dynamic crawler rules (private app/API paths disallowed) + sitemap URL. |
+| GET | `/sitemap.xml` | Public pages sitemap using `PUBLIC_BASE_URL`. |
+| POST | `/api/analytics/event` | Public first-party event beacon (`page_view`, `cta_click`, `pricing_view`, `signup_start`, `login_start`, `checkout_click`, `contact_click`, `faq_open`); CSRF-protected and IP-rate-limited. |
+| GET | `/api/health` | Liveness check. |
+| POST | `/heartbeat`, `/bye` | Browser heartbeat for local auto-shutdown (`SAAS_MODE=0`). |
+| POST | `/client-log` | Forwards browser errors to the server log. |
+
+---
+
+## Database schema
+
+SQLite `instance/8image.db` (WAL, foreign keys on, `BEGIN IMMEDIATE` for writes):
+
+- `users` — email (unique, case-insensitive), optional scrypt password hash, name, avatar,
+  `is_admin`, `is_active`, `token_balance`, `free_generations_remaining`, **`session_version`**,
+  `signup_ip`, `signup_source`/`signup_medium`/`signup_campaign`/`signup_referrer`,
+  `email_verified`/`email_verified_at`, `stripe_customer_id`, `totp_secret`, `totp_enabled`,
+  `totp_last_step`, timestamps.
+- `oauth_accounts` — `(provider, provider_user_id)` unique → `user_id`; provider email/username.
+- `generations` — id (uuid), user, Kie **`task_id`**, status, mode (`free`/`paid`/`admin`),
+  `tokens_charged`, `refunded`, watermark, original filename, error, timestamps/duration,
+  `credits_consumed`, `cost_usd`, `file_expired`, `ip`, `moderation_status`, `moderation_reason`.
+  Legacy `input_url`/`output_url`/`file_name`/`file_size` columns are kept for migration but are
+  **never populated** by current code.
+- `purchases` — Stripe session id (unique), payment intent, pack, amount cents, tokens, currency,
+  status, `tax_cents`, `refunded_cents`, `refunded_at`, `refund_reason`, `stripe_refund_id`,
+  `tokens_clawed`, timestamps.
+- `token_transactions` — append-only ledger: delta, type (`purchase`, `admin_credit`,
+  `admin_debit`, `generation`, `refund`, `free_generation`, `free_refund`), reason, generation,
+  purchase, actor admin, Stripe session, balance after, timestamp.
+- `password_resets` — user, SHA-256 token hash, expiry, used flag, timestamps.
+- `email_verifications` — user, SHA-256 token hash, expiry, used flag, timestamps.
+- `analytics_events` — event name, optional user id (set null on account deletion), anonymous
+  visitor id, page path, referrer host, UTM source/medium/campaign, small JSON meta, timestamp.
+  No IP address, cookie or third-party identifier is stored.
+- `generation_thumbnails` — generation id (PK, cascade), mime, JPEG bytes BLOB, timestamps.
+  Deleted when the generation expires or the account is deleted.
+- `generation_edits` — edit recipe (label, preset, rotation, normalized crop, output dimensions),
+  generation/user ids, timestamps; cascade-deleted.
+- `admin_recovery_codes` — admin user, SHA-256 hash of each single-use code, used flag/time.
+- `app_meta` — reserved key/value metadata.
+
+Existing databases are migrated automatically (all new columns/tables added, legacy local image
+files purged and legacy rows without a task ID marked expired).
+
+---
+
+## Testing
+
+```bash
+# Backend integration tests (mocked Kie/Stripe/email/OAuth; isolated temp DATA_DIR)
+.\venv\Scripts\python.exe tests\test_saas_backend.py
+```
+
+**24 backend tests** cover: config/pack pricing, CSRF, registration/login/logout, public catalog
+without internal economics, admin spoofing (reserved admin email, `@oauth.local`,
+mass-assignment, session flag injection, forged cookie, all admin endpoints, OAuth admin claim)
+and admin guard, per-pack margin math, user management + ledgers, full generation/watermark/
+refund/expiry flow with **no local image files**, HEIC upload conversion, password change +
+session revocation, email password reset (mocked), Google OAuth state + admin-claim block,
+Stripe checkout/confirm/signed webhook idempotency + metadata/amount-mismatch rejection + receipt
+once, disposable-domain/IP-limit abuse controls, Turnstile CAPTCHA on sign-up/free trial (not
+paid), admin 2FA setup/enable/login/replay rejection/recovery codes/regenerate/disable/non-admin
+denial, thumbnails (upload, ETag/304, Kie fallback), saved edit recipes + ownership + limits,
+direct-CDN source URLs for clean images, account JSON export + cascaded self-delete, moderation
+pre-check + Kie policy failure classification/filter/stats, and Stripe Customer/Tax/Portal/
+admin refund + token clawback + idempotent refund record. New tests cover public landing SEO
+meta/JSON-LD/robots/sitemap/OG assets, first-party analytics events + admin funnel/source/daily
+aggregation + analytics disable switch, email verification (gate, resend invalidation, single-use
+token, unlock), pending-checkout deletion guard, and tax-inclusive receipt formatting.
+
+**Playwright UI E2E** (desktop 1440×1000 + mobile 390×844, isolated server, mocked verification
+email): public landing (hero, real before/after images, slider, sample tabs, 5-pack pricing,
+FAQ, footer links); pricing CTA carrying pack intent into sign-up and highlighted on Billing;
+registration → verification banner/notice → captured verification link → `/verify-email`
+success → banner removed; contact and report-abuse pages/mailto; logout back to landing; admin
+**Analytics** funnel with attribution source, daily chart and unique visitors; dynamic
+`robots.txt`/`sitemap.xml`, social/SEO meta/noindex, OG image/sample assets, invalid
+verification link handling, direct `/signup` + auth toggle; mobile landing/pricing/contact no
+horizontal overflow; 0 unexpected console errors and 0 page errors. Earlier E2E also covered
+generate → editor rotation → save edit → History `/thumb` (no full `/file` request) → 1080×1080
+download → delete, account export/delete, and admin 2FA setup/challenge/recovery-code login.
+Earlier editor tests verified 37°/90°/−27° rotations with **0 dark border pixels**, platform
+presets, custom dimensions and Cancel.
+
+**Real Kie smoke test** on an isolated server with real API calls: one free watermarked
+generation (93s render; 127,230,340-byte **9984×6656** PNG, downloaded in 92s) and one paid
+unwatermarked generation (96s render; 121,643,288-byte **9984×6656** PNG, streamed in 213s while
+Kie's CDN was slow that run) through the new stream-on-demand path. Downloads returned
+`image/png`, attachment filenames and `Cache-Control: private, max-age=600`; DB rows held only
+task IDs + metadata; the data directory contained only `8image.db` and no image files. Kie-hosted
+8K PNGs can be ~120 MB and CDN download speed varies. Clean downloads can now go directly from
+Kie's Cloudflare CDN; History uses small SQLite preview thumbnails; watermarked downloads still
+hold a Waitress thread while streaming.
+
+Stripe and live OAuth require your provider keys; without them those flows stay disabled, and
+the mocked tests exercise the full request/webhook logic. Live Kie tests cost ~$0.09 per image.
+
+---
+
+## Privacy & security notes
+
+- **No full-resolution images are stored by 8image.** Source photos and generated results are
+  processed and temporarily hosted by Kie.ai (media 14 days, logs up to 2 months). 8image stores
+  Kie task IDs, metadata, saved crop/rotation recipes, and a small JPEG preview thumbnail BLOB in
+  SQLite; viewing/downloading resolves the task ID and streams bytes through memory (or redirects
+  clean results to Kie's CDN) without touching disk.
+- **History ends after 14 days**, matching Kie. Users are told to download anything they want to
+  keep. Thumbnails are deleted on expiry; saved edit recipes become unusable with the source.
+- Passwords are hashed with scrypt; sessions are signed HttpOnly/SameSite=Lax cookies with
+  server-side versioning. OAuth access tokens are never stored.
+- CSRF token required on state-changing API calls; Stripe webhook verified by signature.
+- Uploads are validated by magic bytes + size and converted safely when HEIC/HEIF; filenames are
+  sanitized and only kept as metadata.
+- Admin access is DB-role-only, guarded at the blueprint level, and cannot be claimed by
+  registration or OAuth. Admin addresses and internal OAuth placeholders are reserved. Admin 2FA
+  is TOTP-based; recovery codes are stored as keyed HMAC-SHA256 hashes. (TOTP secret is stored in the local
+  SQLite DB — protect DB backups.)
+- Free-trial abuse protections: optional Turnstile on sign-up/free trial, disposable-domain block,
+  per-IP persisted sign-up/free-generation caps; CAPTCHA tokens are verified server-side with
+  Cloudflare and fail closed. When SMTP is configured, email/password accounts must verify their
+  email before spending free-trial credits (verification tokens are hashed and single-use).
+  Optional OpenAI moderation receives a downscaled copy of uploads; provider failures fall through
+  to Kie's safety filter.
+- **Analytics privacy:** first-party and cookie-less. The browser stores a random visitor ID and
+  first-touch campaign parameters in `localStorage` (no cookies); events store page path,
+  event name, referrer host, UTM values and an optional user id — never the IP address or any
+  device fingerprint. Do Not Track browsers are not tracked, and `analytics_events.user_id` is set
+  to NULL when an account is deleted. There are no third-party scripts, pixels or ad trackers.
+- Legal pages are templates; have counsel review them and add your entity details before launch.
+- `.env`, `instance/`, `frontend/dist/`, `venv/`, `results/` and logs are git-ignored.
+- Admin APIs never expose password hashes or OAuth tokens.
+
+---
+
+## Launch readiness (after this pass)
+
+Implemented in the latest pass:
+
+- **Public landing page** at `/` for logged-out visitors: real before/after slider samples
+  (generated with Kie from Unsplash photos), how-it-works, features, live pricing table with pack
+  CTAs that carry the chosen pack through sign-up to Billing, FAQ, final CTA and footer links to
+  Contact / Report abuse / legal pages.
+- **SEO & social basics:** OG/Twitter card metadata, 1200×630 share image (`/og-image.png`),
+  route-aware canonical URLs and `noindex` for app routes injected server-side from
+  `PUBLIC_BASE_URL`, JSON-LD (`WebSite`, `SoftwareApplication` + pack offers, `FAQPage`),
+  `/robots.txt`, `/sitemap.xml` and `/site.webmanifest`.
+- **Privacy-friendly analytics:** first-party, cookie-less events with first-touch UTM/referrer
+  capture; server-side signup/generation/checkout/purchase events; Admin → Analytics funnel,
+  daily chart, sources and top pages; Do Not Track respected.
+- **Email verification:** verification emails + `/verify-email` page + resend/refresh banner;
+  free trial gated until verified when SMTP is configured (paid tokens/admin never gated).
+- **Contact/report abuse:** public `/contact` and `/report-abuse` pages with prefilled mailto
+  drafts and a copy-email action; footer links everywhere.
+- **Operational edges:** account deletion blocked while a recent Stripe Checkout is pending;
+  receipt emails now include subtotal, tax and total paid when Stripe Tax is on.
+- Earlier passes: CAPTCHA + disposable-domain + IP free-trial controls, admin TOTP 2FA with
+  recovery codes, Stripe Customer Portal + Tax + admin refunds/clawback/webhook sync, self-service
+  export/delete, saved edit recipes, OpenAI moderation + Kie policy classification, SQLite
+  preview thumbnails and direct Kie CDN download for clean results.
+
+**Still needed before/around launch (keep it small — the goal is the first paid customer):**
+
+1. **Real provider credentials & smoke tests (must):** Stripe test then live keys + live webhook
+   (including `charge.refunded`), activate Customer Portal, optionally Stripe Tax; SMTP credentials
+   (verification + password reset + receipts); Turnstile keys (free); real Kie credits with spend
+   cap/low-balance alerts. OAuth apps can wait — email signup is enough to start. Set
+   `PUBLIC_BASE_URL=https://your-domain.com`, HTTPS, `COOKIE_SECURE=1`, `TRUST_PROXY=1` behind
+   Caddy/Nginx. All provider integrations are mocked-tested only.
+2. **Legal/business paperwork (must):** lawyer review of Terms/Privacy/Refunds/Acceptable Use,
+   fill in legal entity/address/jurisdiction/contact, confirm refund/tax wording, Stripe account
+   business verification, and a monitored support inbox that receives `support@8thfloorhq.com`
+   (the contact/abuse pages open mailto drafts to it).
+3. **Deployment basics (must):** a real domain + HTTPS host, a process supervisor (systemd /
+   Windows service / Docker), automated SQLite DB backups (thumbnails live in DB; no image backup
+   needed), uptime/error alerting, and a tested restore. A single process on one VPS is enough.
+4. **Search & social launch checks (cheap, 10 minutes):** verify the domain in Google Search
+   Console and submit `https://your-domain.com/sitemap.xml`; run the live URL through Facebook
+   Sharing Debugger / LinkedIn Post Inspector / X card validator; confirm the canonical/OG URLs
+   show your production domain (they come from `PUBLIC_BASE_URL`). Share UTM-tagged links
+   (`?utm_source=...&utm_medium=...&utm_campaign=...`) so Admin → Analytics shows which channel
+   produces signups and payments.
+5. **First-customer conversion assets (should, cheap):** once you have real customers, add short
+   testimonials and more real before/after examples (the current three samples are genuine Kie
+   outputs from Unsplash photos); publish 2–3 short before/after clips or a launch post; consider a
+   simple share button on the landing page. Don't fabricate testimonials or usage counts.
+6. **Only if the funnel shows demand:** launch promo codes/coupons (Checkout currently
+   `allow_promotion_codes=False` because fulfilment validates the pack subtotal), email-capture
+   list, referral credits, paid ads. Check Admin → Analytics first to see visitor → signup →
+   generated → paid conversion.
+7. **Operations polish (should):** reconcile interrupted/pending Stripe purchases from the
+   Purchases tab, handle Stripe disputes/chargebacks, and monitor SMTP bounce/complaint rates.
+   Admin password still changes via `.env` + restart (which revokes sessions); no admin password UI
+   is planned until needed.
+8. **Deliberately deferred (only after revenue):** Postgres/Redis/queue/multi-instance,
+   Kie `callBackUrl` webhooks, object storage/CDN for originals, saved edited-results as actual
+   image files (recipe-based edits are implemented), thumbnails beyond SQLite, full CRM,
+   subscriptions, localisation, advanced accessibility audit, admin demotion/multi-admin roles,
+   full PWA/offline support.
+
+---
+
+## Troubleshooting
+
+- **`KIE_API_KEY is not configured`** — set it in `.env` and restart.
+- **Kie 402 / 433** — Kie balance or API-key spend cap exhausted; top up/raise the cap. User quota
+  is refunded when a generation cannot start.
+- **Kie 429** — submission pacing/rate limit; limiter retries with backoff. Sustained 429s mean
+  it's time to request a higher Kie rate limit.
+- **HEIC upload fails** — ensure `pillow-heif` is installed (`pip install -r requirements.txt`)
+  for server-side conversion; the browser fallback uses `heic2any` from the built bundle.
+- **"This image has expired" (410)** — images are only available for 14 days (Kie retention).
+  Download anything you want to keep before then.
+- **"Could not download this image from Kie.ai right now" (502)** — transient Kie CDN issue; retry.
+  The generation is not marked expired by this error.
+- **Generation timed out** — exceeded `GENERATION_TIMEOUT_SECONDS` (480s); token/free credit is
+  refunded automatically. Check Kie logs for the task ID.
+- **Payments aren't live yet** — add `STRIPE_SECRET_KEY` (and `STRIPE_WEBHOOK_SECRET`), restart.
+  Local webhook: `stripe listen --forward-to http://127.0.0.1:5000/api/stripe/webhook`.
+- **Webhook 400 invalid signature** — `STRIPE_WEBHOOK_SECRET` must match the endpoint's signing
+  secret exactly.
+- **OAuth button disabled / redirect_uri_mismatch** — add the provider keys, restart, set
+  `PUBLIC_BASE_URL` to the exact public origin, and register
+  `<PUBLIC_BASE_URL>/api/auth/oauth/<provider>/callback`.
+- **Forgot-password email not arriving** — SMTP isn't configured or credentials are wrong; the
+  reset page says so when email is disabled. Check `8image-log.txt` for SMTP errors.
+- **"Admins only" / no Admin tab** — the signed-in user is not `is_admin`. Use the seeded admin
+  account (email/password only; admins cannot be reached through OAuth).
+- **Server stops when browser closes / stays running** — check `SAAS_MODE`: `0` = local-only
+  auto-shutdown, `1` = SaaS mode (stays running).
+- **Port 5000 already in use** — stop the old process (`stop.bat` or your process manager) or set
+  `PORT`.
+- **Frontend build not found** — `cd frontend && npm install && npm run build`.
+- **SQLite `database is locked`** — usually a long manual transaction; WAL + 15s busy timeout are
+  enabled. Don't run two server processes against the same `DATA_DIR`.
+- **Upload too large** — default limit is 50 MB (`MAX_UPLOAD_MB`), matching Kie's per-reference
+  limit.
+
+---
+
+## License & acknowledgements
+
+- Code in this repository is provided for the 8image project; add your own license before
+  distributing publicly.
+- Powered by [Kie.ai](https://kie.ai) and Google's **Nano Banana 3** model.
+- Space Grotesk font included under the SIL Open Font License (`assets/fonts/OFL.txt`).
+- Logo artwork generated with Nano Banana 3 via `tools/generate_logo.py`; see
+  `assets/logo-candidates/manifest.json` for prompts and task IDs.
+- Brand: [8thfloorhq.com](https://8thfloorhq.com).

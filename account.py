@@ -1,0 +1,187 @@
+"""Self-service account data export and deletion."""
+
+import json
+import logging
+import time
+from datetime import datetime, timezone
+
+from flask import Blueprint, jsonify, request, session
+from werkzeug.security import check_password_hash
+
+import auth
+import config
+import db
+import generation
+
+logger = logging.getLogger(__name__)
+
+account_bp = Blueprint("account", __name__, url_prefix="/api/account")
+
+
+def _require_user():
+    user = auth.get_current_user()
+    if user is None:
+        return None, (jsonify({"error": "Please sign in to continue.", "code": "auth_required"}), 401)
+    return user, None
+
+
+def _edits_for(conn, generation_id: str) -> list[dict]:
+    rows = conn.execute(
+        "SELECT * FROM generation_edits WHERE generation_id = ? ORDER BY created_ts ASC",
+        (generation_id,),
+    ).fetchall()
+    return [generation.serialize_edit(row) for row in rows]
+
+
+@account_bp.get("/export")
+def export_data():
+    user, error = _require_user()
+    if error:
+        return error
+    conn = db.get_db()
+    profile = db.public_user(user, conn)
+    oauth_rows = conn.execute(
+        """
+        SELECT provider, provider_user_id, provider_email, provider_username, created_at
+        FROM oauth_accounts WHERE user_id = ? ORDER BY provider
+        """,
+        (user["id"],),
+    ).fetchall()
+    generation_rows = conn.execute(
+        "SELECT * FROM generations WHERE user_id = ? ORDER BY created_ts DESC",
+        (user["id"],),
+    ).fetchall()
+    generations = []
+    for row in generation_rows:
+        payload = generation.serialize_generation(row)
+        payload["edits"] = _edits_for(conn, row["id"])
+        generations.append(payload)
+    purchase_rows = conn.execute(
+        "SELECT * FROM purchases WHERE user_id = ? ORDER BY created_ts DESC",
+        (user["id"],),
+    ).fetchall()
+    purchases = [
+        {
+            "id": row["id"],
+            "pack_id": row["pack_id"],
+            "amount_cents": int(row["amount_cents"]),
+            "tax_cents": int(row["tax_cents"]),
+            "tokens": int(row["tokens"]),
+            "currency": row["currency"],
+            "status": row["status"],
+            "refunded_cents": int(row["refunded_cents"]),
+            "refunded_at": row["refunded_at"],
+            "refund_reason": row["refund_reason"],
+            "created_at": row["created_at"],
+            "paid_at": row["paid_at"],
+        }
+        for row in purchase_rows
+    ]
+    tx_rows = conn.execute(
+        "SELECT * FROM token_transactions WHERE user_id = ? ORDER BY created_ts DESC, id DESC",
+        (user["id"],),
+    ).fetchall()
+    transactions = [
+        {
+            "id": row["id"],
+            "delta": int(row["delta"]),
+            "type": row["type"],
+            "reason": row["reason"] or "",
+            "generation_id": row["generation_id"],
+            "purchase_id": row["purchase_id"],
+            "balance_after": row["balance_after"],
+            "created_at": row["created_at"],
+        }
+        for row in tx_rows
+    ]
+    payload = {
+        "service": "8image",
+        "exported_at": db.now_iso(),
+        "retention": {
+            "image_retention_days": config.KIE_MEDIA_RETENTION_DAYS,
+            "note": (
+                "8image stores only small preview thumbnails and generation metadata; "
+                "full-resolution images are hosted by Kie.ai for 14 days."
+            ),
+        },
+        "user": {
+            **profile,
+            "email": user["email"],
+            "name": user["name"] or "",
+            "created_at": user["created_at"],
+            "last_login_at": user["last_login_at"],
+        },
+        "oauth_accounts": [
+            {
+                "provider": row["provider"],
+                "provider_user_id": row["provider_user_id"],
+                "provider_email": row["provider_email"],
+                "provider_username": row["provider_username"],
+                "created_at": row["created_at"],
+            }
+            for row in oauth_rows
+        ],
+        "generations": generations,
+        "purchases": purchases,
+        "token_transactions": transactions,
+    }
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%d")
+    response = jsonify(payload)
+    response.headers["Content-Disposition"] = f'attachment; filename="8image-data-export-{stamp}.json"'
+    logger.info("Account data exported: user_id=%s", user["id"])
+    return response
+
+
+@account_bp.post("/delete")
+def delete_account():
+    user, error = _require_user()
+    if error:
+        return error
+    if user["is_admin"]:
+        return jsonify({
+            "error": "Admin accounts cannot be deleted from the account page.",
+            "code": "admin_protected",
+        }), 400
+    data = request.get_json(silent=True) or {}
+    if user["password_hash"]:
+        password = str(data.get("password", ""))
+        if not password or not check_password_hash(user["password_hash"], password):
+            return jsonify({
+                "error": "Your password is incorrect. Account was not deleted.",
+                "code": "invalid_password",
+            }), 403
+    elif str(data.get("confirm", "")).strip().upper() != "DELETE":
+        return jsonify({
+            "error": 'Type DELETE to confirm deleting your account.',
+            "code": "confirm_required",
+        }), 400
+
+    user_id = user["id"]
+    conn = db.get_db()
+    pending = conn.execute(
+        """
+        SELECT id FROM purchases
+        WHERE user_id = ? AND status = 'pending' AND created_ts >= ?
+        ORDER BY created_ts DESC LIMIT 1
+        """,
+        (user_id, time.time() - 25 * 3600),
+    ).fetchone()
+    if pending is not None:
+        return jsonify({
+            "error": (
+                "You have a checkout in progress. Complete it or wait for it to expire "
+                "(up to 24 hours) before deleting your account, so a payment cannot land "
+                "after deletion."
+            ),
+            "code": "pending_checkout",
+        }), 409
+    with db.transaction(conn):
+        conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
+    session.clear()
+    auth.ensure_csrf_token()
+    logger.info("Account self-deleted: user_id=%s", user_id)
+    return jsonify({
+        "ok": True,
+        "message": "Your account and personal data have been deleted.",
+        "csrf_token": session["csrf_token"],
+    })

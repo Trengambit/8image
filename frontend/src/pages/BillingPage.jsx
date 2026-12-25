@@ -1,0 +1,532 @@
+import { useEffect, useState } from "react";
+import {
+  Coins,
+  Gift,
+  ShieldCheck,
+  Loader2,
+  AlertCircle,
+  AlertTriangle,
+  CreditCard,
+  CheckCircle2,
+  Clock,
+  ReceiptText,
+  Lock,
+  Stamp,
+  Sparkles,
+} from "lucide-react";
+import { PageHeading } from "@/components/Shell";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { api, formatDateTime, formatUsd } from "@/lib/api";
+import { formatUnitPrice } from "@/lib/editor";
+import { cn } from "@/lib/utils";
+
+function statusBadge(status) {
+  const styles = {
+    paid: "border-emerald-500/30 bg-emerald-500/10 text-emerald-300",
+    pending: "border-amber-500/30 bg-amber-500/10 text-amber-300",
+    expired: "border-border bg-black/40 text-muted-foreground",
+    failed: "border-red-500/30 bg-red-500/10 text-red-300",
+    refunded: "border-red-500/30 bg-red-500/10 text-red-300",
+    partially_refunded: "border-amber-500/30 bg-amber-500/10 text-amber-300",
+  };
+  const labels = {
+    paid: "Paid",
+    pending: "Pending",
+    expired: "Expired",
+    failed: "Failed",
+    refunded: "Refunded",
+    partially_refunded: "Partially refunded",
+  };
+  return (
+    <span
+      className={cn(
+        "inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-medium capitalize",
+        styles[status] || styles.expired
+      )}
+    >
+      {labels[status] || status}
+    </span>
+  );
+}
+
+export default function BillingPage({ user, config, refreshUser }) {
+  const [overview, setOverview] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [checkoutError, setCheckoutError] = useState("");
+  const [buyingPack, setBuyingPack] = useState("");
+  const [portalBusy, setPortalBusy] = useState(false);
+  const [portalError, setPortalError] = useState("");
+  const [intentPack] = useState(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const fromUrl = params.get("pack") || "";
+      const fromSession = window.sessionStorage.getItem("8image_intent_pack") || "";
+      window.sessionStorage.removeItem("8image_intent_pack");
+      return fromUrl || fromSession;
+    } catch {
+      return "";
+    }
+  });
+
+  const load = async ({ silent = false } = {}) => {
+    if (!silent) setLoading(true);
+    try {
+      const data = await api("/api/billing/overview");
+      setOverview(data);
+      if (data.user) refreshUser(data.user);
+      setError("");
+    } catch (err) {
+      if (!silent) setError(err.message || "Could not load billing information.");
+    } finally {
+      if (!silent) setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    if (!intentPack || !overview) return undefined;
+    const timer = setTimeout(() => {
+      const el = document.getElementById(`pack-${intentPack}`);
+      if (el) el.scrollIntoView({ behavior: "smooth", block: "center" });
+    }, 180);
+    return () => clearTimeout(timer);
+  }, [intentPack, overview]);
+
+  const handleBuy = async (pack) => {
+    if (buyingPack) return;
+    setCheckoutError("");
+    setBuyingPack(pack.id);
+    try {
+      const data = await api("/api/billing/checkout", {
+        method: "POST",
+        body: { pack_id: pack.id },
+      });
+      if (!data?.url) throw new Error("Stripe did not return a checkout URL.");
+      window.location.href = data.url;
+    } catch (err) {
+      setCheckoutError(err.message || "Could not start checkout. Please try again.");
+      setBuyingPack("");
+    }
+  };
+
+  const openPortal = async () => {
+    if (portalBusy) return;
+    setPortalError("");
+    setPortalBusy(true);
+    try {
+      const data = await api("/api/billing/portal", { method: "POST" });
+      if (!data?.url) throw new Error("Stripe did not return a billing portal URL.");
+      window.location.href = data.url;
+    } catch (err) {
+      setPortalError(err.message || "Could not open the billing portal. Please try again.");
+      setPortalBusy(false);
+    }
+  };
+
+  const isAdmin = !!user?.is_admin;
+  const packs = overview?.packs || [];
+  const purchases = overview?.purchases || [];
+  const stripeEnabled = overview ? overview.stripe_enabled : config?.stripeEnabled;
+  const freeLeft = user?.free_generations_remaining ?? 0;
+  const freePerAccount = config?.freeGenerations ?? 3;
+  const balance = user?.token_balance ?? 0;
+  const sortedPacks = [...packs].sort((a, b) => a.amount_usd - b.amount_usd);
+  const entryPack = sortedPacks[0] || null;
+  const bestPack = sortedPacks.length
+    ? sortedPacks.reduce((best, pack) =>
+        pack.unit_price_usd < best.unit_price_usd ? pack : best
+      )
+    : null;
+  const entryPrice = entryPack ? formatUnitPrice(entryPack.unit_price_usd) : "—";
+  const bestPrice = bestPack ? formatUnitPrice(bestPack.unit_price_usd) : "—";
+  const maxSavings = bestPack?.savings_pct ?? 0;
+  const retentionDays = config?.historyRetentionDays ?? overview?.image_retention_days ?? 14;
+
+  return (
+    <div className="flex flex-col gap-5 sm:gap-6">
+      <PageHeading
+        eyebrow="Billing"
+        title="Add tokens"
+        description={`1 token = 1 8K enhancement. Prepaid packs from $5 — the bigger the pack, the cheaper each image (as low as ${bestPrice}). No subscription, and tokens never expire.`}
+        actions={
+          stripeEnabled && !isAdmin ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={openPortal}
+              disabled={portalBusy}
+            >
+              {portalBusy ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <ReceiptText className="h-3.5 w-3.5" />
+              )}
+              {portalBusy ? "Opening Stripe…" : "Manage billing & invoices"}
+            </Button>
+          ) : null
+        }
+      />
+
+      {error && (
+        <div className="flex items-center gap-2 rounded-xl border border-red-500/30 bg-red-500/5 px-3.5 py-2.5 text-sm text-red-300">
+          <AlertCircle className="h-4 w-4 shrink-0" />
+          <span className="flex-1">{error}</span>
+          <Button type="button" variant="ghost" size="sm" onClick={() => load()}>
+            Retry
+          </Button>
+        </div>
+      )}
+
+      {portalError && (
+        <div className="flex items-start gap-2 rounded-xl border border-red-500/30 bg-red-500/5 px-3.5 py-2.5 text-sm text-red-300">
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>{portalError}</span>
+        </div>
+      )}
+
+      {loading && !overview ? (
+        <div className="grid gap-4 sm:grid-cols-3">
+          {Array.from({ length: 3 }).map((_, i) => (
+            <div key={i} className="h-32 animate-pulse rounded-2xl border border-border bg-card/60" />
+          ))}
+        </div>
+      ) : (
+        <>
+          <div className="grid gap-3.5 sm:grid-cols-3">
+            <Card className="rounded-2xl p-4 sm:p-5">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <p className="font-display text-[10px] font-medium uppercase tracking-[0.2em] text-muted-foreground">
+                    Token balance
+                  </p>
+                  <p className="mt-2 font-display text-4xl font-bold leading-none text-white">
+                    {isAdmin ? "∞" : balance}
+                  </p>
+                  <p className="mt-2 text-xs text-muted-foreground">
+                    {isAdmin
+                      ? "Admin account — unlimited tokens"
+                      : `${balance} image${balance === 1 ? "" : "s"} ready to generate`}
+                  </p>
+                </div>
+                <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-orange-500/30 bg-orange-500/10 text-orange-400">
+                  {isAdmin ? <ShieldCheck className="h-5 w-5" /> : <Coins className="h-5 w-5" />}
+                </span>
+              </div>
+            </Card>
+
+            <Card className="rounded-2xl p-4 sm:p-5">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <p className="font-display text-[10px] font-medium uppercase tracking-[0.2em] text-muted-foreground">
+                    Free trial
+                  </p>
+                  <p className="mt-2 font-display text-4xl font-bold leading-none text-white">
+                    {isAdmin ? "—" : `${freeLeft}`}
+                    {!isAdmin && (
+                      <span className="ml-1.5 font-display text-base font-medium text-muted-foreground">
+                        / {freePerAccount} left
+                      </span>
+                    )}
+                  </p>
+                  <p className="mt-2 text-xs text-muted-foreground">
+                    {isAdmin
+                      ? "Admins generate without using credits."
+                      : "Free trial images include the 8thfloorhq watermark."}
+                  </p>
+                </div>
+                <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-border bg-black/40 text-orange-400">
+                  <Gift className="h-5 w-5" />
+                </span>
+              </div>
+            </Card>
+
+            <Card className="rounded-2xl p-4 sm:p-5">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <p className="font-display text-[10px] font-medium uppercase tracking-[0.2em] text-muted-foreground">
+                    Best price per image
+                  </p>
+                  <p className="mt-2 font-display text-4xl font-bold leading-none text-white">
+                    {bestPrice}
+                  </p>
+                  <p className="mt-2 text-xs text-muted-foreground">
+                    {bestPack
+                      ? `with the $${bestPack.amount_usd} ${bestPack.label} pack · save up to ${maxSavings}%`
+                      : "volume pricing in bulk packs"}
+                  </p>
+                </div>
+                <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-border bg-black/40 text-orange-400">
+                  <Sparkles className="h-5 w-5" />
+                </span>
+              </div>
+            </Card>
+          </div>
+
+          {isAdmin && (
+            <div className="flex items-start gap-2.5 rounded-2xl border border-orange-500/25 bg-orange-500/[0.06] px-4 py-3 text-sm text-orange-200">
+              <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-orange-400" />
+              <p>
+                You&apos;re signed in as an admin. Your account has unlimited tokens, so
+                top-ups are disabled.
+              </p>
+            </div>
+          )}
+
+          {!stripeEnabled && !isAdmin && (
+            <div className="flex items-start gap-2.5 rounded-2xl border border-amber-500/30 bg-amber-500/[0.06] px-4 py-3 text-sm text-amber-200">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
+              <div>
+                <p className="font-medium">Payments aren&apos;t live yet</p>
+                <p className="mt-0.5 text-xs leading-relaxed text-amber-200/80">
+                  Stripe Checkout activates as soon as <code className="font-mono">STRIPE_SECRET_KEY</code>{" "}
+                  and <code className="font-mono">STRIPE_WEBHOOK_SECRET</code> are added to{" "}
+                  <code className="font-mono">.env</code> and the server is restarted.
+                </p>
+              </div>
+            </div>
+          )}
+
+          <section className="flex flex-col gap-3.5">
+            <div className="flex flex-wrap items-end justify-between gap-2">
+              <div>
+                <h2 className="font-display text-lg font-semibold tracking-tight text-white">
+                  Choose a top-up
+                </h2>
+                <p className="text-xs text-muted-foreground">
+                  Secure checkout by Stripe. Tokens are added to your balance instantly after
+                  payment.
+                </p>
+              </div>
+              <span className="font-display text-[11px] text-muted-foreground">
+                1 token = 1 image · from {entryPrice} to {bestPrice} per image
+              </span>
+            </div>
+
+            {checkoutError && (
+              <div className="flex items-start gap-2 rounded-xl border border-red-500/30 bg-red-500/5 px-3.5 py-2.5 text-sm text-red-300">
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>{checkoutError}</span>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+              {packs.map((pack) => {
+                const featured = pack.amount_usd === 50;
+                const lowest = pack.amount_usd === 200;
+                const badge = pack.badge;
+                const buying = buyingPack === pack.id;
+                return (
+                  <div
+                    key={pack.id}
+                    id={`pack-${pack.id}`}
+                    data-testid="pack-card"
+                    className={cn(
+                      "relative flex flex-col rounded-2xl border bg-card/80 p-4 transition-colors",
+                      intentPack === pack.id && "ring-2 ring-orange-500/60 ring-offset-2 ring-offset-black",
+                      featured
+                        ? "border-orange-500/60 shadow-[0_0_35px_rgba(249,115,22,0.12)]"
+                        : lowest
+                        ? "border-orange-500/40 bg-orange-500/[0.03]"
+                        : "border-border hover:border-orange-500/30"
+                    )}
+                  >
+                    {badge && (
+                      <span className="absolute -top-2.5 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-orange-500 px-2.5 py-0.5 font-display text-[9px] font-bold uppercase tracking-wider text-black">
+                        {badge}
+                      </span>
+                    )}
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-display text-[10px] font-medium uppercase tracking-[0.16em] text-muted-foreground">
+                        {pack.label}
+                      </span>
+                      {(featured || lowest) && (
+                        <Sparkles className="h-3.5 w-3.5 text-orange-400" />
+                      )}
+                    </div>
+                    <p className="mt-2 font-display text-3xl font-bold leading-none text-white">
+                      ${pack.amount_usd}
+                    </p>
+                    <p className="mt-2.5 font-display text-sm font-semibold text-orange-400">
+                      {pack.tokens.toLocaleString()} tokens
+                    </p>
+                    <div className="mt-1.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[11px]">
+                      <span className="font-display font-medium text-foreground">
+                        {formatUnitPrice(pack.unit_price_usd)}
+                      </span>
+                      <span className="text-muted-foreground">/ image</span>
+                      {pack.savings_pct > 0 ? (
+                        <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300">
+                          Save {pack.savings_pct}%
+                        </span>
+                      ) : (
+                        <span className="text-[10px] text-muted-foreground/70">
+                          entry price
+                        </span>
+                      )}
+                    </div>
+                    <Button
+                      type="button"
+                      variant={featured ? "default" : "outline"}
+                      size="sm"
+                      className="mt-4 w-full"
+                      disabled={isAdmin || !stripeEnabled || !!buyingPack}
+                      onClick={() => handleBuy(pack)}
+                      title={
+                        isAdmin
+                          ? "Admin accounts have unlimited tokens"
+                          : !stripeEnabled
+                          ? "Stripe is not configured yet"
+                          : `Top up $${pack.amount_usd} for ${pack.tokens} tokens`
+                      }
+                    >
+                      {buying ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <CreditCard className="h-3.5 w-3.5" />
+                      )}
+                      {buying ? "Opening Stripe…" : `Top up $${pack.amount_usd}`}
+                    </Button>
+                  </div>
+                );
+              })}
+            </div>
+            <p className="flex items-start gap-1.5 text-[11px] leading-relaxed text-muted-foreground">
+              <Lock className="mt-0.5 h-3 w-3 shrink-0 text-orange-400/80" />
+              <span>
+                Packs are prepaid: bigger packs buy more tokens at a lower price per image (up to{" "}
+                {maxSavings}% cheaper than the Starter pack). Tokens never expire and are only
+                consumed when an image is successfully generated — failed generations are
+                refunded automatically.
+              </span>
+            </p>
+          </section>
+
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            {[
+              {
+                icon: Gift,
+                title: "3 free enhancements",
+                body: "Try 8image on any photo. Free trial generations include the 8thfloorhq watermark.",
+              },
+              {
+                icon: Stamp,
+                title: "Watermark off after top-up",
+                body: "Paid generations default to no watermark. You can switch it back on before enhancing any image.",
+              },
+              {
+                icon: CheckCircle2,
+                title: "Failed images are refunded",
+                body: "If Kie.ai cannot produce your image, your token (or free credit) is restored automatically.",
+              },
+              {
+                icon: Clock,
+                title: `Images available for ${retentionDays} days`,
+                body: `Kie.ai stores generated images for ${retentionDays} days. 8image doesn't keep a copy — we only save the Kie task ID, so download anything you want to keep.`,
+              },
+            ].map((item) => {
+              const Icon = item.icon;
+              return (
+                <div
+                  key={item.title}
+                  className="rounded-2xl border border-border/70 bg-card/50 p-3.5"
+                >
+                  <div className="flex items-center gap-2">
+                    <Icon className="h-3.5 w-3.5 text-orange-400" />
+                    <p className="font-display text-xs font-semibold text-foreground">
+                      {item.title}
+                    </p>
+                  </div>
+                  <p className="mt-1.5 text-[11px] leading-relaxed text-muted-foreground">
+                    {item.body}
+                  </p>
+                </div>
+              );
+            })}
+          </div>
+
+          <section className="overflow-hidden rounded-2xl border border-border bg-card/70">
+            <div className="flex items-center justify-between gap-3 border-b border-border/70 px-4 py-3.5">
+              <div className="flex items-center gap-2">
+                <ReceiptText className="h-4 w-4 text-orange-400" />
+                <h2 className="font-display text-sm font-semibold text-white">
+                  Top-up history
+                </h2>
+              </div>
+              <span className="font-display text-[11px] text-muted-foreground">
+                {purchases.length} purchase{purchases.length === 1 ? "" : "s"}
+              </span>
+            </div>
+
+            {purchases.length === 0 ? (
+              <div className="flex flex-col items-center gap-2 px-4 py-10 text-center">
+                <ReceiptText className="h-6 w-6 text-muted-foreground/50" />
+                <p className="text-sm text-muted-foreground">No top-ups yet.</p>
+                <p className="text-xs text-muted-foreground/70">
+                  Your Stripe receipts and token top-ups will appear here.
+                </p>
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[580px] text-left text-xs">
+                  <thead className="border-b border-border/60 text-[10px] uppercase tracking-wider text-muted-foreground">
+                    <tr>
+                      <th className="px-4 py-2.5 font-medium">Date</th>
+                      <th className="px-4 py-2.5 font-medium">Pack</th>
+                      <th className="px-4 py-2.5 font-medium">Amount</th>
+                      <th className="px-4 py-2.5 font-medium">Tokens</th>
+                      <th className="px-4 py-2.5 font-medium">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {purchases.map((p) => (
+                      <tr key={p.id} className="border-b border-border/30 last:border-0">
+                        <td className="px-4 py-3 text-muted-foreground">
+                          {formatDateTime(p.paid_at || p.created_at)}
+                        </td>
+                        <td className="px-4 py-3 font-display font-medium text-foreground">
+                          {p.pack_id?.startsWith("pack_")
+                            ? `$${p.pack_id.replace("pack_", "")} top-up`
+                            : p.pack_id}
+                        </td>
+                            <td className="px-4 py-3 tabular-nums text-foreground">
+                              {formatUsd(p.amount_cents)}
+                              {p.tax_cents > 0 && (
+                                <p className="text-[10px] text-muted-foreground">
+                                  + {formatUsd(p.tax_cents)} tax
+                                </p>
+                              )}
+                              {p.refunded_cents > 0 && (
+                                <p className="text-[10px] text-red-300">
+                                  − {formatUsd(p.refunded_cents)} refunded
+                                </p>
+                              )}
+                            </td>
+                        <td className="px-4 py-3 tabular-nums text-orange-400">
+                          +{p.tokens}
+                        </td>
+                        <td className="px-4 py-3">{statusBadge(p.status)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+        </>
+      )}
+
+      <p className="flex items-center justify-center gap-1.5 text-center font-display text-[11px] text-muted-foreground/70">
+        <Clock className="h-3 w-3" />
+        Prices in USD. {overview?.tax_enabled ? "Sales tax is calculated at checkout where applicable. " : ""}
+        Need help with a payment? Contact support@8thfloorhq.com
+      </p>
+    </div>
+  );
+}

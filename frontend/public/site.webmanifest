@@ -1,0 +1,22 @@
+{
+  "name": "8image — 8K photo enhancement",
+  "short_name": "8image",
+  "description": "Turn phone photos into DSLR-quality 8K PNG images.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#050505",
+  "theme_color": "#050505",
+  "icons": [
+    {
+      "src": "/logo-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/logo.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

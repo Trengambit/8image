@@ -1,0 +1,550 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Loader2, ShieldAlert } from "lucide-react";
+import { Header, Footer, Notice, PublicHeader } from "@/components/Shell";
+import { Button } from "@/components/ui/button";
+import EmailVerifyBanner from "@/components/EmailVerifyBanner";
+import AuthPage from "@/pages/AuthPage";
+import GeneratorPage from "@/pages/GeneratorPage";
+import HistoryPage from "@/pages/HistoryPage";
+import BillingPage from "@/pages/BillingPage";
+import AdminPage from "@/pages/AdminPage";
+import AccountPage from "@/pages/AccountPage";
+import LandingPage from "@/pages/LandingPage";
+import ContactPage from "@/pages/ContactPage";
+import VerifyEmailPage from "@/pages/VerifyEmailPage";
+import LegalPage, { legalTitle } from "@/pages/LegalPage";
+import ResetPasswordPage from "@/pages/ResetPasswordPage";
+import { api, setCsrfToken, navigate } from "@/lib/api";
+import { track } from "@/lib/analytics";
+import { captureAttribution } from "@/lib/attribution";
+
+const LEGAL_PATHS = new Set(["/terms", "/privacy", "/refunds", "/acceptable-use"]);
+const AUTH_PATHS = new Set(["/login", "/signup"]);
+const CONTACT_PATHS = new Set(["/contact", "/report-abuse"]);
+const PROTECTED_PATHS = new Set(["/history", "/billing", "/account", "/admin"]);
+const KNOWN_PATHS = new Set([
+  "/",
+  "/login",
+  "/signup",
+  "/contact",
+  "/report-abuse",
+  "/verify-email",
+  "/history",
+  "/billing",
+  "/account",
+  "/admin",
+  "/reset-password",
+  ...LEGAL_PATHS,
+]);
+
+const INITIAL_AUTH = {
+  loading: true,
+  user: null,
+  csrfToken: "",
+  oauth: {},
+  stripeEnabled: false,
+  emailEnabled: false,
+  tokenPacks: [],
+  bestUnitPriceUsd: 0,
+  freeGenerations: 3,
+  historyRetentionDays: 14,
+  imageRetentionDays: 14,
+  maxUploadMb: 50,
+  captcha: { enabled: false, site_key: "" },
+  twoFactorPending: false,
+  emailVerificationRequired: false,
+  analyticsEnabled: false,
+};
+
+function clientLog(level, message) {
+  fetch("/client-log", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ level, message }),
+    keepalive: true,
+  }).catch(() => {});
+}
+
+function cleanQuery(keys) {
+  const url = new URL(window.location.href);
+  keys.forEach((key) => url.searchParams.delete(key));
+  const search = url.searchParams.toString();
+  window.history.replaceState({}, "", url.pathname + (search ? `?${search}` : ""));
+}
+
+function AdminDenied() {
+  return (
+    <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-border bg-card/40 px-6 py-16 text-center">
+      <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border border-red-500/30 bg-red-500/10 text-red-400">
+        <ShieldAlert className="h-6 w-6" />
+      </div>
+      <h1 className="font-display text-xl font-bold text-white">Admins only</h1>
+      <p className="mt-1.5 max-w-sm text-sm text-muted-foreground">
+        This area is restricted to admin accounts. If you think you should have access, contact
+        the account owner.
+      </p>
+      <Button type="button" className="mt-5" onClick={() => navigate("/")}>
+        Back to Enhance
+      </Button>
+    </div>
+  );
+}
+
+export default function App() {
+  const [auth, setAuth] = useState(INITIAL_AUTH);
+  const [path, setPath] = useState(() =>
+    KNOWN_PATHS.has(window.location.pathname) ? window.location.pathname : "/"
+  );
+  const [notice, setNotice] = useState(null);
+  const checkoutHandledRef = useRef(false);
+  const lastPageViewRef = useRef("");
+
+  const applyAuthData = useCallback((data) => {
+    if (data?.csrf_token) setCsrfToken(data.csrf_token);
+    setAuth((prev) => ({
+      ...prev,
+      loading: false,
+      user: data?.user ?? null,
+      csrfToken: data?.csrf_token || prev.csrfToken,
+      oauth: data?.oauth ?? prev.oauth,
+      stripeEnabled: data?.stripe_enabled ?? prev.stripeEnabled,
+      emailEnabled: data?.email_enabled ?? prev.emailEnabled,
+      tokenPacks: data?.token_packs ?? prev.tokenPacks,
+      bestUnitPriceUsd: data?.best_unit_price_usd ?? prev.bestUnitPriceUsd,
+      freeGenerations: data?.free_generations_per_account ?? prev.freeGenerations,
+      historyRetentionDays: data?.history_retention_days ?? prev.historyRetentionDays,
+      imageRetentionDays: data?.image_retention_days ?? prev.imageRetentionDays,
+      maxUploadMb: data?.max_upload_mb ?? prev.maxUploadMb,
+      captcha: data?.captcha ?? prev.captcha,
+      twoFactorPending: data?.two_factor_pending ?? prev.twoFactorPending,
+      emailVerificationRequired:
+        data?.email_verification_required ?? prev.emailVerificationRequired,
+      analyticsEnabled: data?.analytics_enabled ?? prev.analyticsEnabled,
+    }));
+  }, []);
+
+  const refreshAuth = useCallback(async () => {
+    try {
+      const data = await api("/api/auth/me");
+      applyAuthData(data);
+    } catch (err) {
+      setAuth((prev) => ({ ...prev, loading: false }));
+      setNotice({
+        type: "error",
+        message: "Could not reach the 8image server. Check that it is running and refresh.",
+      });
+    }
+  }, [applyAuthData]);
+
+  const refreshUser = useCallback(
+    async (immediateUser) => {
+      if (immediateUser) {
+        setAuth((prev) => ({ ...prev, user: immediateUser }));
+        return;
+      }
+      try {
+        const data = await api("/api/auth/me");
+        applyAuthData(data);
+      } catch {
+        // Keep the current user state; the next action will surface errors.
+      }
+    },
+    [applyAuthData]
+  );
+
+  // Initial auth load + browser heartbeat + client error reporting.
+  useEffect(() => {
+    captureAttribution();
+    refreshAuth();
+
+    const beat = () =>
+      fetch("/heartbeat", { method: "POST", keepalive: true }).catch(() => {});
+    beat();
+    const id = setInterval(beat, 3000);
+    const onPageHide = () => {
+      try {
+        navigator.sendBeacon("/bye");
+      } catch {
+        // ignore
+      }
+    };
+    window.addEventListener("pagehide", onPageHide);
+
+    const onError = (e) =>
+      clientLog("error", `window error: ${e.message || e.error || "unknown"}`);
+    const onRejection = (e) =>
+      clientLog("error", `unhandled rejection: ${e.reason?.message || String(e.reason)}`);
+    window.addEventListener("error", onError);
+    window.addEventListener("unhandledrejection", onRejection);
+    const onUnauthorized = () => {
+      setNotice({ type: "error", message: "Your session ended. Please sign in again." });
+      setAuth((prev) => ({ ...prev, user: null, loading: false }));
+      setPath("/");
+      window.history.replaceState({}, "", "/");
+      refreshAuth();
+    };
+    window.addEventListener("8image:unauthorized", onUnauthorized);
+
+    return () => {
+      clearInterval(id);
+      window.removeEventListener("pagehide", onPageHide);
+      window.removeEventListener("error", onError);
+      window.removeEventListener("unhandledrejection", onRejection);
+      window.removeEventListener("8image:unauthorized", onUnauthorized);
+    };
+  }, [refreshAuth]);
+
+  // First-party page-view analytics (skips admin, Do Not Track and opted-out).
+  useEffect(() => {
+    if (auth.loading || !auth.analyticsEnabled) return;
+    if (auth.user?.is_admin) return;
+    if (lastPageViewRef.current === path) return;
+    lastPageViewRef.current = path;
+    track("page_view", { path, meta: { signed_in: !!auth.user } });
+  }, [auth.loading, auth.analyticsEnabled, auth.user, path]);
+
+  // Signed-in visitors never need the login/signup screens.
+  useEffect(() => {
+    if (!auth.loading && auth.user && AUTH_PATHS.has(path)) {
+      navigate("/", { replace: true });
+    }
+  }, [auth.loading, auth.user, path]);
+
+  // Keep route state in sync with browser back/forward and navigate().
+  useEffect(() => {
+    const onPop = () => {
+      const next = KNOWN_PATHS.has(window.location.pathname) ? window.location.pathname : "/";
+      setPath(next);
+      window.scrollTo(0, 0);
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
+
+  // Resolve OAuth errors and Stripe Checkout return parameters once auth is known.
+  useEffect(() => {
+    if (auth.loading) return;
+    const params = new URLSearchParams(window.location.search);
+
+    const authError = params.get("auth_error");
+    if (authError) {
+      setNotice({ type: "error", message: authError });
+      cleanQuery(["auth_error"]);
+    }
+    if (params.get("auth") === "success") {
+      cleanQuery(["auth"]);
+    }
+
+    const checkout = params.get("checkout");
+    if (checkout === "cancel") {
+      setNotice({ type: "info", message: "Checkout cancelled — no charge was made." });
+      cleanQuery(["checkout", "session_id"]);
+      return;
+    }
+    if (checkout === "success") {
+      if (!auth.user) return; // wait for the session to load
+      const sessionId = params.get("session_id");
+      if (!sessionId) {
+        cleanQuery(["checkout", "session_id"]);
+        return;
+      }
+      if (checkoutHandledRef.current) return;
+      checkoutHandledRef.current = true;
+      (async () => {
+        setNotice({ type: "loading", message: "Confirming your payment…" });
+        try {
+          const data = await api("/api/billing/confirm", {
+            method: "POST",
+            body: { session_id: sessionId },
+          });
+          if (data.paid) {
+            setAuth((prev) => ({ ...prev, user: data.user }));
+            setNotice({
+              type: "success",
+              message: `Payment received — ${data.tokens_added} token${
+                data.tokens_added === 1 ? "" : "s"
+              } added to your balance.`,
+            });
+          } else {
+            if (data.user) setAuth((prev) => ({ ...prev, user: data.user }));
+            setNotice({
+              type: "info",
+              message:
+                "Payment is still processing. Your tokens will appear as soon as Stripe confirms it.",
+            });
+          }
+        } catch (err) {
+          setNotice({
+            type: "error",
+            message:
+              err.message ||
+              "Could not confirm the payment yet. If you were charged, your tokens will be applied by the Stripe webhook.",
+          });
+        } finally {
+          cleanQuery(["checkout", "session_id"]);
+          navigate("/billing", { replace: true });
+        }
+      })();
+    }
+  }, [auth.loading, auth.user]);
+
+  // Auto-dismiss non-error notices after a while.
+  useEffect(() => {
+    if (!notice || notice.type === "loading" || notice.type === "error") return undefined;
+    const id = setTimeout(() => setNotice(null), 7000);
+    return () => clearTimeout(id);
+  }, [notice]);
+
+  const handleAuthed = (data) => {
+    applyAuthData(data);
+    const params = new URLSearchParams(window.location.search);
+    const packParam = params.get("pack");
+    let intentPack = "";
+    try {
+      intentPack = window.sessionStorage.getItem("8image_intent_pack") || "";
+      window.sessionStorage.removeItem("8image_intent_pack");
+    } catch {
+      intentPack = "";
+    }
+    const packOptions = data.token_packs || [];
+    const chosenPack = [packParam, intentPack].find(
+      (id) => id && packOptions.some((pack) => pack.id === id)
+    );
+    let target = data.user?.is_admin ? path : path === "/admin" ? "/" : path;
+    if (AUTH_PATHS.has(path)) {
+      target =
+        path === "/signup" && chosenPack && !data.user?.is_admin
+          ? `/billing?pack=${encodeURIComponent(chosenPack)}`
+          : "/";
+      if (path === "/signup" && data.verification_email_sent) {
+        setNotice({
+          type: "success",
+          message: `Account created! We sent a verification link to ${data.user?.email || "your inbox"} — verify it to unlock your free trial enhancements.`,
+        });
+      }
+    } else if (!KNOWN_PATHS.has(target) || (target === "/admin" && !data.user?.is_admin)) {
+      target = "/";
+    }
+    navigate(target, { replace: true });
+  };
+
+  const handleLogout = async () => {
+    try {
+      const data = await api("/api/auth/logout", { method: "POST" });
+      if (data?.csrf_token) setCsrfToken(data.csrf_token);
+    } catch {
+      // Even if the request fails, clear local auth state below.
+    }
+    setAuth((prev) => ({
+      ...INITIAL_AUTH,
+      loading: false,
+      oauth: prev.oauth,
+      stripeEnabled: prev.stripeEnabled,
+      emailEnabled: prev.emailEnabled,
+      tokenPacks: prev.tokenPacks,
+      bestUnitPriceUsd: prev.bestUnitPriceUsd,
+      freeGenerations: prev.freeGenerations,
+      historyRetentionDays: prev.historyRetentionDays,
+      imageRetentionDays: prev.imageRetentionDays,
+      maxUploadMb: prev.maxUploadMb,
+      captcha: prev.captcha,
+      twoFactorPending: false,
+      emailVerificationRequired: prev.emailVerificationRequired,
+      analyticsEnabled: prev.analyticsEnabled,
+    }));
+    setNotice(null);
+    navigate("/", { replace: true });
+  };
+
+  const config = useMemo(
+    () => ({
+      freeGenerations: auth.freeGenerations,
+      maxUploadMb: auth.maxUploadMb,
+      historyRetentionDays: auth.historyRetentionDays,
+      imageRetentionDays: auth.imageRetentionDays,
+      tokenPacks: auth.tokenPacks,
+      bestUnitPriceUsd: auth.bestUnitPriceUsd,
+      emailEnabled: auth.emailEnabled,
+      stripeEnabled: auth.stripeEnabled,
+      oauth: auth.oauth,
+      captcha: auth.captcha,
+      twoFactorPending: auth.twoFactorPending,
+    }),
+    [
+      auth.freeGenerations,
+      auth.maxUploadMb,
+      auth.historyRetentionDays,
+      auth.imageRetentionDays,
+      auth.tokenPacks,
+      auth.bestUnitPriceUsd,
+      auth.emailEnabled,
+      auth.stripeEnabled,
+      auth.oauth,
+      auth.captcha,
+      auth.twoFactorPending,
+    ]
+  );
+
+  if (auth.loading) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center gap-4">
+        <img
+          src="/logo.png"
+          alt="8image"
+          className="h-16 w-16 rounded-[24%] shadow-[0_0_40px_rgba(249,115,22,0.25)] ring-1 ring-white/10"
+        />
+        <div className="flex items-center gap-2 font-display text-xs text-muted-foreground">
+          <Loader2 className="h-3.5 w-3.5 animate-spin text-orange-500" />
+          Loading 8image…
+        </div>
+      </div>
+    );
+  }
+
+  if (!auth.user) {
+    if (path === "/reset-password") {
+      return (
+        <>
+          <Notice notice={notice} onDismiss={() => setNotice(null)} />
+          <ResetPasswordPage auth={auth} />
+        </>
+      );
+    }
+    if (path === "/verify-email") {
+      return (
+        <>
+          <Notice notice={notice} onDismiss={() => setNotice(null)} />
+          <VerifyEmailPage auth={auth} onVerified={refreshAuth} />
+        </>
+      );
+    }
+    if (LEGAL_PATHS.has(path)) {
+      return (
+        <>
+          <Notice notice={notice} onDismiss={() => setNotice(null)} />
+          <LegalPage
+            path={path}
+            publicView
+            onBack={() => navigate("/", { replace: true })}
+          />
+        </>
+      );
+    }
+    if (CONTACT_PATHS.has(path)) {
+      return (
+        <>
+          <Notice notice={notice} onDismiss={() => setNotice(null)} />
+          <div className="flex min-h-screen flex-col">
+            <PublicHeader />
+            <main className="mx-auto w-full max-w-4xl flex-1 px-4 py-8 sm:px-6 sm:py-10">
+              <ContactPage
+                key={path}
+                forcedTopic={path === "/report-abuse" ? "abuse" : "general"}
+              />
+            </main>
+            <Footer />
+          </div>
+        </>
+      );
+    }
+    if (AUTH_PATHS.has(path)) {
+      const mode = path === "/signup" ? "register" : "login";
+      const pack = new URLSearchParams(window.location.search).get("pack");
+      const nextPath = mode === "register" && pack ? "/billing" : "/";
+      return (
+        <>
+          <Notice notice={notice} onDismiss={() => setNotice(null)} />
+          <AuthPage
+            key={path}
+            auth={auth}
+            initialMode={mode}
+            nextPath={nextPath}
+            onAuthed={handleAuthed}
+          />
+        </>
+      );
+    }
+    if (PROTECTED_PATHS.has(path)) {
+      return (
+        <>
+          <Notice notice={notice} onDismiss={() => setNotice(null)} />
+          <AuthPage
+            key={path}
+            auth={auth}
+            initialMode="login"
+            nextPath={path}
+            onAuthed={handleAuthed}
+          />
+        </>
+      );
+    }
+    return (
+      <>
+        <Notice notice={notice} onDismiss={() => setNotice(null)} />
+        <LandingPage auth={auth} />
+      </>
+    );
+  }
+
+  if (path === "/reset-password") {
+    return (
+      <>
+        <Notice notice={notice} onDismiss={() => setNotice(null)} />
+        <ResetPasswordPage auth={auth} />
+      </>
+    );
+  }
+
+  if (path === "/verify-email") {
+    return (
+      <>
+        <Notice notice={notice} onDismiss={() => setNotice(null)} />
+        <VerifyEmailPage auth={auth} onVerified={refreshAuth} />
+      </>
+    );
+  }
+
+  if (AUTH_PATHS.has(path)) {
+    return (
+      <div className="flex min-h-screen items-center justify-center">
+        <Loader2 className="h-5 w-5 animate-spin text-orange-500" />
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex min-h-screen flex-col">
+      <Notice notice={notice} onDismiss={() => setNotice(null)} />
+      <Header user={auth.user} path={path} onLogout={handleLogout} />
+      {auth.emailVerificationRequired &&
+        !auth.user.email_verified &&
+        !auth.user.is_admin && (
+          <EmailVerifyBanner user={auth.user} refreshAuth={refreshAuth} />
+        )}
+      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6 sm:py-8">
+        {path === "/" && (
+          <GeneratorPage user={auth.user} refreshUser={refreshUser} config={config} />
+        )}
+        {path === "/history" && <HistoryPage config={config} />}
+        {path === "/billing" && (
+          <BillingPage user={auth.user} config={config} refreshUser={refreshUser} />
+        )}
+        {path === "/account" && (
+          <AccountPage user={auth.user} config={config} refreshUser={refreshUser} />
+        )}
+        {path === "/admin" &&
+          (auth.user.is_admin ? <AdminPage user={auth.user} /> : <AdminDenied />)}
+        {CONTACT_PATHS.has(path) && (
+          <ContactPage
+            key={path}
+            forcedTopic={path === "/report-abuse" ? "abuse" : "general"}
+          />
+        )}
+        {LEGAL_PATHS.has(path) && (
+          <LegalPage path={path} onBack={() => navigate("/")} />
+        )}
+      </main>
+      <Footer />
+    </div>
+  );
+}

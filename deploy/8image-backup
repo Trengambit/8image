@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# /usr/local/sbin/8image-backup  (root, daily via /etc/cron.d/8image-backup)
+# Consistent online SQLite backup via the SQLite backup API, plus a copy of
+# the production .env. Keeps the 14 newest of each in /var/backups/8image.
+set -euo pipefail
+
+BACKUP_DIR=/var/backups/8image
+DB=/srv/8image/instance/8image.db
+ENV_FILE=/srv/8image/app/.env
+STAMP="$(date -u +%Y%m%d-%H%M%S)"
+
+install -d -m 0700 "$BACKUP_DIR"
+TMP="$BACKUP_DIR/.8image-$STAMP.db.tmp"
+
+python3 - "$DB" "$TMP" <<'PY'
+import sqlite3, sys
+src = sqlite3.connect(sys.argv[1], timeout=30)
+dst = sqlite3.connect(sys.argv[2])
+try:
+    src.backup(dst)
+finally:
+    dst.close()
+    src.close()
+PY
+
+chmod 0600 "$TMP"
+mv "$TMP" "$BACKUP_DIR/8image-$STAMP.db"
+ls -1t "$BACKUP_DIR"/8image-*.db | tail -n +15 | xargs -r rm -f
+
+if [ -f "$ENV_FILE" ]; then
+  install -m 0600 "$ENV_FILE" "$BACKUP_DIR/env-$STAMP.bak"
+  ls -1t "$BACKUP_DIR"/env-*.bak | tail -n +15 | xargs -r rm -f
+fi
+
+find "$BACKUP_DIR" -name '.8image-*.tmp' -mmin +120 -delete
+echo "$(date -u +%FT%TZ) backup ok: 8image-$STAMP.db"

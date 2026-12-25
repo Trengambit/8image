@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#050505" />
+    {{ROBOTS_META}}
+    <link rel="canonical" href="{{CANONICAL_URL}}" />
+    <meta
+      name="description"
+      content="Turn phone photos into DSLR-quality 8K PNGs with 8image. 3 free enhancements, no credit card, no subscription — then prepaid packs from $5 (as low as $0.167 per image). Crop for Instagram, YouTube and Shorts."
+    />
+    <title>8image — Turn phone photos into DSLR-quality 8K images</title>
+
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="8image" />
+    <meta property="og:title" content="8image — Your phone photos, rebuilt at 8K." />
+    <meta
+      property="og:description"
+      content="Upload a phone photo and get a DSLR-quality 8K PNG in minutes. 3 free enhancements, no credit card, no subscription — prepaid packs from $5."
+    />
+    <meta property="og:url" content="{{CANONICAL_URL}}" />
+    <meta property="og:image" content="{{OG_IMAGE_URL}}" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="8image before and after photo enhancement" />
+    <meta property="og:locale" content="en_US" />
+
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="8image — Your phone photos, rebuilt at 8K." />
+    <meta
+      name="twitter:description"
+      content="Turn everyday phone photos into DSLR-quality 8K PNGs. 3 free enhancements, no credit card, packs from $5."
+    />
+    <meta name="twitter:image" content="{{OG_IMAGE_URL}}" />
+    <meta name="twitter:image:alt" content="8image before and after photo enhancement" />
+
+    {{JSON_LD}}
+
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+
+    <link rel="icon" type="image/png" href="/favicon-64.png" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
+    <link rel="apple-touch-icon" href="/logo-192.png" />
+    <link rel="manifest" href="/site.webmanifest" />
+  </head>
+  <body class="bg-black text-white antialiased font-sans">
+    <div id="root"></div>
+    <script type="module" src="/src/main.jsx"></script>
+  </body>
+</html>

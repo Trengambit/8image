@@ -1,0 +1,48 @@
+# /etc/systemd/system/8image.service
+# 8image production service: 127.0.0.1:8230, published only through the
+# Cloudflare Tunnel as https://image.8thfloorhq.com. Never bind a public port.
+[Unit]
+Description=8image - 8K AI photo enhancement (127.0.0.1:8230)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=8image
+Group=8image
+WorkingDirectory=/srv/8image/app
+Environment=PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 OPEN_BROWSER=0 TZ=UTC
+ExecStart=/srv/8image/venv/bin/python /srv/8image/app/app.py
+Restart=always
+RestartSec=5
+TimeoutStopSec=30
+
+# Sandbox: only the SQLite data directory and the log file are writable.
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+ReadWritePaths=/srv/8image/instance /srv/8image/app/8image-log.txt
+
+MemoryMax=6G
+TasksMax=256
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,428 @@
+"""Central configuration for 8image.
+
+Loads the local .env (with override so inherited shell values cannot silently
+change local behavior), then exposes typed settings and helper functions.
+"""
+
+import os
+from decimal import Decimal, ROUND_HALF_UP
+
+from dotenv import load_dotenv
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+load_dotenv(os.path.join(BASE_DIR, ".env"), override=True)
+
+
+def env_str(name: str, default: str = "") -> str:
+    return os.environ.get(name, default).strip()
+
+
+def env_int(name: str, default: int) -> int:
+    raw = env_str(name)
+    if not raw:
+        return default
+    try:
+        return int(raw)
+    except ValueError:
+        return default
+
+
+def env_float(name: str, default: float) -> float:
+    raw = env_str(name)
+    if not raw:
+        return default
+    try:
+        return float(raw)
+    except ValueError:
+        return default
+
+
+# ── Paths ─────────────────────────────────────────────────────────────
+DIST_DIR = os.path.join(BASE_DIR, "frontend", "dist")
+LOG_FILE = os.path.join(BASE_DIR, "8image-log.txt")
+DATA_DIR = env_str("DATA_DIR") or os.path.join(BASE_DIR, "instance")
+DB_PATH = os.path.join(DATA_DIR, "8image.db")
+LEGACY_GENERATIONS_DIR = os.path.join(DATA_DIR, "generations")
+ASSETS_DIR = os.path.join(BASE_DIR, "assets")
+
+# ── Server / security ─────────────────────────────────────────────────
+HOST = env_str("HOST", "127.0.0.1")
+PORT = env_int("PORT", 5000)
+SECRET_KEY = env_str("SECRET_KEY") or "dev-insecure-change-me"
+PUBLIC_BASE_URL = env_str("PUBLIC_BASE_URL").rstrip("/")
+COOKIE_SECURE = env_str("COOKIE_SECURE", "").lower() in ("1", "true", "yes") or (
+    PUBLIC_BASE_URL.startswith("https://")
+)
+TRUST_PROXY = env_str("TRUST_PROXY", "").lower() in ("1", "true", "yes")
+SESSION_DAYS = env_int("SESSION_DAYS", 30)
+MAX_UPLOAD_MB = env_int("MAX_UPLOAD_MB", 50)
+MAX_CONTENT_LENGTH = (MAX_UPLOAD_MB + 2) * 1024 * 1024  # multipart headroom
+
+# ── Kie.ai ────────────────────────────────────────────────────────────
+KIE_API_KEY = env_str("KIE_API_KEY")
+KIE_API_BASE = "https://api.kie.ai/api/v1"
+KIE_UPLOAD_BASE = "https://kieai.redpandaai.co"
+KIE_MODEL = "nano-banana-3"
+KIE_RESOLUTION = env_str("KIE_RESOLUTION", "8K") or "8K"
+KIE_OUTPUT_FORMAT = "png"
+KIE_BACKGROUND = "auto"
+KIE_ASPECT_RATIO = "auto"
+KIE_UPLOAD_PATH = "images/user-uploads"
+
+# Kie.ai published pricing (Nano Banana 3, Dec 2026): 18 credits for 8K.
+# 1 credit ≈ $0.005 USD → $0.09 per 8K generation. Override via env if Kie
+# changes pricing or if you negotiate a different rate.
+KIE_CREDITS_PER_IMAGE = env_float("KIE_CREDITS_PER_IMAGE", 18.0)
+KIE_CREDIT_USD_VALUE = env_float("KIE_CREDIT_USD_VALUE", 0.005)
+KIE_COST_PER_IMAGE_USD = env_float(
+    "KIE_COST_PER_IMAGE_USD", KIE_CREDITS_PER_IMAGE * KIE_CREDIT_USD_VALUE
+)
+
+# ── Pricing / tokens ──────────────────────────────────────────────────
+# Every generated image is funded by exactly one token. Tokens are sold in
+# fixed prepaid packs with volume pricing (cheaper per image in bulk).
+# Override the whole map with TOKEN_PACKS="5:15,10:40,20:90,50:250,200:1200".
+DEFAULT_TOKEN_PACKS: dict[int, int] = {5: 15, 10: 40, 20: 90, 50: 250, 200: 1200}
+FREE_GENERATIONS = env_int("FREE_GENERATIONS_PER_USER", 3)
+
+_PACK_LABELS = {
+    5: "Starter",
+    10: "Creator",
+    20: "Growth",
+    50: "Pro",
+    200: "Studio",
+}
+_PACK_BADGES = {
+    50: "Most popular",
+    200: "Lowest per image",
+}
+# Stripe processing fee assumptions used for the admin margin view. These do
+# not affect what Stripe actually charges; they are estimates for US cards.
+STRIPE_FEE_PERCENT = env_float("STRIPE_FEE_PERCENT", 2.9)
+STRIPE_FEE_FIXED_CENTS = env_int("STRIPE_FEE_FIXED_CENTS", 30)
+
+
+def _parse_token_packs() -> list[tuple[int, int]]:
+    raw = env_str("TOKEN_PACKS")
+    if not raw:
+        return sorted(DEFAULT_TOKEN_PACKS.items())
+    values: list[tuple[int, int]] = []
+    seen: set[int] = set()
+    for part in raw.split(","):
+        part = part.strip()
+        if not part:
+            continue
+        sep = ":" if ":" in part else "="
+        if sep not in part:
+            continue
+        dollars_raw, tokens_raw = part.split(sep, 1)
+        try:
+            dollars, tokens = int(dollars_raw.strip()), int(tokens_raw.strip())
+        except ValueError:
+            continue
+        if dollars > 0 and tokens > 0 and dollars not in seen:
+            seen.add(dollars)
+            values.append((dollars, tokens))
+    return sorted(values) or sorted(DEFAULT_TOKEN_PACKS.items())
+
+
+def topup_packs() -> list[dict]:
+    """Public top-up pack catalog (safe to send to the browser)."""
+    parsed = _parse_token_packs()
+    if not parsed:
+        return []
+    entry_unit_cents = parsed[0][0] * 100 / parsed[0][1]
+    packs: list[dict] = []
+    for dollars, tokens in parsed:
+        amount_cents = dollars * 100
+        unit_price_usd = dollars / tokens
+        savings_pct = (
+            max(0, int(round((1 - (unit_price_usd * 100) / entry_unit_cents) * 100)))
+            if len(parsed) > 1
+            else 0
+        )
+        packs.append(
+            {
+                "id": f"pack_{dollars}",
+                "amount_usd": dollars,
+                "amount_cents": amount_cents,
+                "tokens": tokens,
+                "label": _PACK_LABELS.get(dollars, "Top-up"),
+                "badge": _PACK_BADGES.get(dollars),
+                "unit_price_usd": round(unit_price_usd, 4),
+                "savings_pct": savings_pct,
+            }
+        )
+    return packs
+
+
+def get_pack(pack_id: str) -> dict | None:
+    for pack in topup_packs():
+        if pack["id"] == pack_id:
+            return pack
+    return None
+
+
+def pack_economics() -> list[dict]:
+    """Admin-only per-pack unit economics: Kie cost, gross and net margins.
+
+    Stripe fees are estimated as STRIPE_FEE_PERCENT % + STRIPE_FEE_FIXED_CENTS
+    per checkout (US card, domestic). Hosting, refunds, tax and FX fees are not
+    included. Net margins are expressed both as a share of the amount the
+    customer pays (`after_stripe_margin_pct`) and of Stripe net revenue
+    (`after_stripe_of_net_pct`).
+    """
+    def money(value: float) -> float:
+        return float(Decimal(str(value)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+
+    packs: list[dict] = []
+    for pack in topup_packs():
+        dollars = pack["amount_usd"]
+        tokens = pack["tokens"]
+        kie_cost = tokens * KIE_COST_PER_IMAGE_USD
+        gross_profit = dollars - kie_cost
+        stripe_fee = float(
+            Decimal(str(dollars)) * Decimal(str(STRIPE_FEE_PERCENT)) / Decimal(100)
+            + Decimal(STRIPE_FEE_FIXED_CENTS) / Decimal(100)
+        )
+        net_revenue = dollars - stripe_fee
+        net_profit = net_revenue - kie_cost
+        packs.append(
+            {
+                **pack,
+                "unit_price_cents": round(dollars * 100 / tokens, 2),
+                "kie_cost_per_image_usd": KIE_COST_PER_IMAGE_USD,
+                "kie_cost_usd": money(kie_cost),
+                "gross_profit_usd": money(gross_profit),
+                "gross_margin_pct": round(gross_profit / dollars * 100, 1),
+                "gross_profit_per_token_usd": round(gross_profit / tokens, 4),
+                "stripe_fee_usd": money(stripe_fee),
+                "net_revenue_usd": money(net_revenue),
+                "net_profit_usd": money(net_profit),
+                "after_stripe_margin_pct": round(net_profit / dollars * 100, 1),
+                "after_stripe_of_net_pct": round(net_profit / net_revenue * 100, 1),
+            }
+        )
+    return packs
+
+
+# ── Generation worker / capacity ──────────────────────────────────────
+POLL_INTERVAL_SECONDS = env_float("POLL_INTERVAL_SECONDS", 2.5)
+POLL_WORKERS = env_int("POLL_WORKERS", 8)
+GENERATION_TIMEOUT_SECONDS = env_int("GENERATION_TIMEOUT_SECONDS", 480)
+KIE_SUBMIT_LIMIT = env_int("KIE_SUBMIT_LIMIT", 18)  # per window (Kie limit 20)
+KIE_SUBMIT_WINDOW_SECONDS = env_float("KIE_SUBMIT_WINDOW_SECONDS", 10.0)
+KIE_DOCUMENTED_SUBMIT_LIMIT = 20
+KIE_DOCUMENTED_CONCURRENCY_NOTE = "No hard running-task cap; Kie says 100+ concurrent tasks"
+MAX_ACTIVE_GENERATIONS = env_int("MAX_ACTIVE_GENERATIONS", 100)
+MAX_ACTIVE_PER_USER = env_int("MAX_ACTIVE_PER_USER", 2)
+
+# ── Image retention ───────────────────────────────────────────────────
+# 8image does not store generated images. Kie.ai keeps task media for 14 days
+# and we only persist the task ID, so history access ends 14 days after
+# completion. This is intentionally fixed to match Kie's retention.
+KIE_MEDIA_RETENTION_DAYS = 14
+HISTORY_RETENTION_DAYS = KIE_MEDIA_RETENTION_DAYS
+
+# ── Stripe ────────────────────────────────────────────────────────────
+STRIPE_SECRET_KEY = env_str("STRIPE_SECRET_KEY")
+STRIPE_WEBHOOK_SECRET = env_str("STRIPE_WEBHOOK_SECRET")
+STRIPE_ENABLED = bool(STRIPE_SECRET_KEY)
+# Optional Stripe Billing Portal configuration id (created in the Stripe
+# dashboard under Settings → Billing → Customer portal). If unset, Stripe uses
+# the account's default portal configuration.
+STRIPE_PORTAL_CONFIGURATION_ID = env_str("STRIPE_PORTAL_CONFIGURATION_ID")
+# Stripe Tax is opt-in because it must be activated in the Stripe dashboard and
+# can add per-transaction fees. When enabled, Checkout collects a billing
+# address and adds applicable tax; the tax amount is stored separately from
+# token revenue.
+STRIPE_TAX_ENABLED = env_str("STRIPE_TAX_ENABLED", "0").lower() in ("1", "true", "yes", "on")
+
+# ── CAPTCHA / free-trial abuse controls ───────────────────────────────
+# Cloudflare Turnstile (free): https://developers.cloudflare.com/turnstile/
+# When both keys are configured, the sign-up form and free-trial generations
+# require a Turnstile token. Paid generations never require a CAPTCHA.
+TURNSTILE_SITE_KEY = env_str("TURNSTILE_SITE_KEY")
+TURNSTILE_SECRET_KEY = env_str("TURNSTILE_SECRET_KEY")
+CAPTCHA_ENABLED = bool(TURNSTILE_SITE_KEY and TURNSTILE_SECRET_KEY)
+# Free trial abuse limits. A "free generation" is counted even if it later
+# fails, so retrying a failed free generation cannot bypass the network cap.
+FREE_TRIAL_IP_DAILY_LIMIT = env_int("FREE_TRIAL_IP_DAILY_LIMIT", 10)
+SIGNUPS_PER_IP_DAILY_LIMIT = env_int("SIGNUPS_PER_IP_DAILY_LIMIT", 8)
+_DEFAULT_DISPOSABLE_DOMAINS = {
+    "10minutemail.com",
+    "burnermail.io",
+    "discard.email",
+    "dispostable.com",
+    "emailondeck.com",
+    "fakeinbox.com",
+    "getairmail.com",
+    "getnada.com",
+    "guerrillamail.com",
+    "guerrillamail.net",
+    "maildrop.cc",
+    "mailinator.com",
+    "mailnesia.com",
+    "mintemail.com",
+    "mohmal.com",
+    "mytrashmail.com",
+    "sharklasers.com",
+    "spamgourmet.com",
+    "temp-mail.org",
+    "tempmail.com",
+    "tempr.email",
+    "throwawaymail.com",
+    "trash-mail.com",
+    "trashmail.com",
+    "yopmail.com",
+}
+_env_disposable = {
+    item.strip().lower()
+    for item in env_str("DISPOSABLE_EMAIL_DOMAINS").split(",")
+    if item.strip()
+}
+# Setting DISPOSABLE_EMAIL_DOMAINS=off disables the built-in list while still
+# honouring any explicit comma-separated additions (format: "off,foo.com").
+if "off" in _env_disposable:
+    _env_disposable.discard("off")
+    DISPOSABLE_EMAIL_DOMAINS: set[str] = set(_env_disposable)
+else:
+    DISPOSABLE_EMAIL_DOMAINS = _DEFAULT_DISPOSABLE_DOMAINS | _env_disposable
+
+# ── Admin two-factor authentication ───────────────────────────────────
+TOTP_ISSUER = env_str("TOTP_ISSUER", "8image")
+TOTP_WINDOW_STEPS = 1  # accept the previous/current/next 30-second step
+RECOVERY_CODE_COUNT = 8
+
+# ── Content moderation ────────────────────────────────────────────────
+# Optional external image moderation. "openai" uses OpenAI's omni-moderation
+# endpoint (requires OPENAI_API_KEY); blank means only Kie.ai's built-in
+# content filters and local upload checks are used.
+MODERATION_PROVIDER = env_str("MODERATION_PROVIDER", "").lower()
+OPENAI_API_KEY = env_str("OPENAI_API_KEY")
+OPENAI_MODERATION_MODEL = env_str("OPENAI_MODERATION_MODEL", "omni-moderation-latest")
+OPENAI_MODERATION_URL = "https://api.openai.com/v1/moderations"
+
+# ── Media delivery / thumbnails ───────────────────────────────────────
+# Small preview thumbnails are stored in SQLite (no local full-res images) so
+# History does not download 120 MB 8K PNGs for every card.
+THUMBNAIL_MAX_DIM = env_int("THUMBNAIL_MAX_DIM", 1280)
+THUMBNAIL_UPLOAD_MAX_BYTES = 2 * 1024 * 1024
+
+# ── OAuth providers ───────────────────────────────────────────────────
+OAUTH_PROVIDERS = {
+    "google": {
+        "label": "Google",
+        "client_id_env": "GOOGLE_CLIENT_ID",
+        "client_secret_env": "GOOGLE_CLIENT_SECRET",
+    },
+    "github": {
+        "label": "GitHub",
+        "client_id_env": "GITHUB_CLIENT_ID",
+        "client_secret_env": "GITHUB_CLIENT_SECRET",
+    },
+    "facebook": {
+        "label": "Facebook",
+        "client_id_env": "FACEBOOK_CLIENT_ID",
+        "client_secret_env": "FACEBOOK_CLIENT_SECRET",
+    },
+    "instagram": {
+        "label": "Instagram",
+        "client_id_env": "INSTAGRAM_CLIENT_ID",
+        "client_secret_env": "INSTAGRAM_CLIENT_SECRET",
+    },
+}
+
+
+def oauth_credentials(provider: str) -> tuple[str, str] | None:
+    meta = OAUTH_PROVIDERS.get(provider)
+    if not meta:
+        return None
+    client_id = env_str(meta["client_id_env"])
+    client_secret = env_str(meta["client_secret_env"])
+    if client_id and client_secret:
+        return client_id, client_secret
+    return None
+
+
+def oauth_status() -> dict[str, bool]:
+    return {name: oauth_credentials(name) is not None for name in OAUTH_PROVIDERS}
+
+
+def public_base_url(request=None) -> str:
+    if PUBLIC_BASE_URL:
+        return PUBLIC_BASE_URL
+    if request is not None:
+        return request.url_root.rstrip("/")
+    return f"http://127.0.0.1:{PORT}"
+
+
+def admin_credentials() -> tuple[str, str]:
+    return env_str("ADMIN_EMAIL").lower(), env_str("ADMIN_PASSWORD")
+
+
+# ── SaaS mode / local auto-shutdown ───────────────────────────────────
+# SAAS_MODE=1 (on): normal SaaS operation. Background jobs, polling and Stripe
+#   webhooks keep running even when nobody has a browser tab open.
+# SAAS_MODE=0 (off): local-only use. The server shuts down shortly after the
+#   last browser tab closes (and after a 15-minute heartbeat crash fallback).
+# Default is 1 (SaaS on) so a deployment never silently exits; set SAAS_MODE=0
+# explicitly for local-only desktop use.
+SAAS_MODE = env_str("SAAS_MODE", "1").lower() not in ("0", "false", "no", "off")
+
+
+# ── Analytics ─────────────────────────────────────────────────────────
+# Privacy-friendly, first-party event analytics (no cookies, no raw IPs and
+# no third-party scripts). Set ANALYTICS_ENABLED=0 to disable collection.
+ANALYTICS_ENABLED = env_str("ANALYTICS_ENABLED", "1").lower() not in (
+    "0",
+    "false",
+    "no",
+    "off",
+)
+ANALYTICS_EVENT_IP_LIMIT = env_int("ANALYTICS_EVENT_IP_LIMIT", 120)
+ANALYTICS_EVENT_WINDOW_SECONDS = 60.0
+
+# ── Transactional email (password reset / receipts) ───────────────────
+SMTP_HOST = env_str("SMTP_HOST")
+SMTP_PORT = env_int("SMTP_PORT", 587)
+SMTP_USERNAME = env_str("SMTP_USERNAME")
+SMTP_PASSWORD = env_str("SMTP_PASSWORD")
+SMTP_FROM = env_str("SMTP_FROM")
+SMTP_STARTTLS = env_str("SMTP_STARTTLS", "1").lower() not in ("0", "false", "no", "off")
+SMTP_SSL = env_str("SMTP_SSL", "0").lower() in ("1", "true", "yes", "on")
+EMAIL_ENABLED = bool(SMTP_HOST and SMTP_FROM)
+PASSWORD_RESET_TTL_MINUTES = env_int("PASSWORD_RESET_TTL_MINUTES", 30)
+# Email verification is active whenever SMTP is configured. When required for
+# the free trial, unverified email/password accounts still sign in and can buy
+# tokens, but must verify their address before spending free trial credits.
+EMAIL_VERIFICATION_TTL_HOURS = env_int("EMAIL_VERIFICATION_TTL_HOURS", 48)
+EMAIL_VERIFICATION_REQUIRED_FOR_FREE_TRIAL = env_str(
+    "EMAIL_VERIFICATION_REQUIRED_FOR_FREE_TRIAL", "1"
+).lower() not in ("0", "false", "no", "off")
+
+
+def token_price_display() -> str:
+    """Human-friendly reference price (the cheapest per-token rate available)."""
+    packs = topup_packs()
+    if not packs:
+        return "$0.00"
+    best = min(packs, key=lambda p: p["unit_price_usd"])
+    value = f"{best['unit_price_usd']:.3f}".rstrip("0")
+    if value.endswith("."):
+        value += "00"
+    elif len(value.split(".")[1]) < 2:
+        value += "0"
+    return f"${value}"
+
+
+def entry_pack() -> dict | None:
+    packs = topup_packs()
+    return packs[0] if packs else None
+
+
+def image_cost_display() -> str:
+    return f"${KIE_COST_PER_IMAGE_USD:.4f}".rstrip("0").rstrip(".")
+
+
+assert topup_packs(), "At least one token pack must be configured"

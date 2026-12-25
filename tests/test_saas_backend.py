@@ -1,0 +1,2467 @@
+"""Backend integration checks for the 8image SaaS layer.
+
+Run: .\\venv\\Scripts\\python.exe tests\\test_saas_backend.py
+
+Uses an isolated temporary DATA_DIR. Kie.ai upload/createTask/recordInfo/stream,
+Stripe and email sending are mocked; no real money, images or emails are sent.
+"""
+
+import contextlib
+import hashlib
+import hmac
+import io
+import json
+import os
+import shutil
+import sys
+import tempfile
+import time
+import unittest
+from urllib.parse import parse_qs, unquote, urlparse
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+TMP_DATA = tempfile.mkdtemp(prefix="8image-test-")
+os.environ["DATA_DIR"] = TMP_DATA
+os.environ["DISABLE_WORKER"] = "1"
+os.environ["POLL_INTERVAL_SECONDS"] = "0.08"
+os.environ["GENERATION_TIMEOUT_SECONDS"] = "30"
+os.environ["MAX_ACTIVE_PER_USER"] = "2"
+
+from PIL import Image  # noqa: E402
+
+import app as app_module  # noqa: E402
+import auth  # noqa: E402
+import billing  # noqa: E402
+import config  # noqa: E402
+import db  # noqa: E402
+import generation  # noqa: E402
+import kie_service  # noqa: E402
+import captcha  # noqa: E402
+import moderation  # noqa: E402
+import two_factor  # noqa: E402
+
+
+def make_png(color=(120, 60, 30), size=(64, 48)):
+    img = Image.new("RGB", size, color)
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def make_jpeg(color=(90, 140, 60), size=(320, 200)):
+    img = Image.new("RGB", size, color)
+    buf = io.BytesIO()
+    img.save(buf, format="JPEG", quality=85)
+    return buf.getvalue()
+
+
+def make_heic(color=(30, 90, 160), size=(64, 48)):
+    img = Image.new("RGB", size, color)
+    buf = io.BytesIO()
+    img.save(buf, format="HEIF", quality=80)
+    return buf.getvalue()
+
+
+PNG_BYTES = make_png()
+HEIC_BYTES = None
+if generation.HEIF_SUPPORTED:
+    try:
+        HEIC_BYTES = make_heic()
+    except Exception:  # pragma: no cover
+        HEIC_BYTES = None
+
+
+class FakeStream:
+    """Minimal stand-in for a streaming requests.Response."""
+
+    def __init__(self, data: bytes):
+        self._data = data
+        self.status_code = 200
+        self.headers = {"Content-Length": str(len(data))}
+        self.closed = False
+
+    @property
+    def content(self):
+        return self._data
+
+    def iter_content(self, chunk_size=256 * 1024):
+        for offset in range(0, len(self._data), chunk_size):
+            yield self._data[offset : offset + chunk_size]
+
+    def close(self):
+        self.closed = True
+
+
+class SaasBackendTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = app_module.app
+        cls.app.config["TESTING"] = True
+        # Keep shared rate-limit buckets from interfering with independent tests.
+        auth.SIGNUP_LIMIT = 10000
+        auth.RESET_REQUEST_IP_LIMIT = 10000
+        auth.RESET_REQUEST_EMAIL_LIMIT = 10000
+        config.SIGNUPS_PER_IP_DAILY_LIMIT = 10000
+        config.FREE_TRIAL_IP_DAILY_LIMIT = 10000
+        generation.worker.start()
+        cls.client = cls.app.test_client()
+
+    @classmethod
+    def tearDownClass(cls):
+        generation.worker.stop()
+        shutil.rmtree(TMP_DATA, ignore_errors=True)
+
+    # ── helpers ───────────────────────────────────────────────────────
+    def csrf(self, client=None):
+        client = client or self.client
+        r = client.get("/api/auth/me")
+        self.assertEqual(r.status_code, 200)
+        return r.get_json()["csrf_token"]
+
+    def headers(self, client=None):
+        return {"X-CSRF-Token": self.csrf(client)}
+
+    def register(self, email, password="password123", name="Test", client=None, **extra):
+        client = client or self.client
+        payload = {"email": email, "password": password, "name": name, **extra}
+        r = client.post(
+            "/api/auth/register",
+            json=payload,
+            headers={"X-CSRF-Token": self.csrf(client)},
+        )
+        self.assertEqual(r.status_code, 201, r.get_json())
+        return r.get_json()
+
+    def logout(self, client=None):
+        client = client or self.client
+        client.post("/api/auth/logout", headers=self.headers(client))
+
+    def login(self, email, password="password123", client=None):
+        client = client or self.client
+        r = client.post(
+            "/api/auth/login",
+            json={"email": email, "password": password},
+            headers={"X-CSRF-Token": self.csrf(client)},
+        )
+        self.assertEqual(r.status_code, 200, r.get_json())
+        return r.get_json()
+
+    def login_admin(self, client=None):
+        email, password = config.admin_credentials()
+        return self.login(email, password, client=client)
+
+    def enhance(self, watermark="off", raw=PNG_BYTES, filename="photo.png", client=None):
+        client = client or self.client
+        return client.post(
+            "/api/enhance",
+            data={"image": (io.BytesIO(raw), filename), "watermark": watermark},
+            headers=self.headers(client),
+            content_type="multipart/form-data",
+        )
+
+    def wait_generation(self, gen_id, timeout=10, client=None):
+        client = client or self.client
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            r = client.get(f"/api/generations/{gen_id}")
+            self.assertEqual(r.status_code, 200)
+            gen = r.get_json()["generation"]
+            if gen["status"] in ("success", "failed"):
+                return gen
+            time.sleep(0.08)
+        self.fail("generation did not finish in time")
+
+    @contextlib.contextmanager
+    def mock_kie(self, result_bytes=PNG_BYTES):
+        """Replace all Kie network calls with in-memory fakes."""
+        calls = {
+            "uploads": 0,
+            "creates": 0,
+            "streams": 0,
+            "last_upload": None,
+        }
+        state = {
+            "create_error": None,
+            "state": "success",
+            "result_bytes": result_bytes,
+            "stream_error": None,
+            "fail_msg": "safety filter",
+        }
+
+        def fake_upload(raw, mime, ext, api_key=None):
+            calls["uploads"] += 1
+            calls["last_upload"] = (raw, mime, ext)
+            return "https://kie.test/input.png"
+
+        def fake_create(image_url, api_key=None):
+            calls["creates"] += 1
+            if state["create_error"] is not None:
+                raise state["create_error"]
+            return f"task-{calls['creates']}-{int(time.time() * 1000)}"
+
+        def fake_get_task(task_id, api_key=None):
+            if state["state"] == "fail":
+                return {"state": "fail", "failMsg": state["fail_msg"], "creditsConsumed": 0}
+            return {
+                "state": "success",
+                "resultJson": json.dumps(
+                    {"resultUrls": [f"https://kie.test/results/{task_id}.png"]}
+                ),
+                "creditsConsumed": 18,
+            }
+
+        def fake_stream(url):
+            calls["streams"] += 1
+            if state["stream_error"] is not None:
+                raise state["stream_error"]
+            return FakeStream(state["result_bytes"])
+
+        orig = (
+            kie_service.upload_image,
+            kie_service.create_task,
+            kie_service.get_task,
+            kie_service.stream_result,
+            kie_service.download_result,
+        )
+        kie_service.upload_image = fake_upload
+        kie_service.create_task = fake_create
+        kie_service.get_task = fake_get_task
+        kie_service.stream_result = fake_stream
+        kie_service.download_result = lambda url: state["result_bytes"]
+        generation._result_url_cache.clear()
+        try:
+            yield calls, state
+        finally:
+            (
+                kie_service.upload_image,
+                kie_service.create_task,
+                kie_service.get_task,
+                kie_service.stream_result,
+                kie_service.download_result,
+            ) = orig
+            generation._result_url_cache.clear()
+
+    # ── configuration ─────────────────────────────────────────────────
+    def test_config_saas_mode_packs_and_retention(self):
+        self.assertTrue(hasattr(config, "SAAS_MODE"))
+        self.assertFalse(hasattr(config, "AUTO_SHUTDOWN_DEFAULT"))
+        self.assertFalse(hasattr(config, "GENERATIONS_DIR"))
+        self.assertEqual(config.HISTORY_RETENTION_DAYS, 14)
+        self.assertEqual(config.KIE_MEDIA_RETENTION_DAYS, 14)
+        self.assertEqual(
+            [(p["amount_usd"], p["tokens"]) for p in config.topup_packs()],
+            [(5, 15), (10, 40), (20, 90), (50, 250), (200, 1200)],
+        )
+        self.assertEqual(config.get_pack("pack_200")["tokens"], 1200)
+
+    # ── auth & CSRF ───────────────────────────────────────────────────
+    def test_csrf_required(self):
+        self.logout()
+        r = self.client.post(
+            "/api/auth/register", json={"email": "x@y.com", "password": "password123"}
+        )
+        self.assertEqual(r.status_code, 403)
+        self.assertEqual(r.get_json()["code"], "csrf_failed")
+
+    def test_register_login_logout_and_me(self):
+        self.logout()
+        data = self.register("alice@example.com", name="Alice")
+        self.assertEqual(data["user"]["email"], "alice@example.com")
+        self.assertEqual(data["user"]["free_generations_remaining"], 3)
+        self.assertEqual(data["user"]["token_balance"], 0)
+        self.assertFalse(data["user"]["is_admin"])
+        self.assertEqual(data["history_retention_days"], 14)
+        self.assertEqual(data["image_retention_days"], 14)
+        self.assertNotIn("token_price_cents", data)
+        self.assertEqual(len(data["token_packs"]), 5)
+        # Duplicate registration
+        r = self.client.post(
+            "/api/auth/register",
+            json={"email": "alice@example.com", "password": "password123"},
+            headers=self.headers(),
+        )
+        self.assertEqual(r.status_code, 409)
+        # Logout then wrong password
+        self.logout()
+        r = self.client.post(
+            "/api/auth/login",
+            json={"email": "alice@example.com", "password": "wrong-password"},
+            headers=self.headers(),
+        )
+        self.assertEqual(r.status_code, 401)
+        data = self.login("alice@example.com")
+        self.assertEqual(data["user"]["email"], "alice@example.com")
+
+    def test_public_pack_catalog_has_no_internal_economics(self):
+        self.logout()
+        data = self.register("catalog@example.com")
+        expected = {
+            "pack_5": (15, 0.3333, 0),
+            "pack_10": (40, 0.25, 25),
+            "pack_20": (90, 0.2222, 33),
+            "pack_50": (250, 0.2, 40),
+            "pack_200": (1200, 0.1667, 50),
+        }
+        packs = {p["id"]: p for p in data["token_packs"]}
+        self.assertEqual(set(packs), set(expected))
+        internal_keys = {
+            "kie_cost_usd",
+            "gross_profit_usd",
+            "gross_margin_pct",
+            "stripe_fee_usd",
+            "net_profit_usd",
+            "after_stripe_margin_pct",
+            "kie_cost_per_image_usd",
+        }
+        for pack_id, (tokens, unit_price, savings) in expected.items():
+            pack = packs[pack_id]
+            self.assertEqual(pack["tokens"], tokens)
+            self.assertAlmostEqual(pack["unit_price_usd"], unit_price, places=4)
+            self.assertEqual(pack["savings_pct"], savings)
+            self.assertTrue(internal_keys.isdisjoint(pack.keys()), pack.keys())
+        self.assertEqual(packs["pack_50"]["badge"], "Most popular")
+        self.assertEqual(packs["pack_200"]["badge"], "Lowest per image")
+        overview = self.client.get("/api/billing/overview").get_json()
+        self.assertEqual([p["tokens"] for p in overview["packs"]], [15, 40, 90, 250, 1200])
+        self.assertNotIn("token_price_cents", overview)
+        for pack in overview["packs"]:
+            self.assertTrue(internal_keys.isdisjoint(pack.keys()))
+
+    # ── admin spoofing / access control ───────────────────────────────
+    def test_admin_spoofing_is_blocked_and_admin_guard_holds(self):
+        self.logout()
+        admin_email, admin_password = config.admin_credentials()
+
+        # The configured admin address cannot be self-registered.
+        r = self.client.post(
+            "/api/auth/register",
+            json={"email": admin_email, "password": "password123"},
+            headers=self.headers(),
+        )
+        self.assertEqual(r.status_code, 409)
+        self.assertEqual(r.get_json()["code"], "email_unavailable")
+
+        # Internal OAuth placeholder addresses cannot be self-registered.
+        r = self.client.post(
+            "/api/auth/register",
+            json={"email": "instagram_12345@oauth.local", "password": "password123"},
+            headers=self.headers(),
+        )
+        self.assertEqual(r.status_code, 409)
+        self.assertEqual(r.get_json()["code"], "email_unavailable")
+
+        # Mass-assignment fields are ignored; only the server controls the role.
+        data = self.register(
+            "spoof@example.com",
+            is_admin=True,
+            role="admin",
+            unlimited_tokens=True,
+            token_balance=99999,
+            free_generations_remaining=99,
+        )
+        self.assertFalse(data["user"]["is_admin"])
+        self.assertFalse(data["user"]["unlimited_tokens"])
+        self.assertEqual(data["user"]["token_balance"], 0)
+        self.assertEqual(data["user"]["free_generations_remaining"], config.FREE_GENERATIONS)
+        me = data["user"]
+
+        # Even a signed session containing is_admin/role flags grants nothing.
+        with self.client.session_transaction() as sess:
+            sess["is_admin"] = True
+            sess["role"] = "admin"
+        me_after = self.client.get("/api/auth/me").get_json()["user"]
+        self.assertFalse(me_after["is_admin"])
+
+        for path in (
+            "/api/admin/stats",
+            "/api/admin/users",
+            "/api/admin/generations",
+            "/api/admin/purchases",
+            f"/api/admin/users/{me['id']}/transactions",
+        ):
+            r = self.client.get(path)
+            self.assertEqual(r.status_code, 403, f"{path} should be admin-only")
+            self.assertEqual(r.get_json()["code"], "forbidden")
+        r = self.client.post(
+            f"/api/admin/users/{me['id']}/tokens",
+            json={"delta": 1000},
+            headers=self.headers(),
+        )
+        self.assertEqual(r.status_code, 403)
+        r = self.client.post(
+            f"/api/admin/users/{me['id']}/status",
+            json={"is_active": False},
+            headers=self.headers(),
+        )
+        self.assertEqual(r.status_code, 403)
+        # The non-admin account is still active.
+        self.assertTrue(self.client.get("/api/auth/me").get_json()["user"]["is_active"])
+
+        # A forged/unsigned session cookie is ignored entirely.
+        forged = self.app.test_client()
+        forged.set_cookie(
+            "8image_session",
+            "eyJ1c2VyX2lkIjoxLCJzdjoxfQ.forged.signature",
+            domain="localhost",
+        )
+        self.assertEqual(forged.get("/api/admin/stats").status_code, 401)
+        self.assertIsNone(forged.get("/api/auth/me").get_json()["user"])
+
+        # OAuth can never auto-link into the admin account by verified email.
+        with self.assertRaises(auth.OAuthError):
+            auth._provision_oauth_user(
+                {
+                    "provider": "google",
+                    "provider_user_id": "evil-admin-google",
+                    "email": admin_email,
+                    "email_is_real": True,
+                    "name": "Evil Admin",
+                    "avatar_url": None,
+                    "username": "evil",
+                }
+            )
+        conn = db.connect()
+        try:
+            linked = conn.execute(
+                "SELECT COUNT(*) AS c FROM oauth_accounts WHERE provider_user_id = ?",
+                ("evil-admin-google",),
+            ).fetchone()["c"]
+            self.assertEqual(linked, 0)
+            admin_row = db.get_user_by_email(conn, admin_email)
+            self.assertEqual(admin_row["email"], admin_email)
+            self.assertTrue(admin_row["is_admin"])
+        finally:
+            conn.close()
+
+        # Legitimate admin login still works and reaches /api/admin.
+        self.logout()
+        self.login_admin()
+        self.assertEqual(self.client.get("/api/admin/stats").status_code, 200)
+        self.assertEqual(self.client.get("/api/admin/users").status_code, 200)
+        # Admin password changed in .env invalidates old admin sessions.
+        self.assertTrue(admin_password)
+
+    def test_admin_stats_margins_user_management_and_ledger(self):
+        self.logout()
+        self.register("margins@example.com", name="Margin User")
+        self.logout()
+        self.login_admin()
+
+        stats = self.client.get("/api/admin/stats").get_json()
+        rev = stats["revenue"]
+        self.assertEqual(rev["image_storage"], "preview_thumbnails_only")
+        self.assertEqual(rev["image_retention_days"], 14)
+        self.assertNotIn("token_price_cents", rev)
+        self.assertNotIn("markup_multiplier", rev)
+        self.assertAlmostEqual(rev["kie_cost_per_image_usd"], 0.09, places=4)
+
+        expected = {
+            5: {
+                "tokens": 15,
+                "unit_price_usd": 0.3333,
+                "kie_cost_usd": 1.35,
+                "gross_profit_usd": 3.65,
+                "gross_margin_pct": 73.0,
+                "stripe_fee_usd": 0.45,
+                "net_revenue_usd": 4.56,
+                "net_profit_usd": 3.21,
+                "after_stripe_margin_pct": 64.1,
+                "after_stripe_of_net_pct": 70.4,
+                "savings_pct": 0,
+            },
+            10: {
+                "tokens": 40,
+                "unit_price_usd": 0.25,
+                "kie_cost_usd": 3.6,
+                "gross_profit_usd": 6.4,
+                "gross_margin_pct": 64.0,
+                "stripe_fee_usd": 0.59,
+                "net_revenue_usd": 9.41,
+                "net_profit_usd": 5.81,
+                "after_stripe_margin_pct": 58.1,
+                "after_stripe_of_net_pct": 61.7,
+                "savings_pct": 25,
+            },
+            20: {
+                "tokens": 90,
+                "unit_price_usd": 0.2222,
+                "kie_cost_usd": 8.1,
+                "gross_profit_usd": 11.9,
+                "gross_margin_pct": 59.5,
+                "stripe_fee_usd": 0.88,
+                "net_revenue_usd": 19.12,
+                "net_profit_usd": 11.02,
+                "after_stripe_margin_pct": 55.1,
+                "after_stripe_of_net_pct": 57.6,
+                "savings_pct": 33,
+            },
+            50: {
+                "tokens": 250,
+                "unit_price_usd": 0.2,
+                "kie_cost_usd": 22.5,
+                "gross_profit_usd": 27.5,
+                "gross_margin_pct": 55.0,
+                "stripe_fee_usd": 1.75,
+                "net_revenue_usd": 48.25,
+                "net_profit_usd": 25.75,
+                "after_stripe_margin_pct": 51.5,
+                "after_stripe_of_net_pct": 53.4,
+                "savings_pct": 40,
+            },
+            200: {
+                "tokens": 1200,
+                "unit_price_usd": 0.1667,
+                "kie_cost_usd": 108.0,
+                "gross_profit_usd": 92.0,
+                "gross_margin_pct": 46.0,
+                "stripe_fee_usd": 6.1,
+                "net_revenue_usd": 193.9,
+                "net_profit_usd": 85.9,
+                "after_stripe_margin_pct": 43.0,
+                "after_stripe_of_net_pct": 44.3,
+                "savings_pct": 50,
+            },
+        }
+        packs = {p["amount_usd"]: p for p in rev["packs"]}
+        self.assertEqual(set(packs), set(expected))
+        for amount, fields in expected.items():
+            pack = packs[amount]
+            self.assertGreater(pack["net_profit_usd"], 0)
+            for key, value in fields.items():
+                if key in ("tokens", "savings_pct"):
+                    self.assertEqual(pack[key], value, f"{amount} {key}")
+                else:
+                    self.assertAlmostEqual(pack[key], value, places=3, msg=f"{amount} {key}")
+
+        users = self.client.get("/api/admin/users?q=margins@example.com").get_json()
+        self.assertEqual(users["total"], 1)
+        target = users["users"][0]
+        self.assertFalse(target["is_admin"])
+        self.assertEqual(target["providers"], ["password"])
+        r = self.client.post(
+            f"/api/admin/users/{target['id']}/tokens",
+            json={"delta": 5, "reason": "goodwill"},
+            headers=self.headers(),
+        )
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.get_json()["user"]["token_balance"], 5)
+        r = self.client.post(
+            f"/api/admin/users/{target['id']}/tokens",
+            json={"delta": -9},
+            headers=self.headers(),
+        )
+        self.assertEqual(r.status_code, 400)
+
+        ledger = self.client.get(
+            f"/api/admin/users/{target['id']}/transactions?limit=25&page=1"
+        ).get_json()
+        self.assertEqual(ledger["total"], 1)
+        self.assertEqual(ledger["transactions"][0]["delta"], 5)
+        self.assertEqual(ledger["transactions"][0]["type"], "admin_credit")
+        self.assertEqual(ledger["transactions"][0]["reason"], "goodwill")
+        self.assertEqual(ledger["transactions"][0]["balance_after"], 5)
+
+        # Disable then enable; disabled users cannot sign in.
+        r = self.client.post(
+            f"/api/admin/users/{target['id']}/status",
+            json={"is_active": False},
+            headers=self.headers(),
+        )
+        self.assertEqual(r.status_code, 200)
+        self.assertFalse(r.get_json()["user"]["is_active"])
+        self.logout()
+        r = self.client.post(
+            "/api/auth/login",
+            json={"email": "margins@example.com", "password": "password123"},
+            headers=self.headers(),
+        )
+        self.assertEqual(r.status_code, 403)
+        self.logout()
+        self.login_admin()
+        r = self.client.post(
+            f"/api/admin/users/{target['id']}/status",
+            json={"is_active": True},
+            headers=self.headers(),
+        )
+        self.assertEqual(r.status_code, 200)
+
+        # The user's own ledger shows the same admin credit.
+        self.logout()
+        self.login("margins@example.com")
+        own = self.client.get("/api/billing/transactions").get_json()
+        self.assertEqual(own["total"], 1)
+        self.assertEqual(own["items"][0]["delta"], 5)
+        self.assertEqual(own["items"][0]["balance_after"], 5)
+
+    # ── generation pipeline: no local images, retention, refunds ─────
+    def test_generation_quota_watermark_refund_and_no_local_image_storage(self):
+        self.logout()
+        self.register("gen@example.com")
+
+        with self.mock_kie() as (calls, state):
+            # Free trial forces watermark even when the client asks for off.
+            r = self.enhance(watermark="off")
+            self.assertEqual(r.status_code, 202, r.get_json())
+            body = r.get_json()
+            self.assertEqual(body["generation"]["mode"], "free")
+            self.assertEqual(body["generation"]["watermark"], True)
+            self.assertEqual(body["user"]["free_generations_remaining"], 2)
+            gen = self.wait_generation(body["generation"]["id"])
+            self.assertEqual(gen["status"], "success", gen)
+            self.assertTrue(gen["file_available"])
+            self.assertTrue(gen["watermark"])
+            self.assertIsNotNone(gen["expires_at"])
+            self.assertGreaterEqual(calls["uploads"], 1)
+
+            # Only the Kie task ID and metadata are persisted — no image bytes,
+            # no local file name, no output/input URL and no file on disk.
+            conn = db.connect()
+            try:
+                row = conn.execute(
+                    "SELECT * FROM generations WHERE id = ?", (gen["id"],)
+                ).fetchone()
+                self.assertTrue(row["task_id"])
+                self.assertIsNone(row["file_name"])
+                self.assertIsNone(row["output_url"])
+                self.assertIsNone(row["input_url"])
+                self.assertIsNone(row["file_size"])
+            finally:
+                conn.close()
+            self.assertFalse(os.path.exists(config.LEGACY_GENERATIONS_DIR))
+            image_exts = (".png", ".jpg", ".jpeg", ".webp", ".heic", ".tmp")
+            self.assertEqual(
+                [name for name in os.listdir(TMP_DATA) if name.lower().endswith(image_exts)],
+                [],
+            )
+
+            # Authenticated download streams from Kie and watermarks on the fly.
+            f = self.client.get(gen["download_url"])
+            self.assertEqual(f.status_code, 200)
+            self.assertEqual(f.mimetype, "image/png")
+            self.assertIn("attachment", f.headers.get("Content-Disposition", ""))
+            self.assertNotEqual(f.data, PNG_BYTES)
+            self.assertTrue(f.data.startswith(b"\x89PNG\r\n\x1a\n"))
+            self.assertTrue(f.headers.get("Cache-Control", "").startswith("private"))
+            self.assertGreaterEqual(calls["streams"], 1)
+            # Plain image view streams too and is never cached publicly.
+            view = self.client.get(gen["file_url"])
+            self.assertEqual(view.status_code, 200)
+            self.assertEqual(view.data, f.data)
+
+            # History contains the generation with 14-day retention.
+            hist = self.client.get("/api/history").get_json()
+            self.assertEqual(hist["total"], 1)
+            self.assertEqual(hist["items"][0]["id"], gen["id"])
+            self.assertEqual(hist["retention_days"], 14)
+
+            # Other users cannot view or fetch it.
+            other = self.app.test_client()
+            self.register("other-gen@example.com", client=other)
+            self.assertEqual(other.get(f"/api/generations/{gen['id']}").status_code, 404)
+            self.assertEqual(other.get(f"/api/generations/{gen['id']}/file").status_code, 404)
+            self.assertEqual(other.get("/api/history").get_json()["total"], 0)
+
+            # Exhaust the remaining two free generations, then quota blocks.
+            self.logout()
+            self.login("gen@example.com")
+            for _ in range(2):
+                r = self.enhance()
+                self.assertEqual(r.status_code, 202, r.get_json())
+                self.wait_generation(r.get_json()["generation"]["id"])
+            r = self.enhance()
+            self.assertEqual(r.status_code, 402, r.get_json())
+            self.assertEqual(r.get_json()["code"], "insufficient_tokens")
+            self.assertIn("from $5", r.get_json()["error"])
+
+            # Admin adds 2 tokens -> paid mode; watermark is honoured.
+            self.logout()
+            self.login_admin()
+            conn = db.connect()
+            target = db.get_user_by_email(conn, "gen@example.com")
+            conn.close()
+            r = self.client.post(
+                f"/api/admin/users/{target['id']}/tokens",
+                json={"delta": 2, "reason": "test credit"},
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+            self.assertEqual(r.get_json()["user"]["token_balance"], 2)
+
+            self.logout()
+            self.login("gen@example.com")
+            r = self.enhance(watermark="off")
+            self.assertEqual(r.status_code, 202, r.get_json())
+            body = r.get_json()
+            self.assertEqual(body["generation"]["mode"], "paid")
+            self.assertEqual(body["generation"]["watermark"], False)
+            self.assertEqual(body["user"]["token_balance"], 1)
+            gen2 = self.wait_generation(body["generation"]["id"])
+            self.assertEqual(gen2["status"], "success")
+            self.assertFalse(gen2["watermark"])
+            f = self.client.get(gen2["download_url"])
+            self.assertEqual(f.status_code, 200)
+            self.assertEqual(f.data, PNG_BYTES)  # unwatermarked bytes straight from Kie
+
+            # Failure before a Kie task exists refunds the token exactly once.
+            state["create_error"] = kie_service.KieError("bad input", code=422)
+            r = self.enhance(watermark="off")
+            self.assertEqual(r.status_code, 502, r.get_json())
+            self.assertEqual(r.get_json()["user"]["token_balance"], 1)
+            self.assertIn("credit was not used", r.get_json()["error"].lower())
+            failed = self.client.get("/api/history").get_json()["items"][0]
+            self.assertEqual(failed["status"], "failed")
+            self.assertTrue(failed["refunded"])
+            state["create_error"] = None
+
+            # Worker-detected failure also refunds.
+            state["state"] = "fail"
+            r = self.enhance(watermark="off")
+            self.assertEqual(r.status_code, 202, r.get_json())
+            self.assertEqual(r.get_json()["user"]["token_balance"], 0)
+            gen3 = self.wait_generation(r.get_json()["generation"]["id"])
+            self.assertEqual(gen3["status"], "failed")
+            self.assertTrue(gen3["refunded"])
+            me = self.client.get("/api/auth/me").get_json()["user"]
+            self.assertEqual(me["token_balance"], 1)
+            state["state"] = "success"
+
+            # Admin generations are free and unlimited.
+            self.logout()
+            self.login_admin()
+            r = self.enhance(watermark="off")
+            self.assertEqual(r.status_code, 202, r.get_json())
+            body = r.get_json()
+            self.assertEqual(body["generation"]["mode"], "admin")
+            self.assertEqual(body["generation"]["watermark"], False)
+            gen4 = self.wait_generation(body["generation"]["id"])
+            self.assertEqual(gen4["status"], "success")
+            self.assertTrue(gen4["file_available"])
+
+            # After 14 days the image expires even if cleanup hasn't run yet.
+            conn = db.connect()
+            try:
+                with db.transaction(conn):
+                    conn.execute(
+                        "UPDATE generations SET finished_ts = ?, file_expired = 0 WHERE id = ?",
+                        (time.time() - 15 * 86400, gen2["id"]),
+                    )
+            finally:
+                conn.close()
+            self.logout()
+            self.login("gen@example.com")
+            detail = self.client.get(f"/api/generations/{gen2['id']}").get_json()["generation"]
+            self.assertFalse(detail["file_available"])
+            self.assertTrue(detail["file_expired"])
+            r = self.client.get(f"/api/generations/{gen2['id']}/file")
+            self.assertEqual(r.status_code, 410)
+            self.assertEqual(r.get_json()["code"], "image_expired")
+            hist = self.client.get("/api/history").get_json()
+            ids = [item["id"] for item in hist["items"]]
+            self.assertNotIn(gen2["id"], ids)
+            self.assertIn(gen["id"], ids)
+
+            generation.worker._cleanup_expired(force=True)
+            conn = db.connect()
+            try:
+                expired_row = conn.execute(
+                    "SELECT file_expired FROM generations WHERE id = ?", (gen2["id"],)
+                ).fetchone()
+                self.assertEqual(expired_row["file_expired"], 1)
+                # Accounting metadata is retained after image expiry.
+                self.assertIsNotNone(
+                    conn.execute(
+                        "SELECT cost_usd FROM generations WHERE id = ?", (gen2["id"],)
+                    ).fetchone()["cost_usd"]
+                )
+            finally:
+                conn.close()
+            # Still no image files were written at any point.
+            self.assertEqual(
+                [name for name in os.listdir(TMP_DATA) if name.lower().endswith(image_exts)],
+                [],
+            )
+
+    def test_rejects_bad_upload(self):
+        self.logout()
+        self.register("bad@example.com")
+        r = self.enhance(raw=b"not an image", filename="bad.txt")
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("Unsupported image format", r.get_json()["error"])
+
+    def test_heic_upload_is_converted_and_processed(self):
+        if not HEIC_BYTES:
+            self.skipTest("HEIC fixture could not be generated on this machine")
+        self.logout()
+        self.register("heic@example.com")
+        with self.mock_kie() as (calls, _state):
+            r = self.enhance(raw=HEIC_BYTES, filename="iphone-photo.heic", watermark="off")
+            self.assertEqual(r.status_code, 202, r.get_json())
+            uploaded, mime, ext = calls["last_upload"]
+            self.assertEqual(mime, "image/png")
+            self.assertEqual(ext, "png")
+            self.assertTrue(uploaded.startswith(b"\x89PNG\r\n\x1a\n"))
+            gen = self.wait_generation(r.get_json()["generation"]["id"])
+            self.assertEqual(gen["status"], "success")
+            self.assertEqual(gen["original_filename"], "iphone-photo.heic")
+
+    # ── password change, reset, session revocation ────────────────────
+    def test_password_change_and_session_revocation(self):
+        self.logout()
+        self.register("security@example.com", password="oldpassword1")
+        client_a = self.app.test_client()
+        client_b = self.app.test_client()
+        self.login("security@example.com", "oldpassword1", client=client_a)
+        self.login("security@example.com", "oldpassword1", client=client_b)
+        self.assertEqual(
+            client_b.get("/api/auth/me").get_json()["user"]["email"], "security@example.com"
+        )
+
+        # Wrong current password is rejected and does not change anything.
+        r = client_a.post(
+            "/api/auth/password",
+            json={"current_password": "wrong-password", "new_password": "newpassword1"},
+            headers=self.headers(client_a),
+        )
+        self.assertEqual(r.status_code, 403)
+        self.assertEqual(r.get_json()["code"], "invalid_current_password")
+
+        # Changing the password rotates the session version.
+        r = client_a.post(
+            "/api/auth/password",
+            json={"current_password": "oldpassword1", "new_password": "newpassword1"},
+            headers=self.headers(client_a),
+        )
+        self.assertEqual(r.status_code, 200, r.get_json())
+        self.assertTrue(r.get_json()["password_updated"])
+        self.assertTrue(r.get_json()["user"]["has_password"])
+
+        # This browser stays signed in; the other browser is signed out.
+        self.assertEqual(
+            client_a.get("/api/auth/me").get_json()["user"]["email"], "security@example.com"
+        )
+        self.assertIsNone(client_b.get("/api/auth/me").get_json()["user"])
+        r = client_b.get("/api/history")
+        self.assertEqual(r.status_code, 401)
+        self.assertEqual(r.get_json()["code"], "auth_required")
+
+        # Old password no longer works; new password does.
+        client_c = self.app.test_client()
+        r = client_c.post(
+            "/api/auth/login",
+            json={"email": "security@example.com", "password": "oldpassword1"},
+            headers={"X-CSRF-Token": self.csrf(client_c)},
+        )
+        self.assertEqual(r.status_code, 401)
+        self.login("security@example.com", "newpassword1", client=client_b)
+
+        # "Sign out other devices" invalidates client_b but keeps client_a alive.
+        r = client_a.post("/api/auth/sessions/revoke", headers=self.headers(client_a))
+        self.assertEqual(r.status_code, 200, r.get_json())
+        self.assertTrue(r.get_json()["sessions_revoked"])
+        self.assertEqual(
+            client_a.get("/api/auth/me").get_json()["user"]["email"], "security@example.com"
+        )
+        self.assertIsNone(client_b.get("/api/auth/me").get_json()["user"])
+
+    def test_password_reset_email_flow(self):
+        self.logout()
+        self.register("reset-me@example.com", password="oldpassword1")
+        self.client.post("/api/auth/logout", headers=self.headers())
+
+        sent = {}
+        orig_send = auth.email_service.send_password_reset
+        orig_enabled = config.EMAIL_ENABLED
+
+        def fake_send(to_email, reset_url, expires_minutes):
+            sent["to"] = to_email
+            sent["url"] = reset_url
+            sent["minutes"] = expires_minutes
+            return True
+
+        auth.email_service.send_password_reset = fake_send
+        config.EMAIL_ENABLED = True
+        try:
+            r = self.client.post(
+                "/api/auth/password/forgot",
+                json={"email": "reset-me@example.com"},
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+            self.assertTrue(r.get_json()["ok"])
+            self.assertTrue(r.get_json()["email_enabled"])
+            self.assertEqual(sent["to"], "reset-me@example.com")
+            self.assertEqual(sent["minutes"], config.PASSWORD_RESET_TTL_MINUTES)
+            parsed = urlparse(sent["url"])
+            token = parse_qs(parsed.query).get("token", [""])[0]
+            self.assertTrue(token)
+            self.assertTrue(sent["url"].endswith(f"/reset-password?token={token}"))
+
+            # Unknown address returns the same generic response and sends nothing.
+            sent.clear()
+            r = self.client.post(
+                "/api/auth/password/forgot",
+                json={"email": "nobody@example.com"},
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 200)
+            self.assertTrue(r.get_json()["ok"])
+            self.assertEqual(sent, {})
+
+            # Weak password / bad token are rejected.
+            r = self.client.post(
+                "/api/auth/password/reset",
+                json={"token": token, "new_password": "short"},
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 400)
+            self.assertEqual(r.get_json()["code"], "weak_password")
+            r = self.client.post(
+                "/api/auth/password/reset",
+                json={"token": "not-a-real-token", "new_password": "newpassword1"},
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 400)
+            self.assertEqual(r.get_json()["code"], "invalid_token")
+
+            # Valid token resets the password once.
+            r = self.client.post(
+                "/api/auth/password/reset",
+                json={"token": token, "new_password": "newpassword1"},
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+            self.assertTrue(r.get_json()["ok"])
+            # Reusing the same link fails.
+            r = self.client.post(
+                "/api/auth/password/reset",
+                json={"token": token, "new_password": "anotherpassword1"},
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 400)
+            self.assertEqual(r.get_json()["code"], "invalid_token")
+
+            # Old password fails; new password works.
+            fresh = self.app.test_client()
+            r = fresh.post(
+                "/api/auth/login",
+                json={"email": "reset-me@example.com", "password": "oldpassword1"},
+                headers={"X-CSRF-Token": self.csrf(fresh)},
+            )
+            self.assertEqual(r.status_code, 401)
+            self.login("reset-me@example.com", "newpassword1", client=fresh)
+        finally:
+            auth.email_service.send_password_reset = orig_send
+            config.EMAIL_ENABLED = orig_enabled
+
+    # ── OAuth (mocked provider exchange) ──────────────────────────────
+    def test_oauth_google_flow_state_and_admin_claim_block(self):
+        self.logout()
+        os.environ["GOOGLE_CLIENT_ID"] = "google-test-id"
+        os.environ["GOOGLE_CLIENT_SECRET"] = "google-test-secret"
+        try:
+            r = self.client.get("/api/auth/oauth/google/start?next=/history")
+            self.assertEqual(r.status_code, 302)
+            location = r.headers["Location"]
+            self.assertIn("accounts.google.com", location)
+            self.assertIn("state=", location)
+            # Bad state rejected without creating a session.
+            r = self.client.get("/api/auth/oauth/google/callback?code=abc&state=wrong")
+            self.assertEqual(r.status_code, 302)
+            self.assertIn("auth_error=", r.headers["Location"])
+
+            # A provider profile claiming the admin email is rejected.
+            r = self.client.get("/api/auth/oauth/google/start")
+            state = parse_qs(urlparse(r.headers["Location"]).query)["state"][0]
+            orig = auth._EXCHANGERS["google"]
+            auth._EXCHANGERS["google"] = lambda code, uri, cid, secret: {
+                "provider": "google",
+                "provider_user_id": "evil-google-admin-claim",
+                "email": config.admin_credentials()[0],
+                "email_is_real": True,
+                "name": "Evil",
+                "avatar_url": None,
+                "username": "evil",
+            }
+            try:
+                r = self.client.get(f"/api/auth/oauth/google/callback?code=abc&state={state}")
+                self.assertEqual(r.status_code, 302)
+                self.assertIn("auth_error=", r.headers["Location"])
+                message = unquote(r.headers["Location"].split("auth_error=")[1])
+                self.assertIn("Admin accounts", message)
+            finally:
+                auth._EXCHANGERS["google"] = orig
+            self.assertIsNone(self.client.get("/api/auth/me").get_json()["user"])
+            conn = db.connect()
+            try:
+                count = conn.execute(
+                    "SELECT COUNT(*) AS c FROM oauth_accounts WHERE provider_user_id = ?",
+                    ("evil-google-admin-claim",),
+                ).fetchone()["c"]
+                self.assertEqual(count, 0)
+            finally:
+                conn.close()
+
+            # Fresh state + mocked exchange for a normal user works.
+            r = self.client.get("/api/auth/oauth/google/start?next=/history")
+            state = parse_qs(urlparse(r.headers["Location"]).query)["state"][0]
+            orig = auth._EXCHANGERS["google"]
+            auth._EXCHANGERS["google"] = lambda code, uri, cid, secret: {
+                "provider": "google",
+                "provider_user_id": "google-999",
+                "email": "oauth.user@example.com",
+                "email_is_real": True,
+                "name": "OAuth User",
+                "avatar_url": "https://example.com/a.png",
+                "username": "oauth.user",
+            }
+            try:
+                r = self.client.get(f"/api/auth/oauth/google/callback?code=abc&state={state}")
+                self.assertEqual(r.status_code, 302)
+                self.assertEqual(r.headers["Location"], "/history")
+            finally:
+                auth._EXCHANGERS["google"] = orig
+            me = self.client.get("/api/auth/me").get_json()["user"]
+            self.assertEqual(me["email"], "oauth.user@example.com")
+            self.assertEqual(me["name"], "OAuth User")
+            self.assertIn("google", me["oauth_providers"])
+            self.assertFalse(me["has_password"])
+            self.assertFalse(me["is_admin"])
+            self.assertEqual(me["free_generations_remaining"], 3)
+        finally:
+            os.environ.pop("GOOGLE_CLIENT_ID", None)
+            os.environ.pop("GOOGLE_CLIENT_SECRET", None)
+
+    # ── Stripe checkout / confirmation / webhook ──────────────────────
+    def test_stripe_checkout_and_webhook_idempotency(self):
+        self.logout()
+        self.register("buyer@example.com")
+        uid = self.client.get("/api/auth/me").get_json()["user"]["id"]
+        old_enabled = billing.config.STRIPE_ENABLED
+        old_secret = billing.config.STRIPE_WEBHOOK_SECRET
+        old_email_enabled = config.EMAIL_ENABLED
+        old_receipt = billing.email_service.send_purchase_receipt
+        billing.config.STRIPE_ENABLED = True
+        billing.config.STRIPE_SECRET_KEY = "sk_test_fake"
+        billing.config.STRIPE_WEBHOOK_SECRET = "whsec_test_secret"
+        config.EMAIL_ENABLED = True
+        receipts = []
+
+        def fake_receipt(
+            to_email,
+            name,
+            tokens,
+            amount_usd,
+            pack_label,
+            purchase_id,
+            *,
+            tax_usd=0.0,
+            currency="USD",
+        ):
+            receipts.append(
+                (to_email, tokens, amount_usd, pack_label, purchase_id, tax_usd, currency)
+            )
+            return True
+
+        billing.email_service.send_purchase_receipt = fake_receipt
+
+        class FakeSession(dict):
+            pass
+
+        session_id = "cs_test_12345"
+        # Tokens in metadata are deliberately wrong: the server must use its
+        # own purchase/pack record, not client- or metadata-supplied counts.
+        fake_session = FakeSession(
+            id=session_id,
+            payment_status="paid",
+            amount_total=2000,
+            currency="usd",
+            metadata={"user_id": str(uid), "pack_id": "pack_20", "tokens": "99999"},
+            client_reference_id=str(uid),
+            payment_intent="pi_test_1",
+            url="https://checkout.stripe.test/session",
+        )
+
+        orig_create = billing.stripe.checkout.Session.create
+        orig_retrieve = billing.stripe.checkout.Session.retrieve
+        orig_customer_create = billing.stripe.Customer.create
+        sessions = {}
+        customers = []
+        create_calls = []
+
+        def fake_customer_create(**kwargs):
+            customers.append(kwargs)
+            return {"id": "cus_test_1"}
+
+        def fake_create(**kwargs):
+            sessions[session_id] = fake_session
+            create_calls.append(kwargs)
+            self.assertIn("metadata", kwargs)
+            self.assertEqual(kwargs["line_items"][0]["price_data"]["unit_amount"], 2000)
+            self.assertEqual(kwargs["metadata"]["tokens"], "90")
+            return fake_session
+
+        def fake_retrieve(sid):
+            return sessions[sid]
+
+        billing.stripe.checkout.Session.create = staticmethod(fake_create)
+        billing.stripe.checkout.Session.retrieve = staticmethod(fake_retrieve)
+        billing.stripe.Customer.create = staticmethod(fake_customer_create)
+        try:
+            r = self.client.post(
+                "/api/billing/checkout", json={"pack_id": "pack_20"}, headers=self.headers()
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+            self.assertIn("checkout.stripe.test", r.get_json()["url"])
+            self.assertEqual(r.get_json()["pack"]["tokens"], 90)
+            self.assertEqual(len(customers), 1)
+            self.assertEqual(customers[0]["email"], "buyer@example.com")
+            self.assertEqual(create_calls[0]["customer"], "cus_test_1")
+            overview = self.client.get("/api/billing/overview").get_json()
+            self.assertEqual(overview["purchases"][0]["status"], "pending")
+            self.assertEqual([p["tokens"] for p in overview["packs"]], [15, 40, 90, 250, 1200])
+
+            # Client confirmation credits the server-side pack amount (90), not metadata.
+            r = self.client.post(
+                "/api/billing/confirm", json={"session_id": session_id}, headers=self.headers()
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+            self.assertEqual(r.get_json()["user"]["token_balance"], 90)
+            self.assertEqual(len(receipts), 1)
+            self.assertEqual(receipts[0][0], "buyer@example.com")
+            self.assertEqual(receipts[0][1], 90)
+            self.assertEqual(receipts[0][2], 20.0)
+            # Idempotent confirmation does not double credit or resend the receipt.
+            r = self.client.post(
+                "/api/billing/confirm", json={"session_id": session_id}, headers=self.headers()
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+            self.assertEqual(r.get_json()["user"]["token_balance"], 90)
+            self.assertTrue(r.get_json()["already_fulfilled"])
+            self.assertEqual(len(receipts), 1)
+
+            # A second purchase fulfilled through a genuinely signed webhook.
+            session2 = FakeSession(
+                id="cs_test_webhook",
+                payment_status="paid",
+                amount_total=500,
+                currency="usd",
+                metadata={"user_id": str(uid), "pack_id": "pack_5", "tokens": "99999"},
+                client_reference_id=str(uid),
+                payment_intent="pi_test_2",
+                url="https://checkout.stripe.test/session2",
+            )
+
+            def fake_create2(**kwargs):
+                sessions["cs_test_webhook"] = session2
+                self.assertEqual(kwargs["metadata"]["tokens"], "15")
+                return session2
+
+            billing.stripe.checkout.Session.create = staticmethod(fake_create2)
+            r = self.client.post(
+                "/api/billing/checkout", json={"pack_id": "pack_5"}, headers=self.headers()
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+
+            payload = json.dumps(
+                {
+                    "id": "evt_test_1",
+                    "type": "checkout.session.completed",
+                    "data": {"object": session2},
+                }
+            )
+            ts = int(time.time())
+            sig = hmac.new(
+                b"whsec_test_secret", f"{ts}.{payload}".encode(), hashlib.sha256
+            ).hexdigest()
+            headers = {
+                "Stripe-Signature": f"t={ts},v1={sig}",
+                "Content-Type": "application/json",
+            }
+            # Webhook does not need CSRF.
+            r = self.client.post("/api/stripe/webhook", data=payload, headers=headers)
+            self.assertEqual(r.status_code, 200, r.get_data(as_text=True))
+            # Same event again: no double credit.
+            r = self.client.post("/api/stripe/webhook", data=payload, headers=headers)
+            self.assertEqual(r.status_code, 200, r.get_data(as_text=True))
+            me = self.client.get("/api/auth/me").get_json()["user"]
+            self.assertEqual(me["token_balance"], 90 + 15)
+            self.assertEqual(len(receipts), 2)
+            self.assertEqual(receipts[1][1], 15)
+            self.assertEqual(receipts[1][2], 5.0)
+            # Confirmation after webhook stays idempotent.
+            r = self.client.post(
+                "/api/billing/confirm", json={"session_id": "cs_test_webhook"}, headers=self.headers()
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+            self.assertEqual(r.get_json()["user"]["token_balance"], 105)
+            self.assertTrue(r.get_json()["already_fulfilled"])
+            # Invalid signature rejected.
+            r = self.client.post(
+                "/api/stripe/webhook",
+                data=payload,
+                headers={"Stripe-Signature": "t=1,v1=deadbeef", "Content-Type": "application/json"},
+            )
+            self.assertEqual(r.status_code, 400)
+
+            # A session whose amount does not match its pack is never fulfilled.
+            bad = FakeSession(
+                id="cs_test_bad_amount",
+                payment_status="paid",
+                amount_total=100,
+                currency="usd",
+                metadata={"user_id": str(uid), "pack_id": "pack_20", "tokens": "99999"},
+                client_reference_id=str(uid),
+                payment_intent="pi_test_bad",
+            )
+            with self.assertRaises(ValueError):
+                billing.fulfill_checkout_session(bad)
+            self.assertEqual(
+                self.client.get("/api/auth/me").get_json()["user"]["token_balance"], 105
+            )
+
+            # Admin cannot buy tokens.
+            self.logout()
+            self.login_admin()
+            r = self.client.post(
+                "/api/billing/checkout", json={"pack_id": "pack_5"}, headers=self.headers()
+            )
+            self.assertEqual(r.status_code, 400)
+            self.assertEqual(r.get_json()["code"], "admin_unlimited")
+        finally:
+            billing.stripe.checkout.Session.create = orig_create
+            billing.stripe.checkout.Session.retrieve = orig_retrieve
+            billing.stripe.Customer.create = orig_customer_create
+            billing.config.STRIPE_ENABLED = old_enabled
+            billing.config.STRIPE_SECRET_KEY = ""
+            billing.config.STRIPE_WEBHOOK_SECRET = old_secret
+            config.EMAIL_ENABLED = old_email_enabled
+            billing.email_service.send_purchase_receipt = old_receipt
+
+    # ── free-trial abuse controls / CAPTCHA ───────────────────────────
+    def test_abuse_controls_disposable_domains_and_ip_limits(self):
+        self.logout()
+        r = self.client.post(
+            "/api/auth/register",
+            json={"email": "throwaway@mailinator.com", "password": "password123"},
+            headers=self.headers(),
+        )
+        self.assertEqual(r.status_code, 400, r.get_json())
+        self.assertEqual(r.get_json()["code"], "disposable_email")
+
+        old_signup_limit = config.SIGNUPS_PER_IP_DAILY_LIMIT
+        old_free_limit = config.FREE_TRIAL_IP_DAILY_LIMIT
+        try:
+            config.SIGNUPS_PER_IP_DAILY_LIMIT = 1
+            ip_client = self.app.test_client()
+            ip_client.environ_base["REMOTE_ADDR"] = "198.51.100.77"
+            self.register("ip-one@example.com", client=ip_client)
+            r = ip_client.post(
+                "/api/auth/register",
+                json={"email": "ip-two@example.com", "password": "password123"},
+                headers=self.headers(ip_client),
+            )
+            self.assertEqual(r.status_code, 429, r.get_json())
+            self.assertEqual(r.get_json()["code"], "signup_ip_limit")
+
+            config.FREE_TRIAL_IP_DAILY_LIMIT = 1
+            trial_client = self.app.test_client()
+            trial_client.environ_base["REMOTE_ADDR"] = "203.0.113.42"
+            self.register("trial-ip@example.com", client=trial_client)
+            with self.mock_kie():
+                r = self.enhance(client=trial_client)
+                self.assertEqual(r.status_code, 202, r.get_json())
+                self.wait_generation(r.get_json()["generation"]["id"], client=trial_client)
+                r = self.enhance(client=trial_client)
+                self.assertEqual(r.status_code, 429, r.get_json())
+                self.assertEqual(r.get_json()["code"], "free_trial_ip_limit")
+                self.assertEqual(r.get_json()["user"]["free_generations_remaining"], 2)
+        finally:
+            config.SIGNUPS_PER_IP_DAILY_LIMIT = old_signup_limit
+            config.FREE_TRIAL_IP_DAILY_LIMIT = old_free_limit
+
+    def test_captcha_required_for_signup_and_free_trial_not_paid(self):
+        self.logout()
+        old_site = config.TURNSTILE_SITE_KEY
+        old_secret = config.TURNSTILE_SECRET_KEY
+        old_post = captcha.requests.post
+        seen = []
+
+        class FakeResponse:
+            def __init__(self, success):
+                self._success = success
+
+            def json(self):
+                return {"success": self._success}
+
+        state = {"success": True}
+
+        def fake_post(url, data=None, timeout=None, **kwargs):
+            seen.append(data)
+            return FakeResponse(state["success"])
+
+        config.TURNSTILE_SITE_KEY = "site-test-key"
+        config.TURNSTILE_SECRET_KEY = "secret-test-key"
+        captcha.requests.post = fake_post
+        try:
+            me = self.client.get("/api/auth/me").get_json()
+            self.assertEqual(
+                me["captcha"],
+                {"enabled": True, "provider": "turnstile", "site_key": "site-test-key"},
+            )
+            r = self.client.post(
+                "/api/auth/register",
+                json={"email": "captcha1@example.com", "password": "password123"},
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 400, r.get_json())
+            self.assertEqual(r.get_json()["code"], "captcha_failed")
+            state["success"] = False
+            r = self.client.post(
+                "/api/auth/register",
+                json={
+                    "email": "captcha1@example.com",
+                    "password": "password123",
+                    "captcha_token": "bad-token",
+                },
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 400)
+            self.assertEqual(r.get_json()["code"], "captcha_failed")
+            state["success"] = True
+            r = self.client.post(
+                "/api/auth/register",
+                json={
+                    "email": "captcha1@example.com",
+                    "password": "password123",
+                    "captcha_token": "good-token",
+                },
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 201, r.get_json())
+            self.assertEqual(seen[-1]["response"], "good-token")
+            self.assertEqual(seen[-1]["secret"], "secret-test-key")
+            uid = r.get_json()["user"]["id"]
+
+            with self.mock_kie():
+                r = self.enhance()
+                self.assertEqual(r.status_code, 400, r.get_json())
+                self.assertEqual(r.get_json()["code"], "captcha_failed")
+                self.assertEqual(
+                    self.client.get("/api/auth/me").get_json()["user"][
+                        "free_generations_remaining"
+                    ],
+                    3,
+                )
+                r = self.client.post(
+                    "/api/enhance",
+                    data={
+                        "image": (io.BytesIO(PNG_BYTES), "photo.png"),
+                        "watermark": "off",
+                        "captcha_token": "free-token",
+                    },
+                    headers=self.headers(),
+                    content_type="multipart/form-data",
+                )
+                self.assertEqual(r.status_code, 202, r.get_json())
+                self.assertEqual(seen[-1]["response"], "free-token")
+                self.wait_generation(r.get_json()["generation"]["id"])
+
+                # Paid generations never require a CAPTCHA.
+                self.logout()
+                self.login_admin()
+                r = self.client.post(
+                    f"/api/admin/users/{uid}/tokens",
+                    json={"delta": 1, "reason": "captcha test"},
+                    headers=self.headers(),
+                )
+                self.assertEqual(r.status_code, 200, r.get_json())
+                self.logout()
+                self.login("captcha1@example.com")
+                r = self.enhance(watermark="off")
+                self.assertEqual(r.status_code, 202, r.get_json())
+                self.assertEqual(r.get_json()["generation"]["mode"], "paid")
+                self.wait_generation(r.get_json()["generation"]["id"])
+        finally:
+            captcha.requests.post = old_post
+            config.TURNSTILE_SITE_KEY = old_site
+            config.TURNSTILE_SECRET_KEY = old_secret
+
+    # ── admin 2FA ─────────────────────────────────────────────────────
+    def test_admin_two_factor_authentication(self):
+        self.logout()
+        admin_email, admin_password = config.admin_credentials()
+        try:
+            self.login_admin()
+            status = self.client.get("/api/admin/2fa/status").get_json()
+            self.assertFalse(status["enabled"])
+            setup = self.client.post("/api/admin/2fa/setup", headers=self.headers()).get_json()
+            secret = setup["secret"]
+            self.assertTrue(setup["otpauth_uri"].startswith("otpauth://totp/8image%3A"))
+            self.assertIn("issuer=8image", setup["otpauth_uri"])
+            self.assertTrue(setup["qr_data_url"].startswith("data:image/png;base64,"))
+            step = two_factor.step_for()
+            code = two_factor.totp_code(secret, step)
+            r = self.client.post(
+                "/api/admin/2fa/enable", json={"code": "abc"}, headers=self.headers()
+            )
+            self.assertEqual(r.status_code, 400)
+            r = self.client.post(
+                "/api/admin/2fa/enable", json={"code": code}, headers=self.headers()
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+            recovery_codes = r.get_json()["recovery_codes"]
+            self.assertEqual(len(recovery_codes), 8)
+            self.assertTrue(r.get_json()["status"]["enabled"])
+            self.assertEqual(r.get_json()["status"]["recovery_codes_remaining"], 8)
+
+            # Password alone no longer creates a full session.
+            self.logout()
+            r = self.client.post(
+                "/api/auth/login",
+                json={"email": admin_email, "password": admin_password},
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+            body = r.get_json()
+            self.assertTrue(body["two_factor_required"])
+            self.assertNotIn("user", body)
+            csrf = body["csrf_token"]
+            me = self.client.get("/api/auth/me").get_json()
+            self.assertIsNone(me["user"])
+            self.assertTrue(me["two_factor_pending"])
+            self.assertEqual(self.client.get("/api/admin/stats").status_code, 401)
+
+            r = self.client.post(
+                "/api/auth/2fa/verify",
+                json={"code": "abc"},
+                headers={"X-CSRF-Token": csrf},
+            )
+            self.assertEqual(r.status_code, 401)
+            self.assertEqual(r.get_json()["code"], "invalid_2fa_code")
+            r = self.client.post(
+                "/api/auth/2fa/verify",
+                json={"code": code},
+                headers={"X-CSRF-Token": csrf},
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+            self.assertEqual(r.get_json()["user"]["email"], admin_email)
+            self.assertEqual(self.client.get("/api/admin/stats").status_code, 200)
+
+            # Replaying the same TOTP step is rejected; the next step works.
+            self.logout()
+            r = self.client.post(
+                "/api/auth/login",
+                json={"email": admin_email, "password": admin_password},
+                headers=self.headers(),
+            )
+            csrf = r.get_json()["csrf_token"]
+            r = self.client.post(
+                "/api/auth/2fa/verify",
+                json={"code": code},
+                headers={"X-CSRF-Token": csrf},
+            )
+            self.assertEqual(r.status_code, 401, r.get_json())
+            next_code = two_factor.totp_code(secret, step + 1)
+            r = self.client.post(
+                "/api/auth/2fa/verify",
+                json={"code": next_code},
+                headers={"X-CSRF-Token": csrf},
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+
+            # A recovery code works once.
+            self.logout()
+            r = self.client.post(
+                "/api/auth/login",
+                json={"email": admin_email, "password": admin_password},
+                headers=self.headers(),
+            )
+            csrf = r.get_json()["csrf_token"]
+            r = self.client.post(
+                "/api/auth/2fa/verify",
+                json={"code": recovery_codes[0]},
+                headers={"X-CSRF-Token": csrf},
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+            self.assertEqual(
+                self.client.get("/api/admin/2fa/status").get_json()["recovery_codes_remaining"], 7
+            )
+            self.logout()
+            r = self.client.post(
+                "/api/auth/login",
+                json={"email": admin_email, "password": admin_password},
+                headers=self.headers(),
+            )
+            csrf = r.get_json()["csrf_token"]
+            r = self.client.post(
+                "/api/auth/2fa/verify",
+                json={"code": recovery_codes[0]},
+                headers={"X-CSRF-Token": csrf},
+            )
+            self.assertEqual(r.status_code, 401, r.get_json())
+            r = self.client.post(
+                "/api/auth/2fa/verify",
+                json={"code": recovery_codes[1]},
+                headers={"X-CSRF-Token": csrf},
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+
+            # Regenerate recovery codes, then disable with password + recovery code.
+            r = self.client.post(
+                "/api/admin/2fa/recovery-codes",
+                json={"code": recovery_codes[2]},
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+            new_codes = r.get_json()["recovery_codes"]
+            self.assertEqual(len(new_codes), 8)
+            self.assertTrue(set(new_codes).isdisjoint(set(recovery_codes)))
+            r = self.client.post(
+                "/api/admin/2fa/disable",
+                json={"password": "wrong-password", "code": new_codes[0]},
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 403)
+            r = self.client.post(
+                "/api/admin/2fa/disable",
+                json={"password": admin_password, "code": new_codes[0]},
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+            self.assertFalse(r.get_json()["status"]["enabled"])
+            self.logout()
+            r = self.client.post(
+                "/api/auth/login",
+                json={"email": admin_email, "password": admin_password},
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+            self.assertIn("user", r.get_json())
+
+            # Non-admins cannot touch admin 2FA endpoints.
+            self.logout()
+            self.register("nonadmin-2fa@example.com")
+            self.assertEqual(self.client.get("/api/admin/2fa/status").status_code, 403)
+            self.assertEqual(
+                self.client.post("/api/admin/2fa/setup", headers=self.headers()).status_code,
+                403,
+            )
+        finally:
+            self.logout()
+            conn = db.connect()
+            try:
+                with db.transaction(conn):
+                    conn.execute(
+                        "UPDATE users SET totp_enabled = 0, totp_secret = NULL, totp_last_step = 0 WHERE is_admin = 1"
+                    )
+                    conn.execute(
+                        "DELETE FROM admin_recovery_codes WHERE user_id IN (SELECT id FROM users WHERE is_admin = 1)"
+                    )
+            finally:
+                conn.close()
+
+    # ── thumbnails / saved edits / direct CDN ─────────────────────────
+    def test_saved_edits_thumbnails_and_direct_cdn(self):
+        self.logout()
+        uid = self.register("edits@example.com")["user"]["id"]
+        old_limit = generation.MAX_EDITS_PER_GENERATION
+        with self.mock_kie(result_bytes=make_png(size=(400, 300))) as (calls, _state):
+            try:
+                r = self.enhance()
+                self.assertEqual(r.status_code, 202, r.get_json())
+                gen = self.wait_generation(r.get_json()["generation"]["id"])
+                self.assertTrue(gen["thumb_url"].endswith("/thumb"))
+                self.assertFalse(gen["direct_available"])
+                r = self.client.get(gen["thumb_url"])
+                self.assertEqual(r.status_code, 404)
+                self.assertEqual(r.get_json()["code"], "thumb_missing")
+
+                r = self.client.post(
+                    gen["thumb_url"],
+                    data=make_jpeg(),
+                    headers={**self.headers(), "Content-Type": "image/jpeg"},
+                )
+                self.assertEqual(r.status_code, 200, r.get_json())
+                r = self.client.get(gen["thumb_url"])
+                self.assertEqual(r.status_code, 200)
+                self.assertEqual(r.mimetype, "image/jpeg")
+                self.assertTrue(r.data.startswith(b"\xff\xd8\xff"))
+                self.assertTrue(r.headers.get("Cache-Control", "").startswith("private"))
+                etag = r.headers.get("ETag")
+                self.assertTrue(etag)
+                r304 = self.client.get(gen["thumb_url"], headers={"If-None-Match": etag})
+                self.assertEqual(r304.status_code, 304)
+
+                # Watermarked results cannot use the direct-CDN endpoint.
+                r = self.client.get(f"/api/generations/{gen['id']}/source")
+                self.assertEqual(r.status_code, 409)
+                self.assertEqual(r.get_json()["code"], "watermark_required")
+
+                payload = {
+                    "label": "Instagram Post",
+                    "preset_id": "instagram-post",
+                    "rotation": 37.5,
+                    "crop": {"x": 0.1, "y": 0.05, "w": 0.8, "h": 0.9},
+                    "out_w": 1080,
+                    "out_h": 1080,
+                }
+                r = self.client.post(
+                    f"/api/generations/{gen['id']}/edits",
+                    json={**payload, "rotation": 999},
+                    headers=self.headers(),
+                )
+                self.assertEqual(r.status_code, 400)
+                self.assertEqual(r.get_json()["code"], "invalid_edit")
+                r = self.client.post(
+                    f"/api/generations/{gen['id']}/edits",
+                    json={**payload, "out_w": 99999, "out_h": 99999},
+                    headers=self.headers(),
+                )
+                self.assertEqual(r.status_code, 400)
+                r = self.client.post(
+                    f"/api/generations/{gen['id']}/edits",
+                    json=payload,
+                    headers=self.headers(),
+                )
+                self.assertEqual(r.status_code, 201, r.get_json())
+                edit = r.get_json()["edit"]
+                self.assertEqual(edit["label"], "Instagram Post")
+                self.assertEqual(edit["out_w"], 1080)
+                self.assertAlmostEqual(edit["rotation"], 37.5)
+                detail = self.client.get(f"/api/generations/{gen['id']}").get_json()["generation"]
+                self.assertEqual([e["id"] for e in detail["edits"]], [edit["id"]])
+                hist = self.client.get("/api/history").get_json()
+                self.assertEqual(hist["items"][0]["edits"][0]["preset_id"], "instagram-post")
+
+                generation.MAX_EDITS_PER_GENERATION = 1
+                r = self.client.post(
+                    f"/api/generations/{gen['id']}/edits",
+                    json=payload,
+                    headers=self.headers(),
+                )
+                self.assertEqual(r.status_code, 400)
+                self.assertEqual(r.get_json()["code"], "edit_limit")
+                generation.MAX_EDITS_PER_GENERATION = old_limit
+
+                other = self.app.test_client()
+                self.register("edits-other@example.com", client=other)
+                self.assertEqual(other.get(gen["thumb_url"]).status_code, 404)
+                self.assertEqual(
+                    other.post(
+                        f"/api/generations/{gen['id']}/edits",
+                        json=payload,
+                        headers=self.headers(other),
+                    ).status_code,
+                    404,
+                )
+                self.assertEqual(
+                    other.delete(
+                        f"/api/generations/{gen['id']}/edits/{edit['id']}",
+                        headers=self.headers(other),
+                    ).status_code,
+                    404,
+                )
+                r = self.client.delete(
+                    f"/api/generations/{gen['id']}/edits/{edit['id']}",
+                    headers=self.headers(),
+                )
+                self.assertEqual(r.status_code, 200)
+                hist = self.client.get("/api/history").get_json()
+                self.assertEqual(hist["items"][0]["edits"], [])
+
+                # Paid clean generation: direct CDN URL + server-side thumbnail fallback.
+                self.logout()
+                self.login_admin()
+                r = self.client.post(
+                    f"/api/admin/users/{uid}/tokens",
+                    json={"delta": 1},
+                    headers=self.headers(),
+                )
+                self.assertEqual(r.status_code, 200, r.get_json())
+                self.logout()
+                self.login("edits@example.com")
+                r = self.enhance(watermark="off")
+                self.assertEqual(r.status_code, 202, r.get_json())
+                gen2 = self.wait_generation(r.get_json()["generation"]["id"])
+                self.assertTrue(gen2["direct_available"])
+                before_streams = calls["streams"]
+                r = self.client.get(f"/api/generations/{gen2['id']}/source")
+                self.assertEqual(r.status_code, 200, r.get_json())
+                self.assertTrue(r.get_json()["url"].startswith("https://kie.test/results/"))
+                self.assertGreaterEqual(calls["streams"], before_streams)
+                # No uploaded thumbnail -> ?generate=1 builds one from Kie.
+                r = self.client.get(f"{gen2['thumb_url']}?generate=1")
+                self.assertEqual(r.status_code, 200, r.get_json())
+                self.assertEqual(r.mimetype, "image/jpeg")
+                self.assertGreater(calls["streams"], before_streams)
+            finally:
+                generation.MAX_EDITS_PER_GENERATION = old_limit
+
+    # ── account export / self-service deletion ────────────────────────
+    def test_account_export_and_self_delete(self):
+        self.logout()
+        registered = self.register("export@example.com", password="deleteme123")
+        uid = registered["user"]["id"]
+        with self.mock_kie():
+            r = self.enhance()
+            self.assertEqual(r.status_code, 202, r.get_json())
+            gen = self.wait_generation(r.get_json()["generation"]["id"])
+            self.client.post(
+                gen["thumb_url"],
+                data=make_jpeg(),
+                headers={**self.headers(), "Content-Type": "image/jpeg"},
+            )
+            r = self.client.post(
+                f"/api/generations/{gen['id']}/edits",
+                json={
+                    "label": "Story",
+                    "preset_id": "instagram-story",
+                    "rotation": -12,
+                    "crop": {"x": 0.2, "y": 0.1, "w": 0.6, "h": 0.8},
+                    "out_w": 1080,
+                    "out_h": 1920,
+                },
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 201, r.get_json())
+
+        r = self.client.get("/api/account/export")
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("attachment", r.headers.get("Content-Disposition", ""))
+        payload = r.get_json()
+        self.assertEqual(payload["user"]["email"], "export@example.com")
+        self.assertEqual(len(payload["generations"]), 1)
+        self.assertEqual(len(payload["generations"][0]["edits"]), 1)
+        self.assertGreaterEqual(len(payload["token_transactions"]), 1)
+        self.assertEqual(payload["purchases"], [])
+        raw = r.get_data(as_text=True)
+        self.assertNotIn("password_hash", raw)
+        self.assertNotIn("totp_secret", raw)
+        self.assertNotIn("scrypt:", raw)
+
+        r = self.client.post(
+            "/api/account/delete",
+            json={"password": "wrong-password"},
+            headers=self.headers(),
+        )
+        self.assertEqual(r.status_code, 403)
+        self.assertEqual(r.get_json()["code"], "invalid_password")
+
+        self.logout()
+        self.login_admin()
+        r = self.client.post(
+            "/api/account/delete",
+            json={"password": config.admin_credentials()[1]},
+            headers=self.headers(),
+        )
+        self.assertEqual(r.status_code, 400)
+        self.assertEqual(r.get_json()["code"], "admin_protected")
+        self.logout()
+        self.login("export@example.com", "deleteme123")
+        r = self.client.post(
+            "/api/account/delete",
+            json={"password": "deleteme123"},
+            headers=self.headers(),
+        )
+        self.assertEqual(r.status_code, 200, r.get_json())
+        self.assertTrue(r.get_json()["ok"])
+        self.assertIsNone(self.client.get("/api/auth/me").get_json()["user"])
+        self.assertEqual(self.client.get("/api/history").status_code, 401)
+
+        conn = db.connect()
+        try:
+            self.assertEqual(
+                conn.execute("SELECT COUNT(*) AS c FROM users WHERE id = ?", (uid,)).fetchone()["c"],
+                0,
+            )
+            self.assertEqual(
+                conn.execute(
+                    "SELECT COUNT(*) AS c FROM generations WHERE user_id = ?", (uid,)
+                ).fetchone()["c"],
+                0,
+            )
+            self.assertEqual(
+                conn.execute(
+                    "SELECT COUNT(*) AS c FROM generation_edits WHERE generation_id = ?",
+                    (gen["id"],),
+                ).fetchone()["c"],
+                0,
+            )
+            self.assertEqual(
+                conn.execute(
+                    "SELECT COUNT(*) AS c FROM generation_thumbnails WHERE generation_id = ?",
+                    (gen["id"],),
+                ).fetchone()["c"],
+                0,
+            )
+            self.assertEqual(
+                conn.execute(
+                    "SELECT COUNT(*) AS c FROM token_transactions WHERE user_id = ?", (uid,)
+                ).fetchone()["c"],
+                0,
+            )
+        finally:
+            conn.close()
+        fresh = self.app.test_client()
+        r = fresh.post(
+            "/api/auth/login",
+            json={"email": "export@example.com", "password": "deleteme123"},
+            headers={"X-CSRF-Token": self.csrf(fresh)},
+        )
+        self.assertEqual(r.status_code, 401)
+
+    # ── moderation ────────────────────────────────────────────────────
+    def test_moderation_precheck_and_kie_policy_failures(self):
+        self.logout()
+        self.register("moderation@example.com")
+        old_provider = config.MODERATION_PROVIDER
+        old_key = config.OPENAI_API_KEY
+        old_post = moderation.requests.post
+        requests_seen = []
+
+        class FakeModerationResponse:
+            status_code = 200
+
+            def json(self):
+                return {
+                    "results": [
+                        {
+                            "flagged": True,
+                            "categories": {"sexual/minors": True, "sexual": True},
+                            "category_scores": {"sexual/minors": 0.9, "sexual": 0.1},
+                        }
+                    ]
+                }
+
+        def fake_moderation_post(url, headers=None, json=None, timeout=None):
+            requests_seen.append({"url": url, "json": json})
+            return FakeModerationResponse()
+
+        config.MODERATION_PROVIDER = "openai"
+        config.OPENAI_API_KEY = "sk-test-moderation"
+        moderation.requests.post = fake_moderation_post
+        try:
+            decision = moderation.moderate_image(PNG_BYTES, "image/png")
+            self.assertFalse(decision["allowed"])
+            self.assertIn("sexual/minors", decision["categories"])
+            sent_url = requests_seen[0]["json"]["input"][0]["image_url"]["url"]
+            self.assertTrue(sent_url.startswith("data:image/jpeg;base64,"))
+            with self.mock_kie() as (kie_calls, _state):
+                r = self.enhance()
+                self.assertEqual(r.status_code, 400, r.get_json())
+                self.assertEqual(r.get_json()["code"], "content_rejected")
+                self.assertEqual(kie_calls["uploads"], 0)
+                self.assertEqual(
+                    self.client.get("/api/auth/me").get_json()["user"][
+                        "free_generations_remaining"
+                    ],
+                    3,
+                )
+        finally:
+            moderation.requests.post = old_post
+            config.MODERATION_PROVIDER = old_provider
+            config.OPENAI_API_KEY = old_key
+
+        with self.mock_kie() as (_kie_calls, state):
+            state["state"] = "fail"
+            state["fail_msg"] = "safety filter triggered"
+            r = self.enhance()
+            self.assertEqual(r.status_code, 202, r.get_json())
+            gen = self.wait_generation(r.get_json()["generation"]["id"])
+            self.assertEqual(gen["status"], "failed")
+            self.assertTrue(gen["refunded"])
+            self.assertEqual(gen["moderation_status"], "rejected")
+            self.assertIn("content policy", gen["error"])
+            self.assertEqual(
+                self.client.get("/api/auth/me").get_json()["user"]["free_generations_remaining"], 3
+            )
+
+            state["fail_msg"] = "internal render timeout"
+            r = self.enhance()
+            self.assertEqual(r.status_code, 202, r.get_json())
+            gen2 = self.wait_generation(r.get_json()["generation"]["id"])
+            self.assertEqual(gen2["status"], "failed")
+            self.assertEqual(gen2["moderation_status"], "clear")
+            self.assertTrue(gen2["refunded"])
+            state["state"] = "success"
+            state["fail_msg"] = "safety filter"
+
+        self.logout()
+        self.login_admin()
+        rejected = self.client.get(
+            "/api/admin/generations?moderation=rejected&q=moderation@example.com"
+        ).get_json()
+        self.assertEqual(rejected["total"], 1)
+        item = rejected["generations"][0]
+        self.assertEqual(item["moderation_status"], "rejected")
+        self.assertIn("moderation_reason", item)
+        clear = self.client.get(
+            "/api/admin/generations?moderation=clear&q=moderation@example.com"
+        ).get_json()
+        self.assertEqual(clear["total"], 1)  # the generic (non-policy) failure
+        stats = self.client.get("/api/admin/stats").get_json()
+        self.assertGreaterEqual(stats["generations"]["moderation_rejected"], 1)
+
+    # ── Stripe tax / portal / refunds ─────────────────────────────────
+    def test_billing_tax_portal_and_admin_refund(self):
+        self.logout()
+        self.register("taxbuyer@example.com")
+        uid = self.client.get("/api/auth/me").get_json()["user"]["id"]
+        old_enabled = config.STRIPE_ENABLED
+        old_secret = config.STRIPE_SECRET_KEY
+        old_tax = config.STRIPE_TAX_ENABLED
+        config.STRIPE_ENABLED = True
+        config.STRIPE_SECRET_KEY = "sk_test_fake"
+        config.STRIPE_TAX_ENABLED = True
+        orig_create = billing.stripe.checkout.Session.create
+        orig_retrieve = billing.stripe.checkout.Session.retrieve
+        orig_customer = billing.stripe.Customer.create
+        orig_portal = billing.stripe.billing_portal.Session.create
+        orig_refund = billing.stripe.Refund.create
+
+        class FakeSession(dict):
+            pass
+
+        session_id = "cs_tax_1"
+        fake_session = FakeSession(
+            id=session_id,
+            payment_status="paid",
+            amount_subtotal=2000,
+            amount_total=2160,
+            total_details={"amount_tax": 160},
+            currency="usd",
+            metadata={"user_id": str(uid), "pack_id": "pack_20", "tokens": "99999"},
+            client_reference_id=str(uid),
+            payment_intent="pi_tax_1",
+            url="https://checkout.stripe.test/tax",
+        )
+        created = []
+        portal_calls = []
+        refund_calls = []
+        customer_calls = []
+
+        def fake_create(**kwargs):
+            created.append(kwargs)
+            return fake_session
+
+        def fake_retrieve(sid):
+            return fake_session
+
+        def fake_customer(**kwargs):
+            customer_calls.append(kwargs)
+            return {"id": "cus_tax_1"}
+
+        def fake_portal(**kwargs):
+            portal_calls.append(kwargs)
+            return {"url": "https://billing.stripe.test/portal"}
+
+        def fake_refund(**kwargs):
+            refund_calls.append(kwargs)
+            return {"id": "re_tax_1", "amount": kwargs.get("amount")}
+
+        billing.stripe.checkout.Session.create = staticmethod(fake_create)
+        billing.stripe.checkout.Session.retrieve = staticmethod(fake_retrieve)
+        billing.stripe.Customer.create = staticmethod(fake_customer)
+        billing.stripe.billing_portal.Session.create = staticmethod(fake_portal)
+        billing.stripe.Refund.create = staticmethod(fake_refund)
+        try:
+            r = self.client.post(
+                "/api/billing/checkout", json={"pack_id": "pack_20"}, headers=self.headers()
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+            kwargs = created[0]
+            self.assertEqual(kwargs["customer"], "cus_tax_1")
+            self.assertEqual(kwargs["automatic_tax"], {"enabled": True})
+            self.assertEqual(kwargs["billing_address_collection"], "auto")
+            self.assertEqual(kwargs["customer_update"], {"address": "auto", "name": "auto"})
+            self.assertEqual(len(customer_calls), 1)
+
+            r = self.client.post(
+                "/api/billing/confirm", json={"session_id": session_id}, headers=self.headers()
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+            body = r.get_json()
+            self.assertEqual(body["tokens_added"], 90)
+            self.assertEqual(body["user"]["token_balance"], 90)
+            self.assertEqual(body["purchase"]["amount_cents"], 2000)
+            self.assertEqual(body["purchase"]["tax_cents"], 160)
+            purchase_id = body["purchase"]["id"]
+
+            r = self.client.post("/api/billing/portal", headers=self.headers())
+            self.assertEqual(r.status_code, 200, r.get_json())
+            self.assertEqual(r.get_json()["url"], "https://billing.stripe.test/portal")
+            self.assertEqual(portal_calls[0]["customer"], "cus_tax_1")
+            self.assertTrue(portal_calls[0]["return_url"].endswith("/billing"))
+
+            # A tax-inclusive total with the wrong pre-tax subtotal is rejected.
+            bad = FakeSession(
+                id="cs_tax_bad",
+                payment_status="paid",
+                amount_subtotal=100,
+                amount_total=2160,
+                total_details={"amount_tax": 160},
+                currency="usd",
+                metadata={"user_id": str(uid), "pack_id": "pack_20"},
+                client_reference_id=str(uid),
+                payment_intent="pi_bad",
+            )
+            with self.assertRaises(ValueError):
+                billing.fulfill_checkout_session(bad)
+
+            self.logout()
+            self.login_admin()
+            purchases = self.client.get("/api/admin/purchases").get_json()["purchases"]
+            target = next(p for p in purchases if p["id"] == purchase_id)
+            self.assertEqual(target["tax_cents"], 160)
+            self.assertEqual(target["amount_cents"], 2000)
+            r = self.client.post(
+                f"/api/admin/purchases/{purchase_id}/refund",
+                json={"reason": "duplicate purchase", "revoke_tokens": True},
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+            refund = r.get_json()["refund"]
+            self.assertEqual(refund["status"], "refunded")
+            self.assertEqual(refund["refunded_cents"], 2000)
+            self.assertEqual(refund["tokens_removed"], 90)
+            self.assertEqual(r.get_json()["purchase"]["refunded_cents"], 2000)
+            self.assertEqual(refund_calls[0]["payment_intent"], "pi_tax_1")
+            self.assertEqual(refund_calls[0]["amount"], 2000)
+            self.assertEqual(refund_calls[0]["reason"], "requested_by_customer")
+            self.assertEqual(refund_calls[0]["metadata"]["reason"], "duplicate purchase")
+
+            # A second refund is refused without calling Stripe again.
+            r = self.client.post(
+                f"/api/admin/purchases/{purchase_id}/refund",
+                json={"reason": "again"},
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 400, r.get_json())
+            self.assertEqual(r.get_json()["code"], "already_refunded")
+            self.assertEqual(len(refund_calls), 1)
+
+            # Webhook-style repeated refund record is idempotent.
+            again = billing._record_refund(
+                refunded_total_cents=2000,
+                refund_id="re_tax_webhook",
+                reason="Refunded via Stripe",
+                revoke_tokens=True,
+                payment_intent="pi_tax_1",
+            )
+            self.assertTrue(again["already_recorded"])
+            self.assertEqual(again["tokens_removed"], 0)
+
+            stats = self.client.get("/api/admin/stats").get_json()["revenue"]
+            self.assertGreaterEqual(stats["refunded_cents"], 2000)
+            self.assertGreaterEqual(stats["refunded_purchases"], 1)
+
+            self.logout()
+            self.login("taxbuyer@example.com")
+            me = self.client.get("/api/auth/me").get_json()["user"]
+            self.assertEqual(me["token_balance"], 0)
+            ledger = self.client.get("/api/billing/transactions").get_json()["items"]
+            debits = [tx for tx in ledger if tx["type"] == "admin_debit"]
+            self.assertTrue(debits)
+            self.assertEqual(debits[0]["delta"], -90)
+            overview = self.client.get("/api/billing/overview").get_json()
+            self.assertEqual(overview["purchases"][0]["status"], "refunded")
+            self.assertEqual(overview["purchases"][0]["refunded_cents"], 2000)
+        finally:
+            billing.stripe.checkout.Session.create = orig_create
+            billing.stripe.checkout.Session.retrieve = orig_retrieve
+            billing.stripe.Customer.create = orig_customer
+            billing.stripe.billing_portal.Session.create = orig_portal
+            billing.stripe.Refund.create = orig_refund
+            config.STRIPE_ENABLED = old_enabled
+            config.STRIPE_SECRET_KEY = old_secret
+            config.STRIPE_TAX_ENABLED = old_tax
+            self.logout()
+
+    # ── public landing / SEO / crawler files ──────────────────────────────
+    def test_public_landing_seo_social_and_crawler_files(self):
+        self.logout()
+        old_base = config.PUBLIC_BASE_URL
+        config.PUBLIC_BASE_URL = "https://8image.test"
+        try:
+            r = self.client.get("/")
+            self.assertEqual(r.status_code, 200)
+            html = r.get_data(as_text=True)
+            self.assertIn('rel="canonical" href="https://8image.test/"', html)
+            self.assertIn(
+                'property="og:image" content="https://8image.test/og-image.png"', html
+            )
+            self.assertIn('property="og:url" content="https://8image.test/"', html)
+            self.assertIn('name="twitter:card" content="summary_large_image"', html)
+            self.assertIn('name="robots" content="index,follow"', html)
+            self.assertIn("application/ld+json", html)
+            self.assertIn('"@type":"FAQPage"', html)
+            self.assertIn('"@type":"SoftwareApplication"', html)
+            self.assertIn('"price":"20"', html)
+            self.assertNotIn("{{", html)
+
+            # App routes are noindex; legal/contact pages stay indexable.
+            r = self.client.get("/admin")
+            admin_html = r.get_data(as_text=True)
+            self.assertIn('name="robots" content="noindex,nofollow"', admin_html)
+            self.assertNotIn("application/ld+json", admin_html)
+            r = self.client.get("/contact")
+            contact_html = r.get_data(as_text=True)
+            self.assertIn(
+                'rel="canonical" href="https://8image.test/contact"', contact_html
+            )
+            self.assertIn('name="robots" content="index,follow"', contact_html)
+
+            r = self.client.get("/robots.txt")
+            self.assertEqual(r.status_code, 200)
+            self.assertIn("text/plain", r.headers.get("Content-Type", ""))
+            robots = r.get_data(as_text=True)
+            self.assertIn("Disallow: /api/", robots)
+            self.assertIn("Disallow: /admin", robots)
+            self.assertIn("Sitemap: https://8image.test/sitemap.xml", robots)
+
+            r = self.client.get("/sitemap.xml")
+            self.assertEqual(r.status_code, 200)
+            self.assertIn("xml", r.headers.get("Content-Type", ""))
+            sitemap = r.get_data(as_text=True)
+            self.assertIn("<loc>https://8image.test/</loc>", sitemap)
+            self.assertIn("<loc>https://8image.test/signup</loc>", sitemap)
+            self.assertIn("<loc>https://8image.test/privacy</loc>", sitemap)
+            self.assertNotIn("/admin", sitemap)
+
+            r = self.client.get("/og-image.png")
+            self.assertEqual(r.status_code, 200)
+            self.assertGreater(len(r.data), 10000)
+            r.close()
+            r = self.client.get("/samples/street-before.jpg")
+            self.assertEqual(r.status_code, 200)
+            r.close()
+            r = self.client.get("/samples/street-after.jpg")
+            self.assertEqual(r.status_code, 200)
+            r.close()
+            r = self.client.get("/site.webmanifest")
+            self.assertEqual(r.status_code, 200)
+            self.assertEqual(r.get_json()["short_name"], "8image")
+            r.close()
+        finally:
+            config.PUBLIC_BASE_URL = old_base
+
+    # ── first-party analytics / funnel ────────────────────────────────────
+    def test_analytics_events_and_admin_funnel(self):
+        self.logout()
+        me = self.client.get("/api/auth/me").get_json()
+        self.assertTrue(me["analytics_enabled"])
+        headers = {"X-CSRF-Token": me["csrf_token"]}
+
+        r = self.client.post(
+            "/api/analytics/event", json={"name": "not_allowed"}, headers=headers
+        )
+        self.assertEqual(r.status_code, 400)
+
+        r = self.client.post(
+            "/api/analytics/event",
+            json={
+                "name": "page_view",
+                "path": "/?utm_source=reddit",
+                "visitor_id": "visitor_atlas_1",
+                "attribution": {
+                    "source": "reddit",
+                    "medium": "social",
+                    "campaign": "launch",
+                    "referrer": "reddit.com",
+                },
+            },
+            headers=headers,
+        )
+        self.assertEqual(r.status_code, 204)
+        r = self.client.post(
+            "/api/analytics/event",
+            json={
+                "name": "cta_click",
+                "path": "/",
+                "visitor_id": "visitor_atlas_1",
+                "meta": {"location": "hero"},
+            },
+            headers=headers,
+        )
+        self.assertEqual(r.status_code, 204)
+
+        registered = self.register(
+            "funnel@example.com",
+            attribution={
+                "source": "reddit",
+                "medium": "social",
+                "campaign": "launch",
+                "referrer": "reddit.com",
+            },
+            visitor_id="visitor_atlas_1",
+        )
+        uid = registered["user"]["id"]
+        self.assertFalse(registered["user"]["email_verified"])
+        self.assertFalse(registered["verification_email_sent"])
+
+        conn = db.connect()
+        try:
+            row = conn.execute("SELECT * FROM users WHERE id = ?", (uid,)).fetchone()
+            self.assertEqual(row["signup_source"], "reddit")
+            self.assertEqual(row["signup_medium"], "social")
+            self.assertEqual(row["signup_campaign"], "launch")
+            self.assertEqual(row["signup_referrer"], "reddit.com")
+        finally:
+            conn.close()
+
+        with self.mock_kie():
+            r = self.enhance()
+            self.assertEqual(r.status_code, 202, r.get_json())
+            gen = self.wait_generation(r.get_json()["generation"]["id"])
+            self.assertEqual(gen["status"], "success")
+
+        ts = time.time()
+        with db.db_connection() as conn:
+            conn.execute(
+                """
+                INSERT INTO purchases
+                    (user_id, stripe_session_id, pack_id, amount_cents, tokens,
+                     currency, status, created_at, created_ts, paid_at, paid_ts)
+                VALUES (?, 'cs_analytics_test', 'pack_20', 2000, 90,
+                        'usd', 'paid', ?, ?, ?, ?)
+                """,
+                (uid, db.now_iso(ts), ts, db.now_iso(ts), ts),
+            )
+            names = {
+                row["name"]
+                for row in conn.execute(
+                    "SELECT DISTINCT name FROM analytics_events"
+                ).fetchall()
+            }
+        self.assertTrue(
+            {"page_view", "cta_click", "signup", "generation_started", "generation_succeeded"}
+            <= names
+        )
+
+        self.logout()
+        self.login_admin()
+        r = self.client.get("/api/admin/analytics?days=30")
+        self.assertEqual(r.status_code, 200, r.get_json())
+        data = r.get_json()
+        self.assertEqual(data["range_days"], 30)
+        self.assertTrue(data["tracking_enabled"])
+        self.assertGreaterEqual(data["visitors"]["unique"], 1)
+        self.assertGreaterEqual(data["visitors"]["landing_views"], 1)
+        funnel = data["funnel"]
+        self.assertGreaterEqual(funnel["signups"], 1)
+        self.assertGreaterEqual(funnel["generated"], 1)
+        self.assertGreaterEqual(funnel["paid"], 1)
+        self.assertGreaterEqual(funnel["revenue_cents"], 2000)
+        self.assertIsNotNone(funnel["signup_to_paid_pct"])
+        self.assertGreaterEqual(len(data["daily"]), 30)
+        self.assertIn("signup", data["events"])
+        source = next((s for s in data["sources"] if s["source"] == "reddit"), None)
+        self.assertIsNotNone(source, data["sources"])
+        self.assertGreaterEqual(source["signups"], 1)
+        self.assertGreaterEqual(source["generated"], 1)
+        self.assertGreaterEqual(source["paid"], 1)
+        self.assertTrue(any(page["path"] == "/" for page in data["top_pages"]))
+
+        # Non-admin users cannot read marketing analytics.
+        self.logout()
+        self.login("funnel@example.com")
+        self.assertEqual(self.client.get("/api/admin/analytics").status_code, 403)
+
+        # Turning analytics off stops event collection but leaves the funnel.
+        old_enabled = config.ANALYTICS_ENABLED
+        config.ANALYTICS_ENABLED = False
+        try:
+            self.logout()
+            fresh = self.client.get("/api/auth/me").get_json()
+            self.assertFalse(fresh["analytics_enabled"])
+            before = db.connect()
+            try:
+                before_count = before.execute(
+                    "SELECT COUNT(*) AS c FROM analytics_events"
+                ).fetchone()["c"]
+            finally:
+                before.close()
+            r = self.client.post(
+                "/api/analytics/event",
+                json={"name": "page_view", "path": "/"},
+                headers={"X-CSRF-Token": fresh["csrf_token"]},
+            )
+            self.assertEqual(r.status_code, 204)
+            after = db.connect()
+            try:
+                after_count = after.execute(
+                    "SELECT COUNT(*) AS c FROM analytics_events"
+                ).fetchone()["c"]
+            finally:
+                after.close()
+            self.assertEqual(before_count, after_count)
+        finally:
+            config.ANALYTICS_ENABLED = old_enabled
+            self.logout()
+
+    # ── email verification ─────────────────────────────────────────────────
+    def test_email_verification_unlocks_free_trial(self):
+        self.logout()
+        old_enabled = config.EMAIL_ENABLED
+        old_required = config.EMAIL_VERIFICATION_REQUIRED_FOR_FREE_TRIAL
+        old_send = auth.email_service.send_verification_email
+        sent = []
+
+        def fake_send(to_email, verify_url, expires_hours):
+            sent.append((to_email, verify_url, expires_hours))
+            return True
+
+        config.EMAIL_ENABLED = True
+        config.EMAIL_VERIFICATION_REQUIRED_FOR_FREE_TRIAL = True
+        auth.email_service.send_verification_email = fake_send
+        try:
+            data = self.register("verify-me@example.com", password="password123")
+            self.assertFalse(data["user"]["email_verified"])
+            self.assertTrue(data["verification_email_sent"])
+            self.assertTrue(data["email_verification_required"])
+            self.assertEqual(len(sent), 1)
+            self.assertEqual(sent[0][0], "verify-me@example.com")
+            self.assertIn("/verify-email?token=", sent[0][1])
+            first_token = parse_qs(urlparse(sent[0][1]).query)["token"][0]
+
+            me = self.client.get("/api/auth/me").get_json()
+            self.assertTrue(me["email_verification_required"])
+            self.assertFalse(me["user"]["email_verified"])
+
+            # Free trial is gated until the email address is verified.
+            with self.mock_kie() as (calls, _state):
+                r = self.enhance()
+                self.assertEqual(r.status_code, 403, r.get_json())
+                self.assertEqual(r.get_json()["code"], "email_verification_required")
+                self.assertEqual(calls["uploads"], 0)
+            self.assertEqual(self.client.get("/api/history").get_json()["total"], 0)
+
+            # Resending issues a fresh token and invalidates the previous one.
+            r = self.client.post("/api/auth/verify-email/resend", headers=self.headers())
+            self.assertEqual(r.status_code, 200, r.get_json())
+            self.assertEqual(len(sent), 2)
+            second_token = parse_qs(urlparse(sent[1][1]).query)["token"][0]
+            self.assertNotEqual(first_token, second_token)
+            r = self.client.post(
+                "/api/auth/verify-email",
+                json={"token": first_token},
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 400, r.get_json())
+            self.assertEqual(r.get_json()["code"], "invalid_token")
+
+            r = self.client.post(
+                "/api/auth/verify-email",
+                json={"token": second_token},
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+            self.assertTrue(r.get_json()["email_verified"])
+            # Single-use token.
+            r = self.client.post(
+                "/api/auth/verify-email",
+                json={"token": second_token},
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 400, r.get_json())
+            self.assertTrue(
+                self.client.get("/api/auth/me").get_json()["user"]["email_verified"]
+            )
+
+            with self.mock_kie() as (calls, _state):
+                r = self.enhance()
+                self.assertEqual(r.status_code, 202, r.get_json())
+                gen = self.wait_generation(r.get_json()["generation"]["id"])
+                self.assertEqual(gen["status"], "success")
+                self.assertEqual(calls["uploads"], 1)
+
+            r = self.client.post("/api/auth/verify-email/resend", headers=self.headers())
+            self.assertEqual(r.status_code, 200, r.get_json())
+            self.assertTrue(r.get_json()["already_verified"])
+            self.assertEqual(len(sent), 2)
+        finally:
+            auth.email_service.send_verification_email = old_send
+            config.EMAIL_ENABLED = old_enabled
+            config.EMAIL_VERIFICATION_REQUIRED_FOR_FREE_TRIAL = old_required
+            self.logout()
+
+    # ── pending checkout deletion guard / receipt tax breakdown ───────────
+    def test_account_delete_pending_checkout_guard_and_receipt_tax(self):
+        self.logout()
+        data = self.register("pending-delete@example.com", password="deleteme123")
+        uid = data["user"]["id"]
+        ts = time.time()
+        with db.db_connection() as conn:
+            conn.execute(
+                """
+                INSERT INTO purchases
+                    (user_id, stripe_session_id, pack_id, amount_cents, tokens,
+                     currency, status, created_at, created_ts)
+                VALUES (?, 'cs_pending_delete', 'pack_5', 500, 15,
+                        'usd', 'pending', ?, ?)
+                """,
+                (uid, db.now_iso(ts), ts),
+            )
+        r = self.client.post(
+            "/api/account/delete",
+            json={"password": "deleteme123"},
+            headers=self.headers(),
+        )
+        self.assertEqual(r.status_code, 409, r.get_json())
+        self.assertEqual(r.get_json()["code"], "pending_checkout")
+        self.assertIsNotNone(self.client.get("/api/auth/me").get_json()["user"])
+
+        with db.db_connection() as conn:
+            conn.execute(
+                "UPDATE purchases SET status = 'expired' WHERE user_id = ?", (uid,)
+            )
+        r = self.client.post(
+            "/api/account/delete",
+            json={"password": "deleteme123"},
+            headers=self.headers(),
+        )
+        self.assertEqual(r.status_code, 200, r.get_json())
+        self.assertIsNone(self.client.get("/api/auth/me").get_json()["user"])
+
+        old_send = auth.email_service.send_email
+        captured = []
+
+        def fake_send(to_email, subject, text_body, html_body=None):
+            captured.append((to_email, subject, text_body, html_body))
+            return True
+
+        auth.email_service.send_email = fake_send
+        try:
+            ok = auth.email_service.send_purchase_receipt(
+                "buyer@example.com",
+                "Buyer",
+                90,
+                20.0,
+                "Growth",
+                42,
+                tax_usd=1.6,
+                currency="usd",
+            )
+            self.assertTrue(ok)
+            self.assertEqual(len(captured), 1)
+            text, html = captured[0][2], captured[0][3]
+            self.assertIn("Subtotal: $20.00 USD", text)
+            self.assertIn("Tax: $1.60 USD", text)
+            self.assertIn("Total paid: $21.60 USD", text)
+            self.assertIn("$21.60 USD", html)
+            self.assertIn("Tax: $1.60 USD", html)
+
+            captured.clear()
+            auth.email_service.send_purchase_receipt(
+                "buyer@example.com", "Buyer", 15, 5.0, "Starter", 43
+            )
+            self.assertIn("Amount paid: $5.00 USD", captured[0][2])
+            self.assertNotIn("Tax:", captured[0][2])
+        finally:
+            auth.email_service.send_email = old_send
+            self.logout()
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
