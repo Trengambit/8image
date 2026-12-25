@@ -937,6 +937,64 @@ Implemented in the latest pass:
 
 ---
 
+## Production deployment (vps-main → image.8thfloorhq.com)
+
+Live host: **https://image.8thfloorhq.com** (DNS: proxied Cloudflare CNAME `image` →
+`dead692b-7358-41fe-8530-aaac28a47384.cfargotunnel.com` in zone `8thfloorhq.com`).
+The origin is never exposed: the app binds `127.0.0.1:8230`, ufw only admits WireGuard,
+and the existing `cloudflared-omg-vps-main` tunnel ingress maps
+`image.8thfloorhq.com → http://127.0.0.1:8230`.
+
+| Piece | Where |
+| --- | --- |
+| Source (private) | GitHub `Trengambit/8image`, checkout `/srv/8image/app` (as `devuser`) |
+| Python env | `/srv/8image/venv` (system Python 3.12) |
+| Frontend | built into `/srv/8image/app/frontend/dist` |
+| Production `.env` | `/srv/8image/app/.env` (`root:8image` `0640`); never committed |
+| Data | `/srv/8image/instance/8image.db` (`8image:8image`, dir `0750`, file `0600`) |
+| Log | `/srv/8image/app/8image-log.txt` (logrotate daily, 14 compressed copies) |
+| Service | systemd `8image.service`, user `8image`, sandboxed (`ProtectSystem=strict`, `ProtectHome=yes`, `ReadWritePaths` only DB + log, `MemoryMax=6G`) |
+| Tunnel ingress | `/etc/cloudflared/config-omg.yml` (backup `.bak-20261225-8image`; tracked copy in `~/work/vps-infra/docs/cloudflared/`) |
+| Backups | `/usr/local/sbin/8image-backup` daily 03:30 UTC via `/etc/cron.d/8image-backup` → `/var/backups/8image/` (14 DB + 14 env, root-only, SQLite online backup API) |
+
+Deploy an update (push to `main` from the dev machine first):
+
+```bash
+ssh vps
+bash /srv/8image/app/deploy/deploy.sh
+```
+
+`deploy/deploy.sh` runs `git pull --ff-only`, installs requirements into the venv, does
+`npm ci && npm run build`, restarts `8image.service` through `vsudo`, and polls
+`http://127.0.0.1:8230/api/health` until it answers. The deploy files live in `deploy/`.
+
+Backup restore: stop the service, copy the chosen
+`/var/backups/8image/8image-YYYYMMDD-HHMMSS.db` to
+`/srv/8image/instance/8image.db`, `chown 8image:8image` + `chmod 600`, start the
+service and check `/api/health`.
+
+Operational notes:
+
+- The admin account is seeded from `.env` (`admin@8thfloorhq.com`); the generated
+  password is on the server in `/home/devuser/8image-admin-credentials.txt` (`0600`).
+  Enable TOTP 2FA in **Admin → Security** immediately after first login.
+- Cloudflare proxies wait up to **100 s** for an origin response. Free-trial (watermarked)
+  results are fetched from Kie and watermarked before the first byte is returned; the first
+  live test took 34.6 s to first byte (67 s render, 65.5 MB PNG, 190 s total download).
+  If Kie's CDN is unusually slow this can hit Cloudflare's 100 s limit — monitor
+  `8image-log.txt` for slow fetches. Clean (paid) downloads go directly from Kie's CDN
+  and bypass Cloudflare.
+- No Cloudflare account certificate is on the box; adding another tunnel hostname needs
+  the owner to add the proxied CNAME in the Cloudflare dashboard (or run
+  `cloudflared tunnel login` interactively). Tunnel ingress changes are made in
+  `/etc/cloudflared/config-omg.yml`, validated with
+  `vsudo cloudflared tunnel --config /etc/cloudflared/config-omg.yml ingress validate`,
+  then `vsudo systemctl restart cloudflared-omg-vps-main`.
+- Production `.env` still needs SMTP, Turnstile and Stripe keys; until Stripe is set the
+  Billing page shows "Payments aren't live yet".
+
+---
+
 ## Troubleshooting
 
 - **`KIE_API_KEY is not configured`** — set it in `.env` and restart.
