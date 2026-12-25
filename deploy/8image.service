@@ -12,6 +12,7 @@ User=8image
 Group=8image
 WorkingDirectory=/srv/8image/app
 Environment=PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 OPEN_BROWSER=0 TZ=UTC
+UMask=0077
 ExecStart=/srv/8image/venv/bin/python /srv/8image/app/app.py
 Restart=always
 RestartSec=5
