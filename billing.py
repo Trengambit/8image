@@ -69,7 +69,11 @@ def overview():
         return error
     conn = db.get_db()
     rows = conn.execute(
-        "SELECT * FROM purchases WHERE user_id = ? ORDER BY created_ts DESC LIMIT 50",
+        # Pending checkouts are internal until Stripe confirms payment, so a
+        # cancelled checkout never leaves a scary "pending" row in the user's
+        # top-up history. Admins still see every status.
+        "SELECT * FROM purchases WHERE user_id = ? AND status != 'pending' "
+        "ORDER BY created_ts DESC LIMIT 50",
         (user["id"],),
     ).fetchall()
     refreshed = db.get_user_by_id(conn, user["id"])

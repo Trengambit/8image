@@ -1187,7 +1187,8 @@ class SaasBackendTest(unittest.TestCase):
             self.assertEqual(customers[0]["email"], "buyer@example.com")
             self.assertEqual(create_calls[0]["customer"], "cus_test_1")
             overview = self.client.get("/api/billing/overview").get_json()
-            self.assertEqual(overview["purchases"][0]["status"], "pending")
+            # Unpaid/pending checkouts stay out of the customer's top-up history.
+            self.assertEqual(overview["purchases"], [])
             self.assertEqual([p["tokens"] for p in overview["packs"]], [2, 15, 40, 90, 250, 1200])
 
             # Client confirmation credits the server-side pack amount (90), not metadata.
