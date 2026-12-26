@@ -13,6 +13,7 @@ import io
 import json
 import os
 import shutil
+import sqlite3
 import sys
 import tempfile
 import time
@@ -2857,6 +2858,66 @@ class SaasBackendTest(unittest.TestCase):
                 config.FREE_TRIAL_DEVICE_LIMIT,
                 config.FREE_TRIAL_PER_SUBNET_DAILY_LIMIT,
             ) = old_limits
+
+    def test_existing_database_migrates_new_columns(self):
+        """Old databases must migrate cleanly before new indexes are created."""
+        tmpdir = tempfile.mkdtemp(prefix="8image-migrate-")
+        path = os.path.join(tmpdir, "old.db")
+        conn = sqlite3.connect(path)
+        try:
+            conn.execute(
+                """
+                CREATE TABLE abuse_events (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    kind TEXT NOT NULL,
+                    scope TEXT NOT NULL,
+                    key TEXT NOT NULL,
+                    amount INTEGER NOT NULL DEFAULT 1,
+                    user_id INTEGER,
+                    ts REAL NOT NULL
+                )
+                """
+            )
+            conn.execute(
+                """
+                CREATE TABLE purchases (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id INTEGER NOT NULL,
+                    stripe_session_id TEXT NOT NULL UNIQUE,
+                    pack_id TEXT NOT NULL,
+                    amount_cents INTEGER NOT NULL,
+                    tokens INTEGER NOT NULL,
+                    currency TEXT NOT NULL DEFAULT 'usd',
+                    status TEXT NOT NULL DEFAULT 'pending',
+                    created_at TEXT NOT NULL,
+                    created_ts REAL NOT NULL
+                )
+                """
+            )
+            conn.commit()
+        finally:
+            conn.close()
+        try:
+            db.init_db(path)
+            conn = sqlite3.connect(path)
+            conn.row_factory = sqlite3.Row
+            try:
+                abuse_cols = {
+                    row["name"] for row in conn.execute("PRAGMA table_info(abuse_events)")
+                }
+                self.assertIn("generation_id", abuse_cols)
+                abuse_idx = {
+                    row["name"] for row in conn.execute("PRAGMA index_list(abuse_events)")
+                }
+                self.assertIn("idx_abuse_events_generation", abuse_idx)
+                purchase_cols = {
+                    row["name"] for row in conn.execute("PRAGMA table_info(purchases)")
+                }
+                self.assertIn("refunded_by_user_id", purchase_cols)
+            finally:
+                conn.close()
+        finally:
+            shutil.rmtree(tmpdir, ignore_errors=True)
 
     # ── pending checkout deletion guard / receipt tax breakdown ───────────
     def test_account_delete_pending_checkout_guard_and_receipt_tax(self):

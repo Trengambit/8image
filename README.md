@@ -866,7 +866,7 @@ python tests/test_saas_backend.py
 # Windows: .\venv\Scripts\python.exe tests\test_saas_backend.py
 ```
 
-**27 backend tests** cover: config/pack pricing, CSRF, registration/login/logout, public catalog
+**28 backend tests** cover: config/pack pricing, CSRF, registration/login/logout, public catalog
 without internal economics, admin spoofing (reserved admin email, `@oauth.local`,
 mass-assignment, session flag injection, forged cookie, all admin endpoints, OAuth admin claim)
 and admin guard, per-pack margin math, user management + ledgers, full generation/watermark/

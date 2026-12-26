@@ -248,8 +248,6 @@ CREATE INDEX IF NOT EXISTS idx_abuse_events_lookup
     ON abuse_events (kind, scope, key, ts);
 CREATE INDEX IF NOT EXISTS idx_abuse_events_ts
     ON abuse_events (ts);
-CREATE INDEX IF NOT EXISTS idx_abuse_events_generation
-    ON abuse_events (generation_id);
 """
 
 
