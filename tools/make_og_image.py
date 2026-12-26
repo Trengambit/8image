@@ -98,7 +98,7 @@ draw.text((474, 503), "No card required", font=font(17, 500), fill=MUTED)
 # Trust line
 draw.text(
     (72, 582),
-    "1 token per 8K image  ·  packs from $5  ·  no subscription",
+    "1 token per 8K image  ·  packs from $1  ·  no subscription",
     font=font(15, 500),
     fill=(135, 135, 142),
 )

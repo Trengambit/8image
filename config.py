@@ -81,11 +81,12 @@ KIE_COST_PER_IMAGE_USD = env_float(
 # ── Pricing / tokens ──────────────────────────────────────────────────
 # Every generated image is funded by exactly one token. Tokens are sold in
 # fixed prepaid packs with volume pricing (cheaper per image in bulk).
-# Override the whole map with TOKEN_PACKS="5:15,10:40,20:90,50:250,200:1200".
-DEFAULT_TOKEN_PACKS: dict[int, int] = {5: 15, 10: 40, 20: 90, 50: 250, 200: 1200}
+# Override the whole map with TOKEN_PACKS="1:2,5:15,10:40,20:90,50:250,200:1200".
+DEFAULT_TOKEN_PACKS: dict[int, int] = {1: 2, 5: 15, 10: 40, 20: 90, 50: 250, 200: 1200}
 FREE_GENERATIONS = env_int("FREE_GENERATIONS_PER_USER", 3)
 
 _PACK_LABELS = {
+    1: "Trial",
     5: "Starter",
     10: "Creator",
     20: "Growth",

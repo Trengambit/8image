@@ -251,8 +251,10 @@ class SaasBackendTest(unittest.TestCase):
         self.assertEqual(config.KIE_MEDIA_RETENTION_DAYS, 14)
         self.assertEqual(
             [(p["amount_usd"], p["tokens"]) for p in config.topup_packs()],
-            [(5, 15), (10, 40), (20, 90), (50, 250), (200, 1200)],
+            [(1, 2), (5, 15), (10, 40), (20, 90), (50, 250), (200, 1200)],
         )
+        self.assertEqual(config.get_pack("pack_1")["tokens"], 2)
+        self.assertEqual(config.get_pack("pack_1")["label"], "Trial")
         self.assertEqual(config.get_pack("pack_200")["tokens"], 1200)
 
     # ── auth & CSRF ───────────────────────────────────────────────────
@@ -274,7 +276,7 @@ class SaasBackendTest(unittest.TestCase):
         self.assertEqual(data["history_retention_days"], 14)
         self.assertEqual(data["image_retention_days"], 14)
         self.assertNotIn("token_price_cents", data)
-        self.assertEqual(len(data["token_packs"]), 5)
+        self.assertEqual(len(data["token_packs"]), 6)
         # Duplicate registration
         r = self.client.post(
             "/api/auth/register",
@@ -297,11 +299,12 @@ class SaasBackendTest(unittest.TestCase):
         self.logout()
         data = self.register("catalog@example.com")
         expected = {
-            "pack_5": (15, 0.3333, 0),
-            "pack_10": (40, 0.25, 25),
-            "pack_20": (90, 0.2222, 33),
-            "pack_50": (250, 0.2, 40),
-            "pack_200": (1200, 0.1667, 50),
+            "pack_1": (2, 0.5, 0),
+            "pack_5": (15, 0.3333, 33),
+            "pack_10": (40, 0.25, 50),
+            "pack_20": (90, 0.2222, 56),
+            "pack_50": (250, 0.2, 60),
+            "pack_200": (1200, 0.1667, 67),
         }
         packs = {p["id"]: p for p in data["token_packs"]}
         self.assertEqual(set(packs), set(expected))
@@ -323,7 +326,7 @@ class SaasBackendTest(unittest.TestCase):
         self.assertEqual(packs["pack_50"]["badge"], "Most popular")
         self.assertEqual(packs["pack_200"]["badge"], "Lowest per image")
         overview = self.client.get("/api/billing/overview").get_json()
-        self.assertEqual([p["tokens"] for p in overview["packs"]], [15, 40, 90, 250, 1200])
+        self.assertEqual([p["tokens"] for p in overview["packs"]], [2, 15, 40, 90, 250, 1200])
         self.assertNotIn("token_price_cents", overview)
         for pack in overview["packs"]:
             self.assertTrue(internal_keys.isdisjoint(pack.keys()))
@@ -457,6 +460,19 @@ class SaasBackendTest(unittest.TestCase):
         self.assertAlmostEqual(rev["kie_cost_per_image_usd"], 0.09, places=4)
 
         expected = {
+            1: {
+                "tokens": 2,
+                "unit_price_usd": 0.5,
+                "kie_cost_usd": 0.18,
+                "gross_profit_usd": 0.82,
+                "gross_margin_pct": 82.0,
+                "stripe_fee_usd": 0.33,
+                "net_revenue_usd": 0.67,
+                "net_profit_usd": 0.49,
+                "after_stripe_margin_pct": 49.1,
+                "after_stripe_of_net_pct": 73.2,
+                "savings_pct": 0,
+            },
             5: {
                 "tokens": 15,
                 "unit_price_usd": 0.3333,
@@ -468,7 +484,7 @@ class SaasBackendTest(unittest.TestCase):
                 "net_profit_usd": 3.21,
                 "after_stripe_margin_pct": 64.1,
                 "after_stripe_of_net_pct": 70.4,
-                "savings_pct": 0,
+                "savings_pct": 33,
             },
             10: {
                 "tokens": 40,
@@ -481,7 +497,7 @@ class SaasBackendTest(unittest.TestCase):
                 "net_profit_usd": 5.81,
                 "after_stripe_margin_pct": 58.1,
                 "after_stripe_of_net_pct": 61.7,
-                "savings_pct": 25,
+                "savings_pct": 50,
             },
             20: {
                 "tokens": 90,
@@ -494,7 +510,7 @@ class SaasBackendTest(unittest.TestCase):
                 "net_profit_usd": 11.02,
                 "after_stripe_margin_pct": 55.1,
                 "after_stripe_of_net_pct": 57.6,
-                "savings_pct": 33,
+                "savings_pct": 56,
             },
             50: {
                 "tokens": 250,
@@ -507,7 +523,7 @@ class SaasBackendTest(unittest.TestCase):
                 "net_profit_usd": 25.75,
                 "after_stripe_margin_pct": 51.5,
                 "after_stripe_of_net_pct": 53.4,
-                "savings_pct": 40,
+                "savings_pct": 60,
             },
             200: {
                 "tokens": 1200,
@@ -520,7 +536,7 @@ class SaasBackendTest(unittest.TestCase):
                 "net_profit_usd": 85.9,
                 "after_stripe_margin_pct": 43.0,
                 "after_stripe_of_net_pct": 44.3,
-                "savings_pct": 50,
+                "savings_pct": 67,
             },
         }
         packs = {p["amount_usd"]: p for p in rev["packs"]}
@@ -672,7 +688,7 @@ class SaasBackendTest(unittest.TestCase):
             r = self.enhance()
             self.assertEqual(r.status_code, 402, r.get_json())
             self.assertEqual(r.get_json()["code"], "insufficient_tokens")
-            self.assertIn("from $5", r.get_json()["error"])
+            self.assertIn("from $1", r.get_json()["error"])
 
             # Admin adds 2 tokens -> paid mode; watermark is honoured.
             self.logout()
@@ -1119,7 +1135,7 @@ class SaasBackendTest(unittest.TestCase):
             self.assertEqual(create_calls[0]["customer"], "cus_test_1")
             overview = self.client.get("/api/billing/overview").get_json()
             self.assertEqual(overview["purchases"][0]["status"], "pending")
-            self.assertEqual([p["tokens"] for p in overview["packs"]], [15, 40, 90, 250, 1200])
+            self.assertEqual([p["tokens"] for p in overview["packs"]], [2, 15, 40, 90, 250, 1200])
 
             # Client confirmation credits the server-side pack amount (90), not metadata.
             r = self.client.post(

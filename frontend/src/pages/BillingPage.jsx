@@ -153,7 +153,7 @@ export default function BillingPage({ user, config, refreshUser }) {
       <PageHeading
         eyebrow="Billing"
         title="Add tokens"
-        description={`1 token = 1 8K enhancement. Prepaid packs from $5 — the bigger the pack, the cheaper each image (as low as ${bestPrice}). No subscription, and tokens never expire.`}
+        description={`1 token = 1 8K enhancement. Prepaid packs from $${entryPack?.amount_usd ?? 1} — the bigger the pack, the cheaper each image (as low as ${bestPrice}). No subscription, and tokens never expire.`}
         actions={
           stripeEnabled && !isAdmin ? (
             <Button
@@ -316,7 +316,7 @@ export default function BillingPage({ user, config, refreshUser }) {
               </div>
             )}
 
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
               {packs.map((pack) => {
                 const featured = pack.amount_usd === 50;
                 const lowest = pack.amount_usd === 200;
@@ -371,28 +371,30 @@ export default function BillingPage({ user, config, refreshUser }) {
                         </span>
                       )}
                     </div>
-                    <Button
-                      type="button"
-                      variant={featured ? "default" : "outline"}
-                      size="sm"
-                      className="mt-4 w-full"
-                      disabled={isAdmin || !stripeEnabled || !!buyingPack}
-                      onClick={() => handleBuy(pack)}
-                      title={
-                        isAdmin
-                          ? "Admin accounts have unlimited tokens"
-                          : !stripeEnabled
-                          ? "Stripe is not configured yet"
-                          : `Top up $${pack.amount_usd} for ${pack.tokens} tokens`
-                      }
-                    >
-                      {buying ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      ) : (
-                        <CreditCard className="h-3.5 w-3.5" />
-                      )}
-                      {buying ? "Opening Stripe…" : `Top up $${pack.amount_usd}`}
-                    </Button>
+                    <div className="mt-auto pt-4">
+                      <Button
+                        type="button"
+                        variant={featured ? "default" : "outline"}
+                        size="sm"
+                        className="w-full"
+                        disabled={isAdmin || !stripeEnabled || !!buyingPack}
+                        onClick={() => handleBuy(pack)}
+                        title={
+                          isAdmin
+                            ? "Admin accounts have unlimited tokens"
+                            : !stripeEnabled
+                            ? "Stripe is not configured yet"
+                            : `Top up $${pack.amount_usd} for ${pack.tokens} tokens`
+                        }
+                      >
+                        {buying ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <CreditCard className="h-3.5 w-3.5" />
+                        )}
+                        {buying ? "Opening Stripe…" : `Top up $${pack.amount_usd}`}
+                      </Button>
+                    </div>
                   </div>
                 );
               })}
@@ -401,7 +403,7 @@ export default function BillingPage({ user, config, refreshUser }) {
               <Lock className="mt-0.5 h-3 w-3 shrink-0 text-orange-400/80" />
               <span>
                 Packs are prepaid: bigger packs buy more tokens at a lower price per image (up to{" "}
-                {maxSavings}% cheaper than the Starter pack). Tokens never expire and are only
+                {maxSavings}% cheaper than the ${entryPack?.label || "entry"} pack). Tokens never expire and are only
                 consumed when an image is successfully generated — failed generations are
                 refunded automatically.
               </span>

@@ -49,11 +49,12 @@ const SAMPLES = [
 ];
 
 const FALLBACK_PACKS = [
-  { id: "pack_5", label: "Starter", amount_usd: 5, tokens: 15, unit_price_usd: 0.3333, savings_pct: 0, badge: null },
-  { id: "pack_10", label: "Creator", amount_usd: 10, tokens: 40, unit_price_usd: 0.25, savings_pct: 25, badge: null },
-  { id: "pack_20", label: "Growth", amount_usd: 20, tokens: 90, unit_price_usd: 0.2222, savings_pct: 33, badge: null },
-  { id: "pack_50", label: "Pro", amount_usd: 50, tokens: 250, unit_price_usd: 0.2, savings_pct: 40, badge: "Most popular" },
-  { id: "pack_200", label: "Studio", amount_usd: 200, tokens: 1200, unit_price_usd: 0.1667, savings_pct: 50, badge: "Lowest per image" },
+  { id: "pack_1", label: "Trial", amount_usd: 1, tokens: 2, unit_price_usd: 0.5, savings_pct: 0, badge: null },
+  { id: "pack_5", label: "Starter", amount_usd: 5, tokens: 15, unit_price_usd: 0.3333, savings_pct: 33, badge: null },
+  { id: "pack_10", label: "Creator", amount_usd: 10, tokens: 40, unit_price_usd: 0.25, savings_pct: 50, badge: null },
+  { id: "pack_20", label: "Growth", amount_usd: 20, tokens: 90, unit_price_usd: 0.2222, savings_pct: 56, badge: null },
+  { id: "pack_50", label: "Pro", amount_usd: 50, tokens: 250, unit_price_usd: 0.2, savings_pct: 60, badge: "Most popular" },
+  { id: "pack_200", label: "Studio", amount_usd: 200, tokens: 1200, unit_price_usd: 0.1667, savings_pct: 67, badge: "Lowest per image" },
 ];
 
 const STEPS = [
@@ -114,7 +115,7 @@ const FAQS = [
   },
   {
     q: "How much does it cost?",
-    a: "You get 3 free enhancements to start, with no credit card required. After that, each successful image costs 1 token. Prepaid packs start at $5 for 15 images, with lower per-image prices in larger packs. There is no subscription.",
+    a: "You get 3 free enhancements to start, with no credit card required. After that, each successful image costs 1 token. Prepaid packs start at $1 for 2 images, with lower per-image prices in larger packs. There is no subscription.",
   },
   {
     q: "Do the free trial images have a watermark?",
@@ -464,7 +465,7 @@ export default function LandingPage({ auth }) {
               </p>
             </div>
 
-            <div className="mt-9 grid gap-3.5 sm:grid-cols-2 lg:grid-cols-5">
+            <div className="mt-9 grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
               {packs.map((pack) => {
                 const isPopular = pack.id === popularPack?.id;
                 const isBest = pack.unit_price_usd <= bestNumeric + 0.0001 && packs.length > 2;
@@ -513,16 +514,18 @@ export default function LandingPage({ auth }) {
                       per image
                       {pack.savings_pct > 0 ? ` · save ${pack.savings_pct}%` : ""}
                     </p>
-                    <Button
-                      type="button"
-                      variant={isPopular ? "default" : "outline"}
-                      size="sm"
-                      className="mt-4 w-full"
-                      onClick={() => goPricing(pack)}
-                    >
-                      Choose {pack.label}
-                      <ArrowRight className="h-3.5 w-3.5" />
-                    </Button>
+                    <div className="mt-auto pt-4">
+                      <Button
+                        type="button"
+                        variant={isPopular ? "default" : "outline"}
+                        size="sm"
+                        className="w-full"
+                        onClick={() => goPricing(pack)}
+                      >
+                        Choose {pack.label}
+                        <ArrowRight className="h-3.5 w-3.5" />
+                      </Button>
+                    </div>
                   </div>
                 );
               })}

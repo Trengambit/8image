@@ -33,7 +33,7 @@ const DOCS = {
         heading: "3. Tokens, free trials and payment",
         paragraphs: [
           "Each successful enhanced image costs one token. Three free trial enhancements are included per account; free trial results always include the 8thfloorhq watermark and may not be removed.",
-          "Tokens are sold in prepaid packs (currently $5 / 15 tokens, $10 / 40 tokens, $20 / 90 tokens, $50 / 250 tokens, and $200 / 1,200 tokens). Prices are in US dollars and may change for future purchases. Purchased tokens never expire, have no cash value, are non-transferable, and are not redeemable for cash except where required by law.",
+          "Tokens are sold in prepaid packs (currently $1 / 2 tokens, $5 / 15 tokens, $10 / 40 tokens, $20 / 90 tokens, $50 / 250 tokens, and $200 / 1,200 tokens). Prices are in US dollars and may change for future purchases. Purchased tokens never expire, have no cash value, are non-transferable, and are not redeemable for cash except where required by law.",
           "If a generation fails or times out, your token (or free trial credit) is restored automatically. If you are charged twice or charged for a purchase you did not complete, contact us and we will correct it.",
           "Payments are processed by Stripe. By making a purchase you also agree to Stripe's applicable terms. Applicable sales tax or VAT may be calculated and added at checkout. Refunds approved by us are issued through Stripe to the original payment method; unused tokens may be removed when a purchase is refunded.",
         ],

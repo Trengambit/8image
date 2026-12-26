@@ -42,8 +42,9 @@ prepaid token packs with **Stripe Checkout** and generate clean images at **1 to
 
 Key product rules:
 
-- **Volume token pricing:** $5 → 15, $10 → 40, $20 → 90, $50 → 250, $200 → 1,200 tokens.
-  Bigger packs are cheaper per image; every tier is profitable (see margin table below).
+- **Volume token pricing:** $1 → 2, $5 → 15, $10 → 40, $20 → 90, $50 → 250,
+  $200 → 1,200 tokens. Bigger packs are cheaper per image; every tier is profitable
+  (see margin table below).
 - **No full-resolution images are stored by 8image.** 8image persists the Kie task ID, metadata,
   saved crop/rotation recipes, and a small compressed preview thumbnail (≤1,280 px, in SQLite) so
   History loads fast. Kie.ai keeps full-resolution media for **14 days**; history, viewing and
@@ -121,27 +122,29 @@ the same pairs.
 
 ## Pricing & unit economics
 
-| Pack | Price | Tokens | $ / image | Savings vs Starter | Kie cost | Gross margin | Est. Stripe fee* | Net profit | Net margin† |
+| Pack | Price | Tokens | $ / image | Savings vs Trial | Kie cost | Gross margin | Est. Stripe fee* | Net profit | Net margin† |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Starter | $5 | 15 | $0.333 | — | $1.35 | $3.65 (73.0%) | $0.45 | $3.21 | 64.1% |
-| Creator | $10 | 40 | $0.250 | 25% | $3.60 | $6.40 (64.0%) | $0.59 | $5.81 | 58.1% |
-| Growth | $20 | 90 | $0.222 | 33% | $8.10 | $11.90 (59.5%) | $0.88 | $11.02 | 55.1% |
-| Pro | $50 | 250 | $0.200 | 40% | $22.50 | $27.50 (55.0%) | $1.75 | $25.75 | 51.5% |
-| Studio | $200 | 1,200 | $0.167 | 50% | $108.00 | $92.00 (46.0%) | $6.10 | $85.90 | 43.0% |
+| Trial | $1 | 2 | $0.500 | — | $0.18 | $0.82 (82.0%) | $0.33 | $0.49 | 49.1% |
+| Starter | $5 | 15 | $0.333 | 33% | $1.35 | $3.65 (73.0%) | $0.45 | $3.21 | 64.1% |
+| Creator | $10 | 40 | $0.250 | 50% | $3.60 | $6.40 (64.0%) | $0.59 | $5.81 | 58.1% |
+| Growth | $20 | 90 | $0.222 | 56% | $8.10 | $11.90 (59.5%) | $0.88 | $11.02 | 55.1% |
+| Pro | $50 | 250 | $0.200 | 60% | $22.50 | $27.50 (55.0%) | $1.75 | $25.75 | 51.5% |
+| Studio | $200 | 1,200 | $0.167 | 67% | $108.00 | $92.00 (46.0%) | $6.10 | $85.90 | 43.0% |
 
 \* Estimated Stripe processing fee for a US domestic card: **2.9% + $0.30 per checkout**
 (`STRIPE_FEE_PERCENT`, `STRIPE_FEE_FIXED_CENTS`). Actual fees vary by card, country, currency,
 Stripe Billing/Radar fees, disputes and tax.
 † Net profit as a share of what the customer pays (the admin panel also reports net margin on
-Stripe net revenue: 70.4%, 61.7%, 57.6%, 53.4%, 44.3%). Before hosting, refunds, tax and FX.
-**Every tier is profitable.** The thin end is the $200 pack: after Stripe it still keeps about
+Stripe net revenue: 73.2%, 70.4%, 61.7%, 57.6%, 53.4%, 44.3%). Before hosting, refunds, tax and FX.
+**Every tier is profitable.** The thinnest margin is the $200 pack: after Stripe it still keeps about
 $85.90 per sale, and our cost could rise to about **$0.162/image** (+79%) before that pack breaks
-even. If Kie changes pricing, update `KIE_CREDITS_PER_IMAGE`, `KIE_CREDIT_USD_VALUE` or
-`KIE_COST_PER_IMAGE_USD`; the admin table recomputes automatically.
+even. The $1 Trial pack has the smallest per-sale profit ($0.49) because of the fixed Stripe fee,
+but still clears ~49% after Stripe. If Kie changes pricing, update `KIE_CREDITS_PER_IMAGE`,
+`KIE_CREDIT_USD_VALUE` or `KIE_COST_PER_IMAGE_USD`; the admin table recomputes automatically.
 
 Packs are defined server-side in `config.DEFAULT_TOKEN_PACKS` and can be overridden with
-`TOKEN_PACKS="5:15,10:40,20:90,50:250,200:1200"`. 50 tokens is labelled "Most popular" and the
-200 pack "Lowest per image" in the UI; both are visually highlighted to steer bulk purchases.
+`TOKEN_PACKS="1:2,5:15,10:40,20:90,50:250,200:1200"`. The $50 pack is labelled "Most popular" and
+the $200 pack "Lowest per image" in the UI; both are visually highlighted to steer bulk purchases.
 Prices and token quantities never come from the browser or from Stripe metadata.
 
 ### Token, free trial & watermark policy
@@ -313,7 +316,7 @@ Prices and token quantities never come from the browser or from Stripe metadata.
 Only `is_admin` accounts can load admin APIs; everyone else sees "Admins only".
 - **Overview:** users, paid customers, images, revenue, Kie cost, gross margin, active slots,
   unredeemed-token/free-trial liabilities, **Token economics** with the full per-pack margin table
-  (Kie cost, gross margin, estimated Stripe fee, net profit, net margin, savings vs Starter,
+  (Kie cost, gross margin, estimated Stripe fee, net profit, net margin, savings vs Trial,
   best price/image and margin range), usage mix and the live **Capacity & scaling ceiling**.
   It also states image storage: no full-res files, task IDs + preview thumbnails, 14-day retention,
   plus refund totals and moderation-rejected counts.
@@ -590,7 +593,7 @@ cd frontend && npm run dev  # Vite on :5173, proxies /api, /heartbeat, /bye, /cl
 | `RESET_ADMIN_2FA` | — | Set `1` for one restart to clear admin TOTP/recovery codes if locked out; remove afterwards. |
 | `TOTP_ISSUER` | `8image` | Issuer label shown in authenticator apps. |
 | `GOOGLE_…`, `GITHUB_…`, `FACEBOOK_…`, `INSTAGRAM_…` | — | OAuth client id/secret pairs. |
-| `TOKEN_PACKS` | `5:15,10:40,20:90,50:250,200:1200` | USD:tokens for each prepaid pack. |
+| `TOKEN_PACKS` | `1:2,5:15,10:40,20:90,50:250,200:1200` | USD:tokens for each prepaid pack. |
 | `KIE_CREDITS_PER_IMAGE` | `18` | Kie credits per 8K Nano Banana 3 image (cost basis). |
 | `KIE_CREDIT_USD_VALUE` | `0.005` | USD value of one Kie credit. |
 | `KIE_COST_PER_IMAGE_USD` | derived `0.09` | Direct override for cost per image. |

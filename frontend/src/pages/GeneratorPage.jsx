@@ -593,7 +593,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
             {quotaMode === "none" && (
               <p>
                 <strong className="font-semibold text-red-200">You&apos;re out of credits.</strong>{" "}
-                Top up from $5 to keep enhancing — 1 token per image.
+                Top up from $1 to keep enhancing — 1 token per image.
               </p>
             )}
           </div>
