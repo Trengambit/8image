@@ -2179,6 +2179,19 @@ export default function AdminPage({ user }) {
                                   <p className="text-[10px] text-muted-foreground/70">
                                     Joined {formatDateTime(u.created_at)}
                                   </p>
+                                  {(u.signup_ip || u.signup_device) && (
+                                    <p className="max-w-[220px] truncate text-[10px] text-muted-foreground/60">
+                                      {u.signup_ip || "no IP"}
+                                      {u.shared_ip_accounts > 0
+                                        ? ` · ${u.shared_ip_accounts} other acct on IP`
+                                        : ""}
+                                      {u.signup_device
+                                        ? u.shared_device_accounts > 0
+                                          ? ` · ${u.shared_device_accounts} other on device`
+                                          : " · device unique"
+                                        : ""}
+                                    </p>
+                                  )}
                                 </div>
                               </div>
                             </td>

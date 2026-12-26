@@ -122,6 +122,10 @@ const FAQS = [
     a: "Yes. Free trial results include an 8thfloorhq watermark. Paid generations default to clean, unwatermarked 8K PNGs.",
   },
   {
+    q: "Is the free trial limited?",
+    a: "Yes. Free trial enhancements are limited per account, device and network to prevent abuse. If the free trial isn't available for your account, you can still enhance images from $1. Contact support if you think this is a mistake.",
+  },
+  {
     q: "What resolution and file format do I get?",
     a: "Paid generations are delivered as 8K PNG files. You can crop and rotate them for Instagram, YouTube, Shorts, stories and other formats before downloading.",
   },

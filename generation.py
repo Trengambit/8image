@@ -32,6 +32,7 @@ from PIL import Image, ImageDraw, ImageFont, ImageOps
 from werkzeug.utils import secure_filename
 
 import auth
+import abuse
 import analytics
 import captcha
 import config
@@ -340,6 +341,7 @@ def reserve_generation(
     watermark_requested: bool,
     original_filename: str,
     client_ip: str | None = None,
+    device_hash: str | None = None,
 ) -> sqlite3.Row:
     """Atomically spend quota and insert a processing generation row.
 
@@ -349,6 +351,7 @@ def reserve_generation(
     """
     gen_id = uuid.uuid4().hex
     ts = time.time()
+    ip_info = abuse.normalize_ip(client_ip)
     with db.transaction(conn):
         user = db.get_user_by_id(conn, user_id)
         if user is None or not user["is_active"]:
@@ -372,29 +375,33 @@ def reserve_generation(
                 403,
             )
 
-        # Network-level free-trial cap: stops one person from farming free
-        # images by creating many accounts on the same connection.
-        if (
+        # Persistent free-trial gates: device match, per-IP lifetime cap,
+        # per-device lifetime cap and per-subnet rolling 24h velocity. Paid
+        # tokens and admin accounts never hit any of these.
+        trial_pending = (
             not user["is_admin"]
             and int(user["token_balance"]) <= 0
             and int(user["free_generations_remaining"]) > 0
-            and config.FREE_TRIAL_IP_DAILY_LIMIT > 0
-            and client_ip
-        ):
-            used_today = conn.execute(
-                """
-                SELECT COUNT(*) AS c FROM generations
-                WHERE mode = 'free' AND ip = ? AND created_ts >= ?
-                """,
-                (client_ip, ts - 86400),
-            ).fetchone()["c"]
-            if used_today >= config.FREE_TRIAL_IP_DAILY_LIMIT:
-                raise QuotaError(
-                    "The free trial limit for this network has been reached today. "
-                    "Top up tokens to keep enhancing.",
-                    "free_trial_ip_limit",
-                    429,
+        )
+        if trial_pending:
+            block_reason = abuse.free_trial_block_reason(
+                conn, user, ip_info, device_hash, ts=ts
+            )
+            if block_reason:
+                logger.warning(
+                    "Free trial blocked: reason=%s user=%s ip=%s device=%s",
+                    block_reason,
+                    user_id,
+                    client_ip,
+                    bool(device_hash),
                 )
+                raise QuotaError(
+                    abuse.FREE_TRIAL_UNAVAILABLE_MESSAGE,
+                    "free_trial_unavailable",
+                    403,
+                )
+            if device_hash and not user["signup_device"]:
+                abuse.bind_legacy_device(conn, user, ip_info, device_hash, ts=ts)
 
         if user["is_admin"]:
             mode = "admin"
@@ -432,6 +439,9 @@ def reserve_generation(
             mode = "free"
             charged = 0
             watermark = 1  # Free trial images cannot remove the watermark.
+            abuse.record_free_trial_use(
+                conn, ip_info, device_hash, ts=ts, user_id=user_id
+            )
             db.record_token_tx(
                 conn,
                 user_id,
@@ -454,8 +464,8 @@ def reserve_generation(
             """
             INSERT INTO generations
                 (id, user_id, status, mode, tokens_charged, watermark,
-                 original_filename, ip, created_at, created_ts)
-            VALUES (?, ?, 'processing', ?, ?, ?, ?, ?, ?, ?)
+                 original_filename, ip, device_hash, created_at, created_ts)
+            VALUES (?, ?, 'processing', ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 gen_id,
@@ -465,6 +475,7 @@ def reserve_generation(
                 watermark,
                 original_filename[:200],
                 client_ip,
+                device_hash,
                 db.now_iso(ts),
                 ts,
             ),
@@ -1029,7 +1040,8 @@ def enhance():
             "code": "content_rejected",
         }), 400
 
-    client_ip = request.remote_addr or "unknown"
+    client_ip = abuse.client_ip(request)
+    device_hash = abuse.hash_device_token(request.form.get("device_token"))
     using_free_trial = (
         not user["is_admin"]
         and int(user["token_balance"]) <= 0
@@ -1088,6 +1100,7 @@ def enhance():
                 watermark_requested,
                 original_filename,
                 client_ip=client_ip,
+                device_hash=device_hash,
             )
     except QuotaError as exc:
         refreshed = db.get_user_by_id(conn, user["id"])

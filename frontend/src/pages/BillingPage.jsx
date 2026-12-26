@@ -415,7 +415,7 @@ export default function BillingPage({ user, config, refreshUser }) {
               {
                 icon: Gift,
                 title: `${freePerAccount} free enhancements`,
-                body: "Try 8image on any photo. Free trial generations include the 8thfloorhq watermark.",
+                body: "Try 8image on any photo. Free trial generations include the 8thfloorhq watermark and are limited per account, device and network.",
               },
               {
                 icon: Stamp,

@@ -29,6 +29,7 @@ import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { ImageEditor } from "@/components/ImageEditor";
 import { CaptchaWidget } from "@/components/CaptchaWidget";
 import { api, navigate, sleep } from "@/lib/api";
+import { getDeviceToken } from "@/lib/device";
 import { canvasToBlob, fetchGenerationBytes } from "@/lib/media";
 import {
   ORIGINAL_PRESET,
@@ -308,6 +309,8 @@ export default function GeneratorPage({ user, refreshUser, config }) {
     const formData = new FormData();
     formData.append("image", selectedFile);
     formData.append("watermark", watermarkOn ? "on" : "off");
+    const deviceToken = await getDeviceToken();
+    if (deviceToken) formData.append("device_token", deviceToken);
     if (freeCaptchaRequired) formData.append("captcha_token", captchaToken);
 
     try {

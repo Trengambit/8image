@@ -60,9 +60,13 @@ Key product rules:
   admin role that cannot be claimed by registration, request fields or OAuth email matching.
   When SMTP is configured, email/password sign-ups receive a verification link (free-trial
   generations require verification; paid tokens and admin accounts never do).
-- **Abuse & moderation:** optional Cloudflare Turnstile CAPTCHA on sign-up and free-trial
-  generations, disposable-email blocking, per-IP sign-up/free-trial daily caps, optional pre-upload
-  OpenAI image moderation, and Kie content-policy failure classification with automatic refunds.
+- **Abuse & moderation:** Cloudflare Turnstile CAPTCHA on sign-up and free-trial generations,
+  disposable-email blocking, canonical email matching (Gmail dots/plus-tags and `+tag` aliases),
+  browser device fingerprints, persistent lifetime caps of **2 accounts and 2 free-trial images per
+  IP** (+ 2 accounts / 2 free-trial images per device, new-account blocks once a device has spent a
+  free generation, and rolling 24h per-subnet velocity caps), optional pre-upload OpenAI image
+  moderation, and Kie content-policy failure classification with automatic refunds. Paid tokens
+  and paid generations are never subject to free-trial limits.
 - **Marketing site & growth basics:** a public landing page at `/` for logged-out visitors with
   real before/after samples, live pricing table and FAQ; Open Graph/Twitter tags, a 1200×630 share
   image, canonical URLs, JSON-LD, `robots.txt`, `sitemap.xml` and web manifest; privacy-friendly
@@ -150,6 +154,19 @@ Prices and token quantities never come from the browser or from Stripe metadata.
 ### Token, free trial & watermark policy
 
 - New accounts get **2 free generations** (`FREE_GENERATIONS_PER_USER=2`).
+- **Free-trial abuse limits:** free credits require email verification (when SMTP is configured),
+  a matching browser device token, and are limited across accounts. By default one IP may create
+  at most **2 accounts** and spend at most **2 free-trial images** in total (lifetime); one device
+  may create at most **2 accounts** and receive **2 free-trial images** in total; a device that has
+  spent a free generation is blocked from opening another account; and `/24` (IPv4) / `/48` (IPv6)
+  subnets are capped per rolling 24h (`SIGNUPS_PER_SUBNET_DAILY_LIMIT=6`,
+  `FREE_TRIAL_PER_SUBNET_DAILY_LIMIT=4`). Only the first account on an IP/device is granted trial
+  credits. Email aliases (`john+1@gmail.com`, `j.o.h.n@gmail.com`) are treated as the same address.
+  Counters live in the persistent `abuse_events` table and **survive account deletion**; support can
+  clear an IP/device's rows for a legitimate user. Limits are env-configurable and `0` disables one.
+  To unblock someone who contacted support, find their `signup_ip`/`signup_device` in Admin → Users
+  (or the blocked request warning in the log) and delete the matching `abuse_events` rows.
+  **Paid tokens, paid generations and admin generations never hit these gates.**
 - **Free trial generations always have the watermark on** — the UI locks the toggle and the
   backend ignores `watermark=off` for free generations.
 - **Paid tokens are used before remaining free credits.** Paid generations default to
@@ -205,10 +222,14 @@ Prices and token quantities never come from the browser or from Stripe metadata.
 - Login/sign-up/password-reset rate limiting by IP (and email for resets).
 - **CAPTCHA & free-trial abuse controls:** when `TURNSTILE_SITE_KEY` + `TURNSTILE_SECRET_KEY` are
   set, sign-up and free-trial generations require a Cloudflare Turnstile token (paid generations
-  never do). Built-in disposable-email domains are blocked (`DISPOSABLE_EMAIL_DOMAINS`), sign-ups
-  are capped per IP per 24h (`SIGNUPS_PER_IP_DAILY_LIMIT`, default 8), and free generations are
-  capped per IP per 24h (`FREE_TRIAL_IP_DAILY_LIMIT`, default 10). Both limits are persisted in
-  SQLite rather than only in memory.
+  never do). Built-in disposable-email domains are blocked (`DISPOSABLE_EMAIL_DOMAINS`) and emails
+  are canonicalized for duplicate detection. Sign-ups and free-trial usage are tracked in SQLite
+  (`abuse_events`) per IP, per device fingerprint (HMAC of a browser-computed canvas/WebGL/UA
+  digest) and per subnet, with lifetime caps of **2 accounts / 2 free-trial images per IP** and
+  **2 accounts / 2 free-trial images per device**, a sign-up block once a device has spent a free
+  generation, and rolling 24h subnet velocity caps. Paid tokens/purchases are never blocked.
+  OAuth sign-ups go through the same checks and record `signup_ip` + `signup_device`. Admin →
+  Users shows each account's sign-up IP, whether it is shared, and device uniqueness.
 - **Admin two-factor authentication:** admins enable TOTP (RFC 6238) from **Admin → Security**.
   Setup shows a QR code and setup key; enabling returns 8 single-use recovery codes (hashed at
   rest). Admin login then requires a TOTP or recovery code; TOTP replay within the same 30s step
@@ -230,8 +251,8 @@ Prices and token quantities never come from the browser or from Stripe metadata.
 ### Asynchronous generation pipeline (no local full-res image storage)
 1. `POST /api/enhance` validates auth, image format/size (JPEG/PNG/WebP/**HEIC/HEIF**, 50 MB
    default) and optional pre-upload moderation, checks CAPTCHA for free-trial use when enabled,
-   checks capacity (global + per-user in-flight limits), applies the per-IP free-trial daily cap,
-   and atomically reserves quota.
+   checks capacity (global + per-user in-flight limits), enforces the device/IP/subnet free-trial
+   gates, and atomically reserves quota.
    HEIC/HEIF is converted to PNG server-side (with EXIF orientation applied); the browser also
    converts HEIC via lazily-loaded `heic2any` for preview/upload compatibility.
 2. The source image is uploaded to Kie and a Nano Banana 3 task is created using a paced
@@ -475,6 +496,7 @@ images remain at Kie and are fetched by task ID (or directly from Kie's CDN for 
 ├── app.py                  # Flask app, SEO HTML injection, robots/sitemap, static SPA serving, security headers
 ├── config.py               # env, token packs + margin economics, retention, SMTP, Stripe/OAuth, analytics, capacity
 ├── db.py                   # SQLite schema, migrations, transactions, token ledger, thumbnails, edits, 2FA, analytics
+├── abuse.py                # free-trial limits: email canonicalization, device/IP hashing, persistent abuse_events
 ├── auth.py                 # email/password, sessions + session_version, CSRF, email verification, 2FA challenge, OAuth
 ├── analytics.py            # first-party cookie-less event collection + admin funnel/source/daily aggregation
 ├── captcha.py              # Cloudflare Turnstile verification (sign-up + free trial)
@@ -499,6 +521,7 @@ images remain at Kie and are fetched by task ID (or directly from Kie's CDN for 
 │       ├── App.jsx         # auth state, SPA routing, public landing/auth/legal/contact routes, analytics page views
 │       ├── lib/analytics.js      # fire-and-forget first-party event helper (respects Do Not Track)
 │       ├── lib/attribution.js    # first-touch UTM/referrer capture + anonymous visitor id in localStorage
+│       ├── lib/device.js   # first-party browser device fingerprint hash (sign-up + free-trial checks)
 │       ├── lib/api.js      # fetch wrapper, CSRF, routing, formatters, unauthorized event
 │       ├── lib/media.js    # direct-CDN/proxy fetch, image blob loading, downloads, edit mapping
 │       ├── lib/editor.js   # presets + rotation/crop math (auto-zoom, affine render, fit/resize)
@@ -581,8 +604,13 @@ cd frontend && npm run dev  # Vite on :5173, proxies /api, /heartbeat, /bye, /cl
 | `STRIPE_PORTAL_CONFIGURATION_ID` | — | Optional Customer Portal configuration id (`bpc_...`); otherwise Stripe's default portal config. |
 | `STRIPE_TAX_ENABLED` | `0` | Enable Stripe Tax on Checkout (activate Stripe Tax in the dashboard first). |
 | `TURNSTILE_SITE_KEY` / `TURNSTILE_SECRET_KEY` | — | Cloudflare Turnstile keys. Both set = CAPTCHA on sign-up + free-trial generations. |
-| `FREE_TRIAL_IP_DAILY_LIMIT` | `10` | Free generations per IP per rolling 24h (0 disables). |
-| `SIGNUPS_PER_IP_DAILY_LIMIT` | `8` | New accounts per IP per rolling 24h (0 disables). |
+| `FREE_TRIAL_IP_LIMIT` | `2` | Lifetime free-trial generations per IP address (IPv6: per /64). 0 disables. |
+| `FREE_TRIAL_DEVICE_LIMIT` | `2` | Lifetime free-trial generations per device fingerprint. 0 disables. |
+| `SIGNUPS_PER_IP_LIMIT` | `2` | Lifetime accounts per IP address (IPv6: per /64). 0 disables. |
+| `SIGNUPS_PER_DEVICE_LIMIT` | `2` | Lifetime accounts per device fingerprint. 0 disables. |
+| `SIGNUPS_PER_SUBNET_DAILY_LIMIT` | `6` | New accounts per /24 (IPv4) or /48 (IPv6) per rolling 24h. 0 disables. |
+| `FREE_TRIAL_PER_SUBNET_DAILY_LIMIT` | `4` | Free-trial generations per /24 or /48 per rolling 24h. 0 disables. |
+| `DEVICE_TRIAL_BLOCK_SIGNUP` | `1` | Block new accounts from a device that has already spent a free-trial generation. |
 | `DISPOSABLE_EMAIL_DOMAINS` | built-in list | Extra disposable domains to block; `off` disables the built-in list. |
 | `EMAIL_VERIFICATION_TTL_HOURS` | `48` | Lifetime of one-time email verification links (when SMTP is configured). |
 | `EMAIL_VERIFICATION_REQUIRED_FOR_FREE_TRIAL` | `1` | Require a verified email before spending free-trial credits. Paid tokens/admins are never gated; `0` disables the gate. Inactive without SMTP. |
@@ -613,7 +641,7 @@ cd frontend && npm run dev  # Vite on :5173, proxies /api, /heartbeat, /bye, /cl
 | `GENERATION_TIMEOUT_SECONDS` | `480` | Task timeout before failing and refunding. |
 | `POLL_INTERVAL_SECONDS` / `POLL_WORKERS` | `2.5` / `8` | Background poller cadence and pool size. |
 | `COOKIE_SECURE` | auto | `1` forces Secure cookies; auto-on when `PUBLIC_BASE_URL` starts with `https://`. |
-| `TRUST_PROXY` | off | Set `1` behind one trusted reverse proxy so client IP/scheme/host are honoured. |
+| `TRUST_PROXY` | off | Set `1` behind one trusted reverse proxy so client IP/scheme/host are honoured. Behind Cloudflare Tunnel, `CF-Connecting-IP` is preferred for the client IP (strip that header if you use a non-Cloudflare proxy that does not overwrite it). |
 | `HOST` / `PORT` | `127.0.0.1` / `5000` | Bind address/port. Use `0.0.0.0` only behind a reverse proxy/firewall. |
 | `WAITRESS_THREADS` | `32` | HTTP worker threads. |
 | `OPEN_BROWSER` | `1` | Set `0` to stop local browser auto-open. |
@@ -721,7 +749,7 @@ valid session return `401 auth_required`; non-admin admin calls return `403 forb
 | Method | Path | Purpose |
 | --- | --- | --- |
 | GET | `/api/auth/me` | Current user, CSRF token, OAuth availability, Turnstile config, email-verification requirement, analytics flag, 2FA-pending flag, public token packs, public config. |
-| POST | `/api/auth/register` | `{email, password, name?, captcha_token?, attribution?, visitor_id?}` → account + 2 free credits, logs in. Sends a verification email when SMTP is configured. Blocks disposable domains, CAPTCHA failures and per-IP sign-up caps. |
+| POST | `/api/auth/register` | `{email, password, name?, device_token?, captcha_token?, attribution?, visitor_id?}` → account + up to 2 free credits, logs in. Sends a verification email when SMTP is configured. Blocks disposable domains, CAPTCHA failures, canonical-email duplicates, and IP/device/subnet abuse limits (generic `signup_blocked` error). Missing/invalid `device_token` is fail-closed for free credits (account gets 0 free credits). |
 | POST | `/api/auth/login` | `{email, password}` → auth payload, or `{two_factor_required:true, csrf_token}` for a 2FA admin challenge. |
 | POST | `/api/auth/2fa/verify` | `{code}` (TOTP or recovery code) completes the pending admin login challenge. |
 | POST | `/api/auth/verify-email` | `{token}` → verifies the email address; single-use token. |
@@ -731,13 +759,14 @@ valid session return `401 auth_required`; non-admin admin calls return `403 forb
 | POST | `/api/auth/sessions/revoke` | Sign out every other browser; current session remains. |
 | POST | `/api/auth/password/forgot` | `{email}` → generic response; emails a one-time reset link if SMTP is configured. |
 | POST | `/api/auth/password/reset` | `{token, new_password}` → resets password, revokes all sessions. |
+| POST | `/api/auth/oauth/device` | `{device_token}` → stores the hashed browser device fingerprint in the session for the next OAuth sign-in (used for free-trial eligibility). |
 | GET | `/api/auth/oauth/<provider>/start?next=/path` | Redirects to provider with state. |
 | GET | `/api/auth/oauth/<provider>/callback` | Validates state, exchanges code, links/creates non-admin user. |
 
 ### Generations & history
 | Method | Path | Purpose |
 | --- | --- | --- |
-| POST | `/api/enhance` | Multipart `image` + `watermark=on\|off` (+ `captcha_token` for free trial when configured). Returns `202 {generation, user}`. Supports HEIC/HEIF, moderation pre-check, IP cap. |
+| POST | `/api/enhance` | Multipart `image` + `watermark=on\|off` + `device_token` (+ `captcha_token` for free trial when configured). Returns `202 {generation, user}`. Supports HEIC/HEIF, moderation pre-check. Free-trial generations require the same device token used at sign-up and are checked against persistent IP/device/subnet caps (`403 free_trial_unavailable` with generic support message); paid generations ignore free-trial gates. |
 | GET | `/api/generations/<id>` | Owner/admin status incl. `file_available`, `thumb_url`, `direct_available`, `edits`, `expires_at`, refund, `moderation_status`. |
 | GET | `/api/generations/<id>/file` | Owner/admin image proxied from Kie (`?download=1` attachment). `410 image_expired` after 14 days. |
 | GET | `/api/generations/<id>/source` | Owner/admin clean (unwatermarked) result: returns Kie CDN URL for direct download; `409 watermark_required` for watermarked results. |
@@ -835,14 +864,17 @@ python tests/test_saas_backend.py
 # Windows: .\venv\Scripts\python.exe tests\test_saas_backend.py
 ```
 
-**24 backend tests** cover: config/pack pricing, CSRF, registration/login/logout, public catalog
+**26 backend tests** cover: config/pack pricing, CSRF, registration/login/logout, public catalog
 without internal economics, admin spoofing (reserved admin email, `@oauth.local`,
 mass-assignment, session flag injection, forged cookie, all admin endpoints, OAuth admin claim)
 and admin guard, per-pack margin math, user management + ledgers, full generation/watermark/
 refund/expiry flow with **no local image files**, HEIC upload conversion, password change +
 session revocation, email password reset (mocked), Google OAuth state + admin-claim block,
 Stripe checkout/confirm/signed webhook idempotency + metadata/amount-mismatch rejection + receipt
-once, disposable-domain/IP-limit abuse controls, Turnstile CAPTCHA on sign-up/free trial (not
+once, disposable-domain/canonical-email/IP/device/subnet abuse controls (lifetime account and
+free-trial caps, device-trial signup blocks, OAuth signup IP limits, device token mismatch),
+Cloudflare `CF-Connecting-IP` real-IP extraction behind the proxy,
+Turnstile CAPTCHA on sign-up/free trial (not
 paid), admin 2FA setup/enable/login/replay rejection/recovery codes/regenerate/disable/non-admin
 denial, thumbnails (upload, ETag/304, Kie fallback), saved edit recipes + ownership + limits,
 direct-CDN source URLs for clean images, account JSON export + cascaded self-delete, moderation
@@ -900,16 +932,23 @@ the mocked tests exercise the full request/webhook logic. Live Kie tests cost ~$
   registration or OAuth. Admin addresses and internal OAuth placeholders are reserved. Admin 2FA
   is TOTP-based; recovery codes are stored as keyed HMAC-SHA256 hashes. (TOTP secret is stored in the local
   SQLite DB — protect DB backups.)
-- Free-trial abuse protections: optional Turnstile on sign-up/free trial, disposable-domain block,
-  per-IP persisted sign-up/free-generation caps; CAPTCHA tokens are verified server-side with
-  Cloudflare and fail closed. When SMTP is configured, email/password accounts must verify their
-  email before spending free-trial credits (verification tokens are hashed and single-use).
-  Optional OpenAI moderation receives a downscaled copy of uploads; provider failures fall through
-  to Kie's safety filter.
+- Free-trial abuse protections: Turnstile on sign-up/free trial, disposable-domain block, canonical
+  email dedupe, persistent lifetime caps (**2 accounts and 2 free-trial images per IP**, **2
+  accounts and 2 free-trial images per device**), new-account blocks once a device has spent a free
+  generation, rolling 24h per-subnet velocity caps, and a browser device fingerprint (canvas/WebGL/
+  UA digest hashed in-browser and again with `SECRET_KEY` server-side; client-supplied values are
+  never trusted for anything except this counter, and the fingerprint is required for free credits).
+  `abuse_events` keeps counters across account deletion so limits cannot be reset by re-registering.
+  CAPTCHA tokens are verified server-side with Cloudflare and fail closed. When SMTP is configured,
+  email/password accounts must verify their email before spending free-trial credits (verification
+  tokens are hashed and single-use). Paid tokens, paid generations and admin generations bypass
+  all free-trial gates. Optional OpenAI moderation receives a downscaled copy of uploads; provider
+  failures fall through to Kie's safety filter.
 - **Analytics privacy:** first-party and cookie-less. The browser stores a random visitor ID and
   first-touch campaign parameters in `localStorage` (no cookies); events store page path,
   event name, referrer host, UTM values and an optional user id — never the IP address or any
-  device fingerprint. Do Not Track browsers are not tracked, and `analytics_events.user_id` is set
+  device fingerprint (the device hash used for free-trial limits lives only in the user/abuse
+  tables, never in analytics). Do Not Track browsers are not tracked, and `analytics_events.user_id` is set
   to NULL when an account is deleted. There are no third-party scripts, pixels or ad trackers.
 - Legal pages are templates; have counsel review them and add your entity details before launch.
 - `.env`, `instance/`, `frontend/dist/`, `venv/`, `results/` and logs are git-ignored.

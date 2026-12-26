@@ -246,10 +246,23 @@ STRIPE_TAX_ENABLED = env_str("STRIPE_TAX_ENABLED", "0").lower() in ("1", "true",
 TURNSTILE_SITE_KEY = env_str("TURNSTILE_SITE_KEY")
 TURNSTILE_SECRET_KEY = env_str("TURNSTILE_SECRET_KEY")
 CAPTCHA_ENABLED = bool(TURNSTILE_SITE_KEY and TURNSTILE_SECRET_KEY)
-# Free trial abuse limits. A "free generation" is counted even if it later
-# fails, so retrying a failed free generation cannot bypass the network cap.
-FREE_TRIAL_IP_DAILY_LIMIT = env_int("FREE_TRIAL_IP_DAILY_LIMIT", 10)
-SIGNUPS_PER_IP_DAILY_LIMIT = env_int("SIGNUPS_PER_IP_DAILY_LIMIT", 8)
+# Free trial abuse limits. Counters are persisted in the abuse_events table and
+# survive account deletion. A "free generation" is counted even if it later
+# fails, so retrying a failed free generation cannot bypass the caps.
+# Per-IP/per-device limits are lifetime caps; subnet limits are rolling 24h.
+# Set any limit to 0 to disable it.
+SIGNUPS_PER_IP_LIMIT = env_int("SIGNUPS_PER_IP_LIMIT", 2)
+SIGNUPS_PER_DEVICE_LIMIT = env_int("SIGNUPS_PER_DEVICE_LIMIT", 2)
+SIGNUPS_PER_SUBNET_DAILY_LIMIT = env_int("SIGNUPS_PER_SUBNET_DAILY_LIMIT", 6)
+FREE_TRIAL_IP_LIMIT = env_int("FREE_TRIAL_IP_LIMIT", 2)
+FREE_TRIAL_DEVICE_LIMIT = env_int("FREE_TRIAL_DEVICE_LIMIT", 2)
+FREE_TRIAL_PER_SUBNET_DAILY_LIMIT = env_int("FREE_TRIAL_PER_SUBNET_DAILY_LIMIT", 4)
+DEVICE_TRIAL_BLOCK_SIGNUP = env_str("DEVICE_TRIAL_BLOCK_SIGNUP", "1").lower() not in (
+    "0",
+    "false",
+    "no",
+    "off",
+)
 _DEFAULT_DISPOSABLE_DOMAINS = {
     "10minutemail.com",
     "burnermail.io",

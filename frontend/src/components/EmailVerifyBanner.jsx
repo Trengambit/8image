@@ -44,8 +44,11 @@ export default function EmailVerifyBanner({ user, refreshAuth }) {
           <MailWarning className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
           <div>
             <p className="text-xs leading-relaxed text-amber-100">
-              Verify <span className="font-medium">{user.email}</span> to unlock your free
-              trial enhancements. Paid top-ups work without verification.
+              Verify <span className="font-medium">{user.email}</span>{" "}
+              {(user.free_generations_remaining ?? 0) > 0
+                ? "to unlock your free trial enhancements."
+                : "to secure your account."}{" "}
+              Paid top-ups work without verification.
             </p>
             {message && (
               <p className="mt-1 flex items-center gap-1.5 text-[11px] text-emerald-300">

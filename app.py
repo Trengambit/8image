@@ -258,6 +258,12 @@ FAQ_ITEMS = [
         "default to clean, unwatermarked 8K PNGs.",
     ),
     (
+        "Is the free trial limited?",
+        "Yes. Free trial enhancements are limited per account, device and network to "
+        "prevent abuse. If the free trial isn't available for your account, you can "
+        "still enhance images from $1. Contact support if you think this is a mistake.",
+    ),
+    (
         "What resolution and file format do I get?",
         "Paid generations are delivered as 8K PNG files. You can crop and rotate them "
         "for Instagram, YouTube, Shorts, stories and other formats before downloading.",

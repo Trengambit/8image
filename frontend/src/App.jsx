@@ -317,9 +317,12 @@ export default function App() {
           ? `/billing?pack=${encodeURIComponent(chosenPack)}`
           : "/";
       if (path === "/signup" && data.verification_email_sent) {
+        const hasTrial = (data.user?.free_generations_remaining ?? 0) > 0;
         setNotice({
           type: "success",
-          message: `Account created! We sent a verification link to ${data.user?.email || "your inbox"} — verify it to unlock your free trial enhancements.`,
+          message: hasTrial
+            ? `Account created! We sent a verification link to ${data.user?.email || "your inbox"} — verify it to unlock your free trial enhancements.`
+            : `Account created! We sent a verification link to ${data.user?.email || "your inbox"}.`,
         });
       }
     } else if (!KNOWN_PATHS.has(target) || (target === "/admin" && !data.user?.is_admin)) {

@@ -23,6 +23,7 @@ import { api, setCsrfToken, navigate } from "@/lib/api";
 import { formatUnitPrice } from "@/lib/editor";
 import { track } from "@/lib/analytics";
 import { getAttribution, getVisitorId } from "@/lib/attribution";
+import { getDeviceToken } from "@/lib/device";
 import { cn } from "@/lib/utils";
 
 const PROVIDERS = ["google", "github", "facebook", "instagram"];
@@ -141,6 +142,7 @@ export default function AuthPage({ auth, initialMode = "login", nextPath = "/", 
     }
     setSubmitting(true);
     try {
+      const deviceToken = mode === "register" ? await getDeviceToken() : null;
       const body =
         mode === "login"
           ? { email: cleanEmail, password }
@@ -150,6 +152,7 @@ export default function AuthPage({ auth, initialMode = "login", nextPath = "/", 
               name: name.trim(),
               attribution: getAttribution(),
               visitor_id: getVisitorId(),
+              ...(deviceToken ? { device_token: deviceToken } : {}),
               ...(captchaRequired ? { captcha_token: captchaToken } : {}),
             };
       const data = await api(mode === "login" ? "/api/auth/login" : "/api/auth/register", {
@@ -184,9 +187,21 @@ export default function AuthPage({ auth, initialMode = "login", nextPath = "/", 
     window.location.assign("/");
   };
 
-  const startOAuth = (provider) => {
+  const startOAuth = async (provider) => {
     if (!oauth[provider]) return;
     const target = nextPath && nextPath.startsWith("/") ? nextPath : "/";
+    try {
+      const deviceToken = await getDeviceToken();
+      if (deviceToken) {
+        await api("/api/auth/oauth/device", {
+          method: "POST",
+          body: { device_token: deviceToken },
+        });
+      }
+    } catch {
+      // OAuth still works without a device token; free-trial credits are then
+      // simply not granted until the account uses a tracked browser.
+    }
     window.location.href = `/api/auth/oauth/${provider}/start?next=${encodeURIComponent(target)}`;
   };
 
@@ -468,6 +483,7 @@ export default function AuthPage({ auth, initialMode = "login", nextPath = "/", 
                 {mode === "register" && (
                   <p className="mt-1.5 text-[11px] text-muted-foreground/80">
                     Minimum 8 characters. Free trial enhancements include a watermark.
+                    Free trials are limited per account, device and network.
                     {auth?.emailVerificationRequired
                       ? " We'll email a verification link to unlock your free trial."
                       : ""}

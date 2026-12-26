@@ -29,6 +29,9 @@ CREATE TABLE IF NOT EXISTS users (
         CHECK (free_generations_remaining >= 0),
     session_version INTEGER NOT NULL DEFAULT 1,
     signup_ip TEXT,
+    signup_subnet TEXT,
+    signup_device TEXT,
+    email_canonical TEXT,
     signup_source TEXT,
     signup_medium TEXT,
     signup_campaign TEXT,
@@ -72,6 +75,7 @@ CREATE TABLE IF NOT EXISTS generations (
     file_size INTEGER,
     file_expired INTEGER NOT NULL DEFAULT 0,
     ip TEXT,
+    device_hash TEXT,
     moderation_status TEXT NOT NULL DEFAULT 'clear',
     moderation_reason TEXT,
     error TEXT,
@@ -225,6 +229,23 @@ CREATE TABLE IF NOT EXISTS app_meta (
     key TEXT PRIMARY KEY,
     value TEXT
 );
+
+-- Persistent anti-abuse ledger. Kept when an account is deleted so free-trial
+-- limits cannot be reset by deleting and recreating accounts.
+CREATE TABLE IF NOT EXISTS abuse_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind TEXT NOT NULL,
+    scope TEXT NOT NULL,
+    key TEXT NOT NULL,
+    amount INTEGER NOT NULL DEFAULT 1,
+    user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    ts REAL NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_abuse_events_lookup
+    ON abuse_events (kind, scope, key, ts);
+CREATE INDEX IF NOT EXISTS idx_abuse_events_ts
+    ON abuse_events (ts);
 """
 
 
@@ -307,6 +328,9 @@ def _migrate(conn: sqlite3.Connection) -> None:
     """Add columns introduced after the first release to existing databases."""
     _ensure_column(conn, "users", "session_version", "INTEGER NOT NULL DEFAULT 1")
     _ensure_column(conn, "users", "signup_ip", "TEXT")
+    _ensure_column(conn, "users", "signup_subnet", "TEXT")
+    _ensure_column(conn, "users", "signup_device", "TEXT")
+    _ensure_column(conn, "users", "email_canonical", "TEXT")
     _ensure_column(conn, "users", "signup_source", "TEXT")
     _ensure_column(conn, "users", "signup_medium", "TEXT")
     _ensure_column(conn, "users", "signup_campaign", "TEXT")
@@ -324,6 +348,7 @@ def _migrate(conn: sqlite3.Connection) -> None:
     _ensure_column(conn, "users", "totp_enabled", "INTEGER NOT NULL DEFAULT 0")
     _ensure_column(conn, "users", "totp_last_step", "INTEGER NOT NULL DEFAULT 0")
     _ensure_column(conn, "generations", "ip", "TEXT")
+    _ensure_column(conn, "generations", "device_hash", "TEXT")
     _ensure_column(conn, "generations", "moderation_status", "TEXT NOT NULL DEFAULT 'clear'")
     _ensure_column(conn, "generations", "moderation_reason", "TEXT")
     _ensure_column(conn, "purchases", "tax_cents", "INTEGER NOT NULL DEFAULT 0")
@@ -332,6 +357,95 @@ def _migrate(conn: sqlite3.Connection) -> None:
     _ensure_column(conn, "purchases", "refund_reason", "TEXT")
     _ensure_column(conn, "purchases", "stripe_refund_id", "TEXT")
     _ensure_column(conn, "purchases", "tokens_clawed", "INTEGER NOT NULL DEFAULT 0")
+
+    # Backfill canonical emails + anti-abuse counters once for older databases.
+    import abuse as abuse_mod
+
+    pending = conn.execute(
+        "SELECT id, email FROM users WHERE email_canonical IS NULL OR email_canonical = ''"
+    ).fetchall()
+    for row in pending:
+        conn.execute(
+            "UPDATE users SET email_canonical = ? WHERE id = ?",
+            (abuse_mod.canonical_email(row["email"]), row["id"]),
+        )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_users_email_canonical ON users (email_canonical)"
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_users_signup_ip ON users (signup_ip)"
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_users_signup_device ON users (signup_device)"
+    )
+    if get_meta(conn, "abuse_events_backfilled_v1") is None:
+        for row in conn.execute(
+            """
+            SELECT id, signup_ip, signup_device, created_ts,
+                   free_generations_remaining
+            FROM users WHERE is_admin = 0
+            """
+        ).fetchall():
+            ip_info = abuse_mod.normalize_ip(row["signup_ip"])
+            if ip_info["ip_key"]:
+                abuse_mod.record_event(
+                    conn,
+                    "signup",
+                    "ip",
+                    ip_info["ip_key"],
+                    ts=row["created_ts"],
+                    user_id=row["id"],
+                )
+                abuse_mod.record_event(
+                    conn,
+                    "signup",
+                    "subnet",
+                    ip_info["subnet_key"],
+                    ts=row["created_ts"],
+                    user_id=row["id"],
+                )
+                remaining = int(row["free_generations_remaining"] or 0)
+                if remaining > 0:
+                    abuse_mod.record_event(
+                        conn,
+                        "trial_grant",
+                        "ip",
+                        ip_info["ip_key"],
+                        amount=remaining,
+                        ts=row["created_ts"],
+                        user_id=row["id"],
+                    )
+            if row["signup_device"]:
+                abuse_mod.record_event(
+                    conn,
+                    "signup",
+                    "device",
+                    row["signup_device"],
+                    ts=row["created_ts"],
+                    user_id=row["id"],
+                )
+        for row in conn.execute(
+            "SELECT user_id, ip, created_ts FROM generations WHERE mode = 'free'"
+        ).fetchall():
+            ip_info = abuse_mod.normalize_ip(row["ip"])
+            if ip_info["ip_key"]:
+                abuse_mod.record_event(
+                    conn,
+                    "free_gen",
+                    "ip",
+                    ip_info["ip_key"],
+                    ts=row["created_ts"],
+                    user_id=row["user_id"],
+                )
+                abuse_mod.record_event(
+                    conn,
+                    "free_gen",
+                    "subnet",
+                    ip_info["subnet_key"],
+                    ts=row["created_ts"],
+                    user_id=row["user_id"],
+                )
+        set_meta(conn, "abuse_events_backfilled_v1", "1")
 
 
 # ── Helpers ───────────────────────────────────────────────────────────
@@ -342,6 +456,13 @@ def get_user_by_id(conn: sqlite3.Connection, user_id: int):
 def get_user_by_email(conn: sqlite3.Connection, email: str):
     return conn.execute(
         "SELECT * FROM users WHERE email = ? COLLATE NOCASE", (email.lower(),)
+    ).fetchone()
+
+
+def get_user_by_canonical_email(conn: sqlite3.Connection, canonical: str):
+    return conn.execute(
+        "SELECT * FROM users WHERE email_canonical = ? COLLATE NOCASE",
+        (canonical.lower(),),
     ).fetchone()
 
 

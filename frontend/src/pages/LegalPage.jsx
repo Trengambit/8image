@@ -32,7 +32,7 @@ const DOCS = {
       {
         heading: "3. Tokens, free trials and payment",
         paragraphs: [
-          "Each successful enhanced image costs one token. Two free trial enhancements are included per account; free trial results always include the 8thfloorhq watermark and may not be removed.",
+          "Each successful enhanced image costs one token. Two free trial enhancements are included per account; free trial results always include the 8thfloorhq watermark and may not be removed. Free trials are limited per account, device and network: we allow a limited number of accounts and free-trial images per IP address and device, and may decline free credits or new accounts from a network or device that has already used the free trial. Paid tokens and paid generations are never subject to these free-trial limits. If you believe a free-trial limit was applied to you by mistake, contact support.",
           "Tokens are sold in prepaid packs (currently $1 / 2 tokens, $5 / 15 tokens, $10 / 40 tokens, $20 / 90 tokens, $50 / 250 tokens, and $200 / 1,200 tokens). Prices are in US dollars and may change for future purchases. Purchased tokens never expire, have no cash value, are non-transferable, and are not redeemable for cash except where required by law.",
           "If a generation fails or times out, your token (or free trial credit) is restored automatically. If you are charged twice or charged for a purchase you did not complete, contact us and we will correct it.",
           "Payments are processed by Stripe. By making a purchase you also agree to Stripe's applicable terms. Applicable sales tax or VAT may be calculated and added at checkout. Refunds approved by us are issued through Stripe to the original payment method; unused tokens may be removed when a purchase is refunded.",
@@ -103,7 +103,7 @@ const DOCS = {
           "Image metadata: Kie task IDs, original filename, status, watermark flag, moderation status, saved crop/rotation settings and output dimensions, token charge, refund status, timestamps and cost, plus a small preview thumbnail stored in our database.",
           "Payment data: Stripe customer, Checkout session and payment identifiers, pack purchased, amount, tax, currency, token quantity, payment/refund status and refund reason. Full card details are handled by Stripe, never by 8image.",
           "Token ledger: purchases, token credits/debits, admin adjustments, reasons and balance after each change.",
-          "Technical data: IP address (for rate limiting, free-trial abuse prevention and security), user agent and server logs, including client-side error messages you trigger.",
+          "Technical data: IP address and network subnet (for rate limiting, free-trial abuse prevention and security), user agent and server logs, including client-side error messages you trigger. For free-trial abuse prevention we also collect a device fingerprint hash computed in your browser from technical characteristics such as user agent, browser languages, timezone, screen dimensions and canvas/WebGL rendering. We store only a keyed hash of that browser value together with your sign-up IP/subnet and free-trial counters; it is not used for advertising or analytics.",
           "If you set a password reset: a hashed one-time token with an expiry time. Admin accounts can enable two-factor authentication, which stores a TOTP secret and hashed single-use recovery codes.",
         ],
       },
@@ -117,6 +117,7 @@ const DOCS = {
         heading: "Cookies and local storage",
         paragraphs: [
           "We use a single essential, HttpOnly session cookie to keep you signed in. The CSRF token is held in memory in the browser and in your session. If CAPTCHA protection is enabled (Cloudflare Turnstile), Cloudflare receives technical data needed to issue and verify the challenge on sign-up and free-trial generations. We do not use advertising cookies or third-party analytics trackers.",
+          "To prevent free-trial abuse, your browser computes a device fingerprint hash locally and sends it when you create an account, start social sign-in or use a free-trial generation. No third-party fingerprinting script or cookie is involved; the server stores only a keyed hash of the value.",
           "For first-party, cookie-less analytics we store a random visitor ID and any first-touch campaign parameters (UTM values or the referring website) in your browser's localStorage. Our server records page paths, event names (such as sign-up or checkout started) and those campaign parameters so we can see which pages and channels lead to sign-ups and purchases. These analytics events do not store your IP address, are not shared with third parties, and are not used for advertising. Browsers sending Do Not Track are not tracked, and operators can disable analytics with ANALYTICS_ENABLED=0.",
         ],
       },
@@ -137,6 +138,7 @@ const DOCS = {
         heading: "Retention",
         paragraphs: [
           "Preview thumbnails, saved edits and generation metadata remain in our database for 14 days, while the full-resolution image is only retrievable from Kie.ai for 14 days. Expired previews are deleted; generation accounting metadata may be retained longer for accounting, fraud prevention and service integrity. Account data and the token ledger are kept while your account is active and for a reasonable period afterward to satisfy legal and accounting obligations. Password reset tokens expire after 30 minutes. Server logs rotate automatically.",
+          "Anti-abuse records (sign-up IP address and subnet, hashed device fingerprint, IP/device free-trial counters and timestamps) are kept for as long as needed to enforce free-trial limits and prevent fraud. They are not deleted when you delete your account, because they are needed to keep the limits effective; they are not used for advertising or marketing.",
         ],
       },
       {
@@ -150,7 +152,7 @@ const DOCS = {
         paragraphs: [
           "Depending on where you live, you may have the right to access, correct, export or delete your personal data, to object to or restrict certain processing, and to lodge a complaint with your local data protection authority. To exercise these rights, email " +
             SUPPORT_EMAIL +
-            " from the email address on your account. You can also download a JSON copy of your data and delete your account yourself from the Account page. Deleting your account removes your account data, preview thumbnails, saved edits, generation metadata and token ledger (subject to legal retention requirements); full-resolution images at Kie.ai remain governed by Kie's 14-day retention and Stripe retains payment records for legal and accounting purposes.",
+            " from the email address on your account. You can also download a JSON copy of your data and delete your account yourself from the Account page. Deleting your account removes your account data, preview thumbnails, saved edits, generation metadata and token ledger (subject to legal retention requirements and the anti-abuse records described under Retention); full-resolution images at Kie.ai remain governed by Kie's 14-day retention and Stripe retains payment records for legal and accounting purposes.",
           "We may need to verify your identity before acting on a request.",
         ],
       },
@@ -243,7 +245,7 @@ const DOCS = {
       {
         heading: "No abuse of the service",
         paragraphs: [
-          "Do not attempt to bypass rate limits, concurrency limits, quotas, watermarks, CAPTCHA or human-verification checks, authentication, CSRF protections or admin access; do not probe, scan or attack our servers; do not create multiple accounts or use disposable email addresses to farm free trials; do not resell or share access to the service; and do not use automated scripts to submit images beyond the normal UI or API flow we provide.",
+          "Do not attempt to bypass rate limits, concurrency limits, quotas, watermarks, CAPTCHA or human-verification checks, authentication, CSRF protections or admin access; do not probe, scan or attack our servers; do not create multiple accounts, use disposable email addresses, or manipulate your network or device to farm free trials; do not resell or share access to the service; and do not use automated scripts to submit images beyond the normal UI or API flow we provide.",
         ],
       },
       {

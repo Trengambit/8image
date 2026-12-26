@@ -126,7 +126,9 @@ def client_event():
     """Receive a lightweight, first-party browser event."""
     if not config.ANALYTICS_ENABLED:
         return ("", 204)
-    ip = request.remote_addr or "unknown"
+    import abuse
+
+    ip = abuse.client_ip(request)
     now = time.time()
     with _rate_lock:
         q = _event_attempts[ip]

@@ -64,6 +64,7 @@ def make_heic(color=(30, 90, 160), size=(64, 48)):
 
 
 PNG_BYTES = make_png()
+DEVICE_TOKEN = "a" * 32
 HEIC_BYTES = None
 if generation.HEIF_SUPPORTED:
     try:
@@ -102,8 +103,13 @@ class SaasBackendTest(unittest.TestCase):
         auth.SIGNUP_LIMIT = 10000
         auth.RESET_REQUEST_IP_LIMIT = 10000
         auth.RESET_REQUEST_EMAIL_LIMIT = 10000
-        config.SIGNUPS_PER_IP_DAILY_LIMIT = 10000
-        config.FREE_TRIAL_IP_DAILY_LIMIT = 10000
+        config.SIGNUPS_PER_IP_LIMIT = 10000
+        config.SIGNUPS_PER_DEVICE_LIMIT = 10000
+        config.SIGNUPS_PER_SUBNET_DAILY_LIMIT = 10000
+        config.FREE_TRIAL_IP_LIMIT = 10000
+        config.FREE_TRIAL_DEVICE_LIMIT = 10000
+        config.FREE_TRIAL_PER_SUBNET_DAILY_LIMIT = 10000
+        config.DEVICE_TRIAL_BLOCK_SIGNUP = False
         generation.worker.start()
         cls.client = cls.app.test_client()
 
@@ -122,9 +128,23 @@ class SaasBackendTest(unittest.TestCase):
     def headers(self, client=None):
         return {"X-CSRF-Token": self.csrf(client)}
 
-    def register(self, email, password="password123", name="Test", client=None, **extra):
+    def register(
+        self,
+        email,
+        password="password123",
+        name="Test",
+        client=None,
+        device_token=DEVICE_TOKEN,
+        **extra,
+    ):
         client = client or self.client
-        payload = {"email": email, "password": password, "name": name, **extra}
+        payload = {
+            "email": email,
+            "password": password,
+            "name": name,
+            "device_token": device_token,
+            **extra,
+        }
         r = client.post(
             "/api/auth/register",
             json=payload,
@@ -151,11 +171,21 @@ class SaasBackendTest(unittest.TestCase):
         email, password = config.admin_credentials()
         return self.login(email, password, client=client)
 
-    def enhance(self, watermark="off", raw=PNG_BYTES, filename="photo.png", client=None):
+    def enhance(
+        self,
+        watermark="off",
+        raw=PNG_BYTES,
+        filename="photo.png",
+        client=None,
+        device_token=DEVICE_TOKEN,
+    ):
         client = client or self.client
+        data = {"image": (io.BytesIO(raw), filename), "watermark": watermark}
+        if device_token is not None:
+            data["device_token"] = device_token
         return client.post(
             "/api/enhance",
-            data={"image": (io.BytesIO(raw), filename), "watermark": watermark},
+            data=data,
             headers=self.headers(client),
             content_type="multipart/form-data",
         )
@@ -976,6 +1006,13 @@ class SaasBackendTest(unittest.TestCase):
         os.environ["GOOGLE_CLIENT_ID"] = "google-test-id"
         os.environ["GOOGLE_CLIENT_SECRET"] = "google-test-secret"
         try:
+            r = self.client.post(
+                "/api/auth/oauth/device",
+                json={"device_token": DEVICE_TOKEN},
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+            self.assertTrue(r.get_json()["tracked"])
             r = self.client.get("/api/auth/oauth/google/start?next=/history")
             self.assertEqual(r.status_code, 302)
             location = r.headers["Location"]
@@ -1019,6 +1056,12 @@ class SaasBackendTest(unittest.TestCase):
                 conn.close()
 
             # Fresh state + mocked exchange for a normal user works.
+            r = self.client.post(
+                "/api/auth/oauth/device",
+                json={"device_token": DEVICE_TOKEN},
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
             r = self.client.get("/api/auth/oauth/google/start?next=/history")
             state = parse_qs(urlparse(r.headers["Location"]).query)["state"][0]
             orig = auth._EXCHANGERS["google"]
@@ -1044,6 +1087,15 @@ class SaasBackendTest(unittest.TestCase):
             self.assertFalse(me["has_password"])
             self.assertFalse(me["is_admin"])
             self.assertEqual(me["free_generations_remaining"], 2)
+            conn = db.connect()
+            try:
+                row = db.get_user_by_email(conn, "oauth.user@example.com")
+                self.assertEqual(row["signup_ip"], "127.0.0.1")
+                self.assertEqual(row["signup_subnet"], "127.0.0.0/24")
+                self.assertTrue(row["signup_device"])
+                self.assertEqual(row["email_canonical"], "oauth.user@example.com")
+            finally:
+                conn.close()
         finally:
             os.environ.pop("GOOGLE_CLIENT_ID", None)
             os.environ.pop("GOOGLE_CLIENT_SECRET", None)
@@ -1265,36 +1317,320 @@ class SaasBackendTest(unittest.TestCase):
         self.assertEqual(r.status_code, 400, r.get_json())
         self.assertEqual(r.get_json()["code"], "disposable_email")
 
-        old_signup_limit = config.SIGNUPS_PER_IP_DAILY_LIMIT
-        old_free_limit = config.FREE_TRIAL_IP_DAILY_LIMIT
+        old_limits = (
+            config.SIGNUPS_PER_IP_LIMIT,
+            config.SIGNUPS_PER_DEVICE_LIMIT,
+            config.SIGNUPS_PER_SUBNET_DAILY_LIMIT,
+            config.FREE_TRIAL_IP_LIMIT,
+            config.FREE_TRIAL_DEVICE_LIMIT,
+            config.FREE_TRIAL_PER_SUBNET_DAILY_LIMIT,
+        )
         try:
-            config.SIGNUPS_PER_IP_DAILY_LIMIT = 1
-            ip_client = self.app.test_client()
-            ip_client.environ_base["REMOTE_ADDR"] = "198.51.100.77"
-            self.register("ip-one@example.com", client=ip_client)
-            r = ip_client.post(
+            # 1) Email aliases are deduplicated against the canonical address.
+            config.SIGNUPS_PER_IP_LIMIT = 10000
+            config.SIGNUPS_PER_DEVICE_LIMIT = 10000
+            config.SIGNUPS_PER_SUBNET_DAILY_LIMIT = 10000
+            config.FREE_TRIAL_IP_LIMIT = 10000
+            config.FREE_TRIAL_DEVICE_LIMIT = 10000
+            config.FREE_TRIAL_PER_SUBNET_DAILY_LIMIT = 10000
+            old_device_block = config.DEVICE_TRIAL_BLOCK_SIGNUP
+            config.DEVICE_TRIAL_BLOCK_SIGNUP = True
+            self.register("alias.user@gmail.com", device_token="1" * 32)
+            self.logout()
+            for variant in ("alias.user+promo@gmail.com", "a.l.i.a.s.user@gmail.com"):
+                r = self.client.post(
+                    "/api/auth/register",
+                    json={
+                        "email": variant,
+                        "password": "password123",
+                        "device_token": "1" * 32,
+                    },
+                    headers=self.headers(),
+                )
+                self.assertEqual(r.status_code, 409, variant)
+                self.assertEqual(r.get_json()["code"], "email_taken")
+            self.register("plain@example.com", device_token="2" * 32)
+            self.logout()
+            r = self.client.post(
                 "/api/auth/register",
-                json={"email": "ip-two@example.com", "password": "password123"},
-                headers=self.headers(ip_client),
+                json={
+                    "email": "plain+tag@example.com",
+                    "password": "password123",
+                    "device_token": "2" * 32,
+                },
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 409, r.get_json())
+            self.assertEqual(r.get_json()["code"], "email_taken")
+
+            # 2) Lifetime account/trial caps per IP/device (2 accounts, 2 free
+            # generations per IP; only the first account gets trial credits).
+            config.SIGNUPS_PER_IP_LIMIT = 2
+            config.SIGNUPS_PER_DEVICE_LIMIT = 2
+            config.FREE_TRIAL_IP_LIMIT = 2
+            config.FREE_TRIAL_DEVICE_LIMIT = 2
+            config.FREE_TRIAL_PER_SUBNET_DAILY_LIMIT = 10000
+
+            ip_a = "198.51.100.20"
+            c_a = self.app.test_client()
+            c_a.environ_base["REMOTE_ADDR"] = ip_a
+            first = self.register(
+                "ip-a1@example.com", device_token="3" * 32, client=c_a
+            )
+            self.assertEqual(first["user"]["free_generations_remaining"], 2)
+            self.logout(c_a)
+            second = self.register(
+                "ip-a2@example.com", device_token="4" * 32, client=c_a
+            )
+            self.assertEqual(second["user"]["free_generations_remaining"], 0)
+            self.logout(c_a)
+            r = c_a.post(
+                "/api/auth/register",
+                json={
+                    "email": "ip-a3@example.com",
+                    "password": "password123",
+                    "device_token": "5" * 32,
+                },
+                headers=self.headers(c_a),
             )
             self.assertEqual(r.status_code, 429, r.get_json())
-            self.assertEqual(r.get_json()["code"], "signup_ip_limit")
+            self.assertEqual(r.get_json()["code"], "signup_blocked")
+            self.assertIn("contact support", r.get_json()["error"])
 
-            config.FREE_TRIAL_IP_DAILY_LIMIT = 1
-            trial_client = self.app.test_client()
-            trial_client.environ_base["REMOTE_ADDR"] = "203.0.113.42"
-            self.register("trial-ip@example.com", client=trial_client)
+            # 3) A device that has spent a free generation cannot open a new
+            # account (same IP or a different IP/VPN).
+            ip_b = "198.51.100.30"
+            c_b = self.app.test_client()
+            c_b.environ_base["REMOTE_ADDR"] = ip_b
+            self.register("dev-b1@example.com", device_token="6" * 32, client=c_b)
             with self.mock_kie():
-                r = self.enhance(client=trial_client)
+                r = self.enhance(client=c_b, device_token="6" * 32)
                 self.assertEqual(r.status_code, 202, r.get_json())
-                self.wait_generation(r.get_json()["generation"]["id"], client=trial_client)
-                r = self.enhance(client=trial_client)
-                self.assertEqual(r.status_code, 429, r.get_json())
-                self.assertEqual(r.get_json()["code"], "free_trial_ip_limit")
-                self.assertEqual(r.get_json()["user"]["free_generations_remaining"], 1)
+                self.wait_generation(r.get_json()["generation"]["id"], client=c_b)
+            self.logout(c_b)
+            r = c_b.post(
+                "/api/auth/register",
+                json={
+                    "email": "dev-b2@example.com",
+                    "password": "password123",
+                    "device_token": "6" * 32,
+                },
+                headers=self.headers(c_b),
+            )
+            self.assertEqual(r.status_code, 429, r.get_json())
+            self.assertEqual(r.get_json()["code"], "signup_blocked")
+            c_b_vpn = self.app.test_client()
+            c_b_vpn.environ_base["REMOTE_ADDR"] = "203.0.113.40"
+            r = c_b_vpn.post(
+                "/api/auth/register",
+                json={
+                    "email": "dev-b3@example.com",
+                    "password": "password123",
+                    "device_token": "6" * 32,
+                },
+                headers=self.headers(c_b_vpn),
+            )
+            self.assertEqual(r.status_code, 429, r.get_json())
+            self.assertEqual(r.get_json()["code"], "signup_blocked")
+
+            # 4) Same device on the same IP can create a second (paid-only)
+            # account, but never gets another free trial; a third account from
+            # the same device is blocked even from a fresh IP.
+            ip_d = "198.51.100.40"
+            c_d = self.app.test_client()
+            c_d.environ_base["REMOTE_ADDR"] = ip_d
+            self.register("dev-c1@example.com", device_token="7" * 32, client=c_d)
+            self.logout(c_d)
+            second_device = self.register(
+                "dev-c2@example.com", device_token="7" * 32, client=c_d
+            )
+            self.assertEqual(second_device["user"]["free_generations_remaining"], 0)
+            self.logout(c_d)
+            c_d_vpn = self.app.test_client()
+            c_d_vpn.environ_base["REMOTE_ADDR"] = "198.51.100.41"
+            r = c_d_vpn.post(
+                "/api/auth/register",
+                json={
+                    "email": "dev-c3@example.com",
+                    "password": "password123",
+                    "device_token": "7" * 32,
+                },
+                headers=self.headers(c_d_vpn),
+            )
+            self.assertEqual(r.status_code, 429, r.get_json())
+            self.assertEqual(r.get_json()["code"], "signup_blocked")
+
+            # 5) Free trial requires the same device token that signed up, and
+            # respects the hard per-IP generation cap even with credits left.
+            ip_f = "198.51.100.50"
+            c_f = self.app.test_client()
+            c_f.environ_base["REMOTE_ADDR"] = ip_f
+            self.register("dev-d1@example.com", device_token="8" * 32, client=c_f)
+            with self.mock_kie():
+                r = self.enhance(client=c_f, device_token="9" * 32)
+                self.assertEqual(r.status_code, 403, r.get_json())
+                self.assertEqual(r.get_json()["code"], "free_trial_unavailable")
+                self.assertIn("contact support", r.get_json()["error"])
+                r = self.enhance(client=c_f, device_token="")
+                self.assertEqual(r.status_code, 403, r.get_json())
+                self.assertEqual(r.get_json()["code"], "free_trial_unavailable")
+                self.assertEqual(
+                    c_f.get("/api/auth/me").get_json()["user"][
+                        "free_generations_remaining"
+                    ],
+                    2,
+                )
+                config.FREE_TRIAL_IP_LIMIT = 1
+                r = self.enhance(client=c_f, device_token="8" * 32)
+                self.assertEqual(r.status_code, 202, r.get_json())
+                self.wait_generation(r.get_json()["generation"]["id"], client=c_f)
+                r = self.enhance(client=c_f, device_token="8" * 32)
+                self.assertEqual(r.status_code, 403, r.get_json())
+                self.assertEqual(r.get_json()["code"], "free_trial_unavailable")
+            config.FREE_TRIAL_IP_LIMIT = 2
+
+            # 6) Subnet velocity: a second signup from the same /24 is blocked
+            # within 24h, while a different /24 is unaffected.
+            config.SIGNUPS_PER_IP_LIMIT = 10000
+            config.SIGNUPS_PER_DEVICE_LIMIT = 10000
+            config.SIGNUPS_PER_SUBNET_DAILY_LIMIT = 1
+            c_s1 = self.app.test_client()
+            c_s1.environ_base["REMOTE_ADDR"] = "192.0.2.10"
+            self.register("subnet-1@example.com", device_token="a" * 32, client=c_s1)
+            self.logout(c_s1)
+            c_s2 = self.app.test_client()
+            c_s2.environ_base["REMOTE_ADDR"] = "192.0.2.11"
+            r = c_s2.post(
+                "/api/auth/register",
+                json={
+                    "email": "subnet-2@example.com",
+                    "password": "password123",
+                    "device_token": "b" * 32,
+                },
+                headers=self.headers(c_s2),
+            )
+            self.assertEqual(r.status_code, 429, r.get_json())
+            self.assertEqual(r.get_json()["code"], "signup_blocked")
+            c_s3 = self.app.test_client()
+            c_s3.environ_base["REMOTE_ADDR"] = "192.0.3.10"
+            self.register("subnet-3@example.com", device_token="c" * 32, client=c_s3)
+
+            # 7) Missing device token is fail-closed: account works but gets no
+            # free trial credits.
+            self.logout(c_s3)
+            config.SIGNUPS_PER_SUBNET_DAILY_LIMIT = 10000
+            c_no_device = self.app.test_client()
+            c_no_device.environ_base["REMOTE_ADDR"] = "192.0.4.20"
+            no_device = self.register(
+                "no-device@example.com", device_token="", client=c_no_device
+            )
+            self.assertEqual(no_device["user"]["free_generations_remaining"], 0)
         finally:
-            config.SIGNUPS_PER_IP_DAILY_LIMIT = old_signup_limit
-            config.FREE_TRIAL_IP_DAILY_LIMIT = old_free_limit
+            (
+                config.SIGNUPS_PER_IP_LIMIT,
+                config.SIGNUPS_PER_DEVICE_LIMIT,
+                config.SIGNUPS_PER_SUBNET_DAILY_LIMIT,
+                config.FREE_TRIAL_IP_LIMIT,
+                config.FREE_TRIAL_DEVICE_LIMIT,
+                config.FREE_TRIAL_PER_SUBNET_DAILY_LIMIT,
+            ) = old_limits
+            config.DEVICE_TRIAL_BLOCK_SIGNUP = old_device_block
+
+    def test_oauth_signup_respects_ip_limit(self):
+        self.logout()
+        os.environ["GOOGLE_CLIENT_ID"] = "google-test-id"
+        os.environ["GOOGLE_CLIENT_SECRET"] = "google-test-secret"
+        old_limits = (
+            config.SIGNUPS_PER_IP_LIMIT,
+            config.SIGNUPS_PER_DEVICE_LIMIT,
+            config.SIGNUPS_PER_SUBNET_DAILY_LIMIT,
+        )
+        try:
+            config.SIGNUPS_PER_IP_LIMIT = 1
+            config.SIGNUPS_PER_DEVICE_LIMIT = 10000
+            config.SIGNUPS_PER_SUBNET_DAILY_LIMIT = 10000
+            c = self.app.test_client()
+            c.environ_base["REMOTE_ADDR"] = "203.0.120.20"
+            self.register("oauth-first@example.com", device_token="d" * 32, client=c)
+            self.logout(c)
+            r = c.post(
+                "/api/auth/oauth/device",
+                json={"device_token": "e" * 32},
+                headers=self.headers(c),
+            )
+            self.assertEqual(r.status_code, 200)
+            r = c.get("/api/auth/oauth/google/start")
+            self.assertEqual(r.status_code, 302)
+            state = parse_qs(urlparse(r.headers["Location"]).query)["state"][0]
+            orig = auth._EXCHANGERS["google"]
+            auth._EXCHANGERS["google"] = lambda code, uri, cid, secret: {
+                "provider": "google",
+                "provider_user_id": "google-ip-blocked",
+                "email": "oauth-second@example.com",
+                "email_is_real": True,
+                "name": "Blocked OAuth",
+                "avatar_url": None,
+                "username": "blocked",
+            }
+            try:
+                r = c.get(f"/api/auth/oauth/google/callback?code=abc&state={state}")
+            finally:
+                auth._EXCHANGERS["google"] = orig
+            self.assertEqual(r.status_code, 302)
+            self.assertIn("auth_error=", r.headers["Location"])
+            message = unquote(r.headers["Location"].split("auth_error=")[1])
+            self.assertIn("contact support", message)
+            self.assertIsNone(c.get("/api/auth/me").get_json()["user"])
+            conn = db.connect()
+            try:
+                self.assertEqual(
+                    conn.execute(
+                        "SELECT COUNT(*) AS c FROM oauth_accounts WHERE provider_user_id = ?",
+                        ("google-ip-blocked",),
+                    ).fetchone()["c"],
+                    0,
+                )
+            finally:
+                conn.close()
+        finally:
+            os.environ.pop("GOOGLE_CLIENT_ID", None)
+            os.environ.pop("GOOGLE_CLIENT_SECRET", None)
+            (
+                config.SIGNUPS_PER_IP_LIMIT,
+                config.SIGNUPS_PER_DEVICE_LIMIT,
+                config.SIGNUPS_PER_SUBNET_DAILY_LIMIT,
+            ) = old_limits
+
+    def test_client_ip_prefers_cloudflare_header_behind_proxy(self):
+        self.logout()
+        old_trust = config.TRUST_PROXY
+        config.TRUST_PROXY = True
+        try:
+            c = self.app.test_client()
+            c.environ_base["REMOTE_ADDR"] = "127.0.0.1"
+            r = c.post(
+                "/api/auth/register",
+                json={
+                    "email": "cf-ip@example.com",
+                    "password": "password123",
+                    "device_token": "f" * 32,
+                },
+                headers={
+                    **self.headers(c),
+                    "CF-Connecting-IP": "203.0.120.30",
+                    "X-Forwarded-For": "203.0.120.30",
+                },
+            )
+            self.assertEqual(r.status_code, 201, r.get_json())
+            conn = db.connect()
+            try:
+                row = db.get_user_by_email(conn, "cf-ip@example.com")
+                self.assertEqual(row["signup_ip"], "203.0.120.30")
+                self.assertEqual(row["signup_subnet"], "203.0.120.0/24")
+            finally:
+                conn.close()
+        finally:
+            config.TRUST_PROXY = old_trust
 
     def test_captcha_required_for_signup_and_free_trial_not_paid(self):
         self.logout()
@@ -1351,6 +1687,7 @@ class SaasBackendTest(unittest.TestCase):
                     "email": "captcha1@example.com",
                     "password": "password123",
                     "captcha_token": "good-token",
+                    "device_token": DEVICE_TOKEN,
                 },
                 headers=self.headers(),
             )
@@ -1375,6 +1712,7 @@ class SaasBackendTest(unittest.TestCase):
                         "image": (io.BytesIO(PNG_BYTES), "photo.png"),
                         "watermark": "off",
                         "captcha_token": "free-token",
+                        "device_token": DEVICE_TOKEN,
                     },
                     headers=self.headers(),
                     content_type="multipart/form-data",

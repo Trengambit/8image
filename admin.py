@@ -300,6 +300,15 @@ def _admin_user_payload(row) -> dict:
         "last_generation_at": row["last_generation_at"],
         "email_verified": bool(row["email_verified"]) if "email_verified" in keys else False,
         "signup_source": row["signup_source"] if "signup_source" in keys else None,
+        "signup_ip": row["signup_ip"] if "signup_ip" in keys else None,
+        "signup_subnet": row["signup_subnet"] if "signup_subnet" in keys else None,
+        "signup_device": row["signup_device"] if "signup_device" in keys else None,
+        "shared_ip_accounts": int(row["shared_ip_accounts"] or 0)
+        if "shared_ip_accounts" in keys
+        else 0,
+        "shared_device_accounts": int(row["shared_device_accounts"] or 0)
+        if "shared_device_accounts" in keys
+        else 0,
     }
 
 
@@ -313,6 +322,12 @@ SELECT u.*,
     (SELECT COALESCE(SUM(p.amount_cents), 0) FROM purchases p
         WHERE p.user_id = u.id AND p.status = 'paid') AS total_spent_cents,
     (SELECT MAX(g.created_at) FROM generations g WHERE g.user_id = u.id) AS last_generation_at
+    ,(SELECT COUNT(*) FROM users u2
+        WHERE u2.signup_ip IS NOT NULL AND u2.signup_ip = u.signup_ip AND u2.id != u.id
+    ) AS shared_ip_accounts
+    ,(SELECT COUNT(*) FROM users u2
+        WHERE u2.signup_device IS NOT NULL AND u2.signup_device = u.signup_device AND u2.id != u.id
+    ) AS shared_device_accounts
 FROM users u
 """
 

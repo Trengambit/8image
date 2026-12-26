@@ -22,6 +22,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 import config
 import db
+import abuse
 import email_service
 import captcha
 import two_factor
@@ -121,7 +122,7 @@ def enforce_csrf():
 
 
 def _client_ip() -> str:
-    return request.remote_addr or "unknown"
+    return abuse.client_ip(request)
 
 
 def _check_rate(bucket: dict, key: str, limit: int, window: float) -> bool:
@@ -180,7 +181,9 @@ def _valid_email(email: str) -> bool:
 
 def _reserved_admin_email(email: str) -> bool:
     admin_email, _ = config.admin_credentials()
-    return bool(admin_email) and email.strip().lower() == admin_email.strip().lower()
+    return bool(admin_email) and abuse.canonical_email(email) == abuse.canonical_email(
+        admin_email.strip().lower()
+    )
 
 
 def _email_available(email: str) -> bool:
@@ -261,6 +264,7 @@ def me():
 @auth_bp.post("/register")
 def register():
     ip = _client_ip()
+    ip_info = abuse.normalize_ip(ip)
     if not _check_rate(_signup_attempts, ip, SIGNUP_LIMIT, SIGNUP_WINDOW):
         return _error("Too many sign-up attempts. Please try again later.", 429, "rate_limited")
     _record_attempt(_signup_attempts, ip)
@@ -292,46 +296,60 @@ def register():
     if len(password) > 128:
         return _error("Password is too long (max 128 characters).", 400, "weak_password")
 
+    device_hash = abuse.hash_device_token(data.get("device_token"))
+    canonical = abuse.canonical_email(email)
     conn = db.get_db()
-    if db.get_user_by_email(conn, email):
+    if db.get_user_by_email(conn, email) or db.get_user_by_canonical_email(conn, canonical):
         return _error("An account with this email already exists. Try signing in.", 409, "email_taken")
-
-    # Persistent free-trial abuse control: limit accounts created from one IP
-    # per rolling 24 hours (the in-memory limiter above resets on restart).
-    if config.SIGNUPS_PER_IP_DAILY_LIMIT > 0 and ip != "unknown":
-        recent = conn.execute(
-            "SELECT COUNT(*) AS c FROM users WHERE signup_ip = ? AND created_ts >= ?",
-            (ip, time.time() - 86400),
-        ).fetchone()["c"]
-        if recent >= config.SIGNUPS_PER_IP_DAILY_LIMIT:
-            return _error(
-                "Too many accounts were created from this network today. Please try again tomorrow or contact support.",
-                429,
-                "signup_ip_limit",
-            )
 
     ts = time.time()
     password_hash = generate_password_hash(password)
     attribution = _parse_attribution(data)
     visitor_id = _clean_attr(data.get("visitor_id"), 64) or None
     user_id = None
+    free_granted = 0
     try:
         with db.transaction(conn):
+            # Re-check inside the serialized write transaction so concurrent
+            # requests cannot race past duplicate or abuse checks.
+            if db.get_user_by_email(conn, email) or db.get_user_by_canonical_email(
+                conn, canonical
+            ):
+                return _error(
+                    "An account with this email already exists. Try signing in.",
+                    409,
+                    "email_taken",
+                )
+            block_reason = abuse.signup_block_reason(conn, ip_info, device_hash, ts)
+            if block_reason:
+                logger.warning(
+                    "Signup blocked: reason=%s ip=%s device=%s email=%s",
+                    block_reason,
+                    ip,
+                    bool(device_hash),
+                    email,
+                )
+                return _error(abuse.SIGNUP_BLOCKED_MESSAGE, 429, "signup_blocked")
+            free_granted = abuse.grant_free_trial(conn, ip_info, device_hash, ts=ts)
             cur = conn.execute(
                 """
                 INSERT INTO users
-                    (email, password_hash, name, free_generations_remaining,
-                     signup_ip, signup_source, signup_medium, signup_campaign,
+                    (email, email_canonical, password_hash, name,
+                     free_generations_remaining, signup_ip, signup_subnet,
+                     signup_device, signup_source, signup_medium, signup_campaign,
                      signup_referrer, email_verified, created_at, created_ts,
                      last_login_at, last_login_ts)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)
                 """,
                 (
                     email,
+                    canonical,
                     password_hash,
                     name or email.split("@")[0],
-                    config.FREE_GENERATIONS,
-                    ip if ip != "unknown" else None,
+                    free_granted,
+                    ip_info["raw"],
+                    ip_info["subnet_key"],
+                    device_hash,
                     attribution["source"],
                     attribution["medium"],
                     attribution["campaign"],
@@ -343,6 +361,7 @@ def register():
                 ),
             )
             user_id = cur.lastrowid
+            abuse.record_signup(conn, ip_info, device_hash, ts=ts, user_id=user_id)
             analytics.record_event(
                 conn,
                 "signup",
@@ -370,10 +389,11 @@ def register():
             logger.exception("Could not queue verification email for user %s", user_id)
     login_session(user_id, row["session_version"])
     logger.info(
-        "New account registered: id=%s email=%s verification_sent=%s",
+        "New account registered: id=%s email=%s verification_sent=%s free_granted=%s",
         user_id,
         email,
         verification_sent,
+        free_granted,
     )
     payload = auth_payload(row, conn)
     payload["verification_email_sent"] = bool(verification_sent)
@@ -1089,14 +1109,35 @@ def oauth_start(provider: str):
     client_id, _ = creds
     state = secrets.token_urlsafe(32)
     next_path = _sanitize_next(request.args.get("next"))
+    device_hash = session.pop("oauth_device_hash", None)
+    device_ts = session.pop("oauth_device_ts", None)
+    if device_hash and (
+        not device_ts or time.time() - float(device_ts) > 15 * 60
+    ):
+        device_hash = None
     session["oauth_state"] = {
         "state": state,
         "provider": provider,
         "next": next_path,
+        "device_hash": device_hash,
         "ts": time.time(),
     }
     redirect_uri = _redirect_uri(provider)
     return redirect(_authorize_url(provider, state, redirect_uri, client_id))
+
+
+@auth_bp.post("/oauth/device")
+def oauth_device():
+    """Remember the browser device hash across an OAuth redirect."""
+    data = request.get_json(silent=True) or {}
+    device_hash = abuse.hash_device_token(data.get("device_token"))
+    if device_hash:
+        session["oauth_device_hash"] = device_hash
+        session["oauth_device_ts"] = time.time()
+    else:
+        session.pop("oauth_device_hash", None)
+        session.pop("oauth_device_ts", None)
+    return jsonify({"ok": True, "tracked": bool(device_hash)})
 
 
 @auth_bp.get("/oauth/<provider>/callback")
@@ -1140,7 +1181,11 @@ def oauth_callback(provider: str):
         return _oauth_fail("Could not reach the sign-in provider. Please try again.")
 
     try:
-        user_id = _provision_oauth_user(profile)
+        user_id = _provision_oauth_user(
+            profile,
+            client_ip=_client_ip(),
+            device_hash=saved.get("device_hash"),
+        )
     except OAuthError as exc:
         return _oauth_fail(str(exc))
     except Exception:
@@ -1156,15 +1201,21 @@ def oauth_callback(provider: str):
     return redirect(next_path)
 
 
-def _provision_oauth_user(profile: dict) -> int:
+def _provision_oauth_user(
+    profile: dict, client_ip: str | None = None, device_hash: str | None = None
+) -> int:
     admin_email, _ = config.admin_credentials()
     profile_email = str(profile.get("email") or "").strip().lower()
-    if admin_email and profile_email == admin_email.strip().lower():
+    if admin_email and abuse.canonical_email(profile_email) == abuse.canonical_email(
+        admin_email.strip().lower()
+    ):
         # The configured admin address is reserved for password sign-in. No
         # OAuth identity may claim it, even if a provider reports it verified.
         raise OAuthError("Admin accounts must sign in with email and password.")
 
     ts = time.time()
+    ip_info = abuse.normalize_ip(client_ip)
+    canonical = abuse.canonical_email(profile_email)
     with db.db_connection() as conn:
         with db.transaction(conn):
             linked = conn.execute(
@@ -1194,7 +1245,9 @@ def _provision_oauth_user(profile: dict) -> int:
 
             existing = None
             if profile.get("email_is_real"):
-                existing = db.get_user_by_email(conn, profile["email"])
+                existing = db.get_user_by_email(
+                    conn, profile["email"]
+                ) or db.get_user_by_canonical_email(conn, canonical)
 
             if existing is not None:
                 if not existing["is_active"]:
@@ -1210,6 +1263,7 @@ def _provision_oauth_user(profile: dict) -> int:
                         last_login_at = ?, last_login_ts = ?,
                         avatar_url = COALESCE(avatar_url, ?),
                         name = CASE WHEN name IS NULL OR name = '' THEN ? ELSE name END,
+                        email_canonical = COALESCE(email_canonical, ?),
                         email_verified = CASE WHEN ? AND email_verified = 0 THEN 1 ELSE email_verified END,
                         email_verified_at = CASE WHEN ? AND email_verified = 0 THEN ? ELSE email_verified_at END
                     WHERE id = ?
@@ -1219,6 +1273,7 @@ def _provision_oauth_user(profile: dict) -> int:
                         ts,
                         profile.get("avatar_url"),
                         profile.get("name"),
+                        canonical,
                         bool(profile.get("email_is_real")),
                         bool(profile.get("email_is_real")),
                         db.now_iso(ts),
@@ -1226,20 +1281,37 @@ def _provision_oauth_user(profile: dict) -> int:
                     ),
                 )
             else:
+                block_reason = abuse.signup_block_reason(conn, ip_info, device_hash, ts)
+                if block_reason:
+                    logger.warning(
+                        "OAuth signup blocked: reason=%s provider=%s ip=%s device=%s email=%s",
+                        block_reason,
+                        profile["provider"],
+                        client_ip,
+                        bool(device_hash),
+                        profile_email,
+                    )
+                    raise OAuthError(abuse.SIGNUP_BLOCKED_MESSAGE)
+                free_granted = abuse.grant_free_trial(conn, ip_info, device_hash, ts=ts)
                 cur = conn.execute(
                     """
                     INSERT INTO users
-                        (email, password_hash, name, avatar_url, free_generations_remaining,
-                         email_verified, email_verified_at, created_at, created_ts,
-                         last_login_at, last_login_ts)
-                    VALUES (?, NULL, ?, ?, ?, 1, ?, ?, ?, ?, ?)
+                        (email, email_canonical, password_hash, name, avatar_url,
+                         free_generations_remaining, signup_ip, signup_subnet,
+                         signup_device, email_verified, email_verified_at,
+                         created_at, created_ts, last_login_at, last_login_ts)
+                    VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?)
                     """,
                     (
                         profile["email"].lower(),
+                        canonical,
                         (profile.get("name") or profile.get("username") or "").strip()[:80]
                         or profile["email"].split("@")[0],
                         profile.get("avatar_url"),
-                        config.FREE_GENERATIONS,
+                        free_granted,
+                        ip_info["raw"],
+                        ip_info["subnet_key"],
+                        device_hash,
                         db.now_iso(ts),
                         db.now_iso(ts),
                         ts,
@@ -1248,6 +1320,7 @@ def _provision_oauth_user(profile: dict) -> int:
                     ),
                 )
                 user_id = int(cur.lastrowid)
+                abuse.record_signup(conn, ip_info, device_hash, ts=ts, user_id=user_id)
                 analytics.record_event(
                     conn,
                     "signup",
