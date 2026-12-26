@@ -44,7 +44,7 @@ const FEATURES = [
   {
     icon: Zap,
     title: "Pay per image, not per month",
-    body: "Three free enhancements to start. Then one token per image, with bigger top-up packs costing less per image — no subscription, no lock-in.",
+    body: "Two free enhancements to start. Then one token per image, with bigger top-up packs costing less per image — no subscription, no lock-in.",
   },
 ];
 
@@ -65,7 +65,7 @@ export default function AuthPage({ auth, initialMode = "login", nextPath = "/", 
   const packs = [...(auth?.tokenPacks || [])].sort((a, b) => a.amount_usd - b.amount_usd);
   const entryAmount = packs[0]?.amount_usd ?? 5;
   const bestPrice = formatUnitPrice(auth?.bestUnitPriceUsd || 0.1667);
-  const freeCount = auth?.freeGenerations ?? 3;
+  const freeCount = auth?.freeGenerations ?? 2;
   const oauth = auth?.oauth || {};
   const anyOAuth = PROVIDERS.some((p) => oauth[p]);
   const captcha = auth?.captcha || {};

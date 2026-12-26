@@ -115,7 +115,7 @@ const FAQS = [
   },
   {
     q: "How much does it cost?",
-    a: "You get 3 free enhancements to start, with no credit card required. After that, each successful image costs 1 token. Prepaid packs start at $1 for 2 images, with lower per-image prices in larger packs. There is no subscription.",
+    a: "You get 2 free enhancements to start, with no credit card required. After that, each successful image costs 1 token. Prepaid packs start at $1 for 2 images, with lower per-image prices in larger packs. There is no subscription.",
   },
   {
     q: "Do the free trial images have a watermark?",
@@ -204,7 +204,7 @@ export default function LandingPage({ auth }) {
   const packs = [...(auth?.tokenPacks?.length ? auth.tokenPacks : FALLBACK_PACKS)].sort(
     (a, b) => a.amount_usd - b.amount_usd
   );
-  const freeCount = auth?.freeGenerations ?? 3;
+  const freeCount = auth?.freeGenerations ?? 2;
   const bestNumeric = Math.min(
     ...packs.map((p) => Number(p.unit_price_usd) || Infinity)
   );

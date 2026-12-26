@@ -270,7 +270,7 @@ class SaasBackendTest(unittest.TestCase):
         self.logout()
         data = self.register("alice@example.com", name="Alice")
         self.assertEqual(data["user"]["email"], "alice@example.com")
-        self.assertEqual(data["user"]["free_generations_remaining"], 3)
+        self.assertEqual(data["user"]["free_generations_remaining"], 2)
         self.assertEqual(data["user"]["token_balance"], 0)
         self.assertFalse(data["user"]["is_admin"])
         self.assertEqual(data["history_retention_days"], 14)
@@ -622,7 +622,7 @@ class SaasBackendTest(unittest.TestCase):
             body = r.get_json()
             self.assertEqual(body["generation"]["mode"], "free")
             self.assertEqual(body["generation"]["watermark"], True)
-            self.assertEqual(body["user"]["free_generations_remaining"], 2)
+            self.assertEqual(body["user"]["free_generations_remaining"], 1)
             gen = self.wait_generation(body["generation"]["id"])
             self.assertEqual(gen["status"], "success", gen)
             self.assertTrue(gen["file_available"])
@@ -678,10 +678,10 @@ class SaasBackendTest(unittest.TestCase):
             self.assertEqual(other.get(f"/api/generations/{gen['id']}/file").status_code, 404)
             self.assertEqual(other.get("/api/history").get_json()["total"], 0)
 
-            # Exhaust the remaining two free generations, then quota blocks.
+            # Exhaust the remaining free generation, then quota blocks.
             self.logout()
             self.login("gen@example.com")
-            for _ in range(2):
+            for _ in range(1):
                 r = self.enhance()
                 self.assertEqual(r.status_code, 202, r.get_json())
                 self.wait_generation(r.get_json()["generation"]["id"])
@@ -1043,7 +1043,7 @@ class SaasBackendTest(unittest.TestCase):
             self.assertIn("google", me["oauth_providers"])
             self.assertFalse(me["has_password"])
             self.assertFalse(me["is_admin"])
-            self.assertEqual(me["free_generations_remaining"], 3)
+            self.assertEqual(me["free_generations_remaining"], 2)
         finally:
             os.environ.pop("GOOGLE_CLIENT_ID", None)
             os.environ.pop("GOOGLE_CLIENT_SECRET", None)
@@ -1291,7 +1291,7 @@ class SaasBackendTest(unittest.TestCase):
                 r = self.enhance(client=trial_client)
                 self.assertEqual(r.status_code, 429, r.get_json())
                 self.assertEqual(r.get_json()["code"], "free_trial_ip_limit")
-                self.assertEqual(r.get_json()["user"]["free_generations_remaining"], 2)
+                self.assertEqual(r.get_json()["user"]["free_generations_remaining"], 1)
         finally:
             config.SIGNUPS_PER_IP_DAILY_LIMIT = old_signup_limit
             config.FREE_TRIAL_IP_DAILY_LIMIT = old_free_limit
@@ -1367,7 +1367,7 @@ class SaasBackendTest(unittest.TestCase):
                     self.client.get("/api/auth/me").get_json()["user"][
                         "free_generations_remaining"
                     ],
-                    3,
+                    2,
                 )
                 r = self.client.post(
                     "/api/enhance",
@@ -1872,7 +1872,7 @@ class SaasBackendTest(unittest.TestCase):
                     self.client.get("/api/auth/me").get_json()["user"][
                         "free_generations_remaining"
                     ],
-                    3,
+                    2,
                 )
         finally:
             moderation.requests.post = old_post
@@ -1890,7 +1890,7 @@ class SaasBackendTest(unittest.TestCase):
             self.assertEqual(gen["moderation_status"], "rejected")
             self.assertIn("content policy", gen["error"])
             self.assertEqual(
-                self.client.get("/api/auth/me").get_json()["user"]["free_generations_remaining"], 3
+                self.client.get("/api/auth/me").get_json()["user"]["free_generations_remaining"], 2
             )
 
             state["fail_msg"] = "internal render timeout"

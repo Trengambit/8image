@@ -25,7 +25,7 @@ CREATE TABLE IF NOT EXISTS users (
     is_admin INTEGER NOT NULL DEFAULT 0,
     is_active INTEGER NOT NULL DEFAULT 1,
     token_balance INTEGER NOT NULL DEFAULT 0 CHECK (token_balance >= 0),
-    free_generations_remaining INTEGER NOT NULL DEFAULT 3
+    free_generations_remaining INTEGER NOT NULL DEFAULT 2
         CHECK (free_generations_remaining >= 0),
     session_version INTEGER NOT NULL DEFAULT 1,
     signup_ip TEXT,

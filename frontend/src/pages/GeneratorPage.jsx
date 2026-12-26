@@ -99,7 +99,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
     ? "free"
     : "none";
   const maxUploadMb = config?.maxUploadMb ?? 50;
-  const freePerAccount = config?.freeGenerations ?? 3;
+  const freePerAccount = config?.freeGenerations ?? 2;
   const captcha = config?.captcha || {};
   const freeCaptchaRequired = quotaMode === "free" && !!captcha.enabled && !!captcha.site_key;
   // Free trial generations always carry a watermark; paid/admin generations

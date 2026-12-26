@@ -248,7 +248,7 @@ FAQ_ITEMS = [
     ),
     (
         "How much does it cost?",
-        "You get 3 free enhancements to start, with no credit card required. After "
+        "You get 2 free enhancements to start, with no credit card required. After "
         "that, each successful image costs 1 token. Prepaid packs start at $1 for 2 "
         "images, with lower per-image prices in larger packs. There is no subscription.",
     ),
@@ -304,7 +304,7 @@ def _json_ld(base_url: str) -> str:
                 "url": f"{base_url}/",
                 "description": (
                     "AI photo enhancement that turns everyday phone photos into "
-                    "DSLR-quality 8K PNG images with 3 free enhancements."
+                    "DSLR-quality 8K PNG images with 2 free enhancements."
                 ),
                 "offers": [
                     {

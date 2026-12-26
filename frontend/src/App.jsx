@@ -46,7 +46,7 @@ const INITIAL_AUTH = {
   emailEnabled: false,
   tokenPacks: [],
   bestUnitPriceUsd: 0,
-  freeGenerations: 3,
+  freeGenerations: 2,
   historyRetentionDays: 14,
   imageRetentionDays: 14,
   maxUploadMb: 50,

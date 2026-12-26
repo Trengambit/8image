@@ -89,7 +89,7 @@ draw.text(
 # CTA pill
 pill = (72, 480, 448, 544)
 draw.rounded_rectangle(pill, radius=32, fill=ORANGE)
-draw.text((100, 499), "Try 3 free enhancements", font=font(23, 700), fill=(5, 5, 5))
+draw.text((100, 499), "Try 2 free enhancements", font=font(23, 700), fill=(5, 5, 5))
 arrow_x = 404
 draw.line([(arrow_x, 512), (arrow_x + 18, 512)], fill=(5, 5, 5), width=3)
 draw.line([(arrow_x + 11, 504), (arrow_x + 19, 512), (arrow_x + 11, 520)], fill=(5, 5, 5), width=3)

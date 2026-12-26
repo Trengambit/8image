@@ -28,7 +28,7 @@
 
 <p align="center">
   <a href="https://image.8thfloorhq.com"><strong>Try it live → image.8thfloorhq.com</strong></a>
-  &nbsp;·&nbsp; 3 free enhancements &nbsp;·&nbsp; no subscription &nbsp;·&nbsp; AGPL-3.0
+  &nbsp;·&nbsp; 2 free enhancements &nbsp;·&nbsp; no subscription &nbsp;·&nbsp; AGPL-3.0
 </p>
 
 ---
@@ -37,7 +37,7 @@
 
 **8image** is a self-hosted SaaS for photo enhancement powered by
 [Kie.ai's Nano Banana 3](https://docs.kie.ai/market/google/nano-banana-3) (`nano-banana-3`)
-at **8K PNG**. Users create an account, get **3 free watermarked enhancements**, then buy
+at **8K PNG**. Users create an account, get **2 free watermarked enhancements**, then buy
 prepaid token packs with **Stripe Checkout** and generate clean images at **1 token per image**.
 
 Key product rules:
@@ -149,7 +149,7 @@ Prices and token quantities never come from the browser or from Stripe metadata.
 
 ### Token, free trial & watermark policy
 
-- New accounts get **3 free generations** (`FREE_GENERATIONS_PER_USER=3`).
+- New accounts get **2 free generations** (`FREE_GENERATIONS_PER_USER=2`).
 - **Free trial generations always have the watermark on** — the UI locks the toggle and the
   backend ignores `watermark=off` for free generations.
 - **Paid tokens are used before remaining free credits.** Paid generations default to
@@ -598,7 +598,7 @@ cd frontend && npm run dev  # Vite on :5173, proxies /api, /heartbeat, /bye, /cl
 | `KIE_CREDIT_USD_VALUE` | `0.005` | USD value of one Kie credit. |
 | `KIE_COST_PER_IMAGE_USD` | derived `0.09` | Direct override for cost per image. |
 | `STRIPE_FEE_PERCENT` / `STRIPE_FEE_FIXED_CENTS` | `2.9` / `30` | Assumptions used only for the admin after-Stripe margin view. |
-| `FREE_GENERATIONS_PER_USER` | `3` | Free trial generations for new accounts. |
+| `FREE_GENERATIONS_PER_USER` | `2` | Free trial generations for new accounts. |
 | `SMTP_HOST` / `SMTP_PORT` | — / `587` | SMTP server for verification, password resets and receipts. Empty disables all email and email verification. |
 | `SMTP_USERNAME` / `SMTP_PASSWORD` | — | SMTP credentials (optional if server allows unauthenticated relay). |
 | `SMTP_FROM` | — | From address (e.g. `8image <no-reply@your-domain.com>`); required to enable email. |
@@ -663,7 +663,7 @@ Notes:
 - OAuth state is stored in the signed session with a 15-minute expiry and validated on callback.
 - Only the provider account link is stored (`oauth_accounts`); access tokens are discarded.
 - Verified provider emails link to an existing **non-admin** account with the same email;
-  otherwise a new account is created with the 3 free credits.
+  otherwise a new account is created with the 2 free credits.
 - **Admin accounts cannot be accessed through OAuth.** The configured `ADMIN_EMAIL` and all
   `@oauth.local` placeholders are rejected for registration and OAuth. To use an admin account,
   sign in with email/password.
@@ -721,7 +721,7 @@ valid session return `401 auth_required`; non-admin admin calls return `403 forb
 | Method | Path | Purpose |
 | --- | --- | --- |
 | GET | `/api/auth/me` | Current user, CSRF token, OAuth availability, Turnstile config, email-verification requirement, analytics flag, 2FA-pending flag, public token packs, public config. |
-| POST | `/api/auth/register` | `{email, password, name?, captcha_token?, attribution?, visitor_id?}` → account + 3 free credits, logs in. Sends a verification email when SMTP is configured. Blocks disposable domains, CAPTCHA failures and per-IP sign-up caps. |
+| POST | `/api/auth/register` | `{email, password, name?, captcha_token?, attribution?, visitor_id?}` → account + 2 free credits, logs in. Sends a verification email when SMTP is configured. Blocks disposable domains, CAPTCHA failures and per-IP sign-up caps. |
 | POST | `/api/auth/login` | `{email, password}` → auth payload, or `{two_factor_required:true, csrf_token}` for a 2FA admin challenge. |
 | POST | `/api/auth/2fa/verify` | `{code}` (TOTP or recovery code) completes the pending admin login challenge. |
 | POST | `/api/auth/verify-email` | `{token}` → verifies the email address; single-use token. |

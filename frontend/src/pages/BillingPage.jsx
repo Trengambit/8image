@@ -134,7 +134,7 @@ export default function BillingPage({ user, config, refreshUser }) {
   const purchases = overview?.purchases || [];
   const stripeEnabled = overview ? overview.stripe_enabled : config?.stripeEnabled;
   const freeLeft = user?.free_generations_remaining ?? 0;
-  const freePerAccount = config?.freeGenerations ?? 3;
+  const freePerAccount = config?.freeGenerations ?? 2;
   const balance = user?.token_balance ?? 0;
   const sortedPacks = [...packs].sort((a, b) => a.amount_usd - b.amount_usd);
   const entryPack = sortedPacks[0] || null;
@@ -414,7 +414,7 @@ export default function BillingPage({ user, config, refreshUser }) {
             {[
               {
                 icon: Gift,
-                title: "3 free enhancements",
+                title: `${freePerAccount} free enhancements`,
                 body: "Try 8image on any photo. Free trial generations include the 8thfloorhq watermark.",
               },
               {
