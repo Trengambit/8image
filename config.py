@@ -39,8 +39,10 @@ def env_float(name: str, default: float) -> float:
 
 # ── Paths ─────────────────────────────────────────────────────────────
 DIST_DIR = os.path.join(BASE_DIR, "frontend", "dist")
-LOG_FILE = os.path.join(BASE_DIR, "8image-log.txt")
 DATA_DIR = env_str("DATA_DIR") or os.path.join(BASE_DIR, "instance")
+# Logs live inside DATA_DIR (writable under the production systemd sandbox)
+# unless overridden with LOG_FILE.
+LOG_FILE = env_str("LOG_FILE") or os.path.join(DATA_DIR, "8image-log.txt")
 DB_PATH = os.path.join(DATA_DIR, "8image.db")
 LEGACY_GENERATIONS_DIR = os.path.join(DATA_DIR, "generations")
 ASSETS_DIR = os.path.join(BASE_DIR, "assets")

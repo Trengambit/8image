@@ -434,7 +434,7 @@ is the first ceiling; Kie's 20/10s submission limit is the second.
 
 **When to scale:**
 1. Watch the admin Capacity panel (`active/max`, submission limiter, 429 warnings in
-   `8image-log.txt`).
+   `DATA_DIR/8image-log.txt`).
 2. Raise `MAX_ACTIVE_GENERATIONS` (and `WAITRESS_THREADS` if uploads/image streaming are heavy)
    within Kie's ~100+ comfort zone. With on-demand proxying, each image view/download holds a
    Waitress thread while streaming from Kie, so size threads accordingly.
@@ -485,9 +485,10 @@ flowchart LR
     MAIL --> SMTP
 ```
 
-No image files are stored on disk by 8image: `DATA_DIR` contains only the SQLite database (plus
-WAL/SHM files), which includes small preview thumbnail BLOBs and edit recipes. Full-resolution
-images remain at Kie and are fetched by task ID (or directly from Kie's CDN for clean results).
+No image files are stored on disk by 8image: `DATA_DIR` contains the SQLite database (plus
+WAL/SHM files), which includes small preview thumbnail BLOBs and edit recipes, and the rotating
+application log `8image-log.txt`. Full-resolution images remain at Kie and are fetched by task ID
+(or directly from Kie's CDN for clean results).
 
 ### Code layout
 
@@ -514,7 +515,7 @@ images remain at Kie and are fetched by task ID (or directly from Kie's CDN for 
 ├── make_icon.py            # derives .ico/.png/favicons from assets/logo.png
 ├── tests/test_saas_backend.py
 ├── assets/                 # logo.png, logo-candidates/, fonts/SpaceGrotesk + OFL
-├── instance/               # SQLite DB only (git-ignored); no image writes
+├── instance/               # SQLite DB + app log (git-ignored); no image writes
 ├── frontend/
 │   ├── public/             # logo/favicon assets, samples/*.jpg, og-image.png, site.webmanifest
 │   └── src/
@@ -632,7 +633,8 @@ cd frontend && npm run dev  # Vite on :5173, proxies /api, /heartbeat, /bye, /cl
 | `SMTP_FROM` | — | From address (e.g. `8image <no-reply@your-domain.com>`); required to enable email. |
 | `SMTP_STARTTLS` / `SMTP_SSL` | `1` / `0` | STARTTLS on port 587; set `SMTP_SSL=1` for implicit TLS (usually port 465, `SMTP_STARTTLS=0`). |
 | `PASSWORD_RESET_TTL_MINUTES` | `30` | One-time reset link lifetime. |
-| `DATA_DIR` | `./instance` | SQLite DB location. No image files are written here; small preview thumbnails live in SQLite. |
+| `DATA_DIR` | `./instance` | SQLite DB + app log location. No image files are written here; small preview thumbnails live in SQLite. Use an absolute writable path in production. |
+| `LOG_FILE` | `DATA_DIR/8image-log.txt` | App log path (rotated at 5 MB, 3 backups). |
 | `THUMBNAIL_MAX_DIM` | `1280` | Long-edge limit for stored History preview thumbnails. |
 | `MAX_UPLOAD_MB` | `50` | Upload size limit (Kie accepts up to 50 MB per reference image). |
 | `MAX_ACTIVE_GENERATIONS` | `100` | Global in-flight generation ceiling. |
@@ -864,7 +866,7 @@ python tests/test_saas_backend.py
 # Windows: .\venv\Scripts\python.exe tests\test_saas_backend.py
 ```
 
-**26 backend tests** cover: config/pack pricing, CSRF, registration/login/logout, public catalog
+**27 backend tests** cover: config/pack pricing, CSRF, registration/login/logout, public catalog
 without internal economics, admin spoofing (reserved admin email, `@oauth.local`,
 mass-assignment, session flag injection, forged cookie, all admin endpoints, OAuth admin claim)
 and admin guard, per-pack margin math, user management + ledgers, full generation/watermark/
@@ -873,6 +875,8 @@ session revocation, email password reset (mocked), Google OAuth state + admin-cl
 Stripe checkout/confirm/signed webhook idempotency + metadata/amount-mismatch rejection + receipt
 once, disposable-domain/canonical-email/IP/device/subnet abuse controls (lifetime account and
 free-trial caps, device-trial signup blocks, OAuth signup IP limits, device token mismatch),
+failed free-trial counter release + OAuth verified-email auto-link guard + `next` redirect
+sanitization + non-object JSON rejection,
 Cloudflare `CF-Connecting-IP` real-IP extraction behind the proxy,
 Turnstile CAPTCHA on sign-up/free trial (not
 paid), admin 2FA setup/enable/login/replay rejection/recovery codes/regenerate/disable/non-admin
@@ -1033,7 +1037,7 @@ host:
 
 | File | Purpose |
 | --- | --- |
-| `deploy/8image.service` | systemd unit: dedicated `8image` user, loopback-only port, sandbox (`ProtectSystem=strict`, `ProtectHome=yes`, write access only to the data dir + log, `MemoryMax=6G`, `UMask=0077`) |
+| `deploy/8image.service` | systemd unit: dedicated `8image` user, loopback-only port, sandbox (`ProtectSystem=strict`, `ProtectHome=yes`, write access only to the data dir, which holds the DB + log, `MemoryMax=6G`, `UMask=0077`) |
 | `deploy/deploy.sh` | pull `main`, install Python deps, `npm ci && npm run build`, restart via `vsudo`/`sudo`, poll `/api/health` |
 | `deploy/8image-backup` | daily root-only SQLite online backup + `.env` copy via the SQLite backup API, keeps the 14 newest |
 | `deploy/logrotate-8image` | daily app-log rotation, 14 compressed copies |
@@ -1107,7 +1111,7 @@ Operational notes:
   `PUBLIC_BASE_URL` to the exact public origin, and register
   `<PUBLIC_BASE_URL>/api/auth/oauth/<provider>/callback`.
 - **Forgot-password email not arriving** — SMTP isn't configured or credentials are wrong; the
-  reset page says so when email is disabled. Check `8image-log.txt` for SMTP errors.
+  reset page says so when email is disabled. Check `DATA_DIR/8image-log.txt` for SMTP errors.
 - **"Admins only" / no Admin tab** — the signed-in user is not `is_admin`. Use the seeded admin
   account (email/password only; admins cannot be reached through OAuth).
 - **Server stops when browser closes / stays running** — check `SAAS_MODE`: `0` = local-only

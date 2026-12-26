@@ -92,6 +92,11 @@ export default function AccountPage({ user, refreshUser }) {
     ...(user?.has_password ? ["password"] : []),
     ...providers,
   ];
+  const placeholderEmail = !!user?.email && user.email.endsWith("@oauth.local");
+  const primaryProvider = providers[0];
+  const emailLabel = placeholderEmail
+    ? `${PROVIDER_LABELS[primaryProvider] || "Social"} sign-in — no email on file`
+    : user?.email;
 
   const loadLedger = async (offset = 0, append = false) => {
     if (append) setLedgerMoreLoading(true);
@@ -255,7 +260,7 @@ export default function AccountPage({ user, refreshUser }) {
                 <p className="truncate font-display text-base font-semibold text-white">
                   {user?.name || "8image user"}
                 </p>
-                <p className="truncate text-xs text-muted-foreground">{user?.email}</p>
+                <p className="truncate text-xs text-muted-foreground">{emailLabel}</p>
                 <p className="mt-1 text-[11px] text-muted-foreground/70">
                   Member since {formatDateTime(user?.created_at)}
                 </p>

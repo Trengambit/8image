@@ -143,14 +143,23 @@ def record_event(
     amount: int = 1,
     ts: float | None = None,
     user_id: int | None = None,
+    generation_id: str | None = None,
 ) -> None:
     key = str(key or "").strip()
     if not key or amount <= 0:
         return
     conn.execute(
-        "INSERT INTO abuse_events (kind, scope, key, amount, user_id, ts) "
-        "VALUES (?, ?, ?, ?, ?, ?)",
-        (kind, scope, key, int(amount), user_id, ts if ts is not None else time.time()),
+        "INSERT INTO abuse_events (kind, scope, key, amount, user_id, generation_id, ts) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?)",
+        (
+            kind,
+            scope,
+            key,
+            int(amount),
+            user_id,
+            generation_id,
+            ts if ts is not None else time.time(),
+        ),
     )
 
 
@@ -350,15 +359,49 @@ def record_free_trial_use(
     *,
     ts: float | None = None,
     user_id: int | None = None,
+    generation_id: str | None = None,
 ) -> None:
     ts = ts if ts is not None else time.time()
     record_event(
-        conn, "free_gen", "ip", ip_info.get("ip_key"), ts=ts, user_id=user_id
+        conn,
+        "free_gen",
+        "ip",
+        ip_info.get("ip_key"),
+        ts=ts,
+        user_id=user_id,
+        generation_id=generation_id,
     )
     record_event(
-        conn, "free_gen", "subnet", ip_info.get("subnet_key"), ts=ts, user_id=user_id
+        conn,
+        "free_gen",
+        "subnet",
+        ip_info.get("subnet_key"),
+        ts=ts,
+        user_id=user_id,
+        generation_id=generation_id,
     )
     if device_hash:
         record_event(
-            conn, "free_gen", "device", device_hash, ts=ts, user_id=user_id
+            conn,
+            "free_gen",
+            "device",
+            device_hash,
+            ts=ts,
+            user_id=user_id,
+            generation_id=generation_id,
         )
+
+
+def release_free_trial_use(conn, generation_id: str | None) -> None:
+    """Undo a free-trial usage event when that generation is refunded.
+
+    A failed free-trial generation restores the user's free credit; releasing
+    its ledger rows keeps the per-IP/device/subnet trial caps in sync so the
+    restored credit can actually be spent on a retry.
+    """
+    if not generation_id:
+        return
+    conn.execute(
+        "DELETE FROM abuse_events WHERE kind = 'free_gen' AND generation_id = ?",
+        (generation_id,),
+    )

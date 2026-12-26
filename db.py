@@ -111,6 +111,7 @@ CREATE TABLE IF NOT EXISTS purchases (
     refund_reason TEXT,
     stripe_refund_id TEXT,
     tokens_clawed INTEGER NOT NULL DEFAULT 0,
+    refunded_by_user_id INTEGER,
     created_at TEXT NOT NULL,
     created_ts REAL NOT NULL,
     paid_at TEXT,
@@ -239,6 +240,7 @@ CREATE TABLE IF NOT EXISTS abuse_events (
     key TEXT NOT NULL,
     amount INTEGER NOT NULL DEFAULT 1,
     user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    generation_id TEXT,
     ts REAL NOT NULL
 );
 
@@ -246,6 +248,8 @@ CREATE INDEX IF NOT EXISTS idx_abuse_events_lookup
     ON abuse_events (kind, scope, key, ts);
 CREATE INDEX IF NOT EXISTS idx_abuse_events_ts
     ON abuse_events (ts);
+CREATE INDEX IF NOT EXISTS idx_abuse_events_generation
+    ON abuse_events (generation_id);
 """
 
 
@@ -357,6 +361,12 @@ def _migrate(conn: sqlite3.Connection) -> None:
     _ensure_column(conn, "purchases", "refund_reason", "TEXT")
     _ensure_column(conn, "purchases", "stripe_refund_id", "TEXT")
     _ensure_column(conn, "purchases", "tokens_clawed", "INTEGER NOT NULL DEFAULT 0")
+    _ensure_column(conn, "purchases", "refunded_by_user_id", "INTEGER")
+    _ensure_column(conn, "abuse_events", "generation_id", "TEXT")
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_abuse_events_generation "
+        "ON abuse_events (generation_id)"
+    )
 
     # Backfill canonical emails + anti-abuse counters once for older databases.
     import abuse as abuse_mod

@@ -71,7 +71,7 @@ const STEPS = [
   {
     icon: Download,
     title: "Crop and download 8K",
-    body: "Rotate and crop for Instagram, YouTube, Shorts or print, then save a clean 8K PNG. Results stay in History for 14 days.",
+    body: "Rotate and crop for Instagram, YouTube, Shorts or print, then save an 8K PNG (free trial results carry a watermark). Results stay in History for 14 days.",
   },
 ];
 
@@ -286,7 +286,7 @@ export default function LandingPage({ auth }) {
               <p className="mt-4 max-w-xl text-[15px] leading-relaxed text-muted-foreground sm:text-base">
                 Upload an everyday shot and get DSLR-quality lighting, color and detail —
                 with every face, object and detail exactly where you left it. Clean 8K PNG
-                downloads, no subscription.
+                downloads on paid packs, no subscription.
               </p>
 
               <div className="mt-6 flex flex-col gap-2.5 sm:flex-row sm:items-center">
@@ -314,7 +314,8 @@ export default function LandingPage({ auth }) {
               </div>
               <p className="mt-3 text-xs text-muted-foreground">
                 No credit card required · {freeCount} free images · then{" "}
-                <span className="text-foreground">1 token per image</span>
+                <span className="text-foreground">1 token per image</span> · free trial images are
+                watermarked and limited per account, device and network
               </p>
 
               <ul className="mt-6 flex flex-wrap gap-x-5 gap-y-2 text-xs text-muted-foreground">
@@ -466,6 +467,7 @@ export default function LandingPage({ auth }) {
                 token per successful 8K image. Prepaid packs never expire — bigger packs cost
                 less per image, down to{" "}
                 <span className="font-medium text-foreground">{bestPrice}</span> per image.
+                Free trial images are watermarked and limited per account, device and network.
               </p>
             </div>
 
@@ -644,7 +646,7 @@ export default function LandingPage({ auth }) {
             </h2>
             <p className="relative mx-auto mt-2 max-w-lg text-sm text-muted-foreground">
               Upload a shot and see the difference in about a minute. Start with{" "}
-              {freeCount} free enhancements — no card, no subscription.
+              {freeCount} free watermarked enhancements — no card, no subscription.
             </p>
             <div className="relative mt-6 flex flex-col items-center justify-center gap-2.5 sm:flex-row">
               <Button

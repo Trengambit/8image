@@ -125,27 +125,19 @@ def _load_watermark_font(size: int):
     return font
 
 
-def apply_watermark(image_bytes: bytes) -> bytes:
-    """Return a PNG with a large, centered, orange 8thfloorhq watermark.
-
-    Drawn on demand in memory (never saved). RGB images are watermarked
-    directly with an alpha-blended text layer to avoid allocating two extra
-    full-size RGBA buffers for 8K (65 MP) results.
-    """
-    with Image.open(io.BytesIO(image_bytes)) as src:
-        src.load()
-        has_alpha = src.mode in ("RGBA", "LA", "PA") or (
-            src.mode == "P" and "transparency" in src.info
-        )
-        if has_alpha:
-            base = src.convert("RGBA")
-            target = Image.new("RGBA", base.size, (0, 0, 0, 0))
-            draw = ImageDraw.Draw(target)
-        else:
-            base = src.convert("RGB")
-            target = base
-            draw = ImageDraw.Draw(base, "RGBA")
-
+def _watermarked(base):
+    """Return a copy of a PIL image with the centered 8thfloorhq watermark."""
+    has_alpha = base.mode in ("RGBA", "LA", "PA") or (
+        base.mode == "P" and "transparency" in base.info
+    )
+    if has_alpha:
+        base = base.convert("RGBA")
+        target = Image.new("RGBA", base.size, (0, 0, 0, 0))
+        draw = ImageDraw.Draw(target)
+    else:
+        base = base.convert("RGB")
+        target = base
+        draw = ImageDraw.Draw(base, "RGBA")
     width, height = base.size
     target_width = width * WATERMARK_WIDTH_RATIO
     base_size = max(12, int(width * 0.25))
@@ -165,10 +157,22 @@ def apply_watermark(image_bytes: bytes) -> bytes:
     alpha = int(255 * WATERMARK_OPACITY)
     draw.text((x, y), WATERMARK_TEXT, font=font, fill=(r, g, b, alpha))
 
-    result = Image.alpha_composite(base, target) if has_alpha else base
-    buf = io.BytesIO()
-    result.save(buf, format="PNG")
-    return buf.getvalue()
+    return Image.alpha_composite(base, target) if has_alpha else base
+
+
+def apply_watermark(image_bytes: bytes) -> bytes:
+    """Return a PNG with a large, centered, orange 8thfloorhq watermark.
+
+    Drawn on demand in memory (never saved). RGB images are watermarked
+    directly with an alpha-blended text layer to avoid allocating two extra
+    full-size RGBA buffers for 8K (65 MP) results.
+    """
+    with Image.open(io.BytesIO(image_bytes)) as src:
+        src.load()
+        result = _watermarked(src)
+        buf = io.BytesIO()
+        result.save(buf, format="PNG")
+        return buf.getvalue()
 
 
 def purge_legacy_local_images() -> int:
@@ -440,7 +444,12 @@ def reserve_generation(
             charged = 0
             watermark = 1  # Free trial images cannot remove the watermark.
             abuse.record_free_trial_use(
-                conn, ip_info, device_hash, ts=ts, user_id=user_id
+                conn,
+                ip_info,
+                device_hash,
+                ts=ts,
+                user_id=user_id,
+                generation_id=gen_id,
             )
             db.record_token_tx(
                 conn,
@@ -556,6 +565,9 @@ def mark_failed_and_refund(
                     "UPDATE users SET free_generations_remaining = free_generations_remaining + 1 WHERE id = ?",
                     (gen["user_id"],),
                 )
+                # Release the per-IP/device/subnet trial counters recorded at
+                # reservation so the restored free credit can be retried.
+                abuse.release_free_trial_use(conn, gen_id)
                 user = db.get_user_by_id(conn, gen["user_id"])
                 db.record_token_tx(
                     conn,
@@ -1203,8 +1215,12 @@ def _generation_available_error(conn, row, gen_id: str):
     return None
 
 
-def _make_thumbnail_jpeg(raw: bytes) -> bytes:
-    """Decode an image and return a small JPEG preview (no EXIF)."""
+def _make_thumbnail_jpeg(raw: bytes, *, watermark: bool = False) -> bytes:
+    """Decode an image and return a small JPEG preview (no EXIF).
+
+    Watermarked generations get the watermark baked into the preview so the
+    thumbnail endpoint can never leak a clean copy of a free-trial result.
+    """
     with Image.open(io.BytesIO(raw)) as src:
         src.load()
         img = ImageOps.exif_transpose(src)
@@ -1219,6 +1235,13 @@ def _make_thumbnail_jpeg(raw: bytes) -> bytes:
             img = img.convert("RGB")
         limit = max(64, int(config.THUMBNAIL_MAX_DIM))
         img.thumbnail((limit, limit), Image.Resampling.LANCZOS)
+        if watermark:
+            img = _watermarked(img)
+            if img.mode != "RGB":
+                rgba = img.convert("RGBA")
+                background = Image.new("RGB", rgba.size, (18, 18, 20))
+                background.paste(rgba, mask=rgba.split()[-1])
+                img = background
         buf = io.BytesIO()
         img.save(buf, format="JPEG", quality=82, optimize=True)
         return buf.getvalue()
@@ -1252,7 +1275,7 @@ def _thumbnail_lock(gen_id: str) -> threading.Lock:
         return lock
 
 
-def _generate_thumbnail_from_kie(task_id: str) -> bytes:
+def _generate_thumbnail_from_kie(task_id: str, *, watermark: bool = False) -> bytes:
     """Slow fallback: fetch the full result once and reduce it to a preview."""
     last_error: kie_service.KieError | None = None
     upstream = None
@@ -1274,7 +1297,7 @@ def _generate_thumbnail_from_kie(task_id: str) -> bytes:
         raw = upstream.content
     finally:
         upstream.close()
-    return _make_thumbnail_jpeg(raw)
+    return _make_thumbnail_jpeg(raw, watermark=watermark)
 
 
 @generation_bp.get("/generations/<gen_id>/thumb")
@@ -1307,7 +1330,9 @@ def generation_thumb(gen_id: str):
             ).fetchone()
             if thumb is None:
                 try:
-                    jpeg = _generate_thumbnail_from_kie(row["task_id"])
+                    jpeg = _generate_thumbnail_from_kie(
+                        row["task_id"], watermark=bool(row["watermark"])
+                    )
                 except ResultUnavailableError as exc:
                     if exc.expired:
                         _forget_result_url(row["task_id"])
@@ -1360,7 +1385,16 @@ def upload_generation_thumb(gen_id: str):
     unavailable = _generation_available_error(conn, row, gen_id)
     if unavailable:
         return unavailable
-    raw = request.get_data(cache=False)
+    if row["watermark"]:
+        # Watermarked results must have server-generated previews so a clean
+        # copy of the result can never be uploaded or served as a thumbnail.
+        return jsonify({
+            "error": "This result is watermarked; 8image prepares its preview.",
+            "code": "server_thumb_required",
+        }), 409
+    # Read at most one byte over the limit so oversized uploads are rejected
+    # without buffering the whole (up to 52 MB) request body.
+    raw = request.stream.read(config.THUMBNAIL_UPLOAD_MAX_BYTES + 1)
     if not raw:
         return jsonify({"error": "No preview image provided."}), 400
     if len(raw) > config.THUMBNAIL_UPLOAD_MAX_BYTES:

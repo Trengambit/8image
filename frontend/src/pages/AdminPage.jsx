@@ -391,7 +391,8 @@ function ImageLightbox({ item, onClose }) {
             if (item.thumb_url && !img.dataset.retried) {
               img.dataset.retried = "1";
               img.src = `${item.thumb_url}?generate=1`;
-            } else if (item.file_url) {
+            } else if (item.file_url && !img.dataset.fallback) {
+              img.dataset.fallback = "1";
               img.src = item.file_url;
             }
           }}
@@ -594,7 +595,8 @@ function RefundModal({ target, onClose, onDone }) {
   }, [target]);
 
   if (!target) return null;
-  const remaining = Math.max(0, target.amount_cents - (target.refunded_cents || 0));
+  const paidTotal = target.amount_cents + (target.tax_cents || 0);
+  const remaining = Math.max(0, paidTotal - (target.refunded_cents || 0));
 
   const submit = async (e) => {
     e.preventDefault();
@@ -618,7 +620,9 @@ function RefundModal({ target, onClose, onDone }) {
       open={!!target}
       onClose={submitting ? undefined : onClose}
       title={`Refund purchase #${target.id}`}
-      subtitle={`${target.user_email} · ${target.pack_id} · ${formatUsd(target.amount_cents)}`}
+      subtitle={`${target.user_email} · ${target.pack_id} · ${formatUsd(paidTotal)}${
+        target.tax_cents > 0 ? ` (incl. ${formatUsd(target.tax_cents)} tax)` : ""
+      }`}
     >
       <form onSubmit={submit} className="space-y-4">
         {error && (
@@ -635,8 +639,9 @@ function RefundModal({ target, onClose, onDone }) {
             </span>
           </div>
           <p className="mt-1.5 text-[11px] leading-relaxed text-muted-foreground">
-            The full remaining purchase price is refunded to the original payment method through
-            Stripe. Stripe typically takes 5–10 business days to show the credit.
+            The full remaining purchase price (including any tax) is refunded to the original
+            payment method through Stripe. Stripe typically takes 5–10 business days to show the
+            credit.
           </p>
         </div>
         <div>
@@ -1513,6 +1518,9 @@ export default function AdminPage({ user }) {
   const [usersError, setUsersError] = useState("");
   const [actionError, setActionError] = useState("");
   const [busyUserId, setBusyUserId] = useState(null);
+  const [statusTarget, setStatusTarget] = useState(null);
+  const [statusBusy, setStatusBusy] = useState(false);
+  const [statusError, setStatusError] = useState("");
   const [tokenModal, setTokenModal] = useState(null);
   const [ledgerTarget, setLedgerTarget] = useState(null);
 
@@ -1547,19 +1555,29 @@ export default function AdminPage({ user }) {
     }
   };
 
-  const toggleUserStatus = async (target) => {
-    if (busyUserId) return;
-    setActionError("");
+  const askToggleUserStatus = (target) => {
+    if (busyUserId || statusBusy) return;
+    setStatusError("");
+    setStatusTarget(target);
+  };
+
+  const confirmToggleUserStatus = async () => {
+    const target = statusTarget;
+    if (!target || statusBusy) return;
+    setStatusError("");
+    setStatusBusy(true);
     setBusyUserId(target.id);
     try {
       await api(`/api/admin/users/${target.id}/status`, {
         method: "POST",
         body: { is_active: !target.is_active },
       });
+      setStatusTarget(null);
       await loadUsers(userPage, userQuery);
     } catch (err) {
-      setActionError(err.message || "Could not update user status.");
+      setStatusError(err.message || "Could not update user status.");
     } finally {
+      setStatusBusy(false);
       setBusyUserId(null);
     }
   };
@@ -2307,7 +2325,7 @@ export default function AdminPage({ user }) {
                                       ? `Disable ${u.email}`
                                       : `Enable ${u.email}`
                                   }
-                                  onClick={() => toggleUserStatus(u)}
+                                  onClick={() => askToggleUserStatus(u)}
                                 >
                                   {busy ? (
                                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -2466,7 +2484,8 @@ export default function AdminPage({ user }) {
                                     if (g.thumb_url && !img.dataset.retried) {
                                       img.dataset.retried = "1";
                                       img.src = `${g.thumb_url}?generate=1`;
-                                    } else if (g.file_url) {
+                                    } else if (g.file_url && !img.dataset.fallback) {
+                                      img.dataset.fallback = "1";
                                       img.src = g.file_url;
                                     }
                                   }}
@@ -2821,6 +2840,45 @@ export default function AdminPage({ user }) {
         onClose={() => setRefundTarget(null)}
         onDone={onRefundDone}
       />
+      <Modal
+        open={!!statusTarget}
+        onClose={statusBusy ? undefined : () => setStatusTarget(null)}
+        title={statusTarget?.is_active ? "Disable this account?" : "Enable this account?"}
+        subtitle={statusTarget?.email}
+      >
+        <div className="space-y-4">
+          {statusError && (
+            <div className="flex items-start gap-2 rounded-xl border border-red-500/30 bg-red-500/5 px-3 py-2.5 text-xs text-red-300">
+              <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+              <span>{statusError}</span>
+            </div>
+          )}
+          <p className="text-xs leading-relaxed text-muted-foreground">
+            {statusTarget?.is_active
+              ? "Disabling signs this user out everywhere and blocks new sign-ins. Their tokens and history are kept, and you can re-enable the account at any time."
+              : "Enabling restores sign-in access for this account."}
+          </p>
+          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => setStatusTarget(null)}
+              disabled={statusBusy}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant={statusTarget?.is_active ? "destructive" : "default"}
+              onClick={confirmToggleUserStatus}
+              disabled={statusBusy}
+            >
+              {statusBusy && <Loader2 className="h-4 w-4 animate-spin" />}
+              {statusTarget?.is_active ? "Disable account" : "Enable account"}
+            </Button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }

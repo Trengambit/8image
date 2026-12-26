@@ -283,11 +283,17 @@ export default function BillingPage({ user, config, refreshUser }) {
             <div className="flex items-start gap-2.5 rounded-2xl border border-amber-500/30 bg-amber-500/[0.06] px-4 py-3 text-sm text-amber-200">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
               <div>
-                <p className="font-medium">Payments aren&apos;t live yet</p>
+                <p className="font-medium">Payments are temporarily unavailable</p>
                 <p className="mt-0.5 text-xs leading-relaxed text-amber-200/80">
-                  Stripe Checkout activates as soon as <code className="font-mono">STRIPE_SECRET_KEY</code>{" "}
-                  and <code className="font-mono">STRIPE_WEBHOOK_SECRET</code> are added to{" "}
-                  <code className="font-mono">.env</code> and the server is restarted.
+                  Secure checkout can&apos;t be opened right now. Please try again shortly, or
+                  contact{" "}
+                  <a
+                    href="mailto:support@8thfloorhq.com"
+                    className="underline underline-offset-2 hover:text-amber-100"
+                  >
+                    support@8thfloorhq.com
+                  </a>{" "}
+                  if it keeps happening.
                 </p>
               </div>
             </div>
@@ -403,7 +409,9 @@ export default function BillingPage({ user, config, refreshUser }) {
               <Lock className="mt-0.5 h-3 w-3 shrink-0 text-orange-400/80" />
               <span>
                 Packs are prepaid: bigger packs buy more tokens at a lower price per image (up to{" "}
-                {maxSavings}% cheaper than the ${entryPack?.label || "entry"} pack). Tokens never expire and are only
+                {maxSavings}% cheaper than{" "}
+                {entryPack ? `the $${entryPack.amount_usd} ${entryPack.label}` : "the entry"} pack).
+                Tokens never expire and are only
                 consumed when an image is successfully generated — failed generations are
                 refunded automatically.
               </span>

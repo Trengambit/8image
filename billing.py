@@ -614,6 +614,7 @@ def _record_refund(
     revoke_tokens: bool = True,
     purchase_id: int | None = None,
     payment_intent: str | None = None,
+    actor_user_id: int | None = None,
 ) -> dict | None:
     """Persist a refund once and optionally claw back unused purchase tokens.
 
@@ -636,8 +637,13 @@ def _record_refund(
             if purchase is None:
                 return None
             amount_cents = int(purchase["amount_cents"])
+            tax_cents = int(purchase["tax_cents"] or 0)
+            # Stripe refunds the charge total, which includes any Stripe Tax.
+            refundable_total = amount_cents + tax_cents
             current_refunded = int(purchase["refunded_cents"] or 0)
-            target = max(current_refunded, min(amount_cents, int(refunded_total_cents or 0)))
+            target = max(
+                current_refunded, min(refundable_total, int(refunded_total_cents or 0))
+            )
             if target <= current_refunded:
                 return {
                     "purchase_id": int(purchase["id"]),
@@ -646,7 +652,7 @@ def _record_refund(
                     "status": purchase["status"],
                     "tokens_removed": 0,
                 }
-            full = target >= amount_cents
+            full = target >= refundable_total
             status = "refunded" if full else "partially_refunded"
             tokens_clawed = int(purchase["tokens_clawed"] or 0)
             tokens_removed = 0
@@ -670,6 +676,7 @@ def _record_refund(
                             f"{tokens_removed} unused token(s) removed"
                         ),
                         purchase_id=purchase["id"],
+                        actor_user_id=actor_user_id,
                         balance_after=int(refreshed["token_balance"]) if refreshed else None,
                     )
                 tokens_clawed = 1
@@ -681,7 +688,8 @@ def _record_refund(
                     refunded_at = COALESCE(refunded_at, ?),
                     refund_reason = COALESCE(?, refund_reason),
                     stripe_refund_id = COALESCE(?, stripe_refund_id),
-                    tokens_clawed = ?
+                    tokens_clawed = ?,
+                    refunded_by_user_id = COALESCE(?, refunded_by_user_id)
                 WHERE id = ?
                 """,
                 (
@@ -691,6 +699,7 @@ def _record_refund(
                     reason_clean,
                     refund_id,
                     tokens_clawed,
+                    actor_user_id,
                     purchase["id"],
                 ),
             )
@@ -703,7 +712,12 @@ def _record_refund(
             }
 
 
-def refund_purchase(purchase_id: int, reason: str = "", revoke_tokens: bool = True) -> dict:
+def refund_purchase(
+    purchase_id: int,
+    reason: str = "",
+    revoke_tokens: bool = True,
+    actor_user_id: int | None = None,
+) -> dict:
     """Refund the remaining balance of a paid purchase through Stripe."""
     if not _stripe_ready():
         raise RefundError(
@@ -719,7 +733,8 @@ def refund_purchase(purchase_id: int, reason: str = "", revoke_tokens: bool = Tr
         raise RefundError(
             "Only paid purchases can be refunded.", 400, "not_refundable"
         )
-    remaining = int(purchase["amount_cents"]) - int(purchase["refunded_cents"] or 0)
+    refundable_total = int(purchase["amount_cents"]) + int(purchase["tax_cents"] or 0)
+    remaining = refundable_total - int(purchase["refunded_cents"] or 0)
     if remaining <= 0 or purchase["status"] == "refunded":
         raise RefundError(
             "This purchase has already been fully refunded.", 400, "already_refunded"
@@ -757,6 +772,7 @@ def refund_purchase(purchase_id: int, reason: str = "", revoke_tokens: bool = Tr
         reason=reason_clean,
         revoke_tokens=revoke_tokens,
         purchase_id=purchase_id,
+        actor_user_id=actor_user_id,
     )
     if result is None:
         raise RefundError("Purchase not found.", 404, "not_found")

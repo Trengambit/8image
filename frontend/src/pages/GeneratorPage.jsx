@@ -30,7 +30,7 @@ import { ImageEditor } from "@/components/ImageEditor";
 import { CaptchaWidget } from "@/components/CaptchaWidget";
 import { api, navigate, sleep } from "@/lib/api";
 import { getDeviceToken } from "@/lib/device";
-import { canvasToBlob, fetchGenerationBytes } from "@/lib/media";
+import { canvasToBlob, downloadBlob, fetchGenerationBytes } from "@/lib/media";
 import {
   ORIGINAL_PRESET,
   defaultEdit,
@@ -82,6 +82,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
   const [savingEdit, setSavingEdit] = useState(false);
   const [captchaToken, setCaptchaToken] = useState("");
   const [captchaKey, setCaptchaKey] = useState(0);
+  const [freeBlocked, setFreeBlocked] = useState(false);
   const uploadedThumbRef = useRef(null);
 
   const [isDragging, setIsDragging] = useState(false);
@@ -102,7 +103,9 @@ export default function GeneratorPage({ user, refreshUser, config }) {
   const maxUploadMb = config?.maxUploadMb ?? 50;
   const freePerAccount = config?.freeGenerations ?? 2;
   const captcha = config?.captcha || {};
-  const freeCaptchaRequired = quotaMode === "free" && !!captcha.enabled && !!captcha.site_key;
+  const freeUnavailable = quotaMode === "free" && freeBlocked;
+  const freeCaptchaRequired =
+    quotaMode === "free" && !freeBlocked && !!captcha.enabled && !!captcha.site_key;
   // Free trial generations always carry a watermark; paid/admin generations
   // default to watermark off (the user can still switch it on).
   const [watermarkOn, setWatermarkOn] = useState(quotaMode === "free");
@@ -117,6 +120,10 @@ export default function GeneratorPage({ user, refreshUser, config }) {
   useEffect(() => {
     setWatermarkOn(quotaMode === "free");
   }, [quotaMode]);
+
+  useEffect(() => {
+    setFreeBlocked(false);
+  }, [user?.id]);
 
   useEffect(() => {
     if (!lightbox) return;
@@ -168,6 +175,9 @@ export default function GeneratorPage({ user, refreshUser, config }) {
   // download the full 8K PNG from Kie.ai.
   useEffect(() => {
     if (!baseImage || !currentGeneration?.id) return;
+    // Watermarked results get a server-generated preview that already has the
+    // watermark baked in; never accept a client-made thumbnail for them.
+    if (currentGeneration.watermark) return;
     const genId = currentGeneration.id;
     if (uploadedThumbRef.current === genId) return;
     const canvas = renderEditedCanvas(
@@ -285,6 +295,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
 
   const runEnhance = async () => {
     if (!selectedFile || isProcessing) return;
+    if (freeUnavailable) return;
     if (quotaMode === "none") {
       setStatus({
         type: "error",
@@ -353,6 +364,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
       if (err.message === "__cancelled__") return;
       console.error(err);
       clientLog("error", `enhance failed: ${err.message || err}`);
+      if (err.code === "free_trial_unavailable") setFreeBlocked(true);
       refreshUser();
       if (!aliveRef.current) return;
       setStatus({
@@ -413,7 +425,25 @@ export default function GeneratorPage({ user, refreshUser, config }) {
       setTimeout(() => URL.revokeObjectURL(url), 1500);
     } catch (err) {
       console.error(err);
-      clientLog("error", `export failed: ${err.message || err}`);
+      clientLog("warn", `canvas export failed: ${err.message || err}`);
+      // Full-resolution 8K canvas export can exceed mobile browser limits.
+      // Fall back to the untouched full-resolution result so the user still
+      // gets their image.
+      if (currentGeneration) {
+        try {
+          const original = await fetchGenerationBytes(currentGeneration);
+          const base = (selectedFile?.name || "image").replace(/\.[^.]+$/, "");
+          downloadBlob(original, `${base}-8image-original.png`);
+          setStatus({
+            type: "success",
+            message:
+              "Your browser couldn't render the edit at full resolution (common on mobile), so the full-resolution image was downloaded instead. Save the edit and re-export on desktop if needed.",
+          });
+          return;
+        } catch (fallbackErr) {
+          console.error(fallbackErr);
+        }
+      }
       setStatus({
         type: "error",
         message: err.message || "Could not export the edited image.",
@@ -507,7 +537,16 @@ export default function GeneratorPage({ user, refreshUser, config }) {
         transition={{ duration: 0.45, delay: 0.08 }}
       >
         <div
+          role="button"
+          tabIndex={0}
+          aria-label="Upload a photo"
           onClick={() => fileInputRef.current?.click()}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              fileInputRef.current?.click();
+            }
+          }}
           onDragOver={(e) => {
             e.preventDefault();
             setIsDragging(true);
@@ -550,7 +589,12 @@ export default function GeneratorPage({ user, refreshUser, config }) {
       <div
         className={cn(
           "flex flex-col gap-2.5 rounded-2xl border px-3.5 py-3 text-xs sm:flex-row sm:items-center sm:justify-between",
-          quotaMode === "free" && "border-orange-500/30 bg-orange-500/[0.06] text-orange-100",
+          quotaMode === "free" &&
+            !freeBlocked &&
+            "border-orange-500/30 bg-orange-500/[0.06] text-orange-100",
+          quotaMode === "free" &&
+            freeBlocked &&
+            "border-amber-500/30 bg-amber-500/[0.06] text-amber-100",
           quotaMode === "paid" && "border-border bg-card/60 text-muted-foreground",
           quotaMode === "admin" && "border-border bg-card/60 text-muted-foreground",
           quotaMode === "none" && "border-red-500/30 bg-red-500/[0.06] text-red-200"
@@ -560,23 +604,38 @@ export default function GeneratorPage({ user, refreshUser, config }) {
           <span
             className={cn(
               "mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border",
-              quotaMode === "free" && "border-orange-500/30 bg-orange-500/10 text-orange-400",
+              quotaMode === "free" &&
+                !freeBlocked &&
+                "border-orange-500/30 bg-orange-500/10 text-orange-400",
+              quotaMode === "free" &&
+                freeBlocked &&
+                "border-amber-500/30 bg-amber-500/10 text-amber-400",
               quotaMode === "paid" && "border-border bg-black/40 text-orange-400",
               quotaMode === "admin" && "border-border bg-black/40 text-orange-400",
               quotaMode === "none" && "border-red-500/30 bg-red-500/10 text-red-400"
             )}
           >
-            {quotaMode === "free" && <Gift className="h-3.5 w-3.5" />}
+            {quotaMode === "free" && !freeBlocked && <Gift className="h-3.5 w-3.5" />}
+            {quotaMode === "free" && freeBlocked && <AlertCircle className="h-3.5 w-3.5" />}
             {quotaMode === "paid" && <Coins className="h-3.5 w-3.5" />}
             {quotaMode === "admin" && <ShieldCheck className="h-3.5 w-3.5" />}
             {quotaMode === "none" && <AlertCircle className="h-3.5 w-3.5" />}
           </span>
           <div className="leading-relaxed">
-            {quotaMode === "free" && (
+            {quotaMode === "free" && !freeBlocked && (
               <p>
                 <strong className="font-semibold text-orange-200">Free trial</strong> —{" "}
                 {freeLeft} of {freePerAccount} enhancements left. Watermark is required on
                 free enhancements; top up to remove it.
+              </p>
+            )}
+            {quotaMode === "free" && freeBlocked && (
+              <p>
+                <strong className="font-semibold text-amber-200">
+                  Free trial unavailable
+                </strong>{" "}
+                — the free trial isn&apos;t available for this account or network. You can still
+                enhance images from $1 per 2 images.
               </p>
             )}
             {quotaMode === "paid" && (
@@ -604,13 +663,19 @@ export default function GeneratorPage({ user, refreshUser, config }) {
         {quotaMode !== "admin" && (
           <Button
             type="button"
-            variant={quotaMode === "none" ? "default" : "outline"}
+            variant={
+              quotaMode === "none" || (quotaMode === "free" && freeBlocked)
+                ? "default"
+                : "outline"
+            }
             size="sm"
             onClick={() => navigate("/billing")}
             className="w-full shrink-0 sm:w-auto"
           >
             {quotaMode === "none"
               ? "Top up tokens"
+              : quotaMode === "free" && freeBlocked
+              ? "Top up from $1"
               : quotaMode === "free"
               ? "Remove watermark"
               : "Add tokens"}
@@ -638,11 +703,15 @@ export default function GeneratorPage({ user, refreshUser, config }) {
       <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2.5 sm:gap-3">
         <Button
           onClick={runEnhance}
-          disabled={!selectedFile || isProcessing || isConverting || quotaMode === "none"}
+          disabled={
+            !selectedFile || isProcessing || isConverting || quotaMode === "none" || freeUnavailable
+          }
           size="lg"
           className="w-full sm:w-auto"
           title={
-            quotaMode === "free"
+            freeUnavailable
+              ? "Top up to keep enhancing"
+              : quotaMode === "free"
               ? "Uses 1 free trial enhancement (watermarked)"
               : quotaMode === "paid"
               ? "Uses 1 token"
@@ -662,7 +731,9 @@ export default function GeneratorPage({ user, refreshUser, config }) {
         <Button
           variant="outline"
           onClick={runEnhance}
-          disabled={!selectedFile || isProcessing || isConverting || quotaMode === "none"}
+          disabled={
+            !selectedFile || isProcessing || isConverting || quotaMode === "none" || freeUnavailable
+          }
           className="w-full sm:w-auto"
         >
           <RefreshCw className={cn("h-4 w-4", isProcessing && "animate-spin")} />

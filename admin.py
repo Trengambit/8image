@@ -358,7 +358,7 @@ def stats():
         (week_ago,),
     ).fetchone()
     paid_users = conn.execute(
-        "SELECT COUNT(DISTINCT user_id) AS c FROM purchases WHERE status = 'paid'"
+        "SELECT COUNT(DISTINCT user_id) AS c FROM purchases WHERE paid_ts IS NOT NULL"
     ).fetchone()["c"]
 
     g = conn.execute(
@@ -388,12 +388,12 @@ def stats():
     rev = conn.execute(
         """
         SELECT
-            COALESCE(SUM(CASE WHEN status = 'paid' THEN amount_cents ELSE 0 END), 0) AS gross_cents,
+            COALESCE(SUM(CASE WHEN paid_ts IS NOT NULL THEN amount_cents ELSE 0 END), 0) AS gross_cents,
             COALESCE(SUM(refunded_cents), 0) AS refunded_cents,
-            COALESCE(SUM(CASE WHEN status = 'paid' THEN 1 ELSE 0 END), 0) AS paid_purchases,
-            COALESCE(SUM(CASE WHEN status = 'refunded' THEN 1 ELSE 0 END), 0) AS refunded_purchases,
-            COALESCE(SUM(CASE WHEN status = 'paid' THEN tokens ELSE 0 END), 0) AS tokens_sold,
-            COALESCE(SUM(CASE WHEN status = 'paid' THEN tax_cents ELSE 0 END), 0) AS tax_cents
+            COALESCE(SUM(CASE WHEN paid_ts IS NOT NULL THEN 1 ELSE 0 END), 0) AS paid_purchases,
+            COALESCE(SUM(CASE WHEN refunded_cents > 0 THEN 1 ELSE 0 END), 0) AS refunded_purchases,
+            COALESCE(SUM(CASE WHEN paid_ts IS NOT NULL THEN tokens ELSE 0 END), 0) AS tokens_sold,
+            COALESCE(SUM(CASE WHEN paid_ts IS NOT NULL THEN tax_cents ELSE 0 END), 0) AS tax_cents
         FROM purchases
         """
     ).fetchone()
@@ -803,7 +803,12 @@ def refund_purchase(purchase_id: int):
     if not isinstance(revoke_tokens, bool):
         return jsonify({"error": "revoke_tokens must be true or false."}), 400
     try:
-        result = billing.refund_purchase(purchase_id, reason=reason, revoke_tokens=revoke_tokens)
+        result = billing.refund_purchase(
+            purchase_id,
+            reason=reason,
+            revoke_tokens=revoke_tokens,
+            actor_user_id=admin_user["id"],
+        )
     except billing.RefundError as exc:
         return jsonify({"error": str(exc), "code": exc.code}), exc.status
     row = db.get_db().execute(

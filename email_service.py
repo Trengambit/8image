@@ -84,19 +84,25 @@ def send_password_reset(to_email: str, reset_url: str, expires_minutes: int) -> 
     return send_email(to_email, subject, text_body, html_body)
 
 
-def send_verification_email(to_email: str, verify_url: str, expires_hours: int) -> bool:
+def send_verification_email(
+    to_email: str, verify_url: str, expires_hours: int, *, include_trial: bool = True
+) -> bool:
     subject = "Verify your 8image email address"
+    purpose = (
+        "Please confirm your email address so we can unlock your free trial enhancements "
+        "and keep your account secure"
+        if include_trial
+        else "Please confirm your email address so we can keep your account secure"
+    )
     text_body = (
         "Welcome to 8image!\n\n"
-        "Please confirm your email address so we can unlock your free trial enhancements "
-        f"and keep your account secure (link expires in {expires_hours} hours):\n"
+        f"{purpose} (link expires in {expires_hours} hours):\n"
         f"{verify_url}\n\n"
         "If you did not create an 8image account, you can ignore this email.\n"
     )
     html_body = (
         "<p>Welcome to 8image!</p>"
-        "<p>Please confirm your email address so we can unlock your free trial enhancements "
-        "and keep your account secure.</p>"
+        f"<p>{_escape(purpose)}.</p>"
         f'<p><a href="{_escape(verify_url)}" style="color:#f97316">Verify my email</a> '
         f"(expires in {expires_hours} hours).</p>"
         f'<p style="color:#666;font-size:12px">Or paste this link into your browser:<br>{_escape(verify_url)}</p>'

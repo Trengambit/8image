@@ -18,7 +18,7 @@ Restart=always
 RestartSec=5
 TimeoutStopSec=30
 
-# Sandbox: only the SQLite data directory and the log file are writable.
+# Sandbox: only the data directory (SQLite DB + app log) is writable.
 NoNewPrivileges=yes
 CapabilityBoundingSet=
 AmbientCapabilities=
@@ -40,7 +40,7 @@ SystemCallArchitectures=native
 SystemCallFilter=@system-service
 SystemCallFilter=~@privileged
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
-ReadWritePaths=/srv/8image/instance /srv/8image/app/8image-log.txt
+ReadWritePaths=/srv/8image/instance
 
 MemoryMax=6G
 TasksMax=256

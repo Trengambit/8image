@@ -1,5 +1,5 @@
 # /etc/logrotate.d/8image
-/srv/8image/app/8image-log.txt /var/log/8image-backup.log {
+/srv/8image/instance/8image-log.txt /var/log/8image-backup.log {
     su root root
     daily
     rotate 14

@@ -1931,16 +1931,27 @@ class SaasBackendTest(unittest.TestCase):
                 self.assertEqual(r.status_code, 404)
                 self.assertEqual(r.get_json()["code"], "thumb_missing")
 
+                # Watermarked results reject client-uploaded previews and get a
+                # server-generated preview with the watermark baked in.
                 r = self.client.post(
                     gen["thumb_url"],
                     data=make_jpeg(),
                     headers={**self.headers(), "Content-Type": "image/jpeg"},
                 )
-                self.assertEqual(r.status_code, 200, r.get_json())
-                r = self.client.get(gen["thumb_url"])
+                self.assertEqual(r.status_code, 409, r.get_json())
+                self.assertEqual(r.get_json()["code"], "server_thumb_required")
+                r = self.client.get(f"{gen['thumb_url']}?generate=1")
                 self.assertEqual(r.status_code, 200)
                 self.assertEqual(r.mimetype, "image/jpeg")
                 self.assertTrue(r.data.startswith(b"\xff\xd8\xff"))
+                expected_thumb = generation._make_thumbnail_jpeg(
+                    make_png(size=(400, 300)), watermark=True
+                )
+                clean_thumb = generation._make_thumbnail_jpeg(
+                    make_png(size=(400, 300)), watermark=False
+                )
+                self.assertNotEqual(expected_thumb, clean_thumb)
+                self.assertEqual(r.data, expected_thumb)
                 self.assertTrue(r.headers.get("Cache-Control", "").startswith("private"))
                 etag = r.headers.get("ETag")
                 self.assertTrue(etag)
@@ -2377,13 +2388,22 @@ class SaasBackendTest(unittest.TestCase):
             self.assertEqual(r.status_code, 200, r.get_json())
             refund = r.get_json()["refund"]
             self.assertEqual(refund["status"], "refunded")
-            self.assertEqual(refund["refunded_cents"], 2000)
+            # Stripe Tax is part of the charge and must be refunded too.
+            self.assertEqual(refund["refunded_cents"], 2160)
             self.assertEqual(refund["tokens_removed"], 90)
-            self.assertEqual(r.get_json()["purchase"]["refunded_cents"], 2000)
+            self.assertEqual(r.get_json()["purchase"]["refunded_cents"], 2160)
             self.assertEqual(refund_calls[0]["payment_intent"], "pi_tax_1")
-            self.assertEqual(refund_calls[0]["amount"], 2000)
+            self.assertEqual(refund_calls[0]["amount"], 2160)
             self.assertEqual(refund_calls[0]["reason"], "requested_by_customer")
             self.assertEqual(refund_calls[0]["metadata"]["reason"], "duplicate purchase")
+            conn = db.connect()
+            try:
+                refund_row = conn.execute(
+                    "SELECT refunded_by_user_id FROM purchases WHERE id = ?", (purchase_id,)
+                ).fetchone()
+                self.assertIsNotNone(refund_row["refunded_by_user_id"])
+            finally:
+                conn.close()
 
             # A second refund is refused without calling Stripe again.
             r = self.client.post(
@@ -2397,7 +2417,7 @@ class SaasBackendTest(unittest.TestCase):
 
             # Webhook-style repeated refund record is idempotent.
             again = billing._record_refund(
-                refunded_total_cents=2000,
+                refunded_total_cents=2160,
                 refund_id="re_tax_webhook",
                 reason="Refunded via Stripe",
                 revoke_tokens=True,
@@ -2407,7 +2427,7 @@ class SaasBackendTest(unittest.TestCase):
             self.assertEqual(again["tokens_removed"], 0)
 
             stats = self.client.get("/api/admin/stats").get_json()["revenue"]
-            self.assertGreaterEqual(stats["refunded_cents"], 2000)
+            self.assertGreaterEqual(stats["refunded_cents"], 2160)
             self.assertGreaterEqual(stats["refunded_purchases"], 1)
 
             self.logout()
@@ -2420,7 +2440,7 @@ class SaasBackendTest(unittest.TestCase):
             self.assertEqual(debits[0]["delta"], -90)
             overview = self.client.get("/api/billing/overview").get_json()
             self.assertEqual(overview["purchases"][0]["status"], "refunded")
-            self.assertEqual(overview["purchases"][0]["refunded_cents"], 2000)
+            self.assertEqual(overview["purchases"][0]["refunded_cents"], 2160)
         finally:
             billing.stripe.checkout.Session.create = orig_create
             billing.stripe.checkout.Session.retrieve = orig_retrieve
@@ -2453,6 +2473,11 @@ class SaasBackendTest(unittest.TestCase):
             self.assertIn('"@type":"SoftwareApplication"', html)
             self.assertIn('"price":"20"', html)
             self.assertNotIn("{{", html)
+            r = self.client.get("/index.html")
+            self.assertEqual(r.status_code, 200)
+            index_html = r.get_data(as_text=True)
+            self.assertNotIn("{{", index_html)
+            self.assertIn('rel="canonical" href="https://8image.test/"', index_html)
 
             # App routes are noindex; legal/contact pages stay indexable.
             r = self.client.get("/admin")
@@ -2662,8 +2687,8 @@ class SaasBackendTest(unittest.TestCase):
         old_send = auth.email_service.send_verification_email
         sent = []
 
-        def fake_send(to_email, verify_url, expires_hours):
-            sent.append((to_email, verify_url, expires_hours))
+        def fake_send(to_email, verify_url, expires_hours, include_trial=True):
+            sent.append((to_email, verify_url, expires_hours, include_trial))
             return True
 
         config.EMAIL_ENABLED = True
@@ -2677,6 +2702,7 @@ class SaasBackendTest(unittest.TestCase):
             self.assertEqual(len(sent), 1)
             self.assertEqual(sent[0][0], "verify-me@example.com")
             self.assertIn("/verify-email?token=", sent[0][1])
+            self.assertTrue(sent[0][3])
             first_token = parse_qs(urlparse(sent[0][1]).query)["token"][0]
 
             me = self.client.get("/api/auth/me").get_json()
@@ -2739,6 +2765,98 @@ class SaasBackendTest(unittest.TestCase):
             config.EMAIL_ENABLED = old_enabled
             config.EMAIL_VERIFICATION_REQUIRED_FOR_FREE_TRIAL = old_required
             self.logout()
+
+    def test_auth_hardening_and_failed_trial_accounting(self):
+        # OAuth `next` sanitization rejects control characters and backslashes.
+        self.assertEqual(auth._sanitize_next("/history"), "/history")
+        self.assertEqual(auth._sanitize_next("/\t/evil.example"), "/")
+        self.assertEqual(auth._sanitize_next("/\n//evil.example"), "/")
+        self.assertEqual(auth._sanitize_next("//evil.example"), "/")
+        self.assertEqual(auth._sanitize_next("/\\evil.example"), "/")
+
+        # Non-object JSON bodies get a 400 instead of a 500.
+        r = self.client.post(
+            "/api/auth/login",
+            data="[]",
+            content_type="application/json",
+            headers=self.headers(),
+        )
+        self.assertEqual(r.status_code, 400, r.get_json())
+
+        # OAuth never auto-links into an unverified password account.
+        self.logout()
+        info = self.register("prehijack@example.com", device_token="0" * 32)
+        uid = info["user"]["id"]
+        profile = {
+            "provider": "google",
+            "provider_user_id": "google-prehijack",
+            "email": "prehijack@example.com",
+            "email_is_real": True,
+            "name": "Prehijack",
+            "avatar_url": None,
+            "username": "prehijack",
+        }
+        with self.assertRaises(auth.OAuthError):
+            auth._provision_oauth_user(profile)
+        conn = db.connect()
+        try:
+            self.assertEqual(
+                conn.execute(
+                    "SELECT COUNT(*) AS c FROM oauth_accounts WHERE provider_user_id = ?",
+                    ("google-prehijack",),
+                ).fetchone()["c"],
+                0,
+            )
+            with db.transaction(conn):
+                conn.execute(
+                    "UPDATE users SET email_verified = 1 WHERE id = ?", (uid,)
+                )
+        finally:
+            conn.close()
+        self.assertEqual(auth._provision_oauth_user(profile), uid)
+        self.logout()
+
+        # A failed free-trial generation restores the credit and its anti-abuse
+        # counters, so the user can actually retry the free trial.
+        old_limits = (
+            config.FREE_TRIAL_IP_LIMIT,
+            config.FREE_TRIAL_DEVICE_LIMIT,
+            config.FREE_TRIAL_PER_SUBNET_DAILY_LIMIT,
+        )
+        try:
+            c = self.app.test_client()
+            c.environ_base["REMOTE_ADDR"] = "198.51.100.70"
+            self.register(
+                "failed-free@example.com", device_token="9" * 32, client=c
+            )
+            config.FREE_TRIAL_IP_LIMIT = 1
+            config.FREE_TRIAL_DEVICE_LIMIT = 1
+            config.FREE_TRIAL_PER_SUBNET_DAILY_LIMIT = 10000
+            with self.mock_kie() as (calls, state):
+                state["create_error"] = kie_service.KieError("bad input", code=422)
+                r = self.enhance(client=c, device_token="9" * 32)
+                self.assertEqual(r.status_code, 502, r.get_json())
+                self.assertEqual(r.get_json()["user"]["free_generations_remaining"], 2)
+                state["create_error"] = None
+                r = self.enhance(client=c, device_token="9" * 32)
+                self.assertEqual(r.status_code, 202, r.get_json())
+                gen = self.wait_generation(
+                    r.get_json()["generation"]["id"], client=c
+                )
+                self.assertEqual(gen["status"], "success")
+                self.assertEqual(gen["mode"], "free")
+                self.assertTrue(gen["watermark"])
+                # A successful use still counts against the cap.
+                r = self.enhance(client=c, device_token="9" * 32)
+                self.assertEqual(r.status_code, 403, r.get_json())
+                self.assertEqual(r.get_json()["code"], "free_trial_unavailable")
+            self.logout(c)
+        finally:
+            (
+                config.FREE_TRIAL_IP_LIMIT,
+                config.FREE_TRIAL_DEVICE_LIMIT,
+                config.FREE_TRIAL_PER_SUBNET_DAILY_LIMIT,
+            ) = old_limits
 
     # ── pending checkout deletion guard / receipt tax breakdown ───────────
     def test_account_delete_pending_checkout_guard_and_receipt_tax(self):

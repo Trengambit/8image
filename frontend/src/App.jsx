@@ -316,14 +316,30 @@ export default function App() {
         path === "/signup" && chosenPack && !data.user?.is_admin
           ? `/billing?pack=${encodeURIComponent(chosenPack)}`
           : "/";
-      if (path === "/signup" && data.verification_email_sent) {
+      if (path === "/signup") {
         const hasTrial = (data.user?.free_generations_remaining ?? 0) > 0;
-        setNotice({
-          type: "success",
-          message: hasTrial
-            ? `Account created! We sent a verification link to ${data.user?.email || "your inbox"} — verify it to unlock your free trial enhancements.`
-            : `Account created! We sent a verification link to ${data.user?.email || "your inbox"}.`,
-        });
+        const hasTokens = (data.user?.token_balance ?? 0) > 0;
+        const email = data.user?.email || "your inbox";
+        const noTrial = !hasTrial && !hasTokens && !data.user?.is_admin;
+        if (data.verification_email_sent) {
+          setNotice({
+            type: "success",
+            message:
+              hasTrial
+                ? `Account created! We sent a verification link to ${email} — verify it to unlock your free trial enhancements.`
+                : `Account created! We sent a verification link to ${email}.${
+                    noTrial
+                      ? " The free trial isn't available for this network or device, but you can top up from $1 on the Billing page."
+                      : ""
+                  }`,
+          });
+        } else if (noTrial) {
+          setNotice({
+            type: "info",
+            message:
+              "Account created — the free trial isn't available for this network or device. You can top up from $1 on the Billing page.",
+          });
+        }
       }
     } else if (!KNOWN_PATHS.has(target) || (target === "/admin" && !data.user?.is_admin)) {
       target = "/";

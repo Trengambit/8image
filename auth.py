@@ -35,6 +35,7 @@ auth_bp = Blueprint("auth", __name__, url_prefix="/api/auth")
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 _DUMMY_HASH = generate_password_hash("8image-dummy-password-for-timing")
 _login_failures: dict[str, deque] = defaultdict(deque)
+_login_ip_failures: dict[str, deque] = defaultdict(deque)
 _two_factor_failures: dict[str, deque] = defaultdict(deque)
 _signup_attempts: dict[str, deque] = defaultdict(deque)
 _reset_requests: dict[str, deque] = defaultdict(deque)
@@ -42,6 +43,7 @@ _verify_resend_requests: dict[str, deque] = defaultdict(deque)
 _rate_lock = threading.Lock()
 LOGIN_FAILURE_LIMIT = 12
 LOGIN_FAILURE_WINDOW = 10 * 60
+LOGIN_IP_FAILURE_LIMIT = 40
 PASSWORD_CHANGE_FAILURE_LIMIT = 8
 SIGNUP_LIMIT = 20
 SIGNUP_WINDOW = 60 * 60
@@ -128,6 +130,13 @@ def _client_ip() -> str:
 def _check_rate(bucket: dict, key: str, limit: int, window: float) -> bool:
     now = time.time()
     with _rate_lock:
+        if len(bucket) > 4096:
+            for stale_key in list(bucket.keys()):
+                q = bucket[stale_key]
+                while q and now - q[0] > window:
+                    q.popleft()
+                if not q:
+                    bucket.pop(stale_key, None)
         q = bucket[key]
         while q and now - q[0] > window:
             q.popleft()
@@ -240,13 +249,16 @@ def _issue_email_verification(conn, user_id: int) -> str:
     return token
 
 
-def _send_verification_email(user_row, token: str) -> bool:
+def _send_verification_email(user_row, token: str, *, include_trial: bool = True) -> bool:
     verify_url = (
         f"{config.public_base_url(request)}/verify-email?token={token}"
     )
     try:
         return email_service.send_verification_email(
-            user_row["email"], verify_url, config.EMAIL_VERIFICATION_TTL_HOURS
+            user_row["email"],
+            verify_url,
+            config.EMAIL_VERIFICATION_TTL_HOURS,
+            include_trial=include_trial,
         )
     except Exception:  # noqa: BLE001 - SMTP must not break signup/resend
         logger.exception("Could not send verification email for user %s", user_row["id"])
@@ -384,7 +396,9 @@ def register():
     if config.EMAIL_ENABLED:
         try:
             token = _issue_email_verification(conn, user_id)
-            verification_sent = _send_verification_email(row, token)
+            verification_sent = _send_verification_email(
+                row, token, include_trial=free_granted > 0
+            )
         except Exception:  # noqa: BLE001
             logger.exception("Could not queue verification email for user %s", user_id)
     login_session(user_id, row["session_version"])
@@ -470,7 +484,9 @@ def resend_verification_email():
     _record_attempt(_verify_resend_requests, rate_key)
     conn = db.get_db()
     token = _issue_email_verification(conn, user["id"])
-    sent = _send_verification_email(user, token)
+    sent = _send_verification_email(
+        user, token, include_trial=int(user["free_generations_remaining"] or 0) > 0
+    )
     if not sent:
         return _error(
             "We could not send the verification email right now. Please try again shortly.",
@@ -492,7 +508,13 @@ def login():
     if not email or not password:
         return _error("Email and password are required.", 400, "missing_credentials")
 
-    rate_key = f"{_client_ip()}:{email}"
+    ip = _client_ip()
+    ip_key = f"ip:{ip}"
+    if not _check_rate(
+        _login_ip_failures, ip_key, LOGIN_IP_FAILURE_LIMIT, LOGIN_FAILURE_WINDOW
+    ):
+        return _error("Too many failed sign-in attempts. Please wait a few minutes.", 429, "rate_limited")
+    rate_key = f"{ip}:{email}"
     if not _check_rate(_login_failures, rate_key, LOGIN_FAILURE_LIMIT, LOGIN_FAILURE_WINDOW):
         return _error("Too many failed sign-in attempts. Please wait a few minutes.", 429, "rate_limited")
 
@@ -506,6 +528,7 @@ def login():
 
     if not valid:
         _record_attempt(_login_failures, rate_key)
+        _record_attempt(_login_ip_failures, ip_key)
         return _error("Invalid email or password.", 401, "invalid_credentials")
     if not row["is_active"]:
         return _error("This account has been disabled. Contact support.", 403, "account_disabled")
@@ -833,7 +856,7 @@ def _sanitize_next(value: str | None) -> str:
         or value.startswith("//")
         or "\\" in value
         or len(value) > 512
-        or any(ch in value for ch in "\r\n")
+        or any(ord(ch) < 32 or ord(ch) == 127 for ch in value)
     ):
         return "/"
     return value
@@ -1256,6 +1279,15 @@ def _provision_oauth_user(
                     # Never auto-link a social identity into an admin account
                     # by matching its email address.
                     raise OAuthError("Admin accounts must sign in with email and password.")
+                if not existing["email_verified"]:
+                    # Never auto-link into an account whose email was never
+                    # verified: an attacker could pre-register a victim's
+                    # address with a password and wait for the real owner to
+                    # sign in with Google/GitHub.
+                    raise OAuthError(
+                        "An account with this email already exists. Sign in with your "
+                        "password and verify your email first."
+                    )
                 user_id = int(existing["id"])
                 conn.execute(
                     """
@@ -1263,9 +1295,7 @@ def _provision_oauth_user(
                         last_login_at = ?, last_login_ts = ?,
                         avatar_url = COALESCE(avatar_url, ?),
                         name = CASE WHEN name IS NULL OR name = '' THEN ? ELSE name END,
-                        email_canonical = COALESCE(email_canonical, ?),
-                        email_verified = CASE WHEN ? AND email_verified = 0 THEN 1 ELSE email_verified END,
-                        email_verified_at = CASE WHEN ? AND email_verified = 0 THEN ? ELSE email_verified_at END
+                        email_canonical = COALESCE(email_canonical, ?)
                     WHERE id = ?
                     """,
                     (
@@ -1274,9 +1304,6 @@ def _provision_oauth_user(
                         profile.get("avatar_url"),
                         profile.get("name"),
                         canonical,
-                        bool(profile.get("email_is_real")),
-                        bool(profile.get("email_is_real")),
-                        db.now_iso(ts),
                         user_id,
                     ),
                 )

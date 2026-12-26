@@ -45,7 +45,8 @@ const FEATURES = [
   {
     icon: Zap,
     title: "Pay per image, not per month",
-    body: "Two free enhancements to start. Then one token per image, with bigger top-up packs costing less per image — no subscription, no lock-in.",
+    body: (freeCount) =>
+      `${freeCount} free enhancements to start. Then one token per image, with bigger top-up packs costing less per image — no subscription, no lock-in.`,
   },
 ];
 
@@ -64,11 +65,16 @@ export default function AuthPage({ auth, initialMode = "login", nextPath = "/", 
   const [captchaKey, setCaptchaKey] = useState(0);
 
   const packs = [...(auth?.tokenPacks || [])].sort((a, b) => a.amount_usd - b.amount_usd);
-  const entryAmount = packs[0]?.amount_usd ?? 5;
+  const entryAmount = packs[0]?.amount_usd ?? 1;
   const bestPrice = formatUnitPrice(auth?.bestUnitPriceUsd || 0.1667);
   const freeCount = auth?.freeGenerations ?? 2;
   const oauth = auth?.oauth || {};
   const anyOAuth = PROVIDERS.some((p) => oauth[p]);
+  const configuredProviders = PROVIDERS.filter((p) => oauth[p]);
+  const features = FEATURES.map((feature) => ({
+    ...feature,
+    body: typeof feature.body === "function" ? feature.body(freeCount) : feature.body,
+  }));
   const captcha = auth?.captcha || {};
   const captchaRequired = !!captcha.enabled && !!captcha.site_key;
 
@@ -264,7 +270,7 @@ export default function AuthPage({ auth, initialMode = "login", nextPath = "/", 
           </div>
 
           <div className="grid gap-4">
-            {FEATURES.map((feature) => {
+            {features.map((feature) => {
               const Icon = feature.icon;
               return (
                 <div key={feature.title} className="flex items-start gap-3.5">
@@ -549,7 +555,7 @@ export default function AuthPage({ auth, initialMode = "login", nextPath = "/", 
               )}
             </form>
 
-            {mode !== "2fa" && (
+            {mode !== "2fa" && anyOAuth && (
               <>
                 <div className="my-5 flex items-center gap-3">
                   <div className="h-px flex-1 bg-border" />
@@ -560,26 +566,18 @@ export default function AuthPage({ auth, initialMode = "login", nextPath = "/", 
                 </div>
 
                 <div className="grid grid-cols-2 gap-2.5">
-                  {PROVIDERS.map((provider) => {
+                  {configuredProviders.map((provider) => {
                     const Icon = PROVIDER_ICONS[provider];
                     const label = PROVIDER_LABELS[provider];
-                    const configured = !!oauth[provider];
                     return (
                       <button
                         key={provider}
                         type="button"
                         onClick={() => startOAuth(provider)}
-                        disabled={!configured}
-                        title={
-                          configured
-                            ? `Continue with ${label}`
-                            : `${label} sign-in is not configured yet`
-                        }
+                        title={`Continue with ${label}`}
                         className={cn(
                           "inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-border bg-black/40 px-3 text-xs font-medium text-foreground transition-colors",
-                          configured
-                            ? "hover:border-orange-500/50 hover:bg-card"
-                            : "cursor-not-allowed opacity-45"
+                          "hover:border-orange-500/50 hover:bg-card"
                         )}
                       >
                         <Icon className="h-4 w-4" />
@@ -588,11 +586,6 @@ export default function AuthPage({ auth, initialMode = "login", nextPath = "/", 
                     );
                   })}
                 </div>
-                {!anyOAuth && (
-                  <p className="mt-2.5 text-center text-[10px] leading-relaxed text-muted-foreground/70">
-                    Social sign-in activates once provider keys are configured.
-                  </p>
-                )}
               </>
             )}
 

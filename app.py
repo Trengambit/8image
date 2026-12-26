@@ -40,6 +40,9 @@ def setup_logging():
         "%(asctime)s [%(levelname)s] %(name)s: %(message)s",
         datefmt="%Y-%m-%d %H:%M:%S",
     )
+    log_dir = os.path.dirname(LOG_FILE)
+    if log_dir:
+        os.makedirs(log_dir, exist_ok=True)
     file_handler = RotatingFileHandler(
         LOG_FILE, maxBytes=5 * 1024 * 1024, backupCount=3, encoding="utf-8"
     )
@@ -60,8 +63,24 @@ if config.SECRET_KEY == "dev-insecure-change-me":
         "SECRET_KEY is not set — using an insecure development key. "
         "Set SECRET_KEY in .env before exposing this server."
     )
+elif config.SECRET_KEY in ("change_me_to_a_long_random_value",) or len(config.SECRET_KEY) < 32:
+    logger.warning(
+        "SECRET_KEY looks weak or like a placeholder — use a long random value in .env."
+    )
+if config.SAAS_MODE and not config.PUBLIC_BASE_URL:
+    logger.warning(
+        "PUBLIC_BASE_URL is not set — links, OAuth callbacks and Stripe redirects "
+        "will use the request Host header. Set it in production."
+    )
+if config.STRIPE_ENABLED and not config.STRIPE_WEBHOOK_SECRET:
+    logger.warning(
+        "STRIPE_SECRET_KEY is set but STRIPE_WEBHOOK_SECRET is missing — Stripe "
+        "webhooks will be rejected. Set the webhook signing secret."
+    )
 
-app = Flask(__name__, static_folder=DIST_DIR, static_url_path="")
+# Static files are served by static_proxy() below so /index.html goes through
+# the same meta/JSON-LD renderer as the SPA routes.
+app = Flask(__name__, static_folder=None)
 if config.TRUST_PROXY:
     # Honour X-Forwarded-For/Proto/Host from one trusted reverse proxy so rate
     # limits, OAuth/Stripe URLs and logs see the real client/origin.
@@ -98,6 +117,21 @@ app.register_blueprint(analytics.analytics_bp)
 @app.before_request
 def csrf_guard():
     return auth.enforce_csrf()
+
+
+@app.before_request
+def json_body_guard():
+    """Reject non-object JSON bodies on API routes instead of raising 500s."""
+    if (
+        request.method in ("POST", "PUT", "PATCH")
+        and request.path.startswith("/api/")
+        and request.path != "/api/stripe/webhook"
+        and request.is_json
+    ):
+        data = request.get_json(silent=True)
+        if data is not None and not isinstance(data, dict):
+            return jsonify({"error": "Invalid JSON body."}), 400
+    return None
 
 
 @app.after_request
@@ -248,7 +282,7 @@ FAQ_ITEMS = [
     ),
     (
         "How much does it cost?",
-        "You get 2 free enhancements to start, with no credit card required. After "
+        f"You get {config.FREE_GENERATIONS} free enhancements to start, with no credit card required. After "
         "that, each successful image costs 1 token. Prepaid packs start at $1 for 2 "
         "images, with lower per-image prices in larger packs. There is no subscription.",
     ),
@@ -310,7 +344,7 @@ def _json_ld(base_url: str) -> str:
                 "url": f"{base_url}/",
                 "description": (
                     "AI photo enhancement that turns everyday phone photos into "
-                    "DSLR-quality 8K PNG images with 2 free enhancements."
+                    f"DSLR-quality 8K PNG images with {config.FREE_GENERATIONS} free enhancements."
                 ),
                 "offers": [
                     {
@@ -441,6 +475,8 @@ def sitemap_xml():
 def static_proxy(path):
     if path == "api" or path.startswith("api/"):
         return jsonify({"error": "Not found."}), 404
+    if path == "index.html":
+        return _send_index()
     dist_real = os.path.realpath(DIST_DIR)
     candidate = os.path.realpath(os.path.join(DIST_DIR, path))
     try:
