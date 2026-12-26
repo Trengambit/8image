@@ -16,6 +16,19 @@
   <img alt="Tailwind CSS" src="https://img.shields.io/badge/Tailwind-3-06B6D4?logo=tailwindcss&logoColor=white" />
   <img alt="Stripe" src="https://img.shields.io/badge/Stripe-Checkout-635BFF?logo=stripe&logoColor=white" />
   <img alt="SQLite" src="https://img.shields.io/badge/SQLite-3-003B57?logo=sqlite&logoColor=white" />
+  <a href="LICENSE"><img alt="License: AGPL-3.0" src="https://img.shields.io/badge/License-AGPL_3.0-blue.svg" /></a>
+</p>
+
+<p align="center">
+  <picture>
+    <source type="image/webp" srcset="assets/readme/hero-before-after.webp" />
+    <img src="assets/readme/hero-before-after.gif" alt="Before and after: a phone street photo turned into a richer 8K image by 8image" width="780" />
+  </picture>
+</p>
+
+<p align="center">
+  <a href="https://image.8thfloorhq.com"><strong>Try it live → image.8thfloorhq.com</strong></a>
+  &nbsp;·&nbsp; 3 free enhancements &nbsp;·&nbsp; no subscription &nbsp;·&nbsp; AGPL-3.0
 </p>
 
 ---
@@ -72,6 +85,37 @@ Key product rules:
 > [Kie Nano Banana 3 pricing](https://kie.ai/nano-banana-3),
 > [Kie billing rules](https://docs.kie.ai/common-api/billing-and-failed-tasks),
 > [Kie media retention](https://docs.kie.ai/getting-started).
+
+---
+
+## Demo
+
+From phone photo to finished 8K PNG:
+
+<p align="center">
+  <picture>
+    <source type="image/webp" srcset="assets/readme/workflow.webp" />
+    <img src="assets/readme/workflow.gif" alt="8image workflow: pick a photo, enhance it at 8K, compare before and after, and download the PNG" width="820" />
+  </picture>
+</p>
+
+### Before & after
+
+Real 8image outputs. Source photos are from Unsplash; the
+[live landing page](https://image.8thfloorhq.com) has an interactive slider for
+the same pairs.
+
+| Before | After |
+| --- | --- |
+| <img src="frontend/public/samples/street-before.jpg" alt="City street photo before enhancement" width="420" /> | <img src="frontend/public/samples/street-after.jpg" alt="City street photo after 8image enhancement" width="420" /> |
+| <img src="frontend/public/samples/mountain-before.jpg" alt="Mountain sunrise photo before enhancement" width="420" /> | <img src="frontend/public/samples/mountain-after.jpg" alt="Mountain sunrise photo after 8image enhancement" width="420" /> |
+| <img src="frontend/public/samples/coffee-before.jpg" alt="Coffee cups photo before enhancement" width="420" /> | <img src="frontend/public/samples/coffee-after.jpg" alt="Coffee cups photo after 8image enhancement" width="420" /> |
+
+### Screenshots
+
+| Landing page | Result view |
+| --- | --- |
+| <img src="assets/readme/screenshot-landing.jpg" alt="8image landing page with before/after slider" width="420" /> | <img src="assets/readme/screenshot-result.jpg" alt="8image generator showing the original and enhanced 8K result side by side" width="420" /> |
 
 ---
 
@@ -486,9 +530,8 @@ pip install -r requirements.txt
 cd frontend && npm install && npm run build && cd ..
 ```
 
-On this checkout the virtualenv already includes `stripe`, `pillow-heif` and the other
-requirements; the frontend is built to `frontend/dist`; `.env` contains a generated `SECRET_KEY`,
-the admin account, and `SAAS_MODE=1`.
+The first launch creates `instance/8image.db`, seeds the admin account from `.env`, and serves
+the built SPA from `frontend/dist`.
 
 ### 2. Run
 
@@ -509,10 +552,9 @@ cd frontend && npm run dev  # Vite on :5173, proxies /api, /heartbeat, /bye, /cl
 
 ### 3. Sign in
 
-- **Admin:** seeded from `ADMIN_EMAIL` / `ADMIN_PASSWORD`. On this checkout the generated
-  credentials are in `.env`; **change the password before production** and restart. See
-  `ADMIN_PASSWORD` sync behavior in the config table. `/admin` is only rendered for admins and
-  every admin API checks the database role.
+- **Admin:** seeded from `ADMIN_EMAIL` / `ADMIN_PASSWORD`; **change the password before
+  production** and restart. See `ADMIN_PASSWORD` sync behavior in the config table. `/admin` is
+  only rendered for admins and every admin API checks the database role.
 - **Regular users:** visitors see the public landing page at `/`; register at `/signup` with
   email/password, or use an OAuth provider once its client id/secret are configured. Signed-in
   users see the Generator at `/`.
@@ -786,7 +828,8 @@ files purged and legacy rows without a task ID marked expired).
 
 ```bash
 # Backend integration tests (mocked Kie/Stripe/email/OAuth; isolated temp DATA_DIR)
-.\venv\Scripts\python.exe tests\test_saas_backend.py
+python tests/test_saas_backend.py
+# Windows: .\venv\Scripts\python.exe tests\test_saas_backend.py
 ```
 
 **24 backend tests** cover: config/pack pricing, CSRF, registration/login/logout, public catalog
@@ -806,8 +849,9 @@ meta/JSON-LD/robots/sitemap/OG assets, first-party analytics events + admin funn
 aggregation + analytics disable switch, email verification (gate, resend invalidation, single-use
 token, unlock), pending-checkout deletion guard, and tax-inclusive receipt formatting.
 
-**Playwright UI E2E** (desktop 1440×1000 + mobile 390×844, isolated server, mocked verification
-email): public landing (hero, real before/after images, slider, sample tabs, 5-pack pricing,
+**Playwright UI checks** (run during development against an isolated server with mocked
+verification email; not committed as an automated suite — desktop 1440×1000 + mobile 390×844):
+public landing (hero, real before/after images, slider, sample tabs, 5-pack pricing,
 FAQ, footer links); pricing CTA carrying pack intent into sign-up and highlighted on Billing;
 registration → verification banner/notice → captured verification link → `/verify-email`
 success → banner removed; contact and report-abuse pages/mailto; logout back to landing; admin
@@ -937,61 +981,64 @@ Implemented in the latest pass:
 
 ---
 
-## Production deployment (vps-main → image.8thfloorhq.com)
+## Production deployment
 
-Live host: **https://image.8thfloorhq.com** (DNS: proxied Cloudflare CNAME `image` →
-`dead692b-7358-41fe-8530-aaac28a47384.cfargotunnel.com` in zone `8thfloorhq.com`).
-The origin is never exposed: the app binds `127.0.0.1:8230`, ufw only admits WireGuard,
-and the existing `cloudflared-omg-vps-main` tunnel ingress maps
-`image.8thfloorhq.com → http://127.0.0.1:8230`.
+The live instance runs at **https://image.8thfloorhq.com** behind Cloudflare
+(proxied DNS + Cloudflare Tunnel). The Flask/Waitress app binds
+`127.0.0.1:8230`; there is no public inbound port on the origin. `deploy/` holds
+the reference files used on that box — adapt paths and user names for your
+host:
 
-| Piece | Where |
+| File | Purpose |
 | --- | --- |
-| Source (private) | GitHub `Trengambit/8image`, checkout `/srv/8image/app` (as `devuser`) |
-| Python env | `/srv/8image/venv` (system Python 3.12) |
-| Frontend | built into `/srv/8image/app/frontend/dist` |
-| Production `.env` | `/srv/8image/app/.env` (`root:8image` `0640`); never committed |
-| Data | `/srv/8image/instance/8image.db` (`8image:8image`, dir `0750`, file `0600`) |
-| Log | `/srv/8image/app/8image-log.txt` (logrotate daily, 14 compressed copies) |
-| Service | systemd `8image.service`, user `8image`, sandboxed (`ProtectSystem=strict`, `ProtectHome=yes`, `ReadWritePaths` only DB + log, `MemoryMax=6G`) |
-| Tunnel ingress | `/etc/cloudflared/config-omg.yml` (backup `.bak-20261225-8image`; tracked copy in `~/work/vps-infra/docs/cloudflared/`) |
-| Backups | `/usr/local/sbin/8image-backup` daily 03:30 UTC via `/etc/cron.d/8image-backup` → `/var/backups/8image/` (14 DB + 14 env, root-only, SQLite online backup API) |
+| `deploy/8image.service` | systemd unit: dedicated `8image` user, loopback-only port, sandbox (`ProtectSystem=strict`, `ProtectHome=yes`, write access only to the data dir + log, `MemoryMax=6G`, `UMask=0077`) |
+| `deploy/deploy.sh` | pull `main`, install Python deps, `npm ci && npm run build`, restart via `vsudo`/`sudo`, poll `/api/health` |
+| `deploy/8image-backup` | daily root-only SQLite online backup + `.env` copy via the SQLite backup API, keeps the 14 newest |
+| `deploy/logrotate-8image` | daily app-log rotation, 14 compressed copies |
 
-Deploy an update (push to `main` from the dev machine first):
+The reference layout is `/srv/8image/app` (checkout), `/srv/8image/venv`
+(Python 3.12), `/srv/8image/instance` (`DATA_DIR`), and
+`/srv/8image/app/.env` (`root:8image` `0640`, never committed). On the live box
+the backup script runs from `/usr/local/sbin/8image-backup` via
+`/etc/cron.d/8image-backup` and writes to `/var/backups/8image/`.
 
-```bash
-ssh vps
-bash /srv/8image/app/deploy/deploy.sh
+Key production env values behind a single trusted proxy:
+
+```dotenv
+PUBLIC_BASE_URL=https://image.8thfloorhq.com
+SAAS_MODE=1
+HOST=127.0.0.1
+PORT=8230
+TRUST_PROXY=1
+COOKIE_SECURE=1
+DATA_DIR=/srv/8image/instance
 ```
 
-`deploy/deploy.sh` runs `git pull --ff-only`, installs requirements into the venv, does
-`npm ci && npm run build`, restarts `8image.service` through `vsudo`, and polls
-`http://127.0.0.1:8230/api/health` until it answers. The deploy files live in `deploy/`.
-
-Backup restore: stop the service, copy the chosen
-`/var/backups/8image/8image-YYYYMMDD-HHMMSS.db` to
-`/srv/8image/instance/8image.db`, `chown 8image:8image` + `chmod 600`, start the
-service and check `/api/health`.
+Keep the origin off the public internet (Cloudflare Tunnel, or Nginx/Caddy on
+loopback) and forward the original `Host` / `X-Forwarded-*` headers so canonical
+URLs, OAuth redirects, Stripe return URLs and email links use the public origin.
+Point a proxied DNS name at the tunnel (or reverse proxy) and map it to
+`http://127.0.0.1:8230`.
 
 Operational notes:
 
-- The admin account is seeded from `.env` (`admin@8thfloorhq.com`); the generated
-  password is on the server in `/home/devuser/8image-admin-credentials.txt` (`0600`).
-  Enable TOTP 2FA in **Admin → Security** immediately after first login.
-- Cloudflare proxies wait up to **100 s** for an origin response. Free-trial (watermarked)
-  results are fetched from Kie and watermarked before the first byte is returned; the first
-  live test took 34.6 s to first byte (67 s render, 65.5 MB PNG, 190 s total download).
-  If Kie's CDN is unusually slow this can hit Cloudflare's 100 s limit — monitor
-  `8image-log.txt` for slow fetches. Clean (paid) downloads go directly from Kie's CDN
-  and bypass Cloudflare.
-- No Cloudflare account certificate is on the box; adding another tunnel hostname needs
-  the owner to add the proxied CNAME in the Cloudflare dashboard (or run
-  `cloudflared tunnel login` interactively). Tunnel ingress changes are made in
-  `/etc/cloudflared/config-omg.yml`, validated with
-  `vsudo cloudflared tunnel --config /etc/cloudflared/config-omg.yml ingress validate`,
-  then `vsudo systemctl restart cloudflared-omg-vps-main`.
-- Production `.env` still needs SMTP, Turnstile and Stripe keys; until Stripe is set the
-  Billing page shows "Payments aren't live yet".
+- The admin account is seeded from `.env` (`ADMIN_EMAIL` / `ADMIN_PASSWORD`);
+  change the password, keep `.env` restricted, and enable TOTP 2FA in
+  **Admin → Security** immediately after first login.
+- Cloudflare proxies wait up to **100 s** for an origin response. Free-trial
+  (watermarked) results are fetched from Kie and watermarked before the first
+  byte is returned; a live test took 34.6 s to first byte (67 s render, 65.5 MB
+  PNG, 190 s total download). If Kie's CDN is slow this can hit Cloudflare's
+  100 s limit — watch the app log for slow fetches. Clean (paid) downloads go
+  directly from Kie's CDN and bypass the proxy.
+- Configure SMTP, Turnstile and Stripe keys to activate email verification,
+  CAPTCHA and payments; until Stripe is configured the Billing page shows
+  "Payments aren't live yet". Back up both the SQLite DB and `.env` (the backup
+  script does both). To restore: stop the service, copy the chosen backup over
+  `instance/8image.db`, fix ownership/permissions, start the service and check
+  `/api/health`.
+- `deploy/deploy.sh` uses `vsudo` when present and falls back to `sudo`;
+  override with `SUDO_CMD` if your host needs something else.
 
 ---
 
@@ -1035,10 +1082,16 @@ Operational notes:
 
 ## License & acknowledgements
 
-- Code in this repository is provided for the 8image project; add your own license before
-  distributing publicly.
+- **License:** [GNU Affero General Public License v3.0](LICENSE) (AGPL-3.0). You are free to
+  use, modify and self-host 8image; if you run a modified version as a network service, the AGPL
+  requires you to make the corresponding source available to your users. See [LICENSE](LICENSE)
+  for the full terms.
+- Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md) and
+  [SECURITY.md](SECURITY.md).
 - Powered by [Kie.ai](https://kie.ai) and Google's **Nano Banana 3** model.
 - Space Grotesk font included under the SIL Open Font License (`assets/fonts/OFL.txt`).
 - Logo artwork generated with Nano Banana 3 via `tools/generate_logo.py`; see
   `assets/logo-candidates/manifest.json` for prompts and task IDs.
+- Landing sample source photos are from Unsplash and were enhanced with 8image; several
+  README images are demo recordings of the running app.
 - Brand: [8thfloorhq.com](https://8thfloorhq.com).
