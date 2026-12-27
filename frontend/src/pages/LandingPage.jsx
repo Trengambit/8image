@@ -1,52 +1,119 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  ArrowDown,
   ArrowRight,
+  BadgeCheck,
+  Camera,
   Check,
+  ChevronDown,
+  Clock,
+  Crop,
+  Download,
+  Gift,
+  Images,
+  Infinity as InfinityIcon,
+  Layers,
+  Lock,
+  Maximize2,
+  MoveHorizontal,
   Sparkles,
   Upload,
-  Download,
-  Crop,
-  ShieldCheck,
-  Clock,
-  Infinity as InfinityIcon,
   Zap,
-  Gift,
-  Lock,
-  MoveHorizontal,
-  Camera,
-  Layers,
-  ChevronDown,
 } from "lucide-react";
 import { PublicHeader, Footer } from "@/components/Shell";
+import {
+  BeforeAfterSlider,
+  BeforeAfterViewer,
+  beforeAfterItemFromEntry,
+} from "@/components/BeforeAfterViewer";
 import { Button } from "@/components/ui/button";
-import { navigate } from "@/lib/api";
+import { api, navigate } from "@/lib/api";
 import { formatUnitPrice } from "@/lib/editor";
 import { track } from "@/lib/analytics";
 import { cn } from "@/lib/utils";
 
+const HEADER_OFFSET = 84;
+const ANCHOR_IDS = ["samples", "results", "pricing", "faq"];
+
+function scrollToId(id, { smooth = true } = {}) {
+  const element = document.getElementById(id);
+  if (!element) return;
+  const top = Math.max(
+    0,
+    element.getBoundingClientRect().top + window.scrollY - HEADER_OFFSET
+  );
+  window.scrollTo({ top, behavior: smooth ? "smooth" : "auto" });
+  try {
+    window.history.replaceState(null, "", `#${id}`);
+  } catch {
+    // History updates can fail in sandboxed frames; scrolling still works.
+  }
+}
+
+const makeSample = (id, label, note) => ({
+  id,
+  label,
+  note,
+  before: `/samples/${id}-before.webp`,
+  after: `/samples/${id}-after.webp`,
+});
+
 const SAMPLES = [
-  {
-    id: "street",
-    label: "City street",
-    note: "Recovered contrast, cleaner color and sharper detail in the shadows.",
-    before: "/samples/street-before.jpg",
-    after: "/samples/street-after.jpg",
-  },
-  {
-    id: "mountain",
-    label: "Alpine sunrise",
-    note: "Richer tonal separation between the peaks, clouds and warm sky.",
-    before: "/samples/mountain-before.jpg",
-    after: "/samples/mountain-after.jpg",
-  },
-  {
-    id: "coffee",
-    label: "Coffee with friends",
-    note: "More natural warmth and texture while every hand stays exactly in place.",
-    before: "/samples/coffee-before.jpg",
-    after: "/samples/coffee-after.jpg",
-  },
+  makeSample(
+    "street",
+    "City street",
+    "Recovered contrast, cleaner color and sharper detail in the shadows."
+  ),
+  makeSample(
+    "mountain",
+    "Alpine lake",
+    "Richer tonal separation between the peaks, water and warm detail."
+  ),
+  makeSample(
+    "coffee",
+    "Coffee with friends",
+    "More natural warmth and texture while every hand stays exactly in place."
+  ),
+  makeSample(
+    "buddha",
+    "Golden Buddha",
+    "A hazy phone snap turned into a crisp, richly detailed travel photo."
+  ),
+  makeSample(
+    "valley",
+    "Misty valley",
+    "Flat grey haze replaced by natural depth, color and clean foliage texture."
+  ),
+  makeSample(
+    "garden",
+    "Garden overlook",
+    "Harsh midday light balanced while every leaf, pot and mountain stays put."
+  ),
+  makeSample(
+    "architecture",
+    "Museum facade",
+    "Crisp geometry and cleaner light while every tile, window and cloud stays in place."
+  ),
+  makeSample(
+    "portrait",
+    "Portrait",
+    "Natural skin texture and lighting without changing identity or smoothing faces."
+  ),
+  makeSample(
+    "car",
+    "Sport sedan",
+    "Richer paint, clean reflections and sharper detail with the car exactly as shot."
+  ),
 ];
+
+const SAMPLE_VIEWER_ENTRIES = SAMPLES.map((item) => ({
+  id: item.id,
+  label: item.label,
+  note: item.note,
+  title: item.label,
+  beforeSrc: item.before,
+  afterSrc: item.after,
+}));
 
 const FALLBACK_PACKS = [
   { id: "pack_1", label: "Trial", amount_usd: 1, tokens: 2, unit_price_usd: 0.5, savings_pct: 0, badge: null },
@@ -71,7 +138,7 @@ const STEPS = [
   {
     icon: Download,
     title: "Crop and download 8K",
-    body: "Rotate and crop for Instagram, YouTube, Shorts or print, then save an 8K PNG (free trial results carry a watermark). Results stay in History for 14 days.",
+    body: "Rotate and crop for Instagram, YouTube, Shorts or print, then save an 8K PNG (free trial results are watermarked). Paid and admin results keep the full-resolution original and 8K PNG in History for 14 days — and approved showcase entries stay public permanently.",
   },
 ];
 
@@ -98,13 +165,13 @@ const FEATURES = [
   },
   {
     icon: Clock,
-    title: "History for 14 days",
-    body: "Revisit results, re-crop and download again from any device. Preview thumbnails load instantly.",
+    title: "Full-resolution history for 14 days",
+    body: "Paid and admin results keep the full-resolution original and 8K PNG on 8image for 14 days, so you can revisit, re-crop and download again. Free trial results aren't stored at full resolution.",
   },
   {
-    icon: ShieldCheck,
-    title: "Private by design",
-    body: "We never keep your full-resolution uploads or results. Only small previews and edit recipes stay in our database.",
+    icon: Images,
+    title: "Public showcase, your choice",
+    body: "Eligible paid results can be submitted for review; free trial results aren't eligible. Once approved, an entry is public and anyone can view or download the full-resolution original and 8K result, permanently. Each approved customer entry earns a quarter credit — 4 credits add 1 token.",
   },
 ];
 
@@ -115,7 +182,7 @@ const FAQS = [
   },
   {
     q: "How much does it cost?",
-    a: "You get 2 free enhancements to start, with no credit card required. After that, each successful image costs 1 token. Prepaid packs start at $1 for 2 images, with lower per-image prices in larger packs. There is no subscription.",
+    a: "You get 2 free enhancements to start, with no credit card required. After that, each successful image costs 1 token. Prepaid packs start at $1 for 2 images, with lower per-image prices in larger packs. There is no subscription. Approved customer showcase entries also earn a quarter credit each, and 4 credits add 1 token to your account.",
   },
   {
     q: "Do the free trial images have a watermark?",
@@ -123,49 +190,131 @@ const FAQS = [
   },
   {
     q: "Is the free trial limited?",
-    a: "Yes. Free trial enhancements are limited per account, device and network to prevent abuse. If the free trial isn't available for your account, you can still enhance images from $1. Contact support if you think this is a mistake.",
+    a: "Yes. Free trial credits belong to your account and work on any browser or device, but the free trial is still capped per account, device and network to prevent abuse. If the free trial isn't available for your account, you can still enhance images from $1. Contact support if you think this is a mistake.",
   },
   {
     q: "What resolution and file format do I get?",
-    a: "Paid generations are delivered as 8K PNG files. You can crop and rotate them for Instagram, YouTube, Shorts, stories and other formats before downloading.",
+    a: "Paid generations are delivered as 8K PNG files, and paid/admin full-resolution files stay downloadable from your History for 14 days. You can crop and rotate them for Instagram, YouTube, Shorts, stories and other formats before downloading.",
   },
   {
     q: "Will 8image change my face or the scene?",
     a: "No. The enhancement prompt is constrained to lighting, color, clarity and texture while preserving identity, objects, text and composition. AI output can still be imperfect, so always check your result before using it.",
   },
   {
+    q: "What is the public showcase?",
+    a: "It's a gallery of real 8image results that customers chose to submit and our team approved. Successful paid or admin results can be submitted while their full-resolution files are still available; free trial results aren't eligible. Approved customer entries earn a quarter credit, and 4 credits add 1 token to your account. You can ask support to remove an entry: that stops future listing on 8image, but copies already downloaded can't be recalled.",
+  },
+  {
+    q: "Can I use images from the showcase?",
+    a: "Yes. Approved showcase entries are public and permanent: anyone can view, download the full-resolution original and 8K result, share, modify and use them for any purpose including commercially, with no attribution. Only submit photos you own or have the rights to use.",
+  },
+  {
     q: "How long are my images kept?",
-    a: "Full-resolution images are hosted by Kie.ai for 14 days; 8image stores only small preview thumbnails and your crop recipes. Download anything you want to keep within 14 days.",
+    a: "Paid and admin results keep the full-resolution original and 8K PNG on 8image for 14 days, so you can re-crop and download them in that window (free trial results are not stored at full resolution). After 14 days those files are deleted and can no longer be downloaded. Approved public showcase entries are kept permanently under the showcase terms.",
   },
   {
     q: "Is 8image private?",
-    a: "8image never stores your full-resolution uploads or results. Files are sent to Kie.ai for processing, and we use first-party, cookie-less analytics. Read the Privacy Policy for details.",
+    a: "Your images stay private unless you choose to share them. Images are sent to Kie.ai for processing. Paid and admin full-resolution files are stored temporarily on 8image for 14 days and deleted automatically; free trial results are not stored at full resolution. Files only become public if you submit an eligible result and it is approved for the showcase. Approved entries stay public permanently — removal via support stops future listing on 8image, but copies already downloaded can't be recalled. We use first-party, cookie-less analytics. Read the Privacy Policy for details.",
   },
 ];
 
-function BeforeAfter({ sample, position, onPosition }) {
+function normalizeResultEntries(items) {
+  if (!Array.isArray(items)) return [];
+  return items
+    .filter((entry) => {
+      if (!entry) return false;
+      const before = entry.before?.thumb_url || entry.before?.display_url;
+      const after = entry.after?.thumb_url || entry.after?.display_url;
+      return Boolean(before && after);
+    })
+    .slice(0, 6);
+}
+
+function HeroCompare({ sample, position, onPosition, onOpen }) {
+  const frameRef = useRef(null);
+  const dragRef = useRef({ active: false, moved: false, pointerId: null, startX: 0, startY: 0 });
   const clamp = Math.max(0, Math.min(100, position));
+
+  const updateFromClientX = (clientX) => {
+    const rect = frameRef.current?.getBoundingClientRect();
+    if (!rect?.width) return;
+    const pct = ((clientX - rect.left) / rect.width) * 100;
+    onPosition(Math.max(0, Math.min(100, pct)));
+  };
+
+  const handlePointerDown = (e) => {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    if (e.target?.closest?.("button")) return;
+    dragRef.current = {
+      active: true,
+      moved: false,
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+    };
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Pointer capture isn't available everywhere; dragging inside the frame still works.
+    }
+  };
+
+  const handlePointerMove = (e) => {
+    const drag = dragRef.current;
+    if (!drag.active || e.pointerId !== drag.pointerId) return;
+    if (!drag.moved) {
+      if (Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) < 5) return;
+      drag.moved = true;
+    }
+    updateFromClientX(e.clientX);
+  };
+
+  const handlePointerEnd = (e, cancelled) => {
+    const drag = dragRef.current;
+    if (!drag.active || e.pointerId !== drag.pointerId) return;
+    drag.active = false;
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      // Capture may already have been released by the browser.
+    }
+    if (!cancelled && !drag.moved) onOpen?.();
+  };
+
   return (
-    <div className="group relative aspect-[4/3] w-full select-none overflow-hidden rounded-2xl border border-border bg-black shadow-[0_30px_80px_rgba(0,0,0,0.55)]">
+    <div
+      ref={frameRef}
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={(e) => handlePointerEnd(e, false)}
+      onPointerCancel={(e) => handlePointerEnd(e, true)}
+      className="group relative aspect-[4/3] w-full cursor-ew-resize touch-pan-y select-none overflow-hidden rounded-2xl border border-border bg-black shadow-[0_30px_80px_rgba(0,0,0,0.55)]"
+    >
+      <input
+        type="range"
+        min="0"
+        max="100"
+        step="0.1"
+        value={clamp}
+        onChange={(e) => onPosition(Number(e.target.value))}
+        aria-label={`Reveal before and after for ${sample.label}`}
+        className="sr-only"
+      />
       <img
         src={sample.after}
         alt={`After 8image enhancement: ${sample.label}`}
-        width={1600}
-        height={1067}
         draggable={false}
-        className="absolute inset-0 h-full w-full object-cover"
+        className="pointer-events-none absolute inset-0 h-full w-full object-contain"
       />
       <div
-        className="absolute inset-0"
+        className="pointer-events-none absolute inset-0"
         style={{ clipPath: `inset(0 ${100 - clamp}% 0 0)` }}
       >
         <img
           src={sample.before}
           alt={`Before: ${sample.label}`}
-          width={1600}
-          height={1067}
           draggable={false}
-          className="absolute inset-0 h-full w-full object-cover"
+          className="absolute inset-0 h-full w-full object-contain"
         />
       </div>
       <div
@@ -173,7 +322,7 @@ function BeforeAfter({ sample, position, onPosition }) {
         style={{ left: `${clamp}%` }}
       />
       <div
-        className="pointer-events-none absolute z-20 flex h-10 w-10 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-white/60 bg-white text-black shadow-xl"
+        className="pointer-events-none absolute z-20 flex h-11 w-11 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-white/60 bg-white text-black shadow-xl"
         style={{ left: `${clamp}%`, top: "50%" }}
       >
         <MoveHorizontal className="h-4 w-4" />
@@ -184,26 +333,39 @@ function BeforeAfter({ sample, position, onPosition }) {
       <span className="pointer-events-none absolute right-3 top-3 z-20 rounded-full bg-orange-500 px-2.5 py-1 font-display text-[10px] font-semibold uppercase tracking-wider text-black">
         After 8K
       </span>
-      <input
-        type="range"
-        min="0"
-        max="100"
-        step="0.1"
-        value={clamp}
-        onChange={(e) => onPosition(Number(e.target.value))}
-        aria-label={`Reveal before and after for ${sample.label}`}
-        className="absolute inset-0 z-30 h-full w-full cursor-ew-resize opacity-0"
-      />
+      <button
+        type="button"
+        onPointerDown={(e) => e.stopPropagation()}
+        onClick={(e) => {
+          e.stopPropagation();
+          onOpen?.();
+        }}
+        aria-label={`Open fullscreen before and after viewer for ${sample.label}`}
+        className="absolute bottom-3 right-3 z-30 inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-black/75 px-3.5 py-2 font-display text-[10px] font-semibold uppercase tracking-wider text-white backdrop-blur transition-colors hover:border-orange-500/70 hover:text-orange-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/70"
+      >
+        <Maximize2 className="h-3.5 w-3.5" />
+        Open fullscreen
+      </button>
     </div>
   );
 }
 
 export default function LandingPage({ auth }) {
-  const [sampleId, setSampleId] = useState("street");
+  const [sampleId, setSampleId] = useState(SAMPLES[0].id);
   const [position, setPosition] = useState(52);
   const [openFaq, setOpenFaq] = useState(0);
-  const trackedPricing = useRef(false);
-  const sample = SAMPLES.find((s) => s.id === sampleId) || SAMPLES[0];
+  const [heroViewerIndex, setHeroViewerIndex] = useState(null);
+  const [resultViewerIndex, setResultViewerIndex] = useState(null);
+  const [results, setResults] = useState([]);
+  const [resultsStatus, setResultsStatus] = useState("loading");
+  const initialAnchorRef = useRef(null);
+  const userScrolledRef = useRef(false);
+
+  const sampleIndex = Math.max(
+    0,
+    SAMPLES.findIndex((item) => item.id === sampleId)
+  );
+  const sample = SAMPLES[sampleIndex] || SAMPLES[0];
 
   const packs = [...(auth?.tokenPacks?.length ? auth.tokenPacks : FALLBACK_PACKS)].sort(
     (a, b) => a.amount_usd - b.amount_usd
@@ -217,16 +379,76 @@ export default function LandingPage({ auth }) {
   const popularPack =
     packs.find((p) => p.badge === "Most popular") || packs[Math.floor(packs.length / 2)] || entryPack;
 
+  const resultViewerEntries = useMemo(
+    () => results.map((entry) => beforeAfterItemFromEntry(entry)).filter(Boolean),
+    [results]
+  );
+
+  // Scroll to a deep link on first load with the sticky-header offset applied.
   useEffect(() => {
-    if (window.location.hash) {
-      const id = window.location.hash.slice(1);
-      const timer = setTimeout(() => {
-        document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
-      }, 120);
-      return () => clearTimeout(timer);
-    }
-    return undefined;
+    const hash = window.location.hash.slice(1);
+    if (!ANCHOR_IDS.includes(hash)) return undefined;
+    const markScrolled = () => {
+      if (initialAnchorRef.current) userScrolledRef.current = true;
+    };
+    window.addEventListener("wheel", markScrolled, { passive: true });
+    window.addEventListener("touchmove", markScrolled, { passive: true });
+    window.addEventListener("keydown", markScrolled);
+    const timer = setTimeout(() => {
+      scrollToId(hash, { smooth: false });
+      initialAnchorRef.current = { id: hash, top: window.scrollY };
+    }, 150);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("wheel", markScrolled);
+      window.removeEventListener("touchmove", markScrolled);
+      window.removeEventListener("keydown", markScrolled);
+    };
   }, []);
+
+  // Featured showcase entries; silently fall back to latest published, then to an empty CTA state.
+  useEffect(() => {
+    let cancelled = false;
+
+    const loadResults = async () => {
+      let items = [];
+      try {
+        const featured = await api("/api/showcase?featured=1&limit=6");
+        items = normalizeResultEntries(featured?.items);
+      } catch {
+        items = [];
+      }
+      if (!items.length) {
+        try {
+          const latest = await api("/api/showcase?limit=6");
+          items = normalizeResultEntries(latest?.items);
+        } catch {
+          items = [];
+        }
+      }
+      if (cancelled) return;
+      setResults(items);
+      setResultsStatus(items.length ? "ready" : "empty");
+    };
+
+    loadResults();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // The showcase grid changes height once it settles. If a deep link to a lower
+  // section was scrolled before that happened, re-align it unless the visitor
+  // has already scrolled away on their own.
+  useEffect(() => {
+    if (resultsStatus === "loading") return;
+    const anchor = initialAnchorRef.current;
+    initialAnchorRef.current = null;
+    if (!anchor || anchor.id === "samples" || anchor.id === "results") return;
+    if (window.location.hash !== `#${anchor.id}`) return;
+    if (userScrolledRef.current) return;
+    scrollToId(anchor.id, { smooth: false });
+  }, [resultsStatus]);
 
   const goSignup = (location) => {
     track("cta_click", { path: "/", meta: { location, label: "start_free" } });
@@ -246,13 +468,49 @@ export default function LandingPage({ auth }) {
     navigate(pack?.id ? `/signup?pack=${encodeURIComponent(pack.id)}` : "/signup");
   };
 
-  const scrollToPricing = () => {
-    document.getElementById("pricing")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  const goAllResults = (location = "results") => {
+    track("cta_click", { path: "/", meta: { location, label: "see_all_results" } });
+    navigate("/testimonials");
   };
 
+  const scrollToPricing = () => {
+    track("pricing_view", { path: "/", meta: { location: "hero" } });
+    scrollToId("pricing");
+  };
+
+  const scrollToResults = () => {
+    track("cta_click", { path: "/", meta: { location: "hero", label: "see_results" } });
+    scrollToId("results");
+  };
+
+  const selectSample = (id) => {
+    setSampleId(id);
+    setPosition(52);
+  };
+
+  const openHeroViewer = () => {
+    setHeroViewerIndex(sampleIndex);
+  };
+
+  const handleHeroViewerIndex = useCallback((next) => {
+    setHeroViewerIndex(next);
+    const nextSample = SAMPLES[next];
+    if (nextSample) {
+      setSampleId(nextSample.id);
+      setPosition(52);
+    }
+  }, []);
+
+  const closeHeroViewer = useCallback(() => setHeroViewerIndex(null), []);
+  const closeResultViewer = useCallback(() => setResultViewerIndex(null), []);
+
   return (
-    <div className="relative min-h-screen overflow-hidden">
-      <div className="pointer-events-none absolute inset-0 -z-10">
+    <div className="relative min-h-screen">
+      {/* Decorative background lives in its own clipped layer so the page root stays free of overflow-hidden. */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 -z-10 overflow-hidden"
+      >
         <div className="absolute left-1/2 top-[-20rem] h-[38rem] w-[38rem] -translate-x-1/2 rounded-full bg-orange-500/15 blur-[130px]" />
         <div className="absolute right-[-12rem] top-[42rem] h-[32rem] w-[32rem] rounded-full bg-orange-600/10 blur-[140px]" />
         <div
@@ -271,30 +529,29 @@ export default function LandingPage({ auth }) {
 
       <main>
         {/* ── Hero ─────────────────────────────────────────────── */}
-        <section id="samples" className="scroll-mt-20">
-          <div className="mx-auto grid w-full max-w-6xl items-center gap-10 px-4 pb-16 pt-10 sm:px-6 sm:pt-14 lg:grid-cols-[1.02fr_0.98fr] lg:gap-12 lg:pb-20 lg:pt-20">
-            <div>
+        <section id="samples" className="scroll-mt-24">
+          <div className="mx-auto grid w-full max-w-7xl items-center gap-10 px-4 pb-14 pt-10 sm:px-6 sm:pt-14 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] lg:gap-12 lg:pb-20 lg:pt-16 xl:gap-16">
+            <div className="min-w-0">
               <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-orange-500/25 bg-orange-500/10 px-3 py-1 font-display text-[10px] uppercase tracking-[0.2em] text-orange-300">
                 <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-orange-500" />
                 Nano Banana 3 · True 8K PNG
               </div>
-              <h1 className="font-display text-4xl font-bold leading-[1.04] tracking-tight text-white sm:text-5xl xl:text-[3.6rem]">
-                Your phone photos,
-                <br />
-                rebuilt at <span className="text-orange-500">8K.</span>
+              <h1 className="font-display text-[2.6rem] font-bold leading-[1.05] tracking-tight text-white sm:text-5xl lg:text-[3.05rem] xl:text-[3.65rem]">
+                Your phone photos, rebuilt at <span className="text-orange-500">8K.</span>
               </h1>
-              <p className="mt-4 max-w-xl text-[15px] leading-relaxed text-muted-foreground sm:text-base">
-                Upload an everyday shot and get DSLR-quality lighting, color and detail —
-                with every face, object and detail exactly where you left it. Clean 8K PNG
-                downloads on paid packs, no subscription.
+              <p className="mt-5 max-w-xl text-[15px] leading-relaxed text-muted-foreground sm:text-base">
+                Upload an everyday shot and get DSLR-quality lighting, color and detail — with
+                every face, object and detail exactly where you left it. Clean 8K PNG downloads
+                on paid packs, no subscription, plus a public showcase where approved customer
+                results are free to view and download in full resolution.
               </p>
 
-              <div className="mt-6 flex flex-col gap-2.5 sm:flex-row sm:items-center">
+              <div className="mt-7 flex flex-col gap-2.5 sm:flex-row sm:items-center">
                 <Button
                   type="button"
                   size="lg"
                   onClick={() => goSignup("hero")}
-                  className="h-12 rounded-xl px-6 text-sm shadow-[0_0_35px_rgba(249,115,22,0.25)]"
+                  className="h-12 rounded-xl px-7 text-sm shadow-[0_0_35px_rgba(249,115,22,0.25)]"
                 >
                   Try {freeCount} free enhancements
                   <ArrowRight className="h-4 w-4" />
@@ -303,20 +560,27 @@ export default function LandingPage({ auth }) {
                   type="button"
                   variant="outline"
                   size="lg"
-                  onClick={() => {
-                    track("pricing_view", { path: "/", meta: { location: "hero" } });
-                    scrollToPricing();
-                  }}
+                  onClick={scrollToPricing}
                   className="h-12 rounded-xl px-6 text-sm"
                 >
                   See pricing
                 </Button>
               </div>
-              <p className="mt-3 text-xs text-muted-foreground">
+              <p className="mt-3 max-w-xl text-xs leading-relaxed text-muted-foreground">
                 No credit card required · {freeCount} free images · then{" "}
-                <span className="text-foreground">1 token per image</span> · free trial images are
-                watermarked and limited per account, device and network
+                <span className="text-foreground">1 token per image</span> · free trial images
+                are watermarked and capped per account, device and network. Free trial credits
+                stay with your account and work on any browser or device.
               </p>
+
+              <button
+                type="button"
+                onClick={scrollToResults}
+                className="group mt-4 inline-flex items-center gap-1.5 rounded text-xs font-medium text-orange-300 underline-offset-4 transition-colors hover:text-orange-200 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60"
+              >
+                See real results from the public showcase
+                <ArrowDown className="h-3.5 w-3.5 transition-transform group-hover:translate-y-0.5" />
+              </button>
 
               <ul className="mt-6 flex flex-wrap gap-x-5 gap-y-2 text-xs text-muted-foreground">
                 {[
@@ -332,46 +596,217 @@ export default function LandingPage({ auth }) {
               </ul>
             </div>
 
-            <div>
-              <BeforeAfter sample={sample} position={position} onPosition={setPosition} />
-              <div className="mt-3 flex items-center justify-between gap-3">
-                <div className="flex gap-2">
-                  {SAMPLES.map((item) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => {
-                        setSampleId(item.id);
-                        setPosition(52);
-                      }}
-                      aria-label={`Show ${item.label} before and after`}
-                      aria-pressed={sampleId === item.id}
-                      className={cn(
-                        "relative h-12 w-16 overflow-hidden rounded-lg border transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60",
-                        sampleId === item.id
-                          ? "border-orange-500 ring-2 ring-orange-500/30"
-                          : "border-border opacity-60 hover:opacity-100"
-                      )}
-                    >
-                      <img
-                        src={item.after}
-                        alt=""
-                        loading="lazy"
-                        className="h-full w-full object-cover"
-                      />
-                    </button>
-                  ))}
+            <div className="min-w-0">
+              <HeroCompare
+                sample={sample}
+                position={position}
+                onPosition={setPosition}
+                onOpen={openHeroViewer}
+              />
+
+              <div className="mt-4 flex items-start justify-between gap-4">
+                <div className="min-w-0">
+                  <p className="font-display text-sm font-semibold text-white">{sample.label}</p>
+                  <p className="mt-1 text-[13px] leading-relaxed text-muted-foreground">
+                    {sample.note}
+                  </p>
                 </div>
-                <p className="flex items-center gap-1.5 text-right text-[11px] text-muted-foreground">
+                <span className="hidden shrink-0 items-center gap-1.5 whitespace-nowrap pt-0.5 text-[11px] text-muted-foreground sm:inline-flex">
                   <MoveHorizontal className="h-3.5 w-3.5 text-orange-400" />
-                  Drag the slider to compare
-                </p>
+                  Drag to compare
+                </span>
               </div>
-              <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground/80">
-                {sample.note} Real 8image output from Unsplash source photos; drag the handle
-                to reveal the original.
+
+              <div
+                className="mt-4 flex gap-2 overflow-x-auto pb-1.5 sm:grid sm:grid-cols-9 sm:overflow-visible sm:pb-0"
+                role="group"
+                aria-label="Choose a demo sample"
+              >
+                {SAMPLES.map((item, index) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => selectSample(item.id)}
+                    title={item.label}
+                    aria-label={`Show ${item.label} before and after`}
+                    aria-pressed={sampleId === item.id}
+                    className={cn(
+                      "relative aspect-[4/3] w-20 shrink-0 overflow-hidden rounded-lg border bg-black transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60 sm:w-auto",
+                      sampleId === item.id
+                        ? "border-orange-500 ring-2 ring-orange-500/30"
+                        : "border-border opacity-60 hover:opacity-100"
+                    )}
+                  >
+                    <img
+                      src={item.after}
+                      alt=""
+                      loading="lazy"
+                      draggable={false}
+                      className="h-full w-full object-cover"
+                    />
+                    <span className="absolute left-1 top-1 rounded bg-black/65 px-1 font-display text-[9px] font-semibold leading-4 text-white/85">
+                      {index + 1}
+                    </span>
+                  </button>
+                ))}
+              </div>
+              <p className="mt-2.5 text-[11px] leading-relaxed text-muted-foreground/80">
+                Real 8image output, not mockups · click the image for fullscreen with before,
+                after and side-by-side views
               </p>
             </div>
+          </div>
+        </section>
+
+        {/* ── Results (public showcase) ────────────────────────── */}
+        <section id="results" className="scroll-mt-24">
+          <div className="mx-auto w-full max-w-6xl px-4 py-14 sm:px-6 sm:py-16">
+            <div className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
+              <div className="max-w-3xl">
+                <p className="font-display text-[10px] font-medium uppercase tracking-[0.24em] text-orange-400">
+                  Public showcase
+                </p>
+                <h2 className="mt-2 font-display text-2xl font-bold tracking-tight text-white sm:text-3xl lg:text-4xl">
+                  Real results from the public showcase
+                </h2>
+                <p className="mt-3 text-sm leading-relaxed text-muted-foreground sm:text-[15px]">
+                  Customers can submit eligible paid results for review, and every entry here
+                  was approved. Anyone can view the before and after — and download the
+                  full-resolution original and 8K result — no account needed.
+                </p>
+              </div>
+              {results.length > 0 && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => goAllResults("results")}
+                  className="shrink-0 self-start sm:self-auto"
+                >
+                  See all results
+                  <ArrowRight className="h-4 w-4" />
+                </Button>
+              )}
+            </div>
+
+            {resultsStatus === "loading" ? (
+              <div
+                className="mt-8 grid gap-5 sm:grid-cols-2 lg:grid-cols-3"
+                aria-hidden="true"
+              >
+                {[0, 1, 2].map((index) => (
+                  <div
+                    key={index}
+                    className="overflow-hidden rounded-2xl border border-border/60 bg-card/30"
+                  >
+                    <div className="aspect-[4/3] animate-pulse bg-white/[0.04]" />
+                    <div className="space-y-2.5 p-4">
+                      <div className="h-3 w-28 animate-pulse rounded-full bg-white/[0.06]" />
+                      <div className="h-4 w-2/3 animate-pulse rounded-full bg-white/[0.06]" />
+                      <div className="h-3 w-full animate-pulse rounded-full bg-white/[0.04]" />
+                      <div className="h-8 w-36 animate-pulse rounded-lg bg-white/[0.05]" />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : results.length > 0 ? (
+              <div className="mt-8 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+                {results.map((entry, index) => {
+                  const beforeThumb =
+                    entry.before?.thumb_url || entry.before?.display_url || "";
+                  const afterThumb =
+                    entry.after?.thumb_url || entry.after?.display_url || "";
+                  const title = entry.display_name || entry.label || "Customer result";
+                  const sceneLabel =
+                    entry.display_name &&
+                    entry.label &&
+                    entry.label !== "Customer result"
+                      ? entry.label
+                      : "";
+                  const caption = entry.caption || "";
+                  return (
+                    <article
+                      key={entry.id || `result-${index}`}
+                      className="flex flex-col overflow-hidden rounded-2xl border border-border/70 bg-black/40 transition-colors hover:border-orange-500/30"
+                    >
+                      <BeforeAfterSlider
+                        beforeSrc={beforeThumb}
+                        afterSrc={afterThumb}
+                        beforeAlt={`Before: ${title}`}
+                        afterAlt={`After 8K: ${title}`}
+                        aspectClass="aspect-[4/3]"
+                        onOpen={() => setResultViewerIndex(index)}
+                        className="rounded-none border-0 shadow-none"
+                      />
+                      <div className="flex flex-1 flex-col border-t border-border/60 p-4">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="inline-flex items-center gap-1.5 font-display text-[10px] font-semibold uppercase tracking-[0.18em] text-orange-300">
+                            <BadgeCheck className="h-3.5 w-3.5" />
+                            Customer result
+                          </span>
+                          {sceneLabel && (
+                            <span className="truncate font-display text-[10px] uppercase tracking-[0.16em] text-muted-foreground/70">
+                              {sceneLabel}
+                            </span>
+                          )}
+                        </div>
+                        <h3 className="mt-2.5 font-display text-base font-semibold text-white">
+                          {title}
+                        </h3>
+                        {caption && (
+                          <p className="mt-1.5 line-clamp-3 text-[13px] leading-relaxed text-muted-foreground">
+                            {caption}
+                          </p>
+                        )}
+                        <div className="mt-auto flex flex-wrap items-center justify-between gap-2 pt-4">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => setResultViewerIndex(index)}
+                            className="rounded-lg"
+                          >
+                            <Maximize2 className="h-3.5 w-3.5" />
+                            Open fullscreen
+                          </Button>
+                          <span className="inline-flex items-center gap-1.5 text-[11px] text-muted-foreground/80">
+                            <Download className="h-3.5 w-3.5 text-orange-400/80" />
+                            Full-res downloads in viewer
+                          </span>
+                        </div>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="mt-8 overflow-hidden rounded-3xl border border-border/70 bg-card/35 px-6 py-10 text-center sm:px-10 sm:py-12">
+                <span className="mx-auto inline-flex h-12 w-12 items-center justify-center rounded-2xl border border-orange-500/25 bg-orange-500/10 text-orange-400">
+                  <Images className="h-5 w-5" />
+                </span>
+                <h3 className="mt-4 font-display text-xl font-semibold text-white sm:text-2xl">
+                  Fresh customer results are being curated
+                </h3>
+                <p className="mx-auto mt-2 max-w-xl text-sm leading-relaxed text-muted-foreground">
+                  Approved customer enhancements will appear here, publicly viewable and
+                  downloadable in full resolution. In the meantime, browse the gallery or try
+                  it on one of your own photos.
+                </p>
+                <div className="mt-6 flex flex-col items-center justify-center gap-2.5 sm:flex-row">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => goAllResults("results_empty")}
+                  >
+                    See all results
+                    <ArrowRight className="h-4 w-4" />
+                  </Button>
+                  <Button type="button" onClick={() => goSignup("results_empty")}>
+                    Try {freeCount} free enhancements
+                    <ArrowRight className="h-4 w-4" />
+                  </Button>
+                </div>
+              </div>
+            )}
           </div>
         </section>
 
@@ -426,7 +861,8 @@ export default function LandingPage({ auth }) {
             </h2>
             <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
               A better camera look without changing what is in your photo. Built for people
-              who want the shot they took — just at its best.
+              who want the shot they took — just at its best, with full-resolution files kept
+              for 14 days and a public showcase you opt into.
             </p>
           </div>
           <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -453,7 +889,7 @@ export default function LandingPage({ auth }) {
         </section>
 
         {/* ── Pricing ──────────────────────────────────────────── */}
-        <section id="pricing" className="scroll-mt-20 border-y border-border/50 bg-card/25">
+        <section id="pricing" className="scroll-mt-24 border-y border-border/50 bg-card/25">
           <div className="mx-auto w-full max-w-6xl px-4 py-14 sm:px-6 sm:py-16">
             <div className="mx-auto max-w-2xl text-center">
               <p className="font-display text-[10px] font-medium uppercase tracking-[0.24em] text-orange-400">
@@ -467,7 +903,8 @@ export default function LandingPage({ auth }) {
                 token per successful 8K image. Prepaid packs never expire — bigger packs cost
                 less per image, down to{" "}
                 <span className="font-medium text-foreground">{bestPrice}</span> per image.
-                Free trial images are watermarked and limited per account, device and network.
+                Free trial images are watermarked and limited per account, device and network;
+                free trial credits stay with your account on any browser or device.
               </p>
             </div>
 
@@ -570,7 +1007,7 @@ export default function LandingPage({ auth }) {
         </section>
 
         {/* ── FAQ ──────────────────────────────────────────────── */}
-        <section id="faq" className="scroll-mt-20">
+        <section id="faq" className="scroll-mt-24">
           <div className="mx-auto w-full max-w-3xl px-4 py-14 sm:px-6 sm:py-16">
             <div className="text-center">
               <p className="font-display text-[10px] font-medium uppercase tracking-[0.24em] text-orange-400">
@@ -699,6 +1136,24 @@ export default function LandingPage({ auth }) {
         </section>
       </main>
       <Footer />
+
+      {heroViewerIndex !== null && (
+        <BeforeAfterViewer
+          entries={SAMPLE_VIEWER_ENTRIES}
+          index={heroViewerIndex}
+          onIndexChange={handleHeroViewerIndex}
+          onClose={closeHeroViewer}
+          showDownloads={false}
+        />
+      )}
+      {resultViewerIndex !== null && resultViewerEntries.length > 0 && (
+        <BeforeAfterViewer
+          entries={resultViewerEntries}
+          index={Math.min(resultViewerIndex, resultViewerEntries.length - 1)}
+          onIndexChange={setResultViewerIndex}
+          onClose={closeResultViewer}
+        />
+      )}
     </div>
   );
 }

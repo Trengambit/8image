@@ -1,52 +1,42 @@
-import { motion } from "motion/react";
 import { cn } from "@/lib/utils";
 
 /**
- * 8image mark — AI-generated orange infinity / aperture / photo logo on black.
- * Source artwork lives in assets/logo.png and is copied to frontend/public/logo.png.
+ * Clean flat 8image mark — transparent orange infinity / aperture / photo
+ * artwork, with no glow, outline, ring, shadow or tile. Source artwork lives
+ * in assets/logo.png and is copied to frontend/public/logo.png.
  */
-export function Logo({ size = 40, animated = true, className }) {
+export function Logo({ size = 40, animated = false, className }) {
   return (
-    <div
+    <span
       className="relative inline-flex shrink-0 items-center justify-center"
       style={{ width: size, height: size }}
     >
-      {animated && (
-        <motion.div
-          className="absolute inset-0 rounded-[24%] bg-orange-500/30 blur-lg"
-          animate={{ scale: [1, 1.25, 1], opacity: [0.35, 0.7, 0.35] }}
-          transition={{ duration: 4, repeat: Infinity, ease: "easeInOut" }}
-        />
-      )}
       <img
         src="/logo.png"
         width={size}
         height={size}
-        alt="8image — infinity camera logo"
+        alt="8image"
         draggable={false}
-        className={cn(
-          "relative z-10 h-full w-full rounded-[24%] object-cover ring-1 ring-white/10 shadow-[0_0_18px_rgba(249,115,22,0.22)]",
-          className
-        )}
+        className={cn("h-full w-full object-contain", className)}
       />
-    </div>
+    </span>
   );
 }
 
-export function BrandLockup({ size = 40, subtitle = true }) {
+export function BrandLockup({ size = 40, subtitle = true, className }) {
   return (
-    <div className="flex items-center gap-2.5 sm:gap-3">
+    <span className={cn("flex items-center gap-2.5 sm:gap-3", className)}>
       <Logo size={size} />
-      <div className="flex flex-col">
-        <span className="font-display text-lg sm:text-xl font-bold tracking-tight text-white leading-none">
+      <span className="flex flex-col">
+        <span className="font-display text-lg font-bold leading-none tracking-tight text-white sm:text-xl">
           8<span className="text-orange-500">image</span>
         </span>
         {subtitle && (
-          <span className="font-display text-[9px] sm:text-[10px] uppercase tracking-[0.2em] text-muted-foreground mt-1 whitespace-nowrap">
+          <span className="mt-1 whitespace-nowrap font-display text-[9px] font-medium uppercase leading-none tracking-[0.2em] text-white/55 sm:text-[10px]">
             Infinite Camera Quality
           </span>
         )}
-      </div>
-    </div>
+      </span>
+    </span>
   );
 }

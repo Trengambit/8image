@@ -1,0 +1,498 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  Columns2,
+  Download,
+  MoveHorizontal,
+  SquareStack,
+  X,
+} from "lucide-react";
+import { cn } from "@/lib/utils";
+
+/**
+ * Shared before/after components used by the landing page, the public
+ * testimonials gallery and the admin showcase preview.
+ *
+ * `item` shape:
+ *   {
+ *     id, label, note, title,
+ *     beforeSrc, afterSrc, beforeThumb, afterThumb,
+ *     beforeDownload, afterDownload,
+ *     beforeWidth, beforeHeight, afterWidth, afterHeight,
+ *   }
+ * Download buttons only render when the *Download URL is provided.
+ */
+
+export function beforeAfterItemFromEntry(entry) {
+  if (!entry) return null;
+  return {
+    id: entry.id,
+    label: entry.label || "Customer result",
+    note: entry.caption || "",
+    title: entry.display_name || entry.label || "Customer result",
+    beforeSrc: entry.before?.display_url || entry.before?.thumb_url || "",
+    afterSrc: entry.after?.display_url || entry.after?.thumb_url || "",
+    beforeThumb: entry.before?.thumb_url || entry.before?.display_url || "",
+    afterThumb: entry.after?.thumb_url || entry.after?.display_url || "",
+    beforeDownload: entry.before?.download_url || "",
+    afterDownload: entry.after?.download_url || "",
+    beforeWidth: entry.before?.width || 0,
+    beforeHeight: entry.before?.height || 0,
+    afterWidth: entry.after?.width || 0,
+    afterHeight: entry.after?.height || 0,
+  };
+}
+
+export function BeforeAfterSlider({
+  beforeSrc,
+  afterSrc,
+  beforeAlt = "Before",
+  afterAlt = "After",
+  className,
+  aspectClass = "aspect-[4/3]",
+  initialPosition = 50,
+  onOpen,
+  showLabels = true,
+}) {
+  const [position, setPosition] = useState(initialPosition);
+  const clamp = Math.max(0, Math.min(100, position));
+  return (
+    <div
+      className={cn(
+        "group relative w-full select-none overflow-hidden rounded-2xl border border-border bg-black shadow-[0_30px_80px_rgba(0,0,0,0.55)]",
+        aspectClass,
+        className
+      )}
+    >
+      <img
+        src={afterSrc}
+        alt={afterAlt}
+        draggable={false}
+        loading="lazy"
+        className="absolute inset-0 h-full w-full object-contain"
+      />
+      <div
+        className="absolute inset-0"
+        style={{ clipPath: `inset(0 ${100 - clamp}% 0 0)` }}
+      >
+        <img
+          src={beforeSrc}
+          alt={beforeAlt}
+          draggable={false}
+          loading="lazy"
+          className="absolute inset-0 h-full w-full object-contain"
+        />
+      </div>
+      <div
+        className="pointer-events-none absolute inset-y-0 z-10 w-[2px] -translate-x-1/2 bg-white shadow-[0_0_18px_rgba(0,0,0,0.65)]"
+        style={{ left: `${clamp}%` }}
+      />
+      <div
+        className="pointer-events-none absolute z-20 flex h-10 w-10 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-white/60 bg-white text-black shadow-xl"
+        style={{ left: `${clamp}%`, top: "50%" }}
+      >
+        <MoveHorizontal className="h-4 w-4" />
+      </div>
+      {showLabels && (
+        <>
+          <span className="pointer-events-none absolute left-3 top-3 z-20 rounded-full border border-white/15 bg-black/70 px-2.5 py-1 font-display text-[10px] font-semibold uppercase tracking-wider text-white backdrop-blur">
+            Before
+          </span>
+          <span className="pointer-events-none absolute right-3 top-3 z-20 rounded-full bg-orange-500 px-2.5 py-1 font-display text-[10px] font-semibold uppercase tracking-wider text-black">
+            After 8K
+          </span>
+        </>
+      )}
+      <input
+        type="range"
+        min="0"
+        max="100"
+        step="0.1"
+        value={clamp}
+        onChange={(e) => setPosition(Number(e.target.value))}
+        onClick={(e) => e.stopPropagation()}
+        aria-label="Reveal before and after"
+        className="absolute inset-0 z-30 h-full w-full cursor-ew-resize opacity-0"
+      />
+      {onOpen && (
+        <button
+          type="button"
+          onClick={onOpen}
+          aria-label="Open fullscreen before and after viewer"
+          className="absolute bottom-3 right-3 z-40 inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-black/75 px-3 py-1.5 font-display text-[10px] font-semibold uppercase tracking-wider text-white backdrop-blur transition-colors hover:border-orange-500/70 hover:text-orange-300"
+        >
+          <SquareStack className="h-3 w-3" />
+          Fullscreen
+        </button>
+      )}
+    </div>
+  );
+}
+
+const MODES = [
+  { id: "before", label: "Before" },
+  { id: "after", label: "After" },
+  { id: "both", label: "Both" },
+];
+
+export function BeforeAfterViewer({
+  entries = [],
+  index = 0,
+  onIndexChange,
+  onClose,
+  showDownloads = true,
+  className,
+}) {
+  const safeEntries = useMemo(() => entries.filter(Boolean), [entries]);
+  const safeIndex = Math.max(0, Math.min(safeEntries.length - 1, index || 0));
+  const item = safeEntries[safeIndex] || null;
+  const [mode, setMode] = useState("both");
+  const [bothLayout, setBothLayout] = useState("slider");
+  const [position, setPosition] = useState(50);
+  const touchStartRef = useRef(null);
+  const closeRef = useRef(null);
+
+  const go = useCallback(
+    (delta) => {
+      if (!safeEntries.length || !onIndexChange) return;
+      const next = (safeIndex + delta + safeEntries.length) % safeEntries.length;
+      onIndexChange(next);
+    },
+    [onIndexChange, safeEntries.length, safeIndex]
+  );
+
+  useEffect(() => {
+    setPosition(50);
+  }, [safeIndex, item?.id]);
+
+  useEffect(() => {
+    if (!item) return undefined;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    closeRef.current?.focus();
+    const onKey = (e) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        onClose?.();
+      } else if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        go(-1);
+      } else if (e.key === "ArrowRight") {
+        e.preventDefault();
+        go(1);
+      } else if (e.key === "1") {
+        setMode("before");
+      } else if (e.key === "2") {
+        setMode("after");
+      } else if (e.key === "3") {
+        setMode("both");
+      } else if (e.key.toLowerCase() === "s") {
+        setBothLayout((v) => (v === "slider" ? "side" : "slider"));
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [item, go, onClose]);
+
+  if (!item) return null;
+
+  const clamp = Math.max(0, Math.min(100, position));
+  const title = item.title || item.label || "Customer result";
+  const note = item.note || "";
+  const hasDownloads =
+    showDownloads && (item.beforeDownload || item.afterDownload);
+
+  const onTouchStart = (e) => {
+    const t = e.touches?.[0];
+    if (!t) return;
+    touchStartRef.current = { x: t.clientX, y: t.clientY };
+  };
+  const onTouchEnd = (e) => {
+    const start = touchStartRef.current;
+    touchStartRef.current = null;
+    if (!start || mode === "both") return;
+    const t = e.changedTouches?.[0];
+    if (!t) return;
+    const dx = t.clientX - start.x;
+    const dy = t.clientY - start.y;
+    if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+      go(dx < 0 ? 1 : -1);
+    }
+  };
+
+  return (
+    <div
+      className={cn(
+        "fixed inset-0 z-[90] flex flex-col bg-black/95 text-white backdrop-blur-md",
+        className
+      )}
+      role="dialog"
+      aria-modal="true"
+      aria-label={`${title} before and after viewer`}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose?.();
+      }}
+    >
+      {/* Top bar */}
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-white/10 bg-black/70 px-3 py-2.5 sm:px-5">
+        <div className="flex min-w-0 items-center gap-3">
+          <span className="rounded-full border border-orange-500/40 bg-orange-500/10 px-2.5 py-1 font-display text-[10px] font-semibold uppercase tracking-[0.16em] text-orange-300">
+            {item.label || "Customer result"}
+          </span>
+          <div className="min-w-0">
+            <p className="truncate font-display text-sm font-semibold text-white">
+              {title}
+            </p>
+            {note && (
+              <p className="max-w-[46ch] truncate text-[11px] text-muted-foreground">
+                {note}
+              </p>
+            )}
+          </div>
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          <div
+            className="flex items-center rounded-full border border-border/80 bg-card/70 p-1"
+            role="tablist"
+            aria-label="View mode"
+          >
+            {MODES.map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                role="tab"
+                aria-selected={mode === m.id}
+                onClick={() => setMode(m.id)}
+                className={cn(
+                  "rounded-full px-3 py-1.5 font-display text-[11px] font-semibold transition-colors",
+                  mode === m.id
+                    ? "bg-orange-500 text-black"
+                    : "text-muted-foreground hover:text-white"
+                )}
+              >
+                {m.label}
+              </button>
+            ))}
+          </div>
+          <button
+            ref={closeRef}
+            type="button"
+            onClick={onClose}
+            aria-label="Close viewer (Esc)"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-border bg-card/70 text-muted-foreground transition-colors hover:border-orange-500/60 hover:text-white"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      </div>
+
+      {/* Main stage */}
+      <div
+        className="relative flex min-h-0 flex-1 items-center justify-center p-2 sm:p-5"
+        onTouchStart={onTouchStart}
+        onTouchEnd={onTouchEnd}
+      >
+        {safeEntries.length > 1 && (
+          <>
+            <button
+              type="button"
+              onClick={() => go(-1)}
+              aria-label="Previous result"
+              className="absolute left-2 top-1/2 z-20 inline-flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-white/20 bg-black/65 text-white backdrop-blur transition-colors hover:border-orange-500/70 hover:text-orange-300 sm:left-4 sm:h-11 sm:w-11"
+            >
+              <ChevronLeft className="h-5 w-5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => go(1)}
+              aria-label="Next result"
+              className="absolute right-2 top-1/2 z-20 inline-flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-white/20 bg-black/65 text-white backdrop-blur transition-colors hover:border-orange-500/70 hover:text-orange-300 sm:right-4 sm:h-11 sm:w-11"
+            >
+              <ChevronRight className="h-5 w-5" />
+            </button>
+          </>
+        )}
+
+        {mode === "both" && bothLayout === "side" ? (
+          <div className="grid h-full w-full max-w-[1600px] grid-cols-1 gap-2 overflow-auto sm:grid-cols-2 sm:gap-3">
+            {[
+              { key: "before", src: item.beforeSrc, label: "Before" },
+              { key: "after", src: item.afterSrc, label: "After 8K" },
+            ].map((pane) => (
+              <figure
+                key={pane.key}
+                className="relative flex min-h-[38vh] items-center justify-center overflow-hidden rounded-xl border border-white/10 bg-black sm:min-h-0"
+              >
+                <img
+                  src={pane.src}
+                  alt={`${pane.label}: ${title}`}
+                  draggable={false}
+                  className="max-h-[70vh] w-full object-contain sm:max-h-[calc(100vh-12rem)]"
+                />
+                <figcaption
+                  className={cn(
+                    "absolute left-3 top-3 rounded-full px-2.5 py-1 font-display text-[10px] font-semibold uppercase tracking-wider",
+                    pane.key === "after"
+                      ? "bg-orange-500 text-black"
+                      : "border border-white/15 bg-black/70 text-white backdrop-blur"
+                  )}
+                >
+                  {pane.label}
+                </figcaption>
+              </figure>
+            ))}
+          </div>
+        ) : mode === "both" ? (
+          <div className="relative flex h-full w-full max-w-[1500px] items-center justify-center">
+            <div className="relative flex max-h-full w-full items-center justify-center overflow-hidden rounded-xl border border-white/10 bg-black">
+              <img
+                src={item.afterSrc}
+                alt={`After 8K: ${title}`}
+                draggable={false}
+                className="max-h-[70vh] w-full object-contain sm:max-h-[calc(100vh-12rem)]"
+              />
+              <div
+                className="absolute inset-0 flex items-center justify-center"
+                style={{ clipPath: `inset(0 ${100 - clamp}% 0 0)` }}
+              >
+                <img
+                  src={item.beforeSrc}
+                  alt={`Before: ${title}`}
+                  draggable={false}
+                  className="max-h-[70vh] w-full object-contain sm:max-h-[calc(100vh-12rem)]"
+                />
+              </div>
+              <div
+                className="pointer-events-none absolute inset-y-0 z-10 w-[2px] -translate-x-1/2 bg-white shadow-[0_0_18px_rgba(0,0,0,0.65)]"
+                style={{ left: `${clamp}%` }}
+              />
+              <div
+                className="pointer-events-none absolute z-20 flex h-10 w-10 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-white/60 bg-white text-black shadow-xl"
+                style={{ left: `${clamp}%`, top: "50%" }}
+              >
+                <MoveHorizontal className="h-4 w-4" />
+              </div>
+              <span className="pointer-events-none absolute left-3 top-3 z-20 rounded-full border border-white/15 bg-black/70 px-2.5 py-1 font-display text-[10px] font-semibold uppercase tracking-wider text-white backdrop-blur">
+                Before
+              </span>
+              <span className="pointer-events-none absolute right-3 top-3 z-20 rounded-full bg-orange-500 px-2.5 py-1 font-display text-[10px] font-semibold uppercase tracking-wider text-black">
+                After 8K
+              </span>
+              <input
+                type="range"
+                min="0"
+                max="100"
+                step="0.1"
+                value={clamp}
+                onChange={(e) => setPosition(Number(e.target.value))}
+                aria-label="Reveal before and after"
+                className="absolute inset-0 z-30 h-full w-full cursor-ew-resize opacity-0"
+              />
+            </div>
+          </div>
+        ) : (
+          <div className="relative flex h-full w-full items-center justify-center overflow-hidden rounded-xl border border-white/10 bg-black">
+            <img
+              src={mode === "before" ? item.beforeSrc : item.afterSrc}
+              alt={`${mode === "before" ? "Before" : "After 8K"}: ${title}`}
+              draggable={false}
+              className="max-h-[70vh] w-full object-contain sm:max-h-[calc(100vh-12rem)]"
+            />
+            <span
+              className={cn(
+                "absolute left-3 top-3 rounded-full px-2.5 py-1 font-display text-[10px] font-semibold uppercase tracking-wider",
+                mode === "after"
+                  ? "bg-orange-500 text-black"
+                  : "border border-white/15 bg-black/70 text-white backdrop-blur"
+              )}
+            >
+              {mode === "before" ? "Before" : "After 8K"}
+            </span>
+          </div>
+        )}
+      </div>
+
+      {/* Bottom bar */}
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-white/10 bg-black/70 px-3 py-2.5 sm:px-5">
+        <div className="flex flex-wrap items-center gap-2">
+          {mode === "both" && (
+            <div
+              className="inline-flex items-center rounded-full border border-border/80 bg-card/70 p-1"
+              role="group"
+              aria-label="Both layout"
+            >
+              <button
+                type="button"
+                onClick={() => setBothLayout("slider")}
+                aria-pressed={bothLayout === "slider"}
+                className={cn(
+                  "inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 font-display text-[11px] font-semibold transition-colors",
+                  bothLayout === "slider"
+                    ? "bg-white/10 text-white"
+                    : "text-muted-foreground hover:text-white"
+                )}
+              >
+                <MoveHorizontal className="h-3.5 w-3.5" />
+                Slider
+              </button>
+              <button
+                type="button"
+                onClick={() => setBothLayout("side")}
+                aria-pressed={bothLayout === "side"}
+                className={cn(
+                  "inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 font-display text-[11px] font-semibold transition-colors",
+                  bothLayout === "side"
+                    ? "bg-white/10 text-white"
+                    : "text-muted-foreground hover:text-white"
+                )}
+              >
+                <Columns2 className="h-3.5 w-3.5" />
+                Side by side
+              </button>
+            </div>
+          )}
+          {safeEntries.length > 1 && (
+            <span className="font-display text-[11px] tabular-nums text-muted-foreground">
+              {safeIndex + 1} / {safeEntries.length}
+            </span>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {hasDownloads && (
+            <>
+              {item.beforeDownload && (
+                <a
+                  href={item.beforeDownload}
+                  download
+                  className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card/70 px-3 py-1.5 font-display text-[11px] font-semibold text-white transition-colors hover:border-orange-500/60 hover:text-orange-300"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  Download Original
+                </a>
+              )}
+              {item.afterDownload && (
+                <a
+                  href={item.afterDownload}
+                  download
+                  className="inline-flex items-center gap-1.5 rounded-full bg-orange-500 px-3 py-1.5 font-display text-[11px] font-semibold text-black transition-colors hover:bg-orange-400"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  Download 8K
+                </a>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+      <p className="hidden shrink-0 border-t border-white/5 bg-black/60 px-4 py-1.5 text-center font-display text-[10px] text-muted-foreground/70 sm:block">
+        Esc closes · ← → browse · 1 Before · 2 After · 3 Both · S toggles slider / side-by-side
+      </p>
+    </div>
+  );
+}

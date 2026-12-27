@@ -36,11 +36,13 @@ import {
   ShieldAlert,
   Eye,
   UserPlus,
+  Images,
 } from "lucide-react";
 import { PageHeading } from "@/components/Shell";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Modal } from "@/components/Modal";
+import { ShowcaseAdminPanel } from "@/components/ShowcaseAdminPanel";
 import {
   api,
   formatDateTime,
@@ -61,6 +63,7 @@ const TABS = [
   { id: "overview", label: "Overview", icon: BarChart3 },
   { id: "users", label: "Users", icon: Users },
   { id: "generations", label: "Generations", icon: ImageIcon },
+  { id: "showcase", label: "Showcase", icon: Images },
   { id: "purchases", label: "Purchases", icon: ReceiptText },
   { id: "analytics", label: "Analytics", icon: TrendingUp },
   { id: "security", label: "Security", icon: KeyRound },
@@ -1470,12 +1473,25 @@ function AdminSecurity({ onStatusChange }) {
 export default function AdminPage({ user }) {
   const [tab, setTab] = useState("overview");
   const [twoFactorEnabled, setTwoFactorEnabled] = useState(null);
+  const [showcasePending, setShowcasePending] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
     api("/api/admin/2fa/status")
       .then((data) => {
         if (!cancelled) setTwoFactorEnabled(!!data.enabled);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    api("/api/admin/showcase?status=pending")
+      .then((data) => {
+        if (!cancelled) setShowcasePending(Number(data?.counts?.pending || 0));
       })
       .catch(() => {});
     return () => {
@@ -1726,6 +1742,11 @@ export default function AdminPage({ user }) {
             >
               <Icon className="h-3.5 w-3.5" />
               {item.label}
+              {item.id === "showcase" && showcasePending > 0 && (
+                <span className="ml-0.5 inline-flex min-w-[1.1rem] items-center justify-center rounded-full bg-orange-500 px-1 py-0.5 font-display text-[9px] font-bold leading-none text-black">
+                  {showcasePending > 99 ? "99+" : showcasePending}
+                </span>
+              )}
             </button>
           );
         })}
@@ -2083,9 +2104,13 @@ export default function AdminPage({ user }) {
                 </span>
                 <span>
                   Image storage on 8image:{" "}
-                  <strong className="font-medium text-emerald-300">preview thumbnails only</strong>{" "}
-                  — full-resolution images stay at Kie; task IDs, ≤1,280 px previews and edit
-                  recipes expire after {stats.revenue.image_retention_days} days.
+                  <strong className="font-medium text-emerald-300">
+                    temporary full-res + public showcase
+                  </strong>{" "}
+                  — paid/admin originals and 8K masters are deleted after{" "}
+                  {stats.revenue.image_retention_days} days; approved showcase entries are kept
+                  permanently. Task IDs and preview thumbnails expire after{" "}
+                  {stats.revenue.image_retention_days} days.
                 </span>
                 <span>
                   Free trial liability: $
@@ -2821,6 +2846,11 @@ export default function AdminPage({ user }) {
 
       {/* ── Security ─────────────────────────────────────────────── */}
       {tab === "analytics" && <AdminAnalytics />}
+
+      {/* ── Showcase ─────────────────────────────────────────────── */}
+      {tab === "showcase" && (
+        <ShowcaseAdminPanel onPendingCountChange={setShowcasePending} />
+      )}
 
       {/* ── Security ─────────────────────────────────────────────── */}
       {tab === "security" && (

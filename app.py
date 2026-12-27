@@ -27,6 +27,7 @@ import admin
 import account
 import billing
 import generation
+import showcase
 
 BASE_DIR = config.BASE_DIR
 DIST_DIR = config.DIST_DIR
@@ -111,6 +112,7 @@ app.register_blueprint(billing.stripe_bp)
 app.register_blueprint(admin.admin_bp)
 app.register_blueprint(account.account_bp)
 app.register_blueprint(analytics.analytics_bp)
+app.register_blueprint(showcase.showcase_bp)
 
 
 # ── Request hooks ─────────────────────────────────────────────────────
@@ -147,6 +149,9 @@ def security_headers(response):
             request.path.startswith("/api/generations/")
             and (request.path.endswith("/file") or request.path.endswith("/thumb"))
             and response.headers.get("Cache-Control", "").startswith("private")
+        ) and not (
+            request.path.startswith("/api/showcase/")
+            and response.headers.get("Cache-Control", "").startswith("public")
         ):
             response.headers["Cache-Control"] = "no-store"
     elif response.mimetype == "text/html":
@@ -271,6 +276,7 @@ PUBLIC_INDEX_PATHS = {
     "/privacy",
     "/refunds",
     "/acceptable-use",
+    "/testimonials",
 }
 
 FAQ_ITEMS = [
@@ -310,15 +316,24 @@ FAQ_ITEMS = [
     ),
     (
         "How long are my images kept?",
-        "Full-resolution images are hosted by Kie.ai for 14 days; 8image stores only "
-        "small preview thumbnails and your crop recipes. Download anything you want "
-        "to keep within 14 days.",
+        "Paid and admin results keep the full-resolution original and 8K PNG on 8image "
+        "for 14 days (free trial results are not stored at full resolution). Results "
+        "older than 14 days can no longer be downloaded. Approved public showcase "
+        "entries are kept permanently under the showcase terms.",
     ),
     (
         "Is 8image private?",
-        "8image never stores your full-resolution uploads or results. Files are sent "
-        "to Kie.ai for processing, and we use first-party, cookie-less analytics. "
-        "Read the Privacy Policy for details.",
+        "Images are sent to Kie.ai for processing. Paid/admin full-resolution files are "
+        "stored temporarily on 8image for 14 days and deleted automatically unless you "
+        "choose to submit an approved result to the public showcase. We use first-party, "
+        "cookie-less analytics. Read the Privacy Policy for details.",
+    ),
+    (
+        "Can I use the showcase images?",
+        "Yes. Approved showcase entries are public: anyone can view, download the "
+        "full-resolution original and 8K result, share, modify and use them for any "
+        "purpose including commercially, with no attribution. Only submit photos you "
+        "own or have rights to.",
     ),
 ]
 
@@ -452,6 +467,7 @@ def sitemap_xml():
         ("/privacy", "0.3", "yearly"),
         ("/refunds", "0.3", "yearly"),
         ("/acceptable-use", "0.3", "yearly"),
+        ("/testimonials", "0.7", "weekly"),
     ]
     urls = "".join(
         "  <url>\n"

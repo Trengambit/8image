@@ -14,6 +14,7 @@ import billing
 import config
 import db
 import generation
+import showcase
 import two_factor
 
 logger = logging.getLogger(__name__)
@@ -463,7 +464,7 @@ def stats():
                 "stripe_fee_percent": config.STRIPE_FEE_PERCENT,
                 "stripe_fee_fixed_cents": config.STRIPE_FEE_FIXED_CENTS,
                 "image_retention_days": config.KIE_MEDIA_RETENTION_DAYS,
-                "image_storage": "preview_thumbnails_only",
+                "image_storage": "temporary_full_res_14_days_plus_showcase",
                 "note": (
                     "Gross margin is before Stripe fees and hosting. Per-tier margins "
                     "below deduct estimated Stripe fees (US card, 2.9% + $0.30/checkout)."
@@ -530,6 +531,118 @@ def users():
             "has_more": offset + len(rows) < total,
         }
     )
+
+
+# ── Showcase moderation / admin controls ──────────────────────────────
+def _showcase_error(exc: showcase.ShowcaseError):
+    return jsonify({"error": str(exc), "code": exc.code}), exc.status
+
+
+@admin_bp.get("/showcase")
+def admin_showcase_list():
+    _admin, error = _require_admin()
+    if error:
+        return error
+    status_filter = str(request.args.get("status", "")).strip().lower()
+    return jsonify(showcase.admin_list(db.get_db(), status_filter or None))
+
+
+@admin_bp.post("/showcase/<entry_id>/approve")
+def admin_showcase_approve(entry_id: str):
+    admin_user, error = _require_admin()
+    if error:
+        return error
+    try:
+        entry, award = showcase.admin_approve(entry_id, admin_user)
+    except showcase.ShowcaseError as exc:
+        return _showcase_error(exc)
+    return jsonify({"ok": True, "entry": entry, "award": award})
+
+
+@admin_bp.post("/showcase/<entry_id>/reject")
+def admin_showcase_reject(entry_id: str):
+    _admin, error = _require_admin()
+    if error:
+        return error
+    try:
+        showcase.admin_reject(entry_id)
+    except showcase.ShowcaseError as exc:
+        return _showcase_error(exc)
+    return jsonify({"ok": True})
+
+
+@admin_bp.post("/showcase/<entry_id>/publish")
+def admin_showcase_publish(entry_id: str):
+    admin_user, error = _require_admin()
+    if error:
+        return error
+    data = request.get_json(silent=True) or {}
+    if "published" in data:
+        published = bool(data.get("published"))
+    else:
+        entry = showcase.admin_get(db.get_db(), entry_id)
+        if entry is None:
+            return jsonify({"error": "Showcase entry not found.", "code": "not_found"}), 404
+        published = entry["status"] != "published"
+    try:
+        entry, award = showcase.admin_set_published(entry_id, admin_user, published)
+    except showcase.ShowcaseError as exc:
+        return _showcase_error(exc)
+    return jsonify({"ok": True, "entry": entry, "award": award})
+
+
+@admin_bp.post("/showcase/<entry_id>/feature")
+def admin_showcase_feature(entry_id: str):
+    _admin, error = _require_admin()
+    if error:
+        return error
+    data = request.get_json(silent=True) or {}
+    if "featured" not in data:
+        return jsonify({"error": "Provide featured as true or false."}), 400
+    try:
+        entry = showcase.admin_set_featured(entry_id, bool(data.get("featured")))
+    except showcase.ShowcaseError as exc:
+        return _showcase_error(exc)
+    return jsonify({"ok": True, "entry": entry})
+
+
+@admin_bp.post("/showcase/reorder")
+def admin_showcase_reorder():
+    _admin, error = _require_admin()
+    if error:
+        return error
+    data = request.get_json(silent=True) or {}
+    try:
+        showcase.admin_reorder(data.get("ids"))
+    except showcase.ShowcaseError as exc:
+        return _showcase_error(exc)
+    return jsonify({"ok": True, **showcase.admin_list(db.get_db())})
+
+
+@admin_bp.delete("/showcase/<entry_id>")
+def admin_showcase_delete(entry_id: str):
+    admin_user, error = _require_admin()
+    if error:
+        return error
+    try:
+        showcase.admin_delete(entry_id, admin_user)
+    except showcase.ShowcaseError as exc:
+        return _showcase_error(exc)
+    return jsonify({"ok": True})
+
+
+@admin_bp.post("/showcase/<entry_id>/watermark")
+def admin_showcase_watermark(entry_id: str):
+    _admin, error = _require_admin()
+    if error:
+        return error
+    data = request.get_json(silent=True) or {}
+    raw_cfg = data.get("config") if isinstance(data.get("config"), dict) else data
+    try:
+        entry = showcase.admin_update_watermark(entry_id, raw_cfg)
+    except showcase.ShowcaseError as exc:
+        return _showcase_error(exc)
+    return jsonify({"ok": True, "entry": entry})
 
 
 @admin_bp.post("/users/<int:user_id>/tokens")

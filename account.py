@@ -12,6 +12,7 @@ import auth
 import config
 import db
 import generation
+import showcase
 
 logger = logging.getLogger(__name__)
 
@@ -53,9 +54,26 @@ def export_data():
     ).fetchall()
     generations = []
     for row in generation_rows:
-        payload = generation.serialize_generation(row)
+        payload = generation.serialize_generation(row, user=user, conn=conn)
         payload["edits"] = _edits_for(conn, row["id"])
         generations.append(payload)
+    showcase_rows = conn.execute(
+        "SELECT * FROM showcase_entries WHERE user_id = ? ORDER BY created_ts DESC",
+        (user["id"],),
+    ).fetchall()
+    showcase_entries = [
+        {
+            "id": row["id"],
+            "generation_id": row["generation_id"],
+            "status": row["status"],
+            "display_name": row["display_name"],
+            "caption": row["caption"],
+            "featured": bool(row["featured"]),
+            "created_at": row["created_at"],
+            "published_at": row["published_at"],
+        }
+        for row in showcase_rows
+    ]
     purchase_rows = conn.execute(
         "SELECT * FROM purchases WHERE user_id = ? ORDER BY created_ts DESC",
         (user["id"],),
@@ -100,10 +118,13 @@ def export_data():
         "retention": {
             "image_retention_days": config.KIE_MEDIA_RETENTION_DAYS,
             "note": (
-                "8image stores only small preview thumbnails and generation metadata; "
-                "full-resolution images are hosted by Kie.ai for 14 days."
+                "Free trial generations are not stored at full resolution. Paid and "
+                "admin generations keep the full-resolution original (EXIF/GPS stripped) "
+                "and the generated 8K PNG on 8image for 14 days. Approved public "
+                "showcase entries are kept permanently under the showcase terms."
             ),
         },
+        "showcase_entries": showcase_entries,
         "user": {
             **profile,
             "email": user["email"],
@@ -176,7 +197,27 @@ def delete_account():
             "code": "pending_checkout",
         }), 409
     with db.transaction(conn):
+        pending_showcase = conn.execute(
+            "SELECT * FROM showcase_entries WHERE user_id = ? AND status = 'pending'",
+            (user_id,),
+        ).fetchall()
+        generation_ids = [
+            row["id"]
+            for row in conn.execute(
+                "SELECT id FROM generations WHERE user_id = ?", (user_id,)
+            ).fetchall()
+        ]
+        conn.execute(
+            "DELETE FROM showcase_entries WHERE user_id = ? AND status = 'pending'",
+            (user_id,),
+        )
         conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
+    # Approved showcase entries survive account deletion (user_id set NULL).
+    # Pending entries and all temporary generation media are removed now.
+    for entry in pending_showcase:
+        showcase.delete_showcase_entry_paths(entry)
+    for gen_id in generation_ids:
+        showcase.delete_generation_temp(gen_id)
     session.clear()
     auth.ensure_csrf_token()
     logger.info("Account self-deleted: user_id=%s", user_id)

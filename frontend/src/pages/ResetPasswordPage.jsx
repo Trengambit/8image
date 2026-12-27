@@ -9,7 +9,9 @@ import {
 } from "lucide-react";
 import { BrandLockup } from "@/components/Logo";
 import { Button } from "@/components/ui/button";
+import PasswordField from "@/components/PasswordField";
 import { api, navigate } from "@/lib/api";
+import { passwordValid } from "@/lib/password";
 
 const INPUT =
   "w-full rounded-xl border border-border bg-black/50 px-3.5 py-2.5 text-sm text-white placeholder:text-muted-foreground/60 outline-none transition-colors focus:border-orange-500/60 focus:ring-2 focus:ring-orange-500/20";
@@ -23,6 +25,8 @@ export default function ResetPasswordPage({ auth }) {
   const [email, setEmail] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [newPasswordError, setNewPasswordError] = useState("");
+  const [confirmPasswordError, setConfirmPasswordError] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -61,12 +65,18 @@ export default function ResetPasswordPage({ auth }) {
     if (busy) return;
     setError("");
     setMessage("");
-    if (newPassword.length < 8) {
-      setError("New password must be at least 8 characters.");
+    setNewPasswordError("");
+    setConfirmPasswordError("");
+    if (!passwordValid(newPassword)) {
+      setNewPasswordError("Password doesn't meet all the requirements below.");
+      return;
+    }
+    if (!confirmPassword) {
+      setConfirmPasswordError("Confirm your new password.");
       return;
     }
     if (newPassword !== confirmPassword) {
-      setError("The passwords don't match.");
+      setConfirmPasswordError("The passwords don't match.");
       return;
     }
     setBusy(true);
@@ -90,6 +100,8 @@ export default function ResetPasswordPage({ auth }) {
     setToken("");
     setError("");
     setMessage("");
+    setNewPasswordError("");
+    setConfirmPasswordError("");
     setDone(false);
     navigate("/reset-password");
   };
@@ -145,46 +157,38 @@ export default function ResetPasswordPage({ auth }) {
 
         {token && !done && (
           <form onSubmit={submitNewPassword} className="mt-5 space-y-3.5" noValidate>
-            <div>
-              <label
-                htmlFor="reset-new-password"
-                className="mb-1.5 block text-xs font-medium text-muted-foreground"
-              >
-                New password
-              </label>
-              <input
-                id="reset-new-password"
-                type="password"
-                autoComplete="new-password"
-                minLength={8}
-                maxLength={128}
-                value={newPassword}
-                onChange={(e) => setNewPassword(e.target.value)}
-                placeholder="At least 8 characters"
-                className={INPUT}
-                required
-              />
-            </div>
-            <div>
-              <label
-                htmlFor="reset-confirm-password"
-                className="mb-1.5 block text-xs font-medium text-muted-foreground"
-              >
-                Confirm new password
-              </label>
-              <input
-                id="reset-confirm-password"
-                type="password"
-                autoComplete="new-password"
-                minLength={8}
-                maxLength={128}
-                value={confirmPassword}
-                onChange={(e) => setConfirmPassword(e.target.value)}
-                placeholder="Type it again"
-                className={INPUT}
-                required
-              />
-            </div>
+            <PasswordField
+              id="reset-new-password"
+              name="new_password"
+              label="New password"
+              value={newPassword}
+              onChange={(e) => {
+                setNewPassword(e.target.value);
+                if (newPasswordError) setNewPasswordError("");
+                if (confirmPasswordError) setConfirmPasswordError("");
+                if (error) setError("");
+              }}
+              autoComplete="new-password"
+              placeholder="Create a strong password"
+              required
+              error={newPasswordError}
+              showChecklist
+            />
+            <PasswordField
+              id="reset-confirm-password"
+              name="confirm_password"
+              label="Confirm new password"
+              value={confirmPassword}
+              onChange={(e) => {
+                setConfirmPassword(e.target.value);
+                if (confirmPasswordError) setConfirmPasswordError("");
+                if (error) setError("");
+              }}
+              autoComplete="new-password"
+              placeholder="Re-enter new password"
+              required
+              error={confirmPasswordError}
+            />
             <Button type="submit" size="lg" className="w-full" disabled={busy}>
               {busy ? (
                 <Loader2 className="h-4 w-4 animate-spin" />

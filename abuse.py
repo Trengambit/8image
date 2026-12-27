@@ -279,14 +279,14 @@ def free_trial_block_reason(
     *,
     ts: float | None = None,
 ) -> str | None:
-    """Return a private reason code when free-trial credits may not be spent."""
+    """Return a private reason code when free-trial credits may not be spent.
+
+    Trial credits belong to the account and work from any browser or device.
+    The per-IP/device/subnet caps below still apply unchanged.
+    """
     ts = ts if ts is not None else time.time()
     if not device_hash:
         return "device_missing"
-    keys = user.keys()
-    stored_device = user["signup_device"] if "signup_device" in keys else None
-    if stored_device and not hmac.compare_digest(str(stored_device), device_hash):
-        return "device_mismatch"
     ip_key = ip_info.get("ip_key")
     if not ip_key:
         return "ip_unknown"

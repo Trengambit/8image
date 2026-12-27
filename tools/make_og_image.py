@@ -57,9 +57,9 @@ for x in range(0, W, 72):
 for y in range(0, H, 72):
     draw.line([(0, y), (W, y)], fill=(15, 15, 16), width=1)
 
-# Brand lockup
-logo = Image.open(os.path.join(PUBLIC, "logo.png")).convert("RGB").resize((68, 68), Image.LANCZOS)
-canvas.paste(logo, (70, 58), rounded_mask((68, 68), 16))
+# Brand lockup — clean transparent flat mark, no tile/glow/ring.
+logo = Image.open(os.path.join(PUBLIC, "logo.png")).convert("RGBA").resize((68, 68), Image.LANCZOS)
+canvas.paste(logo, (70, 58), logo)
 draw.text((154, 69), "8", font=font(38, 700), fill=WHITE)
 b_w = draw.textlength("8", font=font(38, 700))
 draw.text((154 + b_w, 69), "image", font=font(38, 700), fill=ORANGE)
@@ -105,8 +105,8 @@ draw.text(
 
 # Before/after split card on the right
 card_x, card_y, card_w, card_h = 664, 88, 470, 454
-after = cover(os.path.join(SAMPLES, "street-after.jpg"), (card_w, card_h))
-before = cover(os.path.join(SAMPLES, "street-before.jpg"), (card_w, card_h))
+after = cover(os.path.join(SAMPLES, "street-after.webp"), (card_w, card_h))
+before = cover(os.path.join(SAMPLES, "street-before.webp"), (card_w, card_h))
 mask = rounded_mask((card_w, card_h), 26)
 # Drop shadow / glow border
 draw.rounded_rectangle(

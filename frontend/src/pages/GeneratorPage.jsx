@@ -23,14 +23,25 @@ import {
   ArrowRight,
   Lock,
   Save,
+  Eye,
+  ImagePlus,
+  Star,
+  Clock,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { ImageEditor } from "@/components/ImageEditor";
 import { CaptchaWidget } from "@/components/CaptchaWidget";
-import { api, navigate, sleep } from "@/lib/api";
+import ShowcaseSubmitModal from "@/components/ShowcaseSubmitModal";
+import { api, formatBytes, navigate, setCsrfToken, sleep } from "@/lib/api";
 import { getDeviceToken } from "@/lib/device";
-import { canvasToBlob, downloadBlob, fetchGenerationBytes } from "@/lib/media";
+import {
+  canvasToBlob,
+  downloadBlob,
+  fetchGenerationBytes,
+  optimizeImageForUpload,
+  xhrUpload,
+} from "@/lib/media";
 import {
   ORIGINAL_PRESET,
   defaultEdit,
@@ -39,6 +50,11 @@ import {
 } from "@/lib/editor";
 import { cn } from "@/lib/utils";
 
+const XHR_TIMEOUT_MS = 180000;
+const NETWORK_RETRY_DELAY_MS = 1500;
+const PHOTO_NOTICE_MS = 9000;
+const PREVIEW_HIGHLIGHT_MS = 1800;
+
 function clientLog(level, message) {
   fetch("/client-log", {
     method: "POST",
@@ -46,6 +62,56 @@ function clientLog(level, message) {
     body: JSON.stringify({ level, message }),
     keepalive: true,
   }).catch(() => {});
+}
+
+function newIdempotencyKey() {
+  try {
+    if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+      return crypto.randomUUID();
+    }
+  } catch {
+    // crypto.randomUUID is unavailable in some non-secure contexts.
+  }
+  const rand = () => Math.random().toString(36).slice(2, 10);
+  return `k-${Date.now().toString(36)}-${rand()}-${rand()}`;
+}
+
+const INITIAL_DIAG = {
+  stage: "idle",
+  attempt: 0,
+  key: "",
+  fileName: "",
+  fileSize: 0,
+  width: null,
+  height: null,
+  startedAt: 0,
+  elapsed: 0,
+  online: true,
+  error: null,
+};
+
+function initialDiag() {
+  return {
+    ...INITIAL_DIAG,
+    online: typeof navigator !== "undefined" ? navigator.onLine : true,
+  };
+}
+
+function showcaseStatusLabel(status) {
+  switch (status) {
+    case "pending":
+      return "Pending review";
+    case "approved":
+      return "Approved";
+    case "published":
+      return "Published";
+    case "rejected":
+      return "Not selected";
+    case "unpublished":
+      return "Unpublished";
+    default:
+      return status || "";
+  }
 }
 
 async function waitForGeneration(id, aliveRef) {
@@ -57,9 +123,15 @@ async function waitForGeneration(id, aliveRef) {
     const gen = data.generation;
     if (gen.status === "success" || gen.status === "failed") return gen;
   }
-  throw new Error(
+  const timeoutErr = new Error(
     "This is taking longer than expected. Check History in a moment — your result will appear there."
   );
+  timeoutErr.name = "PollTimeoutError";
+  timeoutErr.code = "poll_timeout";
+  // Ambiguous: the generation may still be running server-side, so retries
+  // keep the same idempotency key to resume polling instead of re-generating.
+  timeoutErr.ambiguous = true;
+  throw timeoutErr;
 }
 
 export default function GeneratorPage({ user, refreshUser, config }) {
@@ -90,6 +162,26 @@ export default function GeneratorPage({ user, refreshUser, config }) {
   const [status, setStatus] = useState({ type: "", message: "" });
   const [lightbox, setLightbox] = useState(null);
 
+  // Photo pick UX, huge-photo handling and diagnostics state.
+  const previewCardRef = useRef(null);
+  const photoNoticeTimerRef = useRef(null);
+  const highlightTimerRef = useRef(null);
+  const processingRef = useRef(false);
+  const csrfTokenRef = useRef("");
+  const wakeLockRef = useRef(null);
+  const wakeLockWantedRef = useRef(false);
+  const diagRef = useRef(initialDiag());
+  const failedNetworkKeyRef = useRef(null);
+  const failedNetworkFileRef = useRef(null);
+  const lastProgressLogRef = useRef(-1);
+  const [photoNotice, setPhotoNotice] = useState(null);
+  const [previewHighlight, setPreviewHighlight] = useState(false);
+  const [photoMeta, setPhotoMeta] = useState(null);
+  const [isOptimizing, setIsOptimizing] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState(null);
+  const [diag, setDiag] = useState(initialDiag);
+  const [showcaseOpen, setShowcaseOpen] = useState(false);
+
   const isAdmin = !!user?.is_admin;
   const tokenBalance = user?.token_balance ?? 0;
   const freeLeft = user?.free_generations_remaining ?? 0;
@@ -117,6 +209,175 @@ export default function GeneratorPage({ user, refreshUser, config }) {
     };
   }, []);
 
+  // ── Diagnostics helpers ──────────────────────────────────────────────
+  const patchDiag = (patch) => {
+    diagRef.current = { ...diagRef.current, ...patch };
+    setDiag(diagRef.current);
+  };
+
+  const describeDiag = (extra = "") => {
+    const d = diagRef.current;
+    const parts = [
+      d.stage ? `stage=${d.stage}` : null,
+      d.attempt ? `attempt=${d.attempt}` : null,
+      d.key ? `key=${String(d.key).slice(0, 8)}` : null,
+      d.fileName ? `file="${d.fileName}"` : null,
+      d.fileSize ? `size=${d.fileSize}` : null,
+      d.width && d.height ? `dims=${d.width}x${d.height}` : null,
+      `online=${d.online ? 1 : 0}`,
+      d.startedAt ? `elapsed=${((Date.now() - d.startedAt) / 1000).toFixed(1)}s` : null,
+      d.error
+        ? `error=${d.error.name || "Error"}: ${d.error.message || ""} (status=${
+            d.error.status ?? "?"
+          }, code=${d.error.code || "-"})`
+        : null,
+      extra || null,
+    ].filter(Boolean);
+    return parts.join(" ");
+  };
+
+  const enhanceLog = (level, label, extra = "", { includeUa = false } = {}) => {
+    const ua =
+      includeUa && typeof navigator !== "undefined"
+        ? ` ua="${String(navigator.userAgent || "").slice(0, 160)}"`
+        : "";
+    clientLog(level, `enhance ${label} ${describeDiag(extra)}${ua}`);
+  };
+
+  // ── CSRF token for the XHR upload ────────────────────────────────────
+  // lib/api.js keeps its token module-private, so read it from /api/auth/me
+  // and cache it here (and mirror it into api.js for the other calls).
+  async function getCsrfToken({ force = false } = {}) {
+    if (!force && csrfTokenRef.current) return csrfTokenRef.current;
+    try {
+      const data = await api("/api/auth/me");
+      if (data?.csrf_token) {
+        csrfTokenRef.current = data.csrf_token;
+        setCsrfToken(data.csrf_token);
+      }
+    } catch {
+      // Keep the cached token; the upload will surface any real failure.
+    }
+    return csrfTokenRef.current;
+  }
+
+  useEffect(() => {
+    getCsrfToken();
+  }, []);
+
+  // ── Screen Wake Lock while enhancing ─────────────────────────────────
+  async function acquireWakeLock() {
+    wakeLockWantedRef.current = true;
+    if (typeof navigator === "undefined" || !navigator.wakeLock?.request) return;
+    if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+    if (wakeLockRef.current) return;
+    try {
+      const sentinel = await navigator.wakeLock.request("screen");
+      if (!wakeLockWantedRef.current) {
+        try {
+          await sentinel.release?.();
+        } catch {
+          // ignore
+        }
+        return;
+      }
+      wakeLockRef.current = sentinel;
+      sentinel.addEventListener?.("release", () => {
+        if (wakeLockRef.current === sentinel) wakeLockRef.current = null;
+      });
+    } catch (err) {
+      clientLog(
+        "warn",
+        `wake lock unavailable: ${err?.name || "Error"} ${err?.message || ""}`.trim()
+      );
+    }
+  }
+
+  function releaseWakeLock() {
+    wakeLockWantedRef.current = false;
+    const sentinel = wakeLockRef.current;
+    wakeLockRef.current = null;
+    if (!sentinel) return;
+    try {
+      const pending = sentinel.release?.();
+      if (pending && typeof pending.catch === "function") pending.catch(() => {});
+    } catch {
+      // ignore
+    }
+  }
+
+  useEffect(() => {
+    const onVisibility = () => {
+      if (
+        document.visibilityState === "visible" &&
+        wakeLockWantedRef.current &&
+        !wakeLockRef.current
+      ) {
+        acquireWakeLock();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+      releaseWakeLock();
+    };
+  }, []);
+
+  useEffect(() => {
+    const onConnectivity = () => {
+      patchDiag({ online: typeof navigator !== "undefined" ? navigator.onLine : true });
+    };
+    window.addEventListener("online", onConnectivity);
+    window.addEventListener("offline", onConnectivity);
+    return () => {
+      window.removeEventListener("online", onConnectivity);
+      window.removeEventListener("offline", onConnectivity);
+    };
+  }, []);
+
+  useEffect(
+    () => () => {
+      if (photoNoticeTimerRef.current) clearTimeout(photoNoticeTimerRef.current);
+      if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
+    },
+    []
+  );
+
+  // ── Photo notice + preview scroll/highlight ──────────────────────────
+  const dismissPhotoNotice = () => {
+    if (photoNoticeTimerRef.current) {
+      clearTimeout(photoNoticeTimerRef.current);
+      photoNoticeTimerRef.current = null;
+    }
+    setPhotoNotice(null);
+  };
+
+  const scrollToPreview = ({ highlight = true } = {}) => {
+    const el = previewCardRef.current;
+    if (!el) return;
+    try {
+      const header =
+        document.querySelector("header.sticky") || document.querySelector("header");
+      const headerH = header ? Math.round(header.getBoundingClientRect().height) : 64;
+      el.style.scrollMarginTop = `${headerH + 12}px`;
+      const reduceMotion =
+        typeof window.matchMedia === "function" &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      el.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "start" });
+      el.focus?.({ preventScroll: true });
+    } catch {
+      // Older browsers may not support scrollIntoView options.
+    }
+    if (highlight) {
+      setPreviewHighlight(true);
+      if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
+      highlightTimerRef.current = setTimeout(() => {
+        highlightTimerRef.current = null;
+        setPreviewHighlight(false);
+      }, PREVIEW_HIGHLIGHT_MS);
+    }
+  };
+
   useEffect(() => {
     setWatermarkOn(quotaMode === "free");
   }, [quotaMode]);
@@ -127,6 +388,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
 
   useEffect(() => {
     if (!lightbox) return;
+    dismissPhotoNotice();
     const onKeyDown = (e) => {
       if (e.key === "Escape") setLightbox(null);
     };
@@ -224,13 +486,28 @@ export default function GeneratorPage({ user, refreshUser, config }) {
 
   const handleFile = async (file) => {
     if (!file) return;
+    patchDiag({
+      stage: "selecting",
+      attempt: 0,
+      key: "",
+      startedAt: 0,
+      elapsed: 0,
+      error: null,
+      online: typeof navigator !== "undefined" ? navigator.onLine : true,
+      fileName: file.name || "photo",
+      fileSize: file.size || 0,
+      width: null,
+      height: null,
+    });
     const name = (file.name || "").toLowerCase();
     const isHeic =
       /\.(heic|heif)$/.test(name) ||
       file.type === "image/heic" ||
       file.type === "image/heif";
-    const isKnownImage = file.type.startsWith("image/") || isHeic;
+    const isKnownImage =
+      (file.type || "").startsWith("image/") || isHeic || /\.(jpe?g|png|webp)$/.test(name);
     if (!isKnownImage) {
+      patchDiag({ stage: "idle" });
       setStatus({
         type: "error",
         message: "Please choose a JPEG, PNG, WebP, or HEIC image.",
@@ -238,6 +515,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
       return;
     }
     if (file.size > maxUploadMb * 1024 * 1024) {
+      patchDiag({ stage: "idle" });
       setStatus({
         type: "error",
         message: `That image is too large. Maximum size is ${maxUploadMb} MB.`,
@@ -245,6 +523,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
       return;
     }
 
+    dismissPhotoNotice();
     let readyFile = file;
     if (isHeic) {
       setIsConverting(true);
@@ -267,11 +546,55 @@ export default function GeneratorPage({ user, refreshUser, config }) {
             "Could not convert that HEIC photo. Try exporting it as JPEG from your phone or Photos app.",
         });
         setIsConverting(false);
+        patchDiag({ stage: "idle" });
         return;
       }
       setIsConverting(false);
+      if (!aliveRef.current) return;
     }
+
+    // Downscale only genuinely huge photos: longest edge > 4096 px or > 8 MB.
+    let meta = {
+      width: null,
+      height: null,
+      optimized: false,
+      originalBytes: file.size,
+      originalWidth: null,
+      originalHeight: null,
+    };
+    setIsOptimizing(true);
+    patchDiag({ stage: "optimizing", fileName: readyFile.name || "photo", fileSize: readyFile.size });
+    try {
+      const result = await optimizeImageForUpload(readyFile, {
+        onOptimizing: ({ width, height, originalBytes }) => {
+          if (!aliveRef.current) return;
+          clientLog(
+            "info",
+            `photo optimizing "${file.name || "photo"}": ${width}x${height} size=${originalBytes}`
+          );
+          setStatus({ type: "loading", message: "Optimizing large photo…" });
+        },
+      });
+      if (!aliveRef.current) return;
+      readyFile = result.file;
+      meta = result;
+      if (result.optimized) {
+        clientLog(
+          "info",
+          `photo optimized "${file.name || "photo"}": ${result.originalWidth}x${result.originalHeight} ` +
+            `${result.originalBytes}B -> ${result.width}x${result.height} ${readyFile.size}B`
+        );
+      }
+    } catch (err) {
+      // optimizeImageForUpload already falls back to the original; keep going.
+      clientLog("warn", `photo optimize failed: ${err?.message || err}`);
+    } finally {
+      setIsOptimizing(false);
+    }
+    if (!aliveRef.current) return;
+
     if (readyFile.size > maxUploadMb * 1024 * 1024) {
+      patchDiag({ stage: "idle" });
       setStatus({
         type: "error",
         message: `That image is too large after conversion. Maximum size is ${maxUploadMb} MB.`,
@@ -281,20 +604,56 @@ export default function GeneratorPage({ user, refreshUser, config }) {
     if (originalUrl) URL.revokeObjectURL(originalUrl);
     setSelectedFile(readyFile);
     setOriginalUrl(URL.createObjectURL(readyFile));
+    setPhotoMeta(meta);
     setLightbox(null);
     resetOutput();
     setCurrentGeneration(null);
+    setShowcaseOpen(false);
+    setUploadProgress(null);
+    failedNetworkKeyRef.current = null;
+    failedNetworkFileRef.current = null;
     setStatus({ type: "", message: "" });
+    patchDiag({
+      stage: "ready",
+      attempt: 0,
+      key: "",
+      startedAt: 0,
+      elapsed: 0,
+      error: null,
+      fileName: readyFile.name || "photo",
+      fileSize: readyFile.size,
+      width: meta.width || null,
+      height: meta.height || null,
+    });
+
+    // Toast + "View photo" action; auto-scroll the preview card into view only
+    // after the file is fully prepared (never for rejected files).
+    setPhotoNotice({
+      fileName: readyFile.name || "photo",
+      fileSize: readyFile.size,
+    });
+    if (photoNoticeTimerRef.current) clearTimeout(photoNoticeTimerRef.current);
+    photoNoticeTimerRef.current = setTimeout(() => {
+      photoNoticeTimerRef.current = null;
+      setPhotoNotice(null);
+    }, PHOTO_NOTICE_MS);
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        if (aliveRef.current) scrollToPreview({ highlight: true });
+      });
+    });
   };
 
   const handleDrop = (e) => {
     e.preventDefault();
     setIsDragging(false);
+    if (isConverting || isOptimizing) return;
     handleFile(e.dataTransfer.files?.[0]);
   };
 
-  const runEnhance = async () => {
-    if (!selectedFile || isProcessing) return;
+  const runEnhance = async (options = {}) => {
+    if (processingRef.current) return;
+    if (!selectedFile) return;
     if (freeUnavailable) return;
     if (quotaMode === "none") {
       setStatus({
@@ -303,7 +662,21 @@ export default function GeneratorPage({ user, refreshUser, config }) {
       });
       return;
     }
-    if (freeCaptchaRequired && !captchaToken) {
+
+    // Idempotency key: one fresh key per user-initiated enhance attempt. After
+    // an ambiguous network failure (or a polling dropout) the same key is kept
+    // for the automatic retry and for a manual retry, so a request that actually
+    // reached the server is never generated/charged twice. Definitive failures
+    // (HTTP errors, generation failed) get a new key on the next attempt.
+    const reuseNetworkKey = !!(
+      failedNetworkKeyRef.current && failedNetworkFileRef.current === selectedFile
+    );
+    const idemKey =
+      options.idemKey || (reuseNetworkKey ? failedNetworkKeyRef.current : newIdempotencyKey());
+
+    // A network retry replays the same key, which the server dedupes before the
+    // single-use captcha check, so it doesn't need a fresh captcha token.
+    if (freeCaptchaRequired && !captchaToken && !reuseNetworkKey) {
       setStatus({
         type: "error",
         message: "Please complete the quick human check below before using the free trial.",
@@ -311,68 +684,254 @@ export default function GeneratorPage({ user, refreshUser, config }) {
       return;
     }
 
+    processingRef.current = true;
     setIsProcessing(true);
     setLightbox(null);
     resetOutput();
     setCurrentGeneration(null);
-    setStatus({ type: "loading", message: "Uploading and queueing your image…" });
+    setShowcaseOpen(false);
+    setUploadProgress(0);
 
-    const formData = new FormData();
-    formData.append("image", selectedFile);
-    formData.append("watermark", watermarkOn ? "on" : "off");
-    const deviceToken = await getDeviceToken();
-    if (deviceToken) formData.append("device_token", deviceToken);
-    if (freeCaptchaRequired) formData.append("captcha_token", captchaToken);
+    const fileForRun = selectedFile;
+    const online = typeof navigator !== "undefined" ? navigator.onLine : true;
+    lastProgressLogRef.current = -1;
+    setStatus({ type: "loading", message: "Preparing upload…" });
+    patchDiag({
+      stage: "uploading",
+      attempt: 1,
+      key: idemKey,
+      fileName: fileForRun.name || "photo",
+      fileSize: fileForRun.size,
+      width: photoMeta?.width || null,
+      height: photoMeta?.height || null,
+      startedAt: Date.now(),
+      elapsed: 0,
+      online,
+      error: null,
+    });
+    enhanceLog(
+      "info",
+      "start",
+      `mode=${quotaMode} watermark=${watermarkOn ? "on" : "off"} captcha=${
+        freeCaptchaRequired ? "on" : "off"
+      } reuseKey=${reuseNetworkKey ? 1 : 0}`,
+      { includeUa: true }
+    );
+    acquireWakeLock();
 
     try {
-      const data = await api("/api/enhance", { method: "POST", body: formData });
+      const deviceToken = await getDeviceToken();
+      // Refresh the CSRF token right before uploading (falls back to cache).
+      await getCsrfToken({ force: true });
+      if (!aliveRef.current) throw new Error("__cancelled__");
+
+      const buildFormData = () => {
+        const formData = new FormData();
+        formData.append("image", fileForRun);
+        formData.append("watermark", watermarkOn ? "on" : "off");
+        formData.append("idempotency_key", idemKey);
+        if (deviceToken) formData.append("device_token", deviceToken);
+        if (freeCaptchaRequired) formData.append("captcha_token", captchaToken);
+        return formData;
+      };
+
+      const MAX_ATTEMPTS = 2;
+      let data = null;
+      let uploadHttpStatus = 0;
+      for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
+        if (!aliveRef.current) throw new Error("__cancelled__");
+        patchDiag({ stage: "uploading", attempt, error: null });
+        const attemptStarted = Date.now();
+        lastProgressLogRef.current = -1;
+        try {
+          const headers = { "X-Idempotency-Key": idemKey };
+          if (csrfTokenRef.current) headers["X-CSRF-Token"] = csrfTokenRef.current;
+          const result = await xhrUpload("/api/enhance", buildFormData(), {
+            headers,
+            timeoutMs: XHR_TIMEOUT_MS,
+            onProgress: (percent) => {
+              if (!aliveRef.current) return;
+              setUploadProgress(percent);
+              setStatus({
+                type: "loading",
+                message:
+                  attempt > 1 ? `Retrying upload — ${percent}%…` : `Uploading ${percent}%…`,
+              });
+              // Throttle progress diagnostics to 25% milestones (plus 100%).
+              const milestone = Math.floor(percent / 25) * 25;
+              if (percent >= 100 || milestone > lastProgressLogRef.current) {
+                lastProgressLogRef.current = milestone;
+                enhanceLog("info", "upload progress", `percent=${percent}%`);
+              }
+            },
+          });
+          data = result.data;
+          uploadHttpStatus = result.status;
+          if (!data?.generation?.id) {
+            const bad = new Error("The server returned an unexpected response. Please try again.");
+            bad.name = "ApiError";
+            bad.status = result.status;
+            bad.code = "bad_response";
+            throw bad;
+          }
+          break;
+        } catch (err) {
+          const isNetwork = !!err?.isNetworkError || err?.status === 0;
+          if (!isNetwork) throw err;
+          // Whether the server received this upload is unknown: keep the key.
+          patchDiag({
+            attempt,
+            online: typeof navigator !== "undefined" ? navigator.onLine : true,
+            error: {
+              name: err.name || "NetworkError",
+              message: err.message || "Network error",
+              status: 0,
+              code: err.code || "network_error",
+            },
+          });
+          enhanceLog(
+            "warn",
+            "network error",
+            `after=${((Date.now() - attemptStarted) / 1000).toFixed(1)}s`
+          );
+          if (attempt < MAX_ATTEMPTS && aliveRef.current) {
+            patchDiag({ stage: "retrying", error: null });
+            enhanceLog(
+              "info",
+              "retry",
+              `in=${NETWORK_RETRY_DELAY_MS / 1000}s sameKey=1 attempt=${attempt + 1}`
+            );
+            setUploadProgress(0);
+            setStatus({ type: "loading", message: "Connection dropped — retrying safely…" });
+            await sleep(NETWORK_RETRY_DELAY_MS);
+            if (!aliveRef.current) throw new Error("__cancelled__");
+            continue;
+          }
+          throw err;
+        }
+      }
+      if (!aliveRef.current) throw new Error("__cancelled__");
+
+      // HTTP 202: the photo is stored and the background worker renders it.
+      // A free-trial captcha token is single-use, so reset it now.
       if (freeCaptchaRequired) {
         setCaptchaToken("");
         setCaptchaKey((k) => k + 1);
       }
+      setUploadProgress(null);
       if (data.user) refreshUser(data.user);
-      if (!aliveRef.current) return;
+      failedNetworkKeyRef.current = null;
+      failedNetworkFileRef.current = null;
 
+      patchDiag({ stage: "queued", error: null });
+      enhanceLog(
+        "info",
+        "queued",
+        `gen=${data.generation.id} http=${uploadHttpStatus} replay=${
+          data.idempotent_replay ? 1 : 0
+        }`
+      );
+      patchDiag({ stage: "polling" });
       setStatus({
         type: "loading",
-        message: "Rendering 8K PNG result… this usually takes 30–90 seconds.",
+        message: "Queued — rendering 8K PNG… this usually takes 30–90 seconds.",
       });
-      const gen = await waitForGeneration(data.generation.id, aliveRef);
-      if (gen.status !== "success") {
-        throw new Error(gen.error || "Generation failed.");
-      }
-      if (!aliveRef.current) return;
 
+      const gen = await waitForGeneration(data.generation.id, aliveRef);
+      if (!aliveRef.current) throw new Error("__cancelled__");
+      if (gen.status !== "success") {
+        const genErr = new Error(gen.error || "Generation failed.");
+        genErr.name = "GenerationError";
+        genErr.code = "generation_failed";
+        throw genErr;
+      }
+
+      patchDiag({ stage: "fetching" });
+      enhanceLog(
+        "info",
+        "rendered",
+        `gen=${gen.id} duration=${gen.duration_seconds ?? "?"}s watermark=${
+          gen.watermark ? 1 : 0
+        }`
+      );
       setCurrentGeneration(gen);
-      setStatus({ type: "loading", message: "Fetching your 8K result from Kie.ai…" });
-      const blob = await fetchGenerationBytes(gen);
-      if (!aliveRef.current) return;
+      setStatus({ type: "loading", message: "Fetching your 8K result…" });
+      let blob;
+      try {
+        blob = await fetchGenerationBytes(gen);
+      } catch (fetchErr) {
+        // The generation already succeeded and was charged: keep the key so a
+        // manual Retry replays this generation and only re-fetches the bytes.
+        if (fetchErr && typeof fetchErr === "object") fetchErr.keepKey = true;
+        throw fetchErr;
+      }
+      if (!aliveRef.current) throw new Error("__cancelled__");
 
       setOutputBlob(blob);
       setOutputUrl(URL.createObjectURL(blob));
       const retentionDays = config?.historyRetentionDays ?? 14;
+      const doneElapsed = diagRef.current.startedAt
+        ? (Date.now() - diagRef.current.startedAt) / 1000
+        : 0;
+      patchDiag({ stage: "done", elapsed: doneElapsed, error: null });
+      enhanceLog("info", "success", `gen=${gen.id} bytes=${blob.size}`);
       setStatus({
         type: "success",
         message: `Enhanced at 8K. Compare, edit, crop, or download — in History for ${retentionDays} days.`,
       });
       refreshUser();
     } catch (err) {
+      if (err?.message === "__cancelled__") return;
       if (freeCaptchaRequired) {
         setCaptchaToken("");
         setCaptchaKey((k) => k + 1);
       }
-      if (err.message === "__cancelled__") return;
       console.error(err);
-      clientLog("error", `enhance failed: ${err.message || err}`);
-      if (err.code === "free_trial_unavailable") setFreeBlocked(true);
+      const isNetwork = !!err?.isNetworkError || err?.status === 0;
+      // Network errors, poll timeouts and post-generation fetch failures are
+      // ambiguous: the server may already have (or still be) processing this
+      // attempt, so keep the key. Definitive failures get a fresh key next time.
+      if (isNetwork || err?.ambiguous || err?.keepKey) {
+        // Keep the key so manual Retry replays the same server-side attempt.
+        failedNetworkKeyRef.current = idemKey;
+        failedNetworkFileRef.current = fileForRun;
+      } else {
+        failedNetworkKeyRef.current = null;
+        failedNetworkFileRef.current = null;
+      }
+      if (err?.code === "free_trial_unavailable") setFreeBlocked(true);
+      const failedStage = diagRef.current.stage;
+      const elapsed = diagRef.current.startedAt
+        ? (Date.now() - diagRef.current.startedAt) / 1000
+        : 0;
+      patchDiag({
+        stage: "failed",
+        elapsed,
+        online: typeof navigator !== "undefined" ? navigator.onLine : true,
+        error: {
+          name: err?.name || "Error",
+          message: err?.message || "Enhancement failed.",
+          status: typeof err?.status === "number" ? err.status : null,
+          code: err?.code || null,
+          stage: failedStage,
+        },
+      });
+      enhanceLog("error", "failed", `during=${failedStage}`, { includeUa: true });
       refreshUser();
       if (!aliveRef.current) return;
       setStatus({
         type: "error",
-        message: err.message || "Enhancement failed.",
+        message: err?.message || "Enhancement failed.",
+        diag: true,
+        retry: true,
       });
     } finally {
-      if (aliveRef.current) setIsProcessing(false);
+      processingRef.current = false;
+      releaseWakeLock();
+      if (aliveRef.current) {
+        setUploadProgress(null);
+        setIsProcessing(false);
+      }
     }
   };
 
@@ -383,15 +942,22 @@ export default function GeneratorPage({ user, refreshUser, config }) {
   };
 
   const openEditor = () => {
-    if (baseImage && edit) setEditorOpen(true);
+    if (baseImage && edit) {
+      setEditorOpen(true);
+      patchDiag({ stage: "editing" });
+    }
   };
 
   const applyEditor = (next) => {
     setEdit(next);
     setEditorOpen(false);
+    patchDiag({ stage: "done" });
   };
 
-  const closeEditor = () => setEditorOpen(false);
+  const closeEditor = () => {
+    setEditorOpen(false);
+    if (diagRef.current.stage === "editing") patchDiag({ stage: "done" });
+  };
 
   const resetEdits = () => {
     if (baseImage) {
@@ -455,11 +1021,23 @@ export default function GeneratorPage({ user, refreshUser, config }) {
 
   const handleReset = () => {
     if (originalUrl) URL.revokeObjectURL(originalUrl);
+    if (highlightTimerRef.current) {
+      clearTimeout(highlightTimerRef.current);
+      highlightTimerRef.current = null;
+    }
+    dismissPhotoNotice();
+    setPreviewHighlight(false);
     setLightbox(null);
     resetOutput();
     setCurrentGeneration(null);
+    setShowcaseOpen(false);
     setSelectedFile(null);
     setOriginalUrl(null);
+    setPhotoMeta(null);
+    setUploadProgress(null);
+    failedNetworkKeyRef.current = null;
+    failedNetworkFileRef.current = null;
+    patchDiag(initialDiag());
     setStatus({ type: "", message: "" });
     if (fileInputRef.current) fileInputRef.current.value = "";
   };
@@ -504,6 +1082,39 @@ export default function GeneratorPage({ user, refreshUser, config }) {
     edit.outW !== baseImage.naturalWidth ||
     edit.outH !== baseImage.naturalHeight
   );
+  const isPhotoBusy = isConverting || isOptimizing;
+  const showcaseInfo = currentGeneration?.showcase || null;
+  const showcaseSubmitted = !!showcaseInfo?.status;
+  const showShowcase =
+    !!currentGeneration &&
+    !isProcessing &&
+    !!outputUrl &&
+    !!(showcaseInfo?.eligible || showcaseInfo?.status);
+  const diagStageLabel =
+    diag.error?.stage && diag.error.stage !== diag.stage
+      ? `${diag.error.stage} → ${diag.stage}`
+      : diag.stage;
+  const diagSummary = [
+    `stage: ${diagStageLabel}`,
+    diag.attempt ? `attempt ${diag.attempt}` : null,
+    diag.startedAt || diag.elapsed ? `${Math.max(0, Math.round(diag.elapsed || 0))}s` : null,
+    diag.online ? "online" : "offline",
+    diag.error?.status !== null && diag.error?.status !== undefined
+      ? diag.error.status === 0
+        ? "HTTP 0 (network)"
+        : `HTTP ${diag.error.status}`
+      : null,
+    diag.error?.code || diag.error?.name || null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const diagFileSummary = [
+    diag.fileName || null,
+    diag.fileSize ? formatBytes(diag.fileSize) : null,
+    diag.width && diag.height ? `${diag.width}×${diag.height}` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 
   return (
     <div className="flex w-full flex-col gap-5 sm:gap-6">
@@ -539,12 +1150,16 @@ export default function GeneratorPage({ user, refreshUser, config }) {
         <div
           role="button"
           tabIndex={0}
-          aria-label="Upload a photo"
-          onClick={() => fileInputRef.current?.click()}
+          aria-label={selectedFile ? "Change photo" : "Upload a photo"}
+          aria-busy={isPhotoBusy || undefined}
+          onClick={() => {
+            if (!isPhotoBusy) fileInputRef.current?.click();
+          }}
           onKeyDown={(e) => {
+            if (e.target !== e.currentTarget) return;
             if (e.key === "Enter" || e.key === " ") {
               e.preventDefault();
-              fileInputRef.current?.click();
+              if (!isPhotoBusy) fileInputRef.current?.click();
             }
           }}
           onDragOver={(e) => {
@@ -556,6 +1171,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
           className={cn(
             "relative cursor-pointer rounded-2xl border border-dashed p-6 sm:p-10 text-center transition-all duration-200",
             "bg-card/40 hover:bg-card/70",
+            isPhotoBusy && "cursor-wait",
             isDragging
               ? "border-orange-500 bg-orange-500/5 shadow-[0_0_40px_rgba(249,115,22,0.15)]"
               : "border-border hover:border-orange-500/50"
@@ -566,23 +1182,88 @@ export default function GeneratorPage({ user, refreshUser, config }) {
             type="file"
             accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif"
             className="hidden"
-            onChange={(e) => handleFile(e.target.files?.[0])}
+            onChange={(e) => {
+              const picked = e.target.files?.[0];
+              // Allow picking the same file again after a failure/reset.
+              e.target.value = "";
+              handleFile(picked);
+            }}
           />
-          <motion.div
-            animate={{ y: isDragging ? -4 : 0, scale: isDragging ? 1.04 : 1 }}
-            className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-orange-500/10 border border-orange-500/30 text-orange-500"
-          >
-            <Upload className="h-5 w-5" />
-          </motion.div>
-          <p className="text-sm text-foreground font-medium">
-            Click to upload{" "}
-            <span className="text-muted-foreground font-normal">
-              or drag & drop a phone photo
-            </span>
-          </p>
-          <p className="text-xs text-muted-foreground mt-1.5">
-            JPEG, PNG, WebP, or HEIC · up to {maxUploadMb} MB
-          </p>
+          {isPhotoBusy ? (
+            <div className="flex flex-col items-center gap-2.5 py-2">
+              <Loader2 className="h-6 w-6 animate-spin text-orange-500" />
+              <p className="text-sm font-medium text-foreground">
+                {isConverting ? "Converting HEIC photo…" : "Optimizing large photo…"}
+              </p>
+              <p className="text-xs text-muted-foreground">Hang tight — this only takes a moment.</p>
+            </div>
+          ) : selectedFile && originalUrl ? (
+            <div className="flex flex-col items-center gap-3 text-center sm:flex-row sm:justify-between sm:text-left">
+              <div className="flex min-w-0 flex-col items-center gap-3 sm:flex-row">
+                <img
+                  src={originalUrl}
+                  alt="Selected photo thumbnail"
+                  className="h-14 w-14 shrink-0 rounded-xl border border-border object-cover"
+                />
+                <div className="min-w-0 max-w-full">
+                  <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2 py-0.5 text-[11px] font-medium text-emerald-300">
+                    Photo ready ✓
+                  </span>
+                  <p
+                    className="mt-1 max-w-[260px] truncate text-sm font-medium text-foreground sm:max-w-xs"
+                    title={selectedFile.name}
+                  >
+                    {selectedFile.name}
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    {formatBytes(selectedFile.size)}
+                    {photoMeta?.optimized
+                      ? ` · optimized${photoMeta.width && photoMeta.height ? ` to ${photoMeta.width}×${photoMeta.height}` : ""} from ${formatBytes(photoMeta.originalBytes)}`
+                      : photoMeta?.width && photoMeta?.height
+                      ? ` · ${photoMeta.width}×${photoMeta.height}`
+                      : ""}
+                  </p>
+                </div>
+              </div>
+              <div className="flex shrink-0 flex-col items-center gap-1.5">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    fileInputRef.current?.click();
+                  }}
+                  onKeyDown={(e) => e.stopPropagation()}
+                  disabled={isPhotoBusy}
+                >
+                  <ImagePlus className="h-3.5 w-3.5" />
+                  Change photo
+                </Button>
+                <span className="hidden text-[11px] text-muted-foreground sm:inline">
+                  or drop a new photo here
+                </span>
+              </div>
+            </div>
+          ) : (
+            <>
+              <motion.div
+                animate={{ y: isDragging ? -4 : 0, scale: isDragging ? 1.04 : 1 }}
+                className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-orange-500/10 border border-orange-500/30 text-orange-500"
+              >
+                <Upload className="h-5 w-5" />
+              </motion.div>
+              <p className="text-sm text-foreground font-medium">
+                Click to upload{" "}
+                <span className="text-muted-foreground font-normal">
+                  or drag & drop a phone photo
+                </span>
+              </p>
+              <p className="text-xs text-muted-foreground mt-1.5">
+                JPEG, PNG, WebP, or HEIC · up to {maxUploadMb} MB
+              </p>
+            </>
+          )}
         </div>
       </motion.div>
 
@@ -702,9 +1383,9 @@ export default function GeneratorPage({ user, refreshUser, config }) {
 
       <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2.5 sm:gap-3">
         <Button
-          onClick={runEnhance}
+          onClick={() => runEnhance()}
           disabled={
-            !selectedFile || isProcessing || isConverting || quotaMode === "none" || freeUnavailable
+            !selectedFile || isProcessing || isPhotoBusy || quotaMode === "none" || freeUnavailable
           }
           size="lg"
           className="w-full sm:w-auto"
@@ -725,14 +1406,18 @@ export default function GeneratorPage({ user, refreshUser, config }) {
           ) : (
             <Sparkles className="h-4 w-4" />
           )}
-          {isProcessing ? "Enhancing…" : "Enhance to 8K"}
+          {isProcessing
+            ? uploadProgress !== null && uploadProgress > 0 && uploadProgress < 100
+              ? `Enhancing ${uploadProgress}%…`
+              : "Enhancing…"
+            : "Enhance to 8K"}
         </Button>
 
         <Button
           variant="outline"
-          onClick={runEnhance}
+          onClick={() => runEnhance()}
           disabled={
-            !selectedFile || isProcessing || isConverting || quotaMode === "none" || freeUnavailable
+            !selectedFile || isProcessing || isPhotoBusy || quotaMode === "none" || freeUnavailable
           }
           className="w-full sm:w-auto"
         >
@@ -843,12 +1528,14 @@ export default function GeneratorPage({ user, refreshUser, config }) {
       <AnimatePresence mode="wait">
         {status.message && (
           <motion.div
-            key={status.message}
+            key={status.type || "status"}
             initial={{ opacity: 0, y: -6 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0 }}
+            role={status.type === "error" ? "alert" : "status"}
+            aria-live="polite"
             className={cn(
-              "flex items-center gap-2 text-sm rounded-xl px-3 sm:px-4 py-2.5 border",
+              "flex flex-col gap-2 text-sm rounded-xl px-3 sm:px-4 py-2.5 border",
               status.type === "error" &&
                 "border-red-500/30 bg-red-500/5 text-red-400",
               status.type === "success" &&
@@ -857,19 +1544,113 @@ export default function GeneratorPage({ user, refreshUser, config }) {
                 "border-border bg-card/60 text-muted-foreground"
             )}
           >
-            {status.type === "loading" && (
-              <Loader2 className="h-4 w-4 animate-spin text-orange-500 shrink-0" />
+            <div className="flex items-start gap-2">
+              {status.type === "loading" && (
+                <Loader2 className="mt-0.5 h-4 w-4 animate-spin text-orange-500 shrink-0" />
+              )}
+              {status.type === "success" && (
+                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
+              )}
+              {status.type === "error" && (
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+              )}
+              <span className="min-w-0 flex-1 break-words">{status.message}</span>
+              {status.type === "error" && status.retry && selectedFile && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => runEnhance({ manualRetry: true })}
+                  disabled={isProcessing || quotaMode === "none" || freeUnavailable}
+                  className="shrink-0 border-red-500/30 bg-transparent text-red-300 hover:border-red-400/60 hover:bg-red-500/10 hover:text-red-200"
+                >
+                  {isProcessing ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <RefreshCw className="h-3.5 w-3.5" />
+                  )}
+                  Retry
+                </Button>
+              )}
+            </div>
+            {status.type === "error" && status.diag && (
+              <div className="select-all rounded-lg border border-red-500/20 bg-black/30 px-2.5 py-2 font-mono text-[10px] leading-relaxed text-red-200/80">
+                <p className="break-words">{diagSummary}</p>
+                {diagFileSummary && (
+                  <p className="break-words opacity-80">{diagFileSummary}</p>
+                )}
+              </div>
             )}
-            {status.type === "success" && (
-              <CheckCircle2 className="h-4 w-4 shrink-0" />
-            )}
-            {status.type === "error" && (
-              <AlertCircle className="h-4 w-4 shrink-0" />
-            )}
-            <span className="break-words">{status.message}</span>
           </motion.div>
         )}
       </AnimatePresence>
+
+      {showShowcase && (
+        <motion.div
+          initial={{ opacity: 0, y: -6 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="flex flex-col gap-2.5 rounded-2xl border border-orange-500/25 bg-orange-500/[0.04] px-3.5 py-3 sm:flex-row sm:items-center sm:justify-between"
+        >
+          <div className="flex items-start gap-2.5">
+            <span className="mt-0.5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-orange-500/30 bg-orange-500/10 text-orange-400">
+              <Star className="h-3.5 w-3.5" />
+            </span>
+            <div className="text-xs leading-relaxed">
+              {showcaseSubmitted ? (
+                <>
+                  <p className="font-semibold text-orange-100">
+                    {showcaseInfo.status === "pending"
+                      ? "Submitted to the showcase — pending review"
+                      : showcaseInfo.status === "published"
+                      ? "Published in the public showcase"
+                      : showcaseInfo.status === "rejected"
+                      ? "Not selected for the showcase this time"
+                      : showcaseInfo.status === "unpublished"
+                      ? "Removed from the public showcase"
+                      : "Submitted to the showcase"}
+                  </p>
+                  <p className="mt-0.5 text-muted-foreground">
+                    {showcaseInfo.status === "pending"
+                      ? "Our team reviews submissions before they go live. Approved results count toward free tokens."
+                      : showcaseInfo.status === "published"
+                      ? "Anyone can now view and download this before/after on the showcase page."
+                      : "You can submit another eligible result anytime."}
+                  </p>
+                </>
+              ) : (
+                <>
+                  <p className="font-semibold text-orange-100">
+                    Love this result? Add it to the showcase.
+                  </p>
+                  <p className="mt-0.5 text-muted-foreground">
+                    Share the before/after publicly — approved submissions count toward free tokens.
+                  </p>
+                </>
+              )}
+            </div>
+          </div>
+          {showcaseInfo.eligible && !showcaseSubmitted ? (
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => {
+                dismissPhotoNotice();
+                setShowcaseOpen(true);
+              }}
+              disabled={isExporting}
+              className="w-full shrink-0 sm:w-auto"
+            >
+              <Star className="h-3.5 w-3.5" />
+              Add to showcase
+            </Button>
+          ) : (
+            <span className="inline-flex w-fit shrink-0 items-center gap-1.5 rounded-full border border-orange-500/30 bg-orange-500/10 px-2.5 py-1 text-[11px] font-medium text-orange-300">
+              <Clock className="h-3 w-3" />
+              {showcaseStatusLabel(showcaseInfo.status) || "Submitted"}
+            </span>
+          )}
+        </motion.div>
+      )}
 
       {(originalUrl || outputUrl) && (
         <div className="flex items-center justify-end">
@@ -889,16 +1670,23 @@ export default function GeneratorPage({ user, refreshUser, config }) {
       )}
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5">
-        <Card>
+        <Card
+          ref={previewCardRef}
+          tabIndex={-1}
+          style={{ scrollMarginTop: "88px" }}
+          className={cn(
+            "outline-none transition-shadow duration-300",
+            previewHighlight &&
+              "ring-2 ring-orange-500/70 ring-offset-2 ring-offset-black shadow-[0_0_45px_rgba(249,115,22,0.22)]"
+          )}
+        >
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <ImageIcon className="h-3.5 w-3.5" /> Original
             </CardTitle>
             <div className="flex items-center gap-1.5">
               <span className="text-xs text-muted-foreground">
-                {selectedFile
-                  ? `${(selectedFile.size / 1024).toFixed(0)} KB`
-                  : "—"}
+                {selectedFile ? formatBytes(selectedFile.size) : "—"}
               </span>
               <Button
                 type="button"
@@ -929,6 +1717,14 @@ export default function GeneratorPage({ user, refreshUser, config }) {
                 animate={{ opacity: 1, scale: 1 }}
                 src={originalUrl}
                 alt="Original"
+                onLoad={(e) => {
+                  const w = e.currentTarget.naturalWidth;
+                  const h = e.currentTarget.naturalHeight;
+                  if (!w || !h) return;
+                  setPhotoMeta((prev) =>
+                    prev && (!prev.width || !prev.height) ? { ...prev, width: w, height: h } : prev
+                  );
+                }}
                 onClick={() =>
                   setLightbox({
                     mode: "single",
@@ -1001,9 +1797,26 @@ export default function GeneratorPage({ user, refreshUser, config }) {
                       }}
                       className="h-9 w-9 rounded-full border-2 border-border border-t-orange-500"
                     />
-                    <span className="text-xs text-muted-foreground">
-                      Processing 8K output…
+                    <span className="max-w-[260px] px-4 text-center text-xs text-muted-foreground">
+                      {status.type === "loading" && status.message
+                        ? status.message
+                        : "Processing 8K output…"}
                     </span>
+                    {uploadProgress !== null && uploadProgress > 0 && uploadProgress < 100 && (
+                      <div
+                        role="progressbar"
+                        aria-label="Upload progress"
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                        aria-valuenow={uploadProgress}
+                        className="h-1.5 w-40 overflow-hidden rounded-full bg-white/10"
+                      >
+                        <div
+                          className="h-full rounded-full bg-orange-500 transition-[width] duration-200"
+                          style={{ width: `${uploadProgress}%` }}
+                        />
+                      </div>
+                    )}
                   </motion.div>
                 ) : outputUrl ? (
                   <motion.img
@@ -1158,6 +1971,80 @@ export default function GeneratorPage({ user, refreshUser, config }) {
         onApply={applyEditor}
         onCancel={closeEditor}
       />
+
+      <ShowcaseSubmitModal
+        open={showcaseOpen}
+        generation={currentGeneration}
+        onClose={() => setShowcaseOpen(false)}
+        onSubmitted={(data) => {
+          if (data?.user) refreshUser(data.user);
+          const entry = data?.entry;
+          if (entry?.status) {
+            setCurrentGeneration((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    showcase: {
+                      ...(prev.showcase || {}),
+                      eligible: false,
+                      status: entry.status,
+                      entry_id: entry.id ?? prev.showcase?.entry_id ?? null,
+                      reason: "already_submitted",
+                    },
+                  }
+                : prev
+            );
+          }
+          if (data?.message) {
+            setStatus({ type: "success", message: data.message });
+          }
+        }}
+      />
+
+      <AnimatePresence>
+        {photoNotice && (
+          <motion.div
+            key="photo-notice"
+            initial={{ opacity: 0, y: 16 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 12 }}
+            className="pointer-events-none fixed inset-x-0 bottom-4 z-[90] flex justify-center px-4"
+          >
+            <div
+              role="status"
+              aria-live="polite"
+              className="pointer-events-auto flex w-full max-w-md items-center gap-2.5 rounded-xl border border-emerald-500/30 bg-[#07130d]/95 px-3.5 py-2.5 text-sm text-emerald-200 shadow-2xl backdrop-blur-xl"
+            >
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
+              <span className="min-w-0 flex-1 leading-snug">
+                <span className="font-medium">Photo added — ready to enhance</span>
+                <span className="mt-0.5 block truncate text-[11px] text-emerald-200/70">
+                  {photoNotice.fileName} · {formatBytes(photoNotice.fileSize)}
+                </span>
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  dismissPhotoNotice();
+                  scrollToPreview({ highlight: true });
+                }}
+                className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1.5 text-xs font-medium text-emerald-200 transition-colors hover:bg-emerald-500/20"
+              >
+                <Eye className="h-3.5 w-3.5" />
+                View photo
+              </button>
+              <button
+                type="button"
+                onClick={dismissPhotoNotice}
+                aria-label="Dismiss notification"
+                className="shrink-0 rounded-md p-1 text-emerald-200/70 transition-colors hover:text-emerald-100"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

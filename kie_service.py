@@ -16,21 +16,28 @@ RECORD_INFO_URL = f"{config.KIE_API_BASE}/jobs/recordInfo"
 CREDIT_URL = f"{config.KIE_API_BASE}/chat/credit"
 UPLOAD_FILE_URL = f"{config.KIE_UPLOAD_BASE}/api/file-stream-upload"
 
-PROMPT = """Act as a professional photo retoucher and colorist. Your task is to enhance the provided input image to make it look like it was captured with a high-end full-frame DSLR camera, without altering any of the original content.
+# Locked after a 6-photo x 3-prompt A/B (18 real 8K generations, Dec 2026).
+# Candidate 1 was the most faithful overall: it preserved geometry, text,
+# portrait identity/skin texture and night mood better than the old prompt and
+# avoided the subtle reframing seen with candidate 2 on the car photo.
+PROMPT = """Act as a professional photo retoucher and colorist. Enhance the provided input image so it looks like it was captured with a high-end full-frame DSLR camera, without altering any of the original content.
 
 Enhancements:
-Lighting & Shadows: Rebalance the dynamic range. Recover detail in shadow and highlight areas for a more natural, balanced exposure. Add subtle, realistic depth to shadows without making the image look HDR or over-processed.
-Color & Tone: Apply a natural, film-like color grade. Enhance colors subtly to be more vibrant and true-to-life, correcting any dullness or color cast from the original phone camera. Keep skin tones and natural colors accurate.
-Clarity & Texture: Increase micro-contrast and texture to make details (like asphalt, foliage, and fabric) appear sharper and more tangible, mimicking a high-quality prime lens. Reduce any digital noise or softness.
+- Lighting & Shadows: Rebalance dynamic range and recover detail in shadows and highlights for a natural, balanced exposure. Add subtle, realistic depth without an HDR or over-processed look.
+- Color & Tone: Apply a natural, film-like color grade. Correct dullness and color casts subtly, keeping skin tones and all colors true to life. Preserve the original time of day and mood — a night scene must stay a night scene, a sunset must stay a sunset.
+- Clarity & Texture: Increase micro-contrast and fine texture (asphalt, foliage, fabric, skin) as if shot with a high-quality prime lens. Reduce digital noise and softness without oversharpening.
 
 Camera Aesthetic:
-The final image should have the characteristics of a photo shot with a professional camera (e.g., 35mm or 50mm lens) at a moderate aperture (f/5.6–f/8) for sharp focus across the frame, with natural, realistic depth of field. The overall look must be photorealistic and authentic.
+The result should look like a photo shot on a 35mm or 50mm lens at f/5.6–f/8 with sharp focus across the frame and natural, realistic depth of field. Photorealistic and authentic.
 
 Strict Constraints (CRITICAL):
-Do NOT add, remove, move, or change any objects, people, vehicles, text, signs, or background elements. The composition and geometry must remain 100% identical to the original image.
-Do NOT change the identity or facial features of any person.
-Do NOT generate any AI artifacts, plastic textures, or a "painted" look. The result must appear as a natural photograph, not digitally manipulated.
-Only apply the global enhancements described above. Preserve all original details."""
+- Do NOT add, remove, move, resize, or change any objects, people, vehicles, text, signs, logos, reflections, or background elements.
+- Composition, crop, framing, rotation, perspective, geometry and depth of field must remain identical to the original image.
+- Preserve people exactly: no beautification, no slimming, no skin smoothing, no reshaping, no age or expression changes. Keep facial identity, skin texture and natural imperfections.
+- Preserve all existing text, signage, logos and reflections exactly as they appear.
+- If the input is already well exposed and sharp, make only minimal changes; do not invent detail that is not present.
+- Do NOT generate AI artifacts, plastic or painted textures, oversharpening, HDR halos, or exaggerated colors. Only use detail present in the original image.
+- Only apply the global enhancements described above."""
 
 
 class KieError(RuntimeError):

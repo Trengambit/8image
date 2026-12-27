@@ -303,10 +303,9 @@ def register():
                 400,
                 "captcha_failed",
             )
-    if len(password) < 8:
-        return _error("Password must be at least 8 characters.", 400, "weak_password")
-    if len(password) > 128:
-        return _error("Password is too long (max 128 characters).", 400, "weak_password")
+    policy_error = password_policy_error(password)
+    if policy_error:
+        return _error(policy_error, 400, "weak_password")
 
     device_hash = abuse.hash_device_token(data.get("device_token"))
     canonical = abuse.canonical_email(email)
@@ -688,6 +687,32 @@ def _password_error(message: str, code: str, status: int = 400):
     return _error(message, status, code)
 
 
+def password_policy_error(password: str) -> str | None:
+    """Return a user-facing error when a password fails the policy, else None.
+
+    Policy: at least 8 characters (max 128) with a lowercase letter, an
+    uppercase letter, a number and a symbol. Applied to signup, password reset
+    and password change. Existing accounts can still sign in unchanged.
+    """
+    value = str(password or "")
+    if len(value) < 8:
+        return "Password must be at least 8 characters."
+    if len(value) > 128:
+        return "Password is too long (max 128 characters)."
+    missing = []
+    if not re.search(r"[a-z]", value):
+        missing.append("a lowercase letter")
+    if not re.search(r"[A-Z]", value):
+        missing.append("an uppercase letter")
+    if not re.search(r"[0-9]", value):
+        missing.append("a number")
+    if not re.search(r"[^A-Za-z0-9]", value):
+        missing.append("a symbol")
+    if missing:
+        return "Password must include " + ", ".join(missing) + "."
+    return None
+
+
 @auth_bp.post("/password")
 def change_password():
     """Set or change the signed-in user's password.
@@ -703,10 +728,9 @@ def change_password():
     data = request.get_json(silent=True) or {}
     current_password = str(data.get("current_password", ""))
     new_password = str(data.get("new_password", ""))
-    if len(new_password) < 8:
-        return _password_error("New password must be at least 8 characters.", "weak_password")
-    if len(new_password) > 128:
-        return _password_error("New password is too long (max 128 characters).", "weak_password")
+    policy_error = password_policy_error(new_password)
+    if policy_error:
+        return _password_error(policy_error, "weak_password")
     if user["password_hash"]:
         rate_key = f"password:{user['id']}"
         if not _check_rate(
@@ -820,10 +844,9 @@ def reset_password():
     new_password = str(data.get("new_password", ""))
     if not token or len(token) > 256:
         return _password_error("This reset link is invalid or has expired.", "invalid_token")
-    if len(new_password) < 8:
-        return _password_error("New password must be at least 8 characters.", "weak_password")
-    if len(new_password) > 128:
-        return _password_error("New password is too long (max 128 characters).", "weak_password")
+    policy_error = password_policy_error(new_password)
+    if policy_error:
+        return _password_error(policy_error, "weak_password")
 
     token_hash = _hash_reset_token(token)
     now = time.time()

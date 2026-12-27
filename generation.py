@@ -27,7 +27,7 @@ import uuid
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 
-from flask import Blueprint, Response, jsonify, request, stream_with_context
+from flask import Blueprint, Response, jsonify, request, send_file, stream_with_context
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 from werkzeug.utils import secure_filename
 
@@ -39,6 +39,7 @@ import config
 import db
 import kie_service
 import moderation
+import showcase
 
 logger = logging.getLogger(__name__)
 
@@ -346,6 +347,7 @@ def reserve_generation(
     original_filename: str,
     client_ip: str | None = None,
     device_hash: str | None = None,
+    idempotency_key: str | None = None,
 ) -> sqlite3.Row:
     """Atomically spend quota and insert a processing generation row.
 
@@ -473,8 +475,9 @@ def reserve_generation(
             """
             INSERT INTO generations
                 (id, user_id, status, mode, tokens_charged, watermark,
-                 original_filename, ip, device_hash, created_at, created_ts)
-            VALUES (?, ?, 'processing', ?, ?, ?, ?, ?, ?, ?, ?)
+                 original_filename, ip, device_hash, idempotency_key,
+                 created_at, created_ts)
+            VALUES (?, ?, 'processing', ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 gen_id,
@@ -485,6 +488,7 @@ def reserve_generation(
                 original_filename[:200],
                 client_ip,
                 device_hash,
+                idempotency_key,
                 db.now_iso(ts),
                 ts,
             ),
@@ -507,86 +511,109 @@ def mark_failed_and_refund(
 ) -> bool:
     """Mark a processing generation failed and restore its quota exactly once."""
     ts = time.time()
-    with db.db_connection() as conn:
-        with db.transaction(conn):
-            gen = conn.execute("SELECT * FROM generations WHERE id = ?", (gen_id,)).fetchone()
-            if gen is None or gen["status"] != "processing":
-                return False
-            # Admin generations keep `refunded` false for reporting clarity,
-            # but the row still moves to failed.
-            conn.execute(
-                """
-                UPDATE generations SET
-                    status = 'failed', error = ?, finished_at = ?, finished_ts = ?,
-                    duration_seconds = ?,
-                    moderation_status = COALESCE(?, moderation_status),
-                    moderation_reason = COALESCE(?, moderation_reason)
-                WHERE id = ? AND status = 'processing'
-                """,
-                (
-                    (error or "Generation failed.")[:1000],
-                    db.now_iso(ts),
-                    ts,
-                    max(0.0, ts - float(gen["created_ts"])),
-                    moderation_status,
-                    (moderation_reason or "")[:300] or None,
-                    gen_id,
-                ),
-            )
-            analytics.record_event(
-                conn,
-                "generation_failed",
-                user_id=gen["user_id"],
-                meta={
-                    "mode": gen["mode"],
-                    "moderation_status": moderation_status or gen["moderation_status"] or "clear",
-                },
-            )
-            if gen["refunded"]:
+    try:
+        with db.db_connection() as conn:
+            with db.transaction(conn):
+                gen = conn.execute("SELECT * FROM generations WHERE id = ?", (gen_id,)).fetchone()
+                if gen is None or gen["status"] != "processing":
+                    return False
+                # Admin generations keep `refunded` false for reporting clarity,
+                # but the row still moves to failed.
+                conn.execute(
+                    """
+                    UPDATE generations SET
+                        status = 'failed', error = ?, finished_at = ?, finished_ts = ?,
+                        duration_seconds = ?,
+                        moderation_status = COALESCE(?, moderation_status),
+                        moderation_reason = COALESCE(?, moderation_reason),
+                        original_media_path = NULL, result_media_path = NULL,
+                        media_expires_ts = NULL, media_deleted = 1
+                    WHERE id = ? AND status = 'processing'
+                    """,
+                    (
+                        (error or "Generation failed.")[:1000],
+                        db.now_iso(ts),
+                        ts,
+                        max(0.0, ts - float(gen["created_ts"])),
+                        moderation_status,
+                        (moderation_reason or "")[:300] or None,
+                        gen_id,
+                    ),
+                )
+                analytics.record_event(
+                    conn,
+                    "generation_failed",
+                    user_id=gen["user_id"],
+                    meta={
+                        "mode": gen["mode"],
+                        "moderation_status": moderation_status or gen["moderation_status"] or "clear",
+                    },
+                )
+                if gen["refunded"]:
+                    return True
+                if gen["mode"] == "paid" and int(gen["tokens_charged"]) > 0:
+                    conn.execute(
+                        "UPDATE users SET token_balance = token_balance + 1 WHERE id = ?",
+                        (gen["user_id"],),
+                    )
+                    user = db.get_user_by_id(conn, gen["user_id"])
+                    db.record_token_tx(
+                        conn,
+                        gen["user_id"],
+                        1,
+                        "refund",
+                        reason="Generation failed — token refunded",
+                        generation_id=gen_id,
+                        balance_after=int(user["token_balance"]) if user else None,
+                    )
+                    conn.execute("UPDATE generations SET refunded = 1 WHERE id = ?", (gen_id,))
+                elif gen["mode"] == "free":
+                    conn.execute(
+                        "UPDATE users SET free_generations_remaining = free_generations_remaining + 1 WHERE id = ?",
+                        (gen["user_id"],),
+                    )
+                    # Release the per-IP/device/subnet trial counters recorded at
+                    # reservation so the restored free credit can be retried.
+                    abuse.release_free_trial_use(conn, gen_id)
+                    user = db.get_user_by_id(conn, gen["user_id"])
+                    db.record_token_tx(
+                        conn,
+                        gen["user_id"],
+                        0,
+                        "free_refund",
+                        reason="Free trial generation failed — free credit restored",
+                        generation_id=gen_id,
+                        balance_after=int(user["token_balance"]) if user else None,
+                    )
+                    conn.execute("UPDATE generations SET refunded = 1 WHERE id = ?", (gen_id,))
                 return True
-            if gen["mode"] == "paid" and int(gen["tokens_charged"]) > 0:
-                conn.execute(
-                    "UPDATE users SET token_balance = token_balance + 1 WHERE id = ?",
-                    (gen["user_id"],),
-                )
-                user = db.get_user_by_id(conn, gen["user_id"])
-                db.record_token_tx(
-                    conn,
-                    gen["user_id"],
-                    1,
-                    "refund",
-                    reason="Generation failed — token refunded",
-                    generation_id=gen_id,
-                    balance_after=int(user["token_balance"]) if user else None,
-                )
-                conn.execute("UPDATE generations SET refunded = 1 WHERE id = ?", (gen_id,))
-            elif gen["mode"] == "free":
-                conn.execute(
-                    "UPDATE users SET free_generations_remaining = free_generations_remaining + 1 WHERE id = ?",
-                    (gen["user_id"],),
-                )
-                # Release the per-IP/device/subnet trial counters recorded at
-                # reservation so the restored free credit can be retried.
-                abuse.release_free_trial_use(conn, gen_id)
-                user = db.get_user_by_id(conn, gen["user_id"])
-                db.record_token_tx(
-                    conn,
-                    gen["user_id"],
-                    0,
-                    "free_refund",
-                    reason="Free trial generation failed — free credit restored",
-                    generation_id=gen_id,
-                    balance_after=int(user["token_balance"]) if user else None,
-                )
-                conn.execute("UPDATE generations SET refunded = 1 WHERE id = ?", (gen_id,))
-            return True
+    finally:
+        # Failed generations never keep full-res temp files.
+        try:
+            with db.db_connection() as check_conn:
+                failed = check_conn.execute(
+                    "SELECT status FROM generations WHERE id = ?", (gen_id,)
+                ).fetchone()
+            if failed is not None and failed["status"] == "failed":
+                showcase.delete_generation_temp(gen_id)
+        except Exception:
+            logger.debug("Could not clean temp files for failed generation %s", gen_id)
 
 
-def mark_success(gen_id: str, credits_consumed) -> bool:
-    """Mark the generation successful. No image bytes are downloaded or saved."""
+def mark_success(gen_id: str, credits_consumed, *, result_media_path: str | None = None) -> bool:
+    """Mark the generation successful.
+
+    Paid/admin results are saved to temporary media storage by the worker and
+    passed as ``result_media_path``; free-trial results remain on Kie only.
+    """
     ts = time.time()
     credits = float(credits_consumed) if credits_consumed else float(config.KIE_CREDITS_PER_IMAGE)
     cost_usd = round(credits * config.KIE_CREDIT_USD_VALUE, 6)
+    media_expires_ts = (
+        ts + max(1, int(config.MEDIA_RETENTION_DAYS)) * 86400
+        if result_media_path
+        else None
+    )
     with db.db_connection() as conn:
         with db.transaction(conn):
             gen = conn.execute("SELECT * FROM generations WHERE id = ?", (gen_id,)).fetchone()
@@ -597,7 +624,10 @@ def mark_success(gen_id: str, credits_consumed) -> bool:
                 UPDATE generations SET
                     status = 'success', output_url = NULL, file_name = NULL, file_size = NULL,
                     error = NULL, finished_at = ?, finished_ts = ?, duration_seconds = ?,
-                    credits_consumed = ?, cost_usd = ?
+                    credits_consumed = ?, cost_usd = ?,
+                    result_media_path = COALESCE(?, result_media_path),
+                    media_expires_ts = COALESCE(?, media_expires_ts),
+                    media_deleted = 0, file_expired = 0
                 WHERE id = ? AND status = 'processing'
                 """,
                 (
@@ -606,6 +636,8 @@ def mark_success(gen_id: str, credits_consumed) -> bool:
                     max(0.0, ts - float(gen["created_ts"])),
                     credits,
                     cost_usd,
+                    result_media_path,
+                    media_expires_ts,
                     gen_id,
                 ),
             )
@@ -618,7 +650,7 @@ def mark_success(gen_id: str, credits_consumed) -> bool:
     return True
 
 
-def serialize_generation(row, *, include_admin: bool = False) -> dict:
+def serialize_generation(row, *, include_admin: bool = False, user=None, conn=None) -> dict:
     now = time.time()
     retention_seconds = config.HISTORY_RETENTION_DAYS * 86400
     finished_ts = float(row["finished_ts"]) if row["finished_ts"] else None
@@ -632,6 +664,26 @@ def serialize_generation(row, *, include_admin: bool = False) -> dict:
     if row["status"] == "success" and row["task_id"] and finished_ts is not None:
         expires_at = db.now_iso(finished_ts + retention_seconds)
     file_available = bool(row["status"] == "success" and row["task_id"] and not expired)
+    showcase_info = {
+        "eligible": False,
+        "status": None,
+        "entry_id": None,
+        "reason": None,
+        "expires_at": db.now_iso(float(row["media_expires_ts"]))
+        if "media_expires_ts" in row.keys() and row["media_expires_ts"]
+        else None,
+    }
+    if conn is not None and user is not None:
+        showcase_info = showcase.showcase_info_for_generation(conn, user, row)
+    elif conn is not None and "id" in row.keys():
+        entry = conn.execute(
+            "SELECT id, status FROM showcase_entries WHERE generation_id = ?",
+            (row["id"],),
+        ).fetchone()
+        if entry is not None:
+            showcase_info["status"] = entry["status"]
+            showcase_info["entry_id"] = entry["id"]
+            showcase_info["reason"] = "already_submitted"
     payload = {
         "id": row["id"],
         "status": row["status"],
@@ -653,6 +705,7 @@ def serialize_generation(row, *, include_admin: bool = False) -> dict:
         "thumb_url": f"/api/generations/{row['id']}/thumb" if file_available else None,
         "direct_available": bool(file_available and not row["watermark"]),
         "moderation_status": row["moderation_status"] or "clear",
+        "showcase": showcase_info,
     }
     if include_admin:
         keys = row.keys()
@@ -796,10 +849,19 @@ def _resolve_result_url(task_id: str, *, force: bool = False) -> str:
 def _mark_file_expired(gen_id: str) -> None:
     with db.db_connection() as conn:
         with db.transaction(conn):
-            conn.execute("UPDATE generations SET file_expired = 1 WHERE id = ?", (gen_id,))
+            conn.execute(
+                """
+                UPDATE generations SET file_expired = 1,
+                    original_media_path = NULL, result_media_path = NULL,
+                    media_expires_ts = NULL, media_deleted = 1
+                WHERE id = ?
+                """,
+                (gen_id,),
+            )
             conn.execute(
                 "DELETE FROM generation_thumbnails WHERE generation_id = ?", (gen_id,)
             )
+    showcase.delete_generation_temp(gen_id)
 
 
 # ── Background polling worker ─────────────────────────────────────────
@@ -811,6 +873,7 @@ class GenerationWorker:
         self._thread: threading.Thread | None = None
         self._pool: ThreadPoolExecutor | None = None
         self._inflight: set[str] = set()
+        self._submitting: set[str] = set()
         self._inflight_lock = threading.Lock()
         self._last_cleanup = 0.0
 
@@ -857,17 +920,35 @@ class GenerationWorker:
             self._stop.wait(max(0.1, config.POLL_INTERVAL_SECONDS))
 
     def recover_orphans(self) -> None:
-        """Rows whose createTask request never completed are safe to refund."""
+        """Fail rows that lost their stored upload; keep ones ready to submit.
+
+        Enhance now returns before the Kie upload/createTask step. Rows with a
+        stored original file are picked up by the normal tick loop, so a restart
+        during upload does not lose (or double-charge) the user's image.
+        """
         with db.db_connection() as conn:
             rows = conn.execute(
-                "SELECT id FROM generations WHERE status = 'processing' AND task_id IS NULL"
+                """
+                SELECT id, original_media_path, created_ts FROM generations
+                WHERE status = 'processing' AND task_id IS NULL
+                """
             ).fetchall()
+        now = time.time()
         for row in rows:
-            logger.warning("Recovering orphaned generation %s (no Kie task id)", row["id"])
-            mark_failed_and_refund(
-                row["id"],
-                "Generation was interrupted before it started. Your credit was restored.",
-            )
+            abs_orig = showcase.safe_media_path(row["original_media_path"])
+            if not abs_orig or not os.path.isfile(abs_orig):
+                # A request may still be writing the upload right now; only
+                # fail rows that have been stuck without a file for a while.
+                if now - float(row["created_ts"] or 0) < 30:
+                    continue
+                logger.warning(
+                    "Recovering orphaned generation %s (upload lost before Kie submit)",
+                    row["id"],
+                )
+                mark_failed_and_refund(
+                    row["id"],
+                    "Generation was interrupted before it started. Your credit was restored.",
+                )
 
     def _cleanup_expired(self, force: bool = False) -> None:
         days = config.HISTORY_RETENTION_DAYS
@@ -880,6 +961,15 @@ class GenerationWorker:
         cutoff = now - days * 86400
         expired = 0
         with db.db_connection() as conn:
+            try:
+                temp_removed = showcase.cleanup_generation_temp_files(conn, now=now)
+                if temp_removed:
+                    logger.info(
+                        "Retention: removed temporary full-res media for %d generation(s).",
+                        temp_removed,
+                    )
+            except Exception:
+                logger.exception("Could not clean temporary generation media")
             rows = conn.execute(
                 """
                 SELECT id FROM generations
@@ -891,18 +981,24 @@ class GenerationWorker:
             for row in rows:
                 with db.transaction(conn):
                     conn.execute(
-                        "UPDATE generations SET file_expired = 1 WHERE id = ?",
+                        """
+                        UPDATE generations SET file_expired = 1,
+                            original_media_path = NULL, result_media_path = NULL,
+                            media_expires_ts = NULL, media_deleted = 1
+                        WHERE id = ?
+                        """,
                         (row["id"],),
                     )
                     conn.execute(
                         "DELETE FROM generation_thumbnails WHERE generation_id = ?",
                         (row["id"],),
                     )
+                showcase.delete_generation_temp(row["id"])
                 expired += 1
         if expired:
             logger.info(
                 "Retention: marked %d generation(s) older than %d days as expired "
-                "(metadata kept for accounting; no images stored locally).",
+                "(metadata kept for accounting; temporary media deleted).",
                 expired,
                 days,
             )
@@ -912,7 +1008,10 @@ class GenerationWorker:
         timeout = max(5, config.GENERATION_TIMEOUT_SECONDS)
         with db.db_connection() as conn:
             rows = conn.execute(
-                "SELECT id, task_id, created_ts FROM generations WHERE status = 'processing'"
+                """
+                SELECT id, task_id, created_ts, original_media_path
+                FROM generations WHERE status = 'processing'
+                """
             ).fetchall()
 
         for row in rows:
@@ -925,6 +1024,22 @@ class GenerationWorker:
                 continue
             task_id = row["task_id"]
             if not task_id:
+                abs_orig = showcase.safe_media_path(row["original_media_path"])
+                if not abs_orig or not os.path.isfile(abs_orig):
+                    # The enhance request may still be storing the original;
+                    # give it a short grace period before declaring it lost.
+                    if now - float(row["created_ts"] or 0) > 30:
+                        mark_failed_and_refund(
+                            row["id"],
+                            "Your photo could not be queued. Your credit was restored.",
+                        )
+                    continue
+                with self._inflight_lock:
+                    if row["id"] in self._submitting:
+                        continue
+                    self._submitting.add(row["id"])
+                assert self._pool is not None
+                self._pool.submit(self._submit_one, row["id"])
                 continue
             with self._inflight_lock:
                 if task_id in self._inflight:
@@ -934,6 +1049,88 @@ class GenerationWorker:
             self._pool.submit(self._poll_one, row["id"], task_id)
 
         self._cleanup_expired()
+
+    def _submit_one(self, gen_id: str) -> None:
+        """Upload the stored original to Kie and create the task in the background."""
+        try:
+            with db.db_connection() as conn:
+                row = conn.execute(
+                    "SELECT * FROM generations WHERE id = ?", (gen_id,)
+                ).fetchone()
+            if row is None or row["status"] != "processing" or row["task_id"]:
+                return
+            original = showcase.read_generation_original(row)
+            if original is None:
+                mark_failed_and_refund(
+                    gen_id,
+                    "Your photo could not be queued. Your credit was restored.",
+                )
+                return
+            upload_raw, mime, ext = original
+            try:
+                image_url = kie_service.upload_image(upload_raw, mime, ext)
+                task_id = _submit_with_retries(image_url)
+            except Exception as exc:
+                message = (
+                    str(exc)
+                    if isinstance(exc, SubmissionError)
+                    else "Could not start the generation."
+                )
+                if not isinstance(exc, (SubmissionError, kie_service.KieError)):
+                    logger.exception("Unexpected error submitting generation %s", gen_id)
+                else:
+                    logger.error("Generation %s could not be submitted: %s", gen_id, exc)
+                mark_failed_and_refund(
+                    gen_id, f"{message} Your credit was restored automatically."
+                )
+                return
+
+            with db.db_connection() as conn:
+                with db.transaction(conn):
+                    cur = conn.execute(
+                        """
+                        UPDATE generations SET task_id = ?, input_url = NULL
+                        WHERE id = ? AND status = 'processing' AND task_id IS NULL
+                        """,
+                        (task_id, gen_id),
+                    )
+                row = conn.execute(
+                    "SELECT * FROM generations WHERE id = ?", (gen_id,)
+                ).fetchone()
+            if cur.rowcount != 1 or row is None:
+                logger.warning(
+                    "Generation %s changed state before task id could be saved", gen_id
+                )
+                return
+            if row["mode"] == "free":
+                # Free-trial uploads are never retained at full resolution.
+                showcase.delete_generation_temp(gen_id)
+                with db.db_connection() as conn:
+                    with db.transaction(conn):
+                        conn.execute(
+                            """
+                            UPDATE generations SET original_media_path = NULL,
+                                result_media_path = NULL
+                            WHERE id = ? AND mode = 'free'
+                            """,
+                            (gen_id,),
+                        )
+            logger.info(
+                "Generation submitted: id=%s user=%s mode=%s task=%s",
+                gen_id,
+                row["user_id"],
+                row["mode"],
+                task_id,
+            )
+        except Exception:
+            logger.exception("Unexpected submission worker error for generation %s", gen_id)
+            mark_failed_and_refund(
+                gen_id,
+                "Could not start the generation. Your credit was restored automatically.",
+            )
+        finally:
+            with self._inflight_lock:
+                self._submitting.discard(gen_id)
 
     def _poll_one(self, gen_id: str, task_id: str) -> None:
         try:
@@ -954,12 +1151,31 @@ class GenerationWorker:
                 # following image request does not need another recordInfo
                 # call. This is in-memory only; the DB stores just task_id.
                 _remember_result_url(task_id, result_url)
-                if mark_success(gen_id, credits):
+                with db.db_connection() as conn:
+                    gen = conn.execute(
+                        "SELECT mode, status FROM generations WHERE id = ?", (gen_id,)
+                    ).fetchone()
+                if gen is None:
+                    return
+                result_media_path = None
+                if gen["mode"] in ("paid", "admin") and gen["status"] == "processing":
+                    try:
+                        upstream = kie_service.stream_result(result_url)
+                        result_media_path, _size = showcase.save_result_stream(
+                            gen_id, upstream
+                        )
+                    except Exception as exc:
+                        logger.warning(
+                            "Could not save full-res result for %s yet: %s", gen_id, exc
+                        )
+                        return
+                if mark_success(gen_id, credits, result_media_path=result_media_path):
                     logger.info(
-                        "Generation %s succeeded (task=%s). Image remains hosted at Kie.ai; "
-                        "8image stores only the task ID.",
+                        "Generation %s succeeded (task=%s, mode=%s, local_master=%s).",
                         gen_id,
                         task_id,
+                        gen["mode"],
+                        bool(result_media_path),
                     )
                 return
 
@@ -996,7 +1212,8 @@ class GenerationWorker:
     def stats(self) -> dict:
         with self._inflight_lock:
             inflight = len(self._inflight)
-        return {"inflight_polls": inflight}
+            submitting = len(self._submitting)
+        return {"inflight_polls": inflight, "inflight_submits": submitting}
 
 
 worker = GenerationWorker()
@@ -1012,7 +1229,15 @@ def _require_user():
 
 @generation_bp.post("/enhance")
 def enhance():
+    started = time.time()
     user, error = _require_user()
+    logger.info(
+        "Enhance request received: user=%s ip=%s content_length=%s ua=%s",
+        user["id"] if user else None,
+        abuse.client_ip(request),
+        request.content_length,
+        (request.headers.get("User-Agent") or "")[:180],
+    )
     if error:
         return error
     if not config.KIE_API_KEY:
@@ -1039,6 +1264,36 @@ def enhance():
                 f"Image is too large after conversion. Maximum size is {config.MAX_UPLOAD_MB} MB."
             )
         }), 413
+
+    idem_raw = str(
+        request.form.get("idempotency_key")
+        or request.headers.get("X-Idempotency-Key")
+        or ""
+    ).strip()
+    idempotency_key = idem_raw[:128] if idem_raw and all(
+        ch.isalnum() or ch in "._:-" for ch in idem_raw[:128]
+    ) else None
+    conn = db.get_db()
+    if idempotency_key:
+        existing = conn.execute(
+            "SELECT * FROM generations WHERE user_id = ? AND idempotency_key = ?",
+            (user["id"], idempotency_key),
+        ).fetchone()
+        if existing is not None:
+            refreshed = db.get_user_by_id(conn, user["id"])
+            logger.info(
+                "Enhance replay for idempotency key: user=%s generation=%s status=%s",
+                user["id"],
+                existing["id"],
+                existing["status"],
+            )
+            return jsonify({
+                "generation": serialize_generation(
+                    existing, user=refreshed, conn=conn
+                ),
+                "user": db.public_user(refreshed, conn),
+                "idempotent_replay": True,
+            }), 202
 
     moderation_decision = moderation.moderate_image(upload_raw, mime)
     if not moderation_decision.get("allowed"):
@@ -1085,7 +1340,6 @@ def enhance():
     )
     original_filename = secure_filename(file.filename) or f"photo.{original_ext}"
 
-    conn = db.get_db()
     try:
         with _capacity_lock:
             active_total = conn.execute(
@@ -1113,6 +1367,7 @@ def enhance():
                 original_filename,
                 client_ip=client_ip,
                 device_hash=device_hash,
+                idempotency_key=idempotency_key,
             )
     except QuotaError as exc:
         refreshed = db.get_user_by_id(conn, user["id"])
@@ -1123,53 +1378,63 @@ def enhance():
         }), exc.status
     except CapacityError as exc:
         return jsonify({"error": str(exc), "code": exc.code}), exc.status
+    except sqlite3.IntegrityError:
+        if idempotency_key:
+            existing = conn.execute(
+                "SELECT * FROM generations WHERE user_id = ? AND idempotency_key = ?",
+                (user["id"], idempotency_key),
+            ).fetchone()
+            if existing is not None:
+                refreshed = db.get_user_by_id(conn, user["id"])
+                return jsonify({
+                    "generation": serialize_generation(
+                        existing, user=refreshed, conn=conn
+                    ),
+                    "user": db.public_user(refreshed, conn),
+                    "idempotent_replay": True,
+                }), 202
+        logger.exception("Could not create generation row")
+        return jsonify({"error": "Could not queue the generation. Please try again."}), 500
 
     gen_id = gen_row["id"]
     try:
-        image_url = kie_service.upload_image(upload_raw, mime, ext)
-        task_id = _submit_with_retries(image_url)
-    except Exception as exc:
-        message = str(exc) if isinstance(exc, SubmissionError) else "Could not start the generation."
-        if not isinstance(exc, (SubmissionError, kie_service.KieError)):
-            logger.exception("Unexpected error starting generation %s", gen_id)
-        else:
-            logger.error("Generation %s could not start: %s", gen_id, exc)
-        mark_failed_and_refund(gen_id, message)
-        refreshed = db.get_user_by_id(conn, user["id"])
-        return jsonify({
-            "error": f"{message} Your credit was not used.",
-            "code": "generation_start_failed",
-            "user": db.public_user(refreshed, conn),
-        }), 502
-
-    try:
+        original_rel, stored_mime, stored_ext = showcase.store_original(
+            gen_id, upload_raw, mime, ext
+        )
         with db.transaction(conn):
             conn.execute(
-                "UPDATE generations SET task_id = ?, input_url = NULL WHERE id = ?",
-                (task_id, gen_id),
+                "UPDATE generations SET original_media_path = ? WHERE id = ?",
+                (original_rel, gen_id),
             )
-    except Exception:
-        logger.exception("Could not save task id for generation %s", gen_id)
-        mark_failed_and_refund(gen_id, "Could not queue the generation. Your credit was restored.")
+    except Exception as exc:
+        logger.exception("Could not store upload for generation %s", gen_id)
+        mark_failed_and_refund(
+            gen_id,
+            "Could not store your photo. Your credit was restored automatically.",
+        )
         refreshed = db.get_user_by_id(conn, user["id"])
         return jsonify({
-            "error": "Could not queue the generation. Your credit was restored.",
-            "code": "generation_start_failed",
+            "error": "Could not store your photo. Your credit was restored automatically.",
+            "code": "generation_store_failed",
             "user": db.public_user(refreshed, conn),
         }), 500
 
+    row = conn.execute("SELECT * FROM generations WHERE id = ?", (gen_id,)).fetchone()
+    refreshed = db.get_user_by_id(conn, user["id"])
     logger.info(
-        "Generation queued: id=%s user=%s mode=%s watermark=%s task=%s",
+        "Generation accepted for background submission: id=%s user=%s mode=%s "
+        "watermark=%s original_mime=%s original_ext=%s bytes=%s elapsed=%.3fs",
         gen_id,
         user["id"],
         gen_row["mode"],
         bool(gen_row["watermark"]),
-        task_id,
+        stored_mime,
+        stored_ext,
+        len(raw),
+        time.time() - started,
     )
-    row = conn.execute("SELECT * FROM generations WHERE id = ?", (gen_id,)).fetchone()
-    refreshed = db.get_user_by_id(conn, user["id"])
     return jsonify({
-        "generation": serialize_generation(row),
+        "generation": serialize_generation(row, user=refreshed, conn=conn),
         "user": db.public_user(refreshed, conn),
     }), 202
 
@@ -1183,7 +1448,7 @@ def get_generation(gen_id: str):
     row = conn.execute("SELECT * FROM generations WHERE id = ?", (gen_id,)).fetchone()
     if row is None or (row["user_id"] != user["id"] and not user["is_admin"]):
         return jsonify({"error": "Generation not found."}), 404
-    payload = serialize_generation(row)
+    payload = serialize_generation(row, user=user, conn=conn)
     payload["edits"] = _edits_for_generation(conn, gen_id)
     return jsonify({"generation": payload})
 
@@ -1610,6 +1875,42 @@ def generation_file(gen_id: str):
             "code": "image_expired",
         }), 410
 
+    download = str(request.args.get("download", "")).lower() in ("1", "true", "yes")
+    filename = f"8image-{row['id'][:8]}.png"
+
+    # Paid/admin results are stored locally at full quality for 14 days, so
+    # downloads stay instant and work even if Kie's CDN is slow.
+    local_abs = showcase.safe_media_path(
+        row["result_media_path"] if "result_media_path" in row.keys() else None
+    )
+    if local_abs and os.path.isfile(local_abs):
+        if row["watermark"]:
+            try:
+                with open(local_abs, "rb") as fh:
+                    raw_local = fh.read()
+                final_bytes = apply_watermark(raw_local)
+            except Exception:
+                logger.exception("Could not watermark local image for generation %s", gen_id)
+                return jsonify({
+                    "error": "Could not prepare the watermarked image. Please try again.",
+                }), 500
+            response = Response(final_bytes, mimetype="image/png")
+            response.headers["Cache-Control"] = "private, max-age=600"
+            if download:
+                response.headers["Content-Disposition"] = f'attachment; filename="{filename}"'
+            return response
+        response = send_file(
+            local_abs,
+            mimetype="image/png",
+            as_attachment=download,
+            download_name=filename,
+            conditional=True,
+            etag=True,
+            max_age=600,
+        )
+        response.headers["Cache-Control"] = "private, max-age=600"
+        return response
+
     task_id = row["task_id"]
 
     def open_upstream(force: bool = False):
@@ -1658,9 +1959,6 @@ def generation_file(gen_id: str):
             "error": "Could not retrieve this image right now. Please try again.",
             "code": "kie_unavailable",
         }), 502
-
-    download = str(request.args.get("download", "")).lower() in ("1", "true", "yes")
-    filename = f"8image-{row['id'][:8]}.png"
 
     def common_headers(response):
         response.headers["Cache-Control"] = "private, max-age=600"
@@ -1735,7 +2033,7 @@ def history():
     edits = _edits_map(conn, [row["id"] for row in rows])
     items = []
     for row in rows:
-        payload = serialize_generation(row)
+        payload = serialize_generation(row, user=user, conn=conn)
         payload["edits"] = edits.get(row["id"], [])
         items.append(payload)
     return jsonify({

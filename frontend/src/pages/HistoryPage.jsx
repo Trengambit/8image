@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   Download,
   Loader2,
@@ -14,10 +14,15 @@ import {
   Gift,
   Coins,
   Trash2,
+  Clock,
+  CheckCircle2,
+  EyeOff,
 } from "lucide-react";
 import { PageHeading } from "@/components/Shell";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import ShowcaseSubmitModal from "@/components/ShowcaseSubmitModal";
+import ShowcaseCreditBadge from "@/components/ShowcaseCreditBadge";
 import { api, navigate, formatDateTime, formatDuration } from "@/lib/api";
 import { renderEditedCanvas } from "@/lib/editor";
 import {
@@ -37,6 +42,31 @@ function modeMeta(mode) {
     return { label: "Paid token", icon: Coins, className: "border-border bg-black/40 text-foreground" };
   }
   return { label: "Admin", icon: ShieldCheck, className: "border-border bg-black/40 text-foreground" };
+}
+
+function showcasePillMeta(status) {
+  if (status === "pending") {
+    return {
+      label: "Showcase: pending review",
+      icon: Clock,
+      className: "border-amber-500/35 bg-amber-500/10 text-amber-300",
+    };
+  }
+  if (status === "published") {
+    return {
+      label: "Showcase: published",
+      icon: CheckCircle2,
+      className: "border-emerald-500/35 bg-emerald-500/10 text-emerald-300",
+    };
+  }
+  if (status === "unpublished") {
+    return {
+      label: "Showcase: unpublished",
+      icon: EyeOff,
+      className: "border-zinc-500/40 bg-zinc-500/10 text-zinc-300",
+    };
+  }
+  return null;
 }
 
 function StatusPlaceholder({ item, failedToLoad = false }) {
@@ -181,7 +211,7 @@ function SavedEditRow({ item, edit, thumbUrl, onDeleted, onError }) {
   );
 }
 
-export default function HistoryPage({ config }) {
+export default function HistoryPage({ config, user, refreshUser }) {
   const [items, setItems] = useState([]);
   const [total, setTotal] = useState(0);
   const [hasMore, setHasMore] = useState(false);
@@ -192,6 +222,34 @@ export default function HistoryPage({ config }) {
   const [brokenIds, setBrokenIds] = useState({});
   const [thumbRetries, setThumbRetries] = useState({});
   const [downloadingId, setDownloadingId] = useState(null);
+  const [showcaseTarget, setShowcaseTarget] = useState(null);
+  const [fetchedUser, setFetchedUser] = useState(null);
+  const [userOverride, setUserOverride] = useState(null);
+
+  const showcaseUser = userOverride || user || fetchedUser;
+
+  // The parent normally passes `user`; fall back to fetching it once when the
+  // page is rendered without that prop (backward compatible).
+  useEffect(() => {
+    if (user !== undefined) return undefined;
+    let cancelled = false;
+    api("/api/auth/me")
+      .then((data) => {
+        if (!cancelled) setFetchedUser(data?.user || null);
+      })
+      .catch(() => {
+        // Credit banner simply stays hidden if the user payload is unavailable.
+      });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Once the parent supplies a fresh user prop, drop the local override.
+  useEffect(() => {
+    setUserOverride(null);
+  }, [user]);
 
   const load = async (offset = 0, append = false, { silent = false } = {}) => {
     if (!silent) {
@@ -278,6 +336,47 @@ export default function HistoryPage({ config }) {
     );
   };
 
+  const openShowcaseModal = (item) => {
+    if (!item?.showcase?.eligible) return;
+    setLightbox(null);
+    setShowcaseTarget(item);
+  };
+
+  const closeShowcaseModal = useCallback(() => setShowcaseTarget(null), []);
+
+  const handleShowcaseSubmitted = (data) => {
+    const entry = data?.entry;
+    const entryId = entry?.id || null;
+    const status = entry?.status || "pending";
+    const genId = entry?.generation_id || showcaseTarget?.id || null;
+    const applyShowcaseUpdate = (item) =>
+      item && item.id === genId
+        ? {
+            ...item,
+            showcase: {
+              ...(item.showcase || {}),
+              eligible: false,
+              status,
+              entry_id: entryId || item.showcase?.entry_id || null,
+              reason: "already_submitted",
+            },
+          }
+        : item;
+    if (genId) {
+      setItems((prev) => prev.map(applyShowcaseUpdate));
+      setLightbox((prev) => (prev ? applyShowcaseUpdate(prev) : prev));
+    }
+    if (data?.user) {
+      setUserOverride(data.user);
+      if (typeof refreshUser === "function") {
+        Promise.resolve(refreshUser(data.user)).catch(() => {});
+      }
+    }
+  };
+
+  const lightboxShowcase = lightbox ? showcasePillMeta(lightbox.showcase?.status) : null;
+  const LightboxShowcaseIcon = lightboxShowcase?.icon;
+
   const downloadItem = async (item) => {
     if (!item?.download_url || downloadingId) return;
     setDownloadingId(item.id);
@@ -304,10 +403,12 @@ export default function HistoryPage({ config }) {
             {total > 0
               ? `${total} generation${total === 1 ? "" : "s"} in your library.`
               : "Every enhancement you create lands here."}{" "}
-            Kie.ai stores generated images for {retentionDays} days and 8image keeps only the
-            Kie task ID plus a small preview thumbnail — we don&apos;t save your full-resolution
-            images. Saved edits store crop/rotation settings so you can export them again.
-            Download anything you want to keep within {retentionDays} days.
+            Paid and admin results keep the full-resolution original and 8K PNG on 8image for{" "}
+            {retentionDays} days (free trial results are not stored at full resolution).
+            Submit an eligible paid result to the public showcase while its files are still
+            available — approved entries are kept permanently. Saved edits store crop/rotation
+            settings so you can export them again. Download anything you want to keep within{" "}
+            {retentionDays} days.
           </>
         }
         actions={
@@ -323,6 +424,8 @@ export default function HistoryPage({ config }) {
           </Button>
         }
       />
+
+      <ShowcaseCreditBadge user={showcaseUser} />
 
       {error && (
         <div className="flex items-center gap-2 rounded-xl border border-red-500/30 bg-red-500/5 px-3.5 py-2.5 text-sm text-red-300">
@@ -372,6 +475,8 @@ export default function HistoryPage({ config }) {
             {items.map((item) => {
               const meta = modeMeta(item.mode);
               const ModeIcon = meta.icon;
+              const showcaseStatus = showcasePillMeta(item.showcase?.status);
+              const ShowcaseStatusIcon = showcaseStatus?.icon;
               return (
                 <Card
                   key={item.id}
@@ -453,6 +558,17 @@ export default function HistoryPage({ config }) {
                           {item.mode === "free" ? "Free credit restored" : "Token refunded"}
                         </span>
                       )}
+                      {showcaseStatus && ShowcaseStatusIcon && (
+                        <span
+                          className={cn(
+                            "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium",
+                            showcaseStatus.className
+                          )}
+                        >
+                          <ShowcaseStatusIcon className="h-3 w-3" />
+                          {showcaseStatus.label}
+                        </span>
+                      )}
                     </div>
 
                     {item.status === "failed" && item.error && (
@@ -488,30 +604,48 @@ export default function HistoryPage({ config }) {
                       <span className="text-[11px] text-muted-foreground">
                         {formatDateTime(item.created_at)}
                       </span>
-                      {item.file_available ? (
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          onClick={() => downloadItem(item)}
-                          disabled={downloadingId === item.id}
-                        >
-                          {downloadingId === item.id ? (
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                          ) : (
-                            <Download className="h-3.5 w-3.5" />
-                          )}
-                          {downloadingId === item.id ? "Preparing…" : "Download PNG"}
-                        </Button>
-                      ) : (
-                        <span className="text-[10px] uppercase tracking-wider text-muted-foreground/60">
-                          {item.status === "processing"
-                            ? "In progress"
-                            : item.file_expired
-                            ? "Expired"
-                            : "No file"}
-                        </span>
-                      )}
+                      <div className="flex flex-wrap items-center gap-2">
+                        {item.showcase?.eligible && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              openShowcaseModal(item);
+                            }}
+                            title="Submit this result to the public showcase"
+                            className="border-orange-500/40 bg-orange-500/10 text-orange-300 hover:border-orange-400 hover:bg-orange-500/20 hover:text-orange-200"
+                          >
+                            <Sparkles className="h-3.5 w-3.5" />
+                            Add to showcase
+                          </Button>
+                        )}
+                        {item.file_available ? (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => downloadItem(item)}
+                            disabled={downloadingId === item.id}
+                          >
+                            {downloadingId === item.id ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <Download className="h-3.5 w-3.5" />
+                            )}
+                            {downloadingId === item.id ? "Preparing…" : "Download PNG"}
+                          </Button>
+                        ) : (
+                          <span className="text-[10px] uppercase tracking-wider text-muted-foreground/60">
+                            {item.status === "processing"
+                              ? "In progress"
+                              : item.file_expired
+                              ? "Expired"
+                              : "No file"}
+                          </span>
+                        )}
+                      </div>
                     </div>
                   </div>
                 </Card>
@@ -565,10 +699,34 @@ export default function HistoryPage({ config }) {
                 <Stamp className="h-3.5 w-3.5 text-orange-400" />
                 {lightbox.watermark ? "Watermarked" : "No watermark"}
               </span>
+              {lightboxShowcase && LightboxShowcaseIcon && (
+                <span
+                  className={cn(
+                    "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10px] font-medium",
+                    lightboxShowcase.className
+                  )}
+                >
+                  <LightboxShowcaseIcon className="h-3 w-3" />
+                  {lightboxShowcase.label}
+                </span>
+              )}
               <span>{formatDateTime(lightbox.created_at)}</span>
               <span className="text-[10px] text-muted-foreground/70">
                 Preview — download for the full-resolution PNG
               </span>
+              {lightbox.showcase?.eligible && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    openShowcaseModal(lightbox);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-orange-500/40 bg-orange-500/10 px-3 py-1 font-medium text-orange-300 transition-colors hover:bg-orange-500/20"
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  Add to showcase
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => downloadItem(lightbox)}
@@ -586,6 +744,13 @@ export default function HistoryPage({ config }) {
           </div>
         </div>
       )}
+
+      <ShowcaseSubmitModal
+        open={!!showcaseTarget}
+        generation={showcaseTarget}
+        onClose={closeShowcaseModal}
+        onSubmitted={handleShowcaseSubmitted}
+      />
     </div>
   );
 }

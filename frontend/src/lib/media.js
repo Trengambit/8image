@@ -91,3 +91,265 @@ export function canvasToBlob(canvas, type = "image/png", quality = undefined) {
     );
   });
 }
+
+// ── Huge-photo handling ────────────────────────────────────────────────
+// Only genuinely huge photos are re-encoded before upload. Normal phone
+// photos (3–7 MB, <= 4096 px) are uploaded untouched.
+export const HUGE_IMAGE_MAX_EDGE = 4096;
+export const HUGE_IMAGE_MAX_BYTES = 8 * 1024 * 1024;
+const HUGE_IMAGE_QUALITIES = [0.92, 0.84, 0.76, 0.7];
+
+/** Decode an image file just far enough to read its pixel dimensions. */
+async function decodeImageSource(file) {
+  if (typeof createImageBitmap === "function") {
+    try {
+      const bitmap = await createImageBitmap(file);
+      return {
+        source: bitmap,
+        width: bitmap.width,
+        height: bitmap.height,
+        close: () => {
+          try {
+            bitmap.close?.();
+          } catch {
+            // ignore
+          }
+        },
+      };
+    } catch {
+      // Fall through to <img> decoding.
+    }
+  }
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error("Could not decode the image."));
+      el.src = url;
+    });
+    return {
+      source: img,
+      width: img.naturalWidth || img.width,
+      height: img.naturalHeight || img.height,
+      close: () => {},
+    };
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+/**
+ * Downscale/recompress a photo only when its longest edge exceeds maxEdge or
+ * its byte size exceeds maxBytes. Preserves aspect ratio and outputs JPEG.
+ * Never throws for decoding/canvas failures — falls back to the original file.
+ */
+export async function optimizeImageForUpload(
+  file,
+  {
+    maxEdge = HUGE_IMAGE_MAX_EDGE,
+    maxBytes = HUGE_IMAGE_MAX_BYTES,
+    quality = HUGE_IMAGE_QUALITIES[0],
+    onOptimizing,
+  } = {}
+) {
+  const original = {
+    file,
+    optimized: false,
+    width: null,
+    height: null,
+    originalWidth: null,
+    originalHeight: null,
+    originalBytes: file?.size ?? 0,
+  };
+  if (!file) return original;
+
+  let decoded = null;
+  try {
+    decoded = await decodeImageSource(file);
+    const { width, height } = decoded;
+    if (!width || !height) return original;
+
+    const result = {
+      ...original,
+      width,
+      height,
+      originalWidth: width,
+      originalHeight: height,
+    };
+    const longestEdge = Math.max(width, height);
+    const needsResize = longestEdge > maxEdge;
+    const needsRecompress = file.size > maxBytes;
+    if (!needsResize && !needsRecompress) return result;
+
+    // Let the caller surface "Optimizing large photo…" only when it's needed.
+    try {
+      onOptimizing?.({ width, height, originalBytes: file.size, needsResize, needsRecompress });
+    } catch {
+      // ignore callback errors
+    }
+
+    const scale = needsResize ? Math.min(1, maxEdge / longestEdge) : 1;
+    const targetW = Math.max(1, Math.round(width * scale));
+    const targetH = Math.max(1, Math.round(height * scale));
+
+    const canvas = document.createElement("canvas");
+    canvas.width = targetW;
+    canvas.height = targetH;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return result;
+    // Transparent PNGs become white in JPEG rather than black.
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, targetW, targetH);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(decoded.source, 0, 0, targetW, targetH);
+
+    const qualities = [quality, ...HUGE_IMAGE_QUALITIES.filter((q) => q < quality)];
+    let blob = null;
+    try {
+      for (const q of qualities) {
+        const candidate = await canvasToBlob(canvas, "image/jpeg", q);
+        if (!blob || candidate.size < blob.size) blob = candidate;
+        if (blob.size <= maxBytes) break;
+      }
+    } finally {
+      // Release the backing store promptly (important on mobile).
+      canvas.width = 0;
+      canvas.height = 0;
+    }
+    if (!blob) return result;
+
+    // If we didn't need to shrink dimensions and recompression made the file
+    // larger, keep the original bytes.
+    if (!needsResize && blob.size >= file.size) {
+      return { ...result, optimized: false };
+    }
+
+    const baseName = (file.name || "photo").replace(/\.[^.]+$/, "") || "photo";
+    const optimizedFile = new File([blob], `${baseName}.jpg`, {
+      type: "image/jpeg",
+      lastModified: Date.now(),
+    });
+    return {
+      file: optimizedFile,
+      optimized: true,
+      width: targetW,
+      height: targetH,
+      originalWidth: width,
+      originalHeight: height,
+      originalBytes: file.size,
+    };
+  } catch {
+    // Decoding/canvas failed (e.g. unsupported codec or memory limit):
+    // fall back to uploading the original file untouched.
+    return original;
+  } finally {
+    decoded?.close?.();
+  }
+}
+
+/**
+ * Upload a multipart FormData with XMLHttpRequest so the UI can show real
+ * upload progress. Sends same-origin cookies and rejects with an Error that
+ * carries `status`, `code`, `data` and `isNetworkError`.
+ */
+export function xhrUpload(
+  url,
+  formData,
+  { headers = {}, timeoutMs = 180000, onProgress } = {}
+) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    let settled = false;
+    const finish = (fn, value) => {
+      if (settled) return;
+      settled = true;
+      fn(value);
+    };
+
+    const networkError = (name, message, code) => {
+      const err = new Error(message);
+      err.name = name;
+      err.status = 0;
+      err.code = code;
+      err.isNetworkError = true;
+      return err;
+    };
+
+    xhr.open("POST", url, true);
+    xhr.withCredentials = true;
+    xhr.timeout = timeoutMs;
+    xhr.responseType = "text";
+    Object.entries(headers).forEach(([key, value]) => {
+      if (value) xhr.setRequestHeader(key, value);
+    });
+
+    xhr.upload.onprogress = (event) => {
+      if (!onProgress) return;
+      if (event.lengthComputable && event.total > 0) {
+        const percent = Math.max(0, Math.min(100, Math.round((event.loaded / event.total) * 100)));
+        onProgress(percent);
+      }
+    };
+
+    xhr.onload = () => {
+      let data = null;
+      if (xhr.responseText) {
+        try {
+          data = JSON.parse(xhr.responseText);
+        } catch {
+          data = null;
+        }
+      }
+      if (xhr.status >= 200 && xhr.status < 300) {
+        finish(resolve, { status: xhr.status, data });
+        return;
+      }
+      if (
+        xhr.status === 401 &&
+        data?.code === "auth_required" &&
+        typeof window !== "undefined"
+      ) {
+        window.dispatchEvent(new Event("8image:unauthorized"));
+      }
+      const message =
+        (data && (data.error || data.message)) ||
+        (xhr.status === 413
+          ? "That file is too large."
+          : `Request failed (HTTP ${xhr.status}). Please try again.`);
+      const err = new Error(message);
+      err.name = "ApiError";
+      err.status = xhr.status;
+      err.code = data?.code || null;
+      err.data = data;
+      err.isNetworkError = false;
+      finish(reject, err);
+    };
+
+    xhr.onerror = () =>
+      finish(
+        reject,
+        networkError("NetworkError", "Network error — check your connection and try again.", "network_error")
+      );
+    xhr.ontimeout = () =>
+      finish(
+        reject,
+        networkError("TimeoutError", "The upload timed out — check your connection and try again.", "timeout")
+      );
+    xhr.onabort = () => {
+      const err = new Error("Upload cancelled.");
+      err.name = "AbortError";
+      err.status = 0;
+      err.code = "aborted";
+      err.isNetworkError = false;
+      finish(reject, err);
+    };
+
+    try {
+      xhr.send(formData);
+    } catch (err) {
+      finish(reject, err);
+    }
+  });
+}

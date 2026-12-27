@@ -46,6 +46,14 @@ LOG_FILE = env_str("LOG_FILE") or os.path.join(DATA_DIR, "8image-log.txt")
 DB_PATH = os.path.join(DATA_DIR, "8image.db")
 LEGACY_GENERATIONS_DIR = os.path.join(DATA_DIR, "generations")
 ASSETS_DIR = os.path.join(BASE_DIR, "assets")
+# Full-resolution media (temporary generation masters + permanent showcase
+# files) lives under DATA_DIR so it is covered by the service sandbox and the
+# media-aware backup script. Quality is never reduced to save space.
+MEDIA_DIR = env_str("MEDIA_DIR") or os.path.join(DATA_DIR, "media")
+SHOWCASE_DIR_NAME = "showcase"
+TEMP_MEDIA_DIR_NAME = "temp"
+SHOWCASE_DISPLAY_MAX_DIM = env_int("SHOWCASE_DISPLAY_MAX_DIM", 2560)
+SHOWCASE_THUMB_MAX_DIM = env_int("SHOWCASE_THUMB_MAX_DIM", 800)
 
 # ── Server / security ─────────────────────────────────────────────────
 HOST = env_str("HOST", "127.0.0.1")
@@ -226,6 +234,7 @@ MAX_ACTIVE_PER_USER = env_int("MAX_ACTIVE_PER_USER", 2)
 # completion. This is intentionally fixed to match Kie's retention.
 KIE_MEDIA_RETENTION_DAYS = 14
 HISTORY_RETENTION_DAYS = KIE_MEDIA_RETENTION_DAYS
+MEDIA_RETENTION_DAYS = env_int("MEDIA_RETENTION_DAYS", 14)
 
 # ── Stripe ────────────────────────────────────────────────────────────
 STRIPE_SECRET_KEY = env_str("STRIPE_SECRET_KEY")

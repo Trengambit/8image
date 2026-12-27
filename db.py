@@ -27,6 +27,8 @@ CREATE TABLE IF NOT EXISTS users (
     token_balance INTEGER NOT NULL DEFAULT 0 CHECK (token_balance >= 0),
     free_generations_remaining INTEGER NOT NULL DEFAULT 2
         CHECK (free_generations_remaining >= 0),
+    showcase_quarters INTEGER NOT NULL DEFAULT 0 CHECK (showcase_quarters >= 0),
+    showcase_approved_total INTEGER NOT NULL DEFAULT 0,
     session_version INTEGER NOT NULL DEFAULT 1,
     signup_ip TEXT,
     signup_subnet TEXT,
@@ -85,7 +87,12 @@ CREATE TABLE IF NOT EXISTS generations (
     finished_ts REAL,
     duration_seconds REAL,
     credits_consumed REAL,
-    cost_usd REAL NOT NULL DEFAULT 0
+    cost_usd REAL NOT NULL DEFAULT 0,
+    idempotency_key TEXT,
+    original_media_path TEXT,
+    result_media_path TEXT,
+    media_expires_ts REAL,
+    media_deleted INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE INDEX IF NOT EXISTS idx_generations_user
@@ -94,6 +101,9 @@ CREATE INDEX IF NOT EXISTS idx_generations_status
     ON generations (status, created_ts);
 CREATE INDEX IF NOT EXISTS idx_generations_task
     ON generations (task_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_generations_idempotency
+    ON generations (user_id, idempotency_key)
+    WHERE idempotency_key IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS purchases (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -231,6 +241,53 @@ CREATE TABLE IF NOT EXISTS app_meta (
     value TEXT
 );
 
+-- Public before/after showcase entries. Approved entries are permanent and
+-- intentionally survive account deletion (user_id becomes NULL); pending
+-- entries are removed together with the account. Files live under
+-- MEDIA_DIR/showcase/<id>/ and are copied there when the user submits, so the
+-- 14-day temporary generation cleanup never removes showcase masters.
+CREATE TABLE IF NOT EXISTS showcase_entries (
+    id TEXT PRIMARY KEY,
+    user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    generation_id TEXT NOT NULL UNIQUE,
+    status TEXT NOT NULL DEFAULT 'pending'
+        CHECK (status IN ('pending', 'published', 'unpublished')),
+    display_name TEXT,
+    caption TEXT,
+    featured INTEGER NOT NULL DEFAULT 0,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    is_admin INTEGER NOT NULL DEFAULT 0,
+    before_full_path TEXT NOT NULL,
+    after_full_path TEXT NOT NULL,
+    after_master_path TEXT NOT NULL,
+    before_display_path TEXT,
+    after_display_path TEXT,
+    before_thumb_path TEXT,
+    after_thumb_path TEXT,
+    before_width INTEGER,
+    before_height INTEGER,
+    after_width INTEGER,
+    after_height INTEGER,
+    before_bytes INTEGER,
+    after_bytes INTEGER,
+    watermark_config TEXT,
+    credit_awarded INTEGER NOT NULL DEFAULT 0,
+    approved_by_user_id INTEGER,
+    created_at TEXT NOT NULL,
+    created_ts REAL NOT NULL,
+    reviewed_at TEXT,
+    reviewed_ts REAL,
+    published_at TEXT,
+    published_ts REAL,
+    updated_at TEXT,
+    updated_ts REAL
+);
+
+CREATE INDEX IF NOT EXISTS idx_showcase_status
+    ON showcase_entries (status, featured DESC, sort_order ASC, published_ts DESC);
+CREATE INDEX IF NOT EXISTS idx_showcase_user
+    ON showcase_entries (user_id, created_ts DESC);
+
 -- Persistent anti-abuse ledger. Kept when an account is deleted so free-trial
 -- limits cannot be reset by deleting and recreating accounts.
 CREATE TABLE IF NOT EXISTS abuse_events (
@@ -349,10 +406,22 @@ def _migrate(conn: sqlite3.Connection) -> None:
     _ensure_column(conn, "users", "totp_secret", "TEXT")
     _ensure_column(conn, "users", "totp_enabled", "INTEGER NOT NULL DEFAULT 0")
     _ensure_column(conn, "users", "totp_last_step", "INTEGER NOT NULL DEFAULT 0")
+    _ensure_column(conn, "users", "showcase_quarters", "INTEGER NOT NULL DEFAULT 0")
+    _ensure_column(conn, "users", "showcase_approved_total", "INTEGER NOT NULL DEFAULT 0")
     _ensure_column(conn, "generations", "ip", "TEXT")
     _ensure_column(conn, "generations", "device_hash", "TEXT")
     _ensure_column(conn, "generations", "moderation_status", "TEXT NOT NULL DEFAULT 'clear'")
     _ensure_column(conn, "generations", "moderation_reason", "TEXT")
+    _ensure_column(conn, "generations", "idempotency_key", "TEXT")
+    _ensure_column(conn, "generations", "original_media_path", "TEXT")
+    _ensure_column(conn, "generations", "result_media_path", "TEXT")
+    _ensure_column(conn, "generations", "media_expires_ts", "REAL")
+    _ensure_column(conn, "generations", "media_deleted", "INTEGER NOT NULL DEFAULT 0")
+    conn.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_generations_idempotency "
+        "ON generations (user_id, idempotency_key) "
+        "WHERE idempotency_key IS NOT NULL"
+    )
     _ensure_column(conn, "purchases", "tax_cents", "INTEGER NOT NULL DEFAULT 0")
     _ensure_column(conn, "purchases", "refunded_cents", "INTEGER NOT NULL DEFAULT 0")
     _ensure_column(conn, "purchases", "refunded_at", "TEXT")
@@ -503,6 +572,13 @@ def public_user(row, conn: sqlite3.Connection | None = None) -> dict:
         "unlimited_tokens": bool(row["is_admin"]),
         "token_balance": int(row["token_balance"]),
         "free_generations_remaining": int(row["free_generations_remaining"]),
+        "showcase_quarters": int(row["showcase_quarters"] or 0) if "showcase_quarters" in keys else 0,
+        "showcase_credit": round(
+            (int(row["showcase_quarters"] or 0) if "showcase_quarters" in keys else 0) * 0.25, 2
+        ),
+        "showcase_approved_total": int(row["showcase_approved_total"] or 0)
+        if "showcase_approved_total" in keys
+        else 0,
         "created_at": row["created_at"],
         "last_login_at": row["last_login_at"],
         "has_password": bool(row["password_hash"]),

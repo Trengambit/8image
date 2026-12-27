@@ -1,0 +1,453 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  AlertCircle,
+  ArrowRight,
+  BadgeCheck,
+  Download,
+  Image as ImageIcon,
+  Maximize2,
+  RefreshCw,
+  ShieldCheck,
+  Sparkles,
+} from "lucide-react";
+import { PageHeading } from "@/components/Shell";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import {
+  BeforeAfterViewer,
+  beforeAfterItemFromEntry,
+} from "@/components/BeforeAfterViewer";
+import { api, formatBytes, navigate } from "@/lib/api";
+
+const PUBLIC_LABEL = "Customer result";
+
+function InlineLink({ href, children }) {
+  return (
+    <a
+      href={href}
+      onClick={(e) => {
+        e.preventDefault();
+        navigate(href);
+      }}
+      className="font-medium text-orange-300 underline underline-offset-4 transition-colors hover:text-orange-200"
+    >
+      {children}
+    </a>
+  );
+}
+
+function fallbackImage(event, fallback) {
+  const img = event.currentTarget;
+  if (
+    fallback &&
+    img.dataset.fallbackApplied !== "1" &&
+    img.getAttribute("src") !== fallback
+  ) {
+    img.dataset.fallbackApplied = "1";
+    img.src = fallback;
+  }
+}
+
+function ShowcaseCard({ entry, index, onOpen }) {
+  const before = entry.before || {};
+  const after = entry.after || {};
+  const afterThumb = after.thumb_url || after.display_url || "";
+  const beforeThumb = before.thumb_url || before.display_url || "";
+  const name = (entry.display_name || "").trim();
+  const caption = (entry.caption || "").trim();
+  const title = name || PUBLIC_LABEL;
+
+  const dimensionMeta = (media) => {
+    const parts = [];
+    if (media.width && media.height) parts.push(`${media.width}×${media.height}`);
+    if (media.bytes) parts.push(formatBytes(media.bytes));
+    return parts.join(" · ");
+  };
+  const originalMeta = dimensionMeta(before);
+  const afterMeta = dimensionMeta(after);
+
+  return (
+    <Card className="group flex flex-col overflow-hidden rounded-2xl transition-colors hover:border-orange-500/40">
+      <button
+        type="button"
+        onClick={() => onOpen(index)}
+        aria-label={`Open fullscreen before and after viewer: ${title}`}
+        className="block w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-orange-500/60"
+      >
+        <div className="relative aspect-[4/3] overflow-hidden bg-black/60">
+          {afterThumb ? (
+            <img
+              src={afterThumb}
+              alt={`After 8K: ${title}`}
+              loading="lazy"
+              decoding="async"
+              draggable={false}
+              onError={(e) => fallbackImage(e, after.display_url)}
+              className="absolute inset-0 h-full w-full object-contain transition-transform duration-500 group-hover:scale-[1.02]"
+            />
+          ) : (
+            <div className="flex h-full w-full items-center justify-center text-muted-foreground/60">
+              <ImageIcon className="h-8 w-8" />
+            </div>
+          )}
+          {beforeThumb && (
+            <img
+              src={beforeThumb}
+              alt={`Before: ${title}`}
+              loading="lazy"
+              decoding="async"
+              draggable={false}
+              onError={(e) => fallbackImage(e, before.display_url)}
+              className="absolute inset-0 h-full w-full object-contain opacity-0 transition-opacity duration-300 group-hover:opacity-100 group-focus-visible:opacity-100"
+            />
+          )}
+          <span className="pointer-events-none absolute left-2.5 top-2.5 rounded-full bg-orange-500 px-2.5 py-1 font-display text-[10px] font-semibold uppercase tracking-wider text-black transition-opacity duration-200 group-hover:opacity-0 group-focus-visible:opacity-0">
+            After 8K
+          </span>
+          <span className="pointer-events-none absolute left-2.5 top-2.5 rounded-full border border-white/15 bg-black/70 px-2.5 py-1 font-display text-[10px] font-semibold uppercase tracking-wider text-white opacity-0 backdrop-blur transition-opacity duration-200 group-hover:opacity-100 group-focus-visible:opacity-100">
+            Before
+          </span>
+          <span className="pointer-events-none absolute bottom-2.5 right-2.5 inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-black/75 px-2.5 py-1 font-display text-[10px] font-semibold uppercase tracking-wider text-white backdrop-blur transition-colors group-hover:border-orange-500/70 group-hover:text-orange-300">
+            <Maximize2 className="h-3 w-3" />
+            Compare
+          </span>
+        </div>
+
+        <div className="flex flex-col gap-1.5 px-3.5 pt-3.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="inline-flex items-center gap-1 rounded-full border border-orange-500/35 bg-orange-500/10 px-2 py-0.5 text-[10px] font-medium text-orange-300">
+              <BadgeCheck className="h-3 w-3" />
+              {PUBLIC_LABEL}
+            </span>
+          </div>
+          {name && (
+            <p className="truncate font-display text-sm font-semibold text-white">
+              {name}
+            </p>
+          )}
+          {caption ? (
+            <p className="line-clamp-3 text-xs leading-relaxed text-muted-foreground">
+              {caption}
+            </p>
+          ) : !name ? (
+            <p className="text-xs leading-relaxed text-muted-foreground/70">
+              Before and after, generated with 8image. Click to compare.
+            </p>
+          ) : null}
+        </div>
+      </button>
+
+      <div className="mt-auto flex flex-wrap items-center gap-2 px-3.5 pb-3.5 pt-3">
+        <a
+          href={before.download_url}
+          download
+          onClick={(e) => e.stopPropagation()}
+          title={
+            originalMeta
+              ? `Download the original photo · ${originalMeta}`
+              : "Download the original photo"
+          }
+          className="inline-flex h-8 flex-1 items-center justify-center gap-1.5 rounded-lg border border-border bg-black/40 px-2.5 text-[11px] font-medium text-foreground transition-colors hover:border-orange-500/50 hover:text-orange-300"
+        >
+          <Download className="h-3.5 w-3.5" />
+          Download Original
+        </a>
+        <a
+          href={after.download_url}
+          download
+          onClick={(e) => e.stopPropagation()}
+          title={
+            afterMeta
+              ? `Download the full-resolution 8K PNG · ${afterMeta}`
+              : "Download the full-resolution 8K PNG"
+          }
+          className="inline-flex h-8 flex-1 items-center justify-center gap-1.5 rounded-lg bg-orange-500 px-2.5 text-[11px] font-semibold text-black transition-colors hover:bg-orange-400"
+        >
+          <Download className="h-3.5 w-3.5" />
+          Download 8K
+        </a>
+      </div>
+    </Card>
+  );
+}
+
+function SkeletonGrid() {
+  return (
+    <div
+      className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3"
+      role="status"
+      aria-live="polite"
+    >
+      <span className="sr-only">Loading public showcase results…</span>
+      {Array.from({ length: 6 }).map((_, i) => (
+        <div
+          key={i}
+          aria-hidden="true"
+          className="overflow-hidden rounded-2xl border border-border bg-card/60"
+        >
+          <div className="aspect-[4/3] animate-pulse bg-white/[0.04]" />
+          <div className="space-y-2 p-3.5">
+            <div className="h-4 w-28 animate-pulse rounded-full bg-white/[0.06]" />
+            <div className="h-3 w-40 animate-pulse rounded bg-white/[0.04]" />
+            <div className="flex gap-2 pt-1">
+              <div className="h-8 flex-1 animate-pulse rounded-lg bg-white/[0.05]" />
+              <div className="h-8 flex-1 animate-pulse rounded-lg bg-white/[0.05]" />
+            </div>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export default function TestimonialsPage({ user, auth } = {}) {
+  const [items, setItems] = useState([]);
+  const [total, setTotal] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [reloadTick, setReloadTick] = useState(0);
+  const [selectedIndex, setSelectedIndex] = useState(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setError("");
+    api("/api/showcase")
+      .then((data) => {
+        if (cancelled) return;
+        const list = Array.isArray(data?.items)
+          ? data.items.filter(Boolean)
+          : [];
+        setItems(list);
+        setTotal(
+          Number.isFinite(Number(data?.total))
+            ? Number(data.total)
+            : list.length
+        );
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setError(err?.message || "Could not load the public showcase.");
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [reloadTick]);
+
+  // Keep the tab title / meta description relevant while on the showcase page.
+  useEffect(() => {
+    const prevTitle = document.title;
+    const meta = document.querySelector('meta[name="description"]');
+    const prevDescription = meta?.getAttribute("content");
+    document.title = "Public showcase — Real 8image before & after results";
+    meta?.setAttribute(
+      "content",
+      "Browse real before-and-after results generated with 8image. Every showcase entry is public: download the original photo and the full-resolution 8K PNG free, no login, use commercially with no attribution."
+    );
+    return () => {
+      document.title = prevTitle;
+      if (meta && prevDescription !== null) {
+        meta.setAttribute("content", prevDescription);
+      }
+    };
+  }, []);
+
+  const viewerEntries = useMemo(
+    () => items.map(beforeAfterItemFromEntry).filter(Boolean),
+    [items]
+  );
+  const closeViewer = useCallback(() => setSelectedIndex(null), []);
+  const retry = () => setReloadTick((n) => n + 1);
+  const currentUser = user || auth?.user || null;
+  const signedIn = !!currentUser;
+  const shownCount = total > 0 ? total : items.length;
+
+  return (
+    <div className="flex flex-col gap-5 sm:gap-6">
+      <PageHeading
+        eyebrow="Public showcase"
+        title="Real results, generated with 8image"
+        description="Before-and-after enhancements created with 8image and shared publicly by their owners. Every showcase entry is public — anyone can download both the original and the full-resolution 8K result, free, with no login, and use it commercially with no attribution."
+        actions={
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => navigate(signedIn ? "/" : "/signup")}
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+            {signedIn ? "Enhance a photo" : "Create yours free"}
+          </Button>
+        }
+      />
+
+      <div className="flex flex-col gap-2.5 rounded-2xl border border-orange-500/25 bg-orange-500/[0.06] px-4 py-3.5 text-xs leading-relaxed text-orange-50/85 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-5 sm:gap-y-2">
+        <span className="inline-flex items-start gap-1.5 sm:items-center">
+          <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-orange-400 sm:mt-0" />
+          Public by design: every showcase entry is visible to everyone.
+        </span>
+        <span className="inline-flex items-start gap-1.5 sm:items-center">
+          <Download className="mt-0.5 h-3.5 w-3.5 shrink-0 text-orange-400 sm:mt-0" />
+          Both full-resolution files are free to download — no login needed.
+        </span>
+        <span className="inline-flex items-start gap-1.5 sm:items-center">
+          <BadgeCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-orange-400 sm:mt-0" />
+          Use them for any purpose, including commercially, with no attribution.
+        </span>
+        <span className="text-orange-100/65">
+          See the <InlineLink href="/terms">Terms</InlineLink> and{" "}
+          <InlineLink href="/privacy">Privacy Policy</InlineLink>.
+        </span>
+      </div>
+
+      {loading && items.length === 0 ? (
+        <SkeletonGrid />
+      ) : error && items.length === 0 ? (
+        <div
+          role="alert"
+          className="flex flex-col items-center justify-center rounded-2xl border border-red-500/25 bg-red-500/[0.04] px-6 py-14 text-center"
+        >
+          <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border border-red-500/30 bg-red-500/10 text-red-400">
+            <AlertCircle className="h-6 w-6" />
+          </div>
+          <h2 className="font-display text-lg font-semibold text-white">
+            Couldn&apos;t load the showcase
+          </h2>
+          <p className="mt-1.5 max-w-sm text-sm text-muted-foreground">{error}</p>
+          <Button type="button" className="mt-5" onClick={retry} disabled={loading}>
+            <RefreshCw className="h-4 w-4" />
+            Try again
+          </Button>
+        </div>
+      ) : items.length === 0 ? (
+        <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-border bg-card/40 px-6 py-16 text-center">
+          <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border border-orange-500/30 bg-orange-500/10 text-orange-400">
+            <ImageIcon className="h-6 w-6" />
+          </div>
+          <h2 className="font-display text-lg font-semibold text-white">
+            No public results yet — be the first
+          </h2>
+          <p className="mt-1.5 max-w-md text-sm text-muted-foreground">
+            Enhance a photo with 8image, then choose “Add to showcase” on an
+            eligible result in your History. Once an admin approves it, your
+            before/after appears here for everyone to view and download.
+          </p>
+          <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
+            {signedIn ? (
+              <>
+                <Button type="button" onClick={() => navigate("/")}>
+                  <Sparkles className="h-4 w-4" />
+                  Enhance a photo
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => navigate("/history")}
+                >
+                  Go to History
+                </Button>
+              </>
+            ) : (
+              <>
+                <Button type="button" onClick={() => navigate("/signup")}>
+                  Sign up free
+                  <ArrowRight className="h-4 w-4" />
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => navigate("/login")}
+                >
+                  Sign in
+                </Button>
+              </>
+            )}
+          </div>
+        </div>
+      ) : (
+        <>
+          {error && (
+            <div
+              role="alert"
+              className="flex items-center gap-2 rounded-xl border border-red-500/30 bg-red-500/5 px-3.5 py-2.5 text-sm text-red-300"
+            >
+              <AlertCircle className="h-4 w-4 shrink-0" />
+              <span className="flex-1">{error}</span>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={retry}
+                disabled={loading}
+              >
+                Retry
+              </Button>
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-end justify-between gap-2">
+            <h2 className="font-display text-sm font-semibold uppercase tracking-[0.18em] text-muted-foreground">
+              Customer results
+            </h2>
+            <p className="text-xs text-muted-foreground">
+              {shownCount} public result{shownCount === 1 ? "" : "s"}
+              {total > items.length ? ` · showing ${items.length}` : ""}
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {items.map((entry, index) => (
+              <ShowcaseCard
+                key={entry.id || index}
+                entry={entry}
+                index={index}
+                onOpen={setSelectedIndex}
+              />
+            ))}
+          </div>
+
+          <section className="flex flex-col items-start gap-3 rounded-2xl border border-border bg-card/50 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:gap-5 sm:px-5">
+            <div>
+              <h2 className="font-display text-sm font-semibold text-white">
+                Have an 8image result you want to share?
+              </h2>
+              <p className="mt-1 max-w-2xl text-xs leading-relaxed text-muted-foreground">
+                Open History and choose{" "}
+                <span className="font-medium text-orange-300">
+                  Add to showcase
+                </span>{" "}
+                on any eligible paid result. Every approved submission earns
+                0.25 showcase credit — four approvals add 1 free token. Only
+                submit photos you own or have the rights to; showcase entries
+                are public and anyone can download and reuse them permanently.
+              </p>
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="shrink-0"
+              onClick={() => navigate(signedIn ? "/history" : "/signup")}
+            >
+              {signedIn ? "Go to History" : "Start free"}
+              <ArrowRight className="h-3.5 w-3.5" />
+            </Button>
+          </section>
+        </>
+      )}
+
+      {selectedIndex !== null && viewerEntries[selectedIndex] && (
+        <BeforeAfterViewer
+          entries={viewerEntries}
+          index={selectedIndex}
+          onIndexChange={setSelectedIndex}
+          onClose={closeViewer}
+          showDownloads
+        />
+      )}
+    </div>
+  );
+}

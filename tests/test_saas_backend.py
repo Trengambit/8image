@@ -132,7 +132,7 @@ class SaasBackendTest(unittest.TestCase):
     def register(
         self,
         email,
-        password="password123",
+        password="Passw0rd!",
         name="Test",
         client=None,
         device_token=DEVICE_TOKEN,
@@ -158,7 +158,7 @@ class SaasBackendTest(unittest.TestCase):
         client = client or self.client
         client.post("/api/auth/logout", headers=self.headers(client))
 
-    def login(self, email, password="password123", client=None):
+    def login(self, email, password="Passw0rd!", client=None):
         client = client or self.client
         r = client.post(
             "/api/auth/login",
@@ -179,17 +179,45 @@ class SaasBackendTest(unittest.TestCase):
         filename="photo.png",
         client=None,
         device_token=DEVICE_TOKEN,
+        idempotency_key=None,
     ):
         client = client or self.client
         data = {"image": (io.BytesIO(raw), filename), "watermark": watermark}
         if device_token is not None:
             data["device_token"] = device_token
+        if idempotency_key is not None:
+            data["idempotency_key"] = idempotency_key
         return client.post(
             "/api/enhance",
             data=data,
             headers=self.headers(client),
             content_type="multipart/form-data",
         )
+
+    def add_paid_purchase(self, user_id, *, amount_cents=500, tokens=15, refunded_cents=0):
+        ts = time.time()
+        with db.db_connection() as conn:
+            conn.execute(
+                """
+                INSERT INTO purchases
+                    (user_id, stripe_session_id, pack_id, amount_cents, tokens,
+                     currency, status, refunded_cents, created_at, created_ts,
+                     paid_at, paid_ts)
+                VALUES (?, ?, 'pack_5', ?, ?, 'usd', ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    user_id,
+                    f"cs_showcase_{user_id}_{ts}_{time.time_ns()}",
+                    amount_cents,
+                    tokens,
+                    "refunded" if refunded_cents >= amount_cents else "paid",
+                    refunded_cents,
+                    db.now_iso(ts),
+                    ts,
+                    db.now_iso(ts),
+                    ts,
+                ),
+            )
 
     def wait_generation(self, gen_id, timeout=10, client=None):
         client = client or self.client
@@ -292,7 +320,7 @@ class SaasBackendTest(unittest.TestCase):
     def test_csrf_required(self):
         self.logout()
         r = self.client.post(
-            "/api/auth/register", json={"email": "x@y.com", "password": "password123"}
+            "/api/auth/register", json={"email": "x@y.com", "password": "Passw0rd!"}
         )
         self.assertEqual(r.status_code, 403)
         self.assertEqual(r.get_json()["code"], "csrf_failed")
@@ -311,7 +339,7 @@ class SaasBackendTest(unittest.TestCase):
         # Duplicate registration
         r = self.client.post(
             "/api/auth/register",
-            json={"email": "alice@example.com", "password": "password123"},
+            json={"email": "alice@example.com", "password": "Passw0rd!"},
             headers=self.headers(),
         )
         self.assertEqual(r.status_code, 409)
@@ -370,7 +398,7 @@ class SaasBackendTest(unittest.TestCase):
         # The configured admin address cannot be self-registered.
         r = self.client.post(
             "/api/auth/register",
-            json={"email": admin_email, "password": "password123"},
+            json={"email": admin_email, "password": "Passw0rd!"},
             headers=self.headers(),
         )
         self.assertEqual(r.status_code, 409)
@@ -379,7 +407,7 @@ class SaasBackendTest(unittest.TestCase):
         # Internal OAuth placeholder addresses cannot be self-registered.
         r = self.client.post(
             "/api/auth/register",
-            json={"email": "instagram_12345@oauth.local", "password": "password123"},
+            json={"email": "instagram_12345@oauth.local", "password": "Passw0rd!"},
             headers=self.headers(),
         )
         self.assertEqual(r.status_code, 409)
@@ -484,7 +512,9 @@ class SaasBackendTest(unittest.TestCase):
 
         stats = self.client.get("/api/admin/stats").get_json()
         rev = stats["revenue"]
-        self.assertEqual(rev["image_storage"], "preview_thumbnails_only")
+        self.assertEqual(
+            rev["image_storage"], "temporary_full_res_14_days_plus_showcase"
+        )
         self.assertEqual(rev["image_retention_days"], 14)
         self.assertNotIn("token_price_cents", rev)
         self.assertNotIn("markup_multiplier", rev)
@@ -620,7 +650,7 @@ class SaasBackendTest(unittest.TestCase):
         self.logout()
         r = self.client.post(
             "/api/auth/login",
-            json={"email": "margins@example.com", "password": "password123"},
+            json={"email": "margins@example.com", "password": "Passw0rd!"},
             headers=self.headers(),
         )
         self.assertEqual(r.status_code, 403)
@@ -661,8 +691,8 @@ class SaasBackendTest(unittest.TestCase):
             self.assertIsNotNone(gen["expires_at"])
             self.assertGreaterEqual(calls["uploads"], 1)
 
-            # Only the Kie task ID and metadata are persisted — no image bytes,
-            # no local file name, no output/input URL and no file on disk.
+            # Free-trial uploads are not retained at full resolution: only the
+            # Kie task ID and metadata remain after the worker submits it.
             conn = db.connect()
             try:
                 row = conn.execute(
@@ -673,6 +703,8 @@ class SaasBackendTest(unittest.TestCase):
                 self.assertIsNone(row["output_url"])
                 self.assertIsNone(row["input_url"])
                 self.assertIsNone(row["file_size"])
+                self.assertIsNone(row["original_media_path"])
+                self.assertIsNone(row["result_media_path"])
             finally:
                 conn.close()
             self.assertFalse(os.path.exists(config.LEGACY_GENERATIONS_DIR))
@@ -746,19 +778,50 @@ class SaasBackendTest(unittest.TestCase):
             gen2 = self.wait_generation(body["generation"]["id"])
             self.assertEqual(gen2["status"], "success")
             self.assertFalse(gen2["watermark"])
+            # Paid generations keep the full-res original + raw 8K PNG for 14 days.
+            conn = db.connect()
+            try:
+                paid_row = conn.execute(
+                    "SELECT * FROM generations WHERE id = ?", (gen2["id"],)
+                ).fetchone()
+                self.assertTrue(paid_row["original_media_path"])
+                self.assertTrue(paid_row["result_media_path"])
+                self.assertGreater(paid_row["media_expires_ts"], time.time())
+            finally:
+                conn.close()
+            self.assertTrue(
+                os.path.isfile(
+                    os.path.join(config.MEDIA_DIR, paid_row["original_media_path"])
+                )
+            )
+            self.assertTrue(
+                os.path.isfile(
+                    os.path.join(config.MEDIA_DIR, paid_row["result_media_path"])
+                )
+            )
             f = self.client.get(gen2["download_url"])
             self.assertEqual(f.status_code, 200)
-            self.assertEqual(f.data, PNG_BYTES)  # unwatermarked bytes straight from Kie
+            self.assertEqual(f.data, PNG_BYTES)  # unwatermarked full-res master
+            f.close()
 
-            # Failure before a Kie task exists refunds the token exactly once.
+            # A failure during background Kie submission refunds the token once.
             state["create_error"] = kie_service.KieError("bad input", code=422)
             r = self.enhance(watermark="off")
-            self.assertEqual(r.status_code, 502, r.get_json())
-            self.assertEqual(r.get_json()["user"]["token_balance"], 1)
-            self.assertIn("credit was not used", r.get_json()["error"].lower())
-            failed = self.client.get("/api/history").get_json()["items"][0]
+            self.assertEqual(r.status_code, 202, r.get_json())
+            self.assertEqual(r.get_json()["user"]["token_balance"], 0)
+            failed = self.wait_generation(r.get_json()["generation"]["id"])
             self.assertEqual(failed["status"], "failed")
             self.assertTrue(failed["refunded"])
+            self.assertIn("credit was restored", failed["error"].lower())
+            self.assertEqual(
+                self.client.get("/api/auth/me").get_json()["user"]["token_balance"], 1
+            )
+            # Failed submissions keep no temporary full-res files.
+            self.assertFalse(
+                os.path.isdir(
+                    os.path.join(config.MEDIA_DIR, "temp", failed["id"])
+                )
+            )
             state["create_error"] = None
 
             # Worker-detected failure also refunds.
@@ -812,9 +875,11 @@ class SaasBackendTest(unittest.TestCase):
             conn = db.connect()
             try:
                 expired_row = conn.execute(
-                    "SELECT file_expired FROM generations WHERE id = ?", (gen2["id"],)
+                    "SELECT * FROM generations WHERE id = ?", (gen2["id"],)
                 ).fetchone()
                 self.assertEqual(expired_row["file_expired"], 1)
+                self.assertIsNone(expired_row["original_media_path"])
+                self.assertIsNone(expired_row["result_media_path"])
                 # Accounting metadata is retained after image expiry.
                 self.assertIsNotNone(
                     conn.execute(
@@ -823,6 +888,9 @@ class SaasBackendTest(unittest.TestCase):
                 )
             finally:
                 conn.close()
+            self.assertFalse(
+                os.path.isdir(os.path.join(config.MEDIA_DIR, "temp", gen2["id"]))
+            )
             # Still no image files were written at any point.
             self.assertEqual(
                 [name for name in os.listdir(TMP_DATA) if name.lower().endswith(image_exts)],
@@ -844,22 +912,22 @@ class SaasBackendTest(unittest.TestCase):
         with self.mock_kie() as (calls, _state):
             r = self.enhance(raw=HEIC_BYTES, filename="iphone-photo.heic", watermark="off")
             self.assertEqual(r.status_code, 202, r.get_json())
+            gen = self.wait_generation(r.get_json()["generation"]["id"])
+            self.assertEqual(gen["status"], "success")
             uploaded, mime, ext = calls["last_upload"]
             self.assertEqual(mime, "image/png")
             self.assertEqual(ext, "png")
             self.assertTrue(uploaded.startswith(b"\x89PNG\r\n\x1a\n"))
-            gen = self.wait_generation(r.get_json()["generation"]["id"])
-            self.assertEqual(gen["status"], "success")
             self.assertEqual(gen["original_filename"], "iphone-photo.heic")
 
     # ── password change, reset, session revocation ────────────────────
     def test_password_change_and_session_revocation(self):
         self.logout()
-        self.register("security@example.com", password="oldpassword1")
+        self.register("security@example.com", password="OldPassw0rd!")
         client_a = self.app.test_client()
         client_b = self.app.test_client()
-        self.login("security@example.com", "oldpassword1", client=client_a)
-        self.login("security@example.com", "oldpassword1", client=client_b)
+        self.login("security@example.com", "OldPassw0rd!", client=client_a)
+        self.login("security@example.com", "OldPassw0rd!", client=client_b)
         self.assertEqual(
             client_b.get("/api/auth/me").get_json()["user"]["email"], "security@example.com"
         )
@@ -867,7 +935,7 @@ class SaasBackendTest(unittest.TestCase):
         # Wrong current password is rejected and does not change anything.
         r = client_a.post(
             "/api/auth/password",
-            json={"current_password": "wrong-password", "new_password": "newpassword1"},
+            json={"current_password": "wrong-password", "new_password": "NewPassw0rd!"},
             headers=self.headers(client_a),
         )
         self.assertEqual(r.status_code, 403)
@@ -876,7 +944,7 @@ class SaasBackendTest(unittest.TestCase):
         # Changing the password rotates the session version.
         r = client_a.post(
             "/api/auth/password",
-            json={"current_password": "oldpassword1", "new_password": "newpassword1"},
+            json={"current_password": "OldPassw0rd!", "new_password": "NewPassw0rd!"},
             headers=self.headers(client_a),
         )
         self.assertEqual(r.status_code, 200, r.get_json())
@@ -896,11 +964,11 @@ class SaasBackendTest(unittest.TestCase):
         client_c = self.app.test_client()
         r = client_c.post(
             "/api/auth/login",
-            json={"email": "security@example.com", "password": "oldpassword1"},
+            json={"email": "security@example.com", "password": "OldPassw0rd!"},
             headers={"X-CSRF-Token": self.csrf(client_c)},
         )
         self.assertEqual(r.status_code, 401)
-        self.login("security@example.com", "newpassword1", client=client_b)
+        self.login("security@example.com", "NewPassw0rd!", client=client_b)
 
         # "Sign out other devices" invalidates client_b but keeps client_a alive.
         r = client_a.post("/api/auth/sessions/revoke", headers=self.headers(client_a))
@@ -913,7 +981,7 @@ class SaasBackendTest(unittest.TestCase):
 
     def test_password_reset_email_flow(self):
         self.logout()
-        self.register("reset-me@example.com", password="oldpassword1")
+        self.register("reset-me@example.com", password="OldPassw0rd!")
         self.client.post("/api/auth/logout", headers=self.headers())
 
         sent = {}
@@ -965,7 +1033,7 @@ class SaasBackendTest(unittest.TestCase):
             self.assertEqual(r.get_json()["code"], "weak_password")
             r = self.client.post(
                 "/api/auth/password/reset",
-                json={"token": "not-a-real-token", "new_password": "newpassword1"},
+                json={"token": "not-a-real-token", "new_password": "NewPassw0rd!"},
                 headers=self.headers(),
             )
             self.assertEqual(r.status_code, 400)
@@ -974,7 +1042,7 @@ class SaasBackendTest(unittest.TestCase):
             # Valid token resets the password once.
             r = self.client.post(
                 "/api/auth/password/reset",
-                json={"token": token, "new_password": "newpassword1"},
+                json={"token": token, "new_password": "NewPassw0rd!"},
                 headers=self.headers(),
             )
             self.assertEqual(r.status_code, 200, r.get_json())
@@ -982,7 +1050,7 @@ class SaasBackendTest(unittest.TestCase):
             # Reusing the same link fails.
             r = self.client.post(
                 "/api/auth/password/reset",
-                json={"token": token, "new_password": "anotherpassword1"},
+                json={"token": token, "new_password": "AnotherPassw0rd!"},
                 headers=self.headers(),
             )
             self.assertEqual(r.status_code, 400)
@@ -992,11 +1060,11 @@ class SaasBackendTest(unittest.TestCase):
             fresh = self.app.test_client()
             r = fresh.post(
                 "/api/auth/login",
-                json={"email": "reset-me@example.com", "password": "oldpassword1"},
+                json={"email": "reset-me@example.com", "password": "OldPassw0rd!"},
                 headers={"X-CSRF-Token": self.csrf(fresh)},
             )
             self.assertEqual(r.status_code, 401)
-            self.login("reset-me@example.com", "newpassword1", client=fresh)
+            self.login("reset-me@example.com", "NewPassw0rd!", client=fresh)
         finally:
             auth.email_service.send_password_reset = orig_send
             config.EMAIL_ENABLED = orig_enabled
@@ -1313,7 +1381,7 @@ class SaasBackendTest(unittest.TestCase):
         self.logout()
         r = self.client.post(
             "/api/auth/register",
-            json={"email": "throwaway@mailinator.com", "password": "password123"},
+            json={"email": "throwaway@mailinator.com", "password": "Passw0rd!"},
             headers=self.headers(),
         )
         self.assertEqual(r.status_code, 400, r.get_json())
@@ -1344,7 +1412,7 @@ class SaasBackendTest(unittest.TestCase):
                     "/api/auth/register",
                     json={
                         "email": variant,
-                        "password": "password123",
+                        "password": "Passw0rd!",
                         "device_token": "1" * 32,
                     },
                     headers=self.headers(),
@@ -1357,7 +1425,7 @@ class SaasBackendTest(unittest.TestCase):
                 "/api/auth/register",
                 json={
                     "email": "plain+tag@example.com",
-                    "password": "password123",
+                    "password": "Passw0rd!",
                     "device_token": "2" * 32,
                 },
                 headers=self.headers(),
@@ -1390,7 +1458,7 @@ class SaasBackendTest(unittest.TestCase):
                 "/api/auth/register",
                 json={
                     "email": "ip-a3@example.com",
-                    "password": "password123",
+                    "password": "Passw0rd!",
                     "device_token": "5" * 32,
                 },
                 headers=self.headers(c_a),
@@ -1414,7 +1482,7 @@ class SaasBackendTest(unittest.TestCase):
                 "/api/auth/register",
                 json={
                     "email": "dev-b2@example.com",
-                    "password": "password123",
+                    "password": "Passw0rd!",
                     "device_token": "6" * 32,
                 },
                 headers=self.headers(c_b),
@@ -1427,7 +1495,7 @@ class SaasBackendTest(unittest.TestCase):
                 "/api/auth/register",
                 json={
                     "email": "dev-b3@example.com",
-                    "password": "password123",
+                    "password": "Passw0rd!",
                     "device_token": "6" * 32,
                 },
                 headers=self.headers(c_b_vpn),
@@ -1454,7 +1522,7 @@ class SaasBackendTest(unittest.TestCase):
                 "/api/auth/register",
                 json={
                     "email": "dev-c3@example.com",
-                    "password": "password123",
+                    "password": "Passw0rd!",
                     "device_token": "7" * 32,
                 },
                 headers=self.headers(c_d_vpn),
@@ -1462,17 +1530,26 @@ class SaasBackendTest(unittest.TestCase):
             self.assertEqual(r.status_code, 429, r.get_json())
             self.assertEqual(r.get_json()["code"], "signup_blocked")
 
-            # 5) Free trial requires the same device token that signed up, and
-            # respects the hard per-IP generation cap even with credits left.
+            # 5) Free-trial credits belong to the account: they work from any
+            # browser/device. The per-device/subnet/IP caps still apply, and a
+            # missing device token is still refused fail-closed.
             ip_f = "198.51.100.50"
             c_f = self.app.test_client()
             c_f.environ_base["REMOTE_ADDR"] = ip_f
             self.register("dev-d1@example.com", device_token="8" * 32, client=c_f)
             with self.mock_kie():
                 r = self.enhance(client=c_f, device_token="9" * 32)
-                self.assertEqual(r.status_code, 403, r.get_json())
-                self.assertEqual(r.get_json()["code"], "free_trial_unavailable")
-                self.assertIn("contact support", r.get_json()["error"])
+                self.assertEqual(r.status_code, 202, r.get_json())
+                gen = self.wait_generation(
+                    r.get_json()["generation"]["id"], client=c_f
+                )
+                self.assertEqual(gen["status"], "success")
+                self.assertEqual(
+                    c_f.get("/api/auth/me").get_json()["user"][
+                        "free_generations_remaining"
+                    ],
+                    1,
+                )
                 r = self.enhance(client=c_f, device_token="")
                 self.assertEqual(r.status_code, 403, r.get_json())
                 self.assertEqual(r.get_json()["code"], "free_trial_unavailable")
@@ -1480,15 +1557,28 @@ class SaasBackendTest(unittest.TestCase):
                     c_f.get("/api/auth/me").get_json()["user"][
                         "free_generations_remaining"
                     ],
-                    2,
+                    1,
                 )
                 config.FREE_TRIAL_IP_LIMIT = 1
                 r = self.enhance(client=c_f, device_token="8" * 32)
-                self.assertEqual(r.status_code, 202, r.get_json())
-                self.wait_generation(r.get_json()["generation"]["id"], client=c_f)
-                r = self.enhance(client=c_f, device_token="8" * 32)
                 self.assertEqual(r.status_code, 403, r.get_json())
                 self.assertEqual(r.get_json()["code"], "free_trial_unavailable")
+                config.FREE_TRIAL_IP_LIMIT = 2
+                r = self.enhance(client=c_f, device_token="8" * 32)
+                self.assertEqual(r.status_code, 202, r.get_json())
+                gen2 = self.wait_generation(
+                    r.get_json()["generation"]["id"], client=c_f
+                )
+                self.assertEqual(gen2["status"], "success")
+                self.assertEqual(
+                    c_f.get("/api/auth/me").get_json()["user"][
+                        "free_generations_remaining"
+                    ],
+                    0,
+                )
+                r = self.enhance(client=c_f, device_token="8" * 32)
+                self.assertEqual(r.status_code, 402, r.get_json())
+                self.assertEqual(r.get_json()["code"], "insufficient_tokens")
             config.FREE_TRIAL_IP_LIMIT = 2
 
             # 6) Subnet velocity: a second signup from the same /24 is blocked
@@ -1506,7 +1596,7 @@ class SaasBackendTest(unittest.TestCase):
                 "/api/auth/register",
                 json={
                     "email": "subnet-2@example.com",
-                    "password": "password123",
+                    "password": "Passw0rd!",
                     "device_token": "b" * 32,
                 },
                 headers=self.headers(c_s2),
@@ -1614,7 +1704,7 @@ class SaasBackendTest(unittest.TestCase):
                 "/api/auth/register",
                 json={
                     "email": "cf-ip@example.com",
-                    "password": "password123",
+                    "password": "Passw0rd!",
                     "device_token": "f" * 32,
                 },
                 headers={
@@ -1665,7 +1755,7 @@ class SaasBackendTest(unittest.TestCase):
             )
             r = self.client.post(
                 "/api/auth/register",
-                json={"email": "captcha1@example.com", "password": "password123"},
+                json={"email": "captcha1@example.com", "password": "Passw0rd!"},
                 headers=self.headers(),
             )
             self.assertEqual(r.status_code, 400, r.get_json())
@@ -1675,7 +1765,7 @@ class SaasBackendTest(unittest.TestCase):
                 "/api/auth/register",
                 json={
                     "email": "captcha1@example.com",
-                    "password": "password123",
+                    "password": "Passw0rd!",
                     "captcha_token": "bad-token",
                 },
                 headers=self.headers(),
@@ -1687,7 +1777,7 @@ class SaasBackendTest(unittest.TestCase):
                 "/api/auth/register",
                 json={
                     "email": "captcha1@example.com",
-                    "password": "password123",
+                    "password": "Passw0rd!",
                     "captcha_token": "good-token",
                     "device_token": DEVICE_TOKEN,
                 },
@@ -2068,7 +2158,7 @@ class SaasBackendTest(unittest.TestCase):
     # ── account export / self-service deletion ────────────────────────
     def test_account_export_and_self_delete(self):
         self.logout()
-        registered = self.register("export@example.com", password="deleteme123")
+        registered = self.register("export@example.com", password="DeleteMe1!")
         uid = registered["user"]["id"]
         with self.mock_kie():
             r = self.enhance()
@@ -2125,10 +2215,10 @@ class SaasBackendTest(unittest.TestCase):
         self.assertEqual(r.status_code, 400)
         self.assertEqual(r.get_json()["code"], "admin_protected")
         self.logout()
-        self.login("export@example.com", "deleteme123")
+        self.login("export@example.com", "DeleteMe1!")
         r = self.client.post(
             "/api/account/delete",
-            json={"password": "deleteme123"},
+            json={"password": "DeleteMe1!"},
             headers=self.headers(),
         )
         self.assertEqual(r.status_code, 200, r.get_json())
@@ -2173,7 +2263,7 @@ class SaasBackendTest(unittest.TestCase):
         fresh = self.app.test_client()
         r = fresh.post(
             "/api/auth/login",
-            json={"email": "export@example.com", "password": "deleteme123"},
+            json={"email": "export@example.com", "password": "DeleteMe1!"},
             headers={"X-CSRF-Token": self.csrf(fresh)},
         )
         self.assertEqual(r.status_code, 401)
@@ -2514,12 +2604,17 @@ class SaasBackendTest(unittest.TestCase):
             self.assertEqual(r.status_code, 200)
             self.assertGreater(len(r.data), 10000)
             r.close()
-            r = self.client.get("/samples/street-before.jpg")
+            r = self.client.get("/samples/street-before.webp")
             self.assertEqual(r.status_code, 200)
             r.close()
-            r = self.client.get("/samples/street-after.jpg")
+            r = self.client.get("/samples/street-after.webp")
             self.assertEqual(r.status_code, 200)
             r.close()
+            r = self.client.get("/testimonials")
+            self.assertEqual(r.status_code, 200)
+            self.assertIn('name="robots" content="index,follow"', r.get_data(as_text=True))
+            r.close()
+            self.assertIn("<loc>https://8image.test/testimonials</loc>", sitemap)
             r = self.client.get("/site.webmanifest")
             self.assertEqual(r.status_code, 200)
             self.assertEqual(r.get_json()["short_name"], "8image")
@@ -2697,7 +2792,7 @@ class SaasBackendTest(unittest.TestCase):
         config.EMAIL_VERIFICATION_REQUIRED_FOR_FREE_TRIAL = True
         auth.email_service.send_verification_email = fake_send
         try:
-            data = self.register("verify-me@example.com", password="password123")
+            data = self.register("verify-me@example.com", password="Passw0rd!")
             self.assertFalse(data["user"]["email_verified"])
             self.assertTrue(data["verification_email_sent"])
             self.assertTrue(data["email_verification_required"])
@@ -2829,18 +2924,28 @@ class SaasBackendTest(unittest.TestCase):
             c = self.app.test_client()
             c.environ_base["REMOTE_ADDR"] = "198.51.100.70"
             self.register(
-                "failed-free@example.com", device_token="9" * 32, client=c
+                "failed-free@example.com", device_token="deadbeef" * 4, client=c
             )
             config.FREE_TRIAL_IP_LIMIT = 1
             config.FREE_TRIAL_DEVICE_LIMIT = 1
             config.FREE_TRIAL_PER_SUBNET_DAILY_LIMIT = 10000
             with self.mock_kie() as (calls, state):
                 state["create_error"] = kie_service.KieError("bad input", code=422)
-                r = self.enhance(client=c, device_token="9" * 32)
-                self.assertEqual(r.status_code, 502, r.get_json())
-                self.assertEqual(r.get_json()["user"]["free_generations_remaining"], 2)
+                r = self.enhance(client=c, device_token="deadbeef" * 4)
+                self.assertEqual(r.status_code, 202, r.get_json())
+                failed = self.wait_generation(
+                    r.get_json()["generation"]["id"], client=c
+                )
+                self.assertEqual(failed["status"], "failed")
+                self.assertTrue(failed["refunded"])
+                self.assertEqual(
+                    c.get("/api/auth/me").get_json()["user"][
+                        "free_generations_remaining"
+                    ],
+                    2,
+                )
                 state["create_error"] = None
-                r = self.enhance(client=c, device_token="9" * 32)
+                r = self.enhance(client=c, device_token="deadbeef" * 4)
                 self.assertEqual(r.status_code, 202, r.get_json())
                 gen = self.wait_generation(
                     r.get_json()["generation"]["id"], client=c
@@ -2849,7 +2954,7 @@ class SaasBackendTest(unittest.TestCase):
                 self.assertEqual(gen["mode"], "free")
                 self.assertTrue(gen["watermark"])
                 # A successful use still counts against the cap.
-                r = self.enhance(client=c, device_token="9" * 32)
+                r = self.enhance(client=c, device_token="deadbeef" * 4)
                 self.assertEqual(r.status_code, 403, r.get_json())
                 self.assertEqual(r.get_json()["code"], "free_trial_unavailable")
             self.logout(c)
@@ -2923,7 +3028,7 @@ class SaasBackendTest(unittest.TestCase):
     # ── pending checkout deletion guard / receipt tax breakdown ───────────
     def test_account_delete_pending_checkout_guard_and_receipt_tax(self):
         self.logout()
-        data = self.register("pending-delete@example.com", password="deleteme123")
+        data = self.register("pending-delete@example.com", password="DeleteMe1!")
         uid = data["user"]["id"]
         ts = time.time()
         with db.db_connection() as conn:
@@ -2939,7 +3044,7 @@ class SaasBackendTest(unittest.TestCase):
             )
         r = self.client.post(
             "/api/account/delete",
-            json={"password": "deleteme123"},
+            json={"password": "DeleteMe1!"},
             headers=self.headers(),
         )
         self.assertEqual(r.status_code, 409, r.get_json())
@@ -2952,7 +3057,7 @@ class SaasBackendTest(unittest.TestCase):
             )
         r = self.client.post(
             "/api/account/delete",
-            json={"password": "deleteme123"},
+            json={"password": "DeleteMe1!"},
             headers=self.headers(),
         )
         self.assertEqual(r.status_code, 200, r.get_json())
@@ -2984,7 +3089,9 @@ class SaasBackendTest(unittest.TestCase):
             self.assertIn("Tax: $1.60 USD", text)
             self.assertIn("Total paid: $21.60 USD", text)
             self.assertIn("$21.60 USD", html)
-            self.assertIn("Tax: $1.60 USD", html)
+            self.assertIn("$1.60 USD", html)
+            self.assertIn("Total paid", html)
+            self.assertIn("logo-email.png", html)
 
             captured.clear()
             auth.email_service.send_purchase_receipt(
@@ -2995,6 +3102,796 @@ class SaasBackendTest(unittest.TestCase):
         finally:
             auth.email_service.send_email = old_send
             self.logout()
+
+    # ── password policy + branded transactional emails ─────────────────
+    def test_password_policy_everywhere_and_branded_emails(self):
+        self.logout()
+        import email_service
+
+        # Policy helper: all four character classes + length 8..128.
+        self.assertIsNotNone(auth.password_policy_error("short1!"))
+        self.assertIsNotNone(auth.password_policy_error("alllower1!"))
+        self.assertIsNotNone(auth.password_policy_error("ALLUPPER1!"))
+        self.assertIsNotNone(auth.password_policy_error("NoNumber!"))
+        self.assertIsNotNone(auth.password_policy_error("NoSymbol1"))
+        self.assertIsNotNone(auth.password_policy_error("A1!" * 50))
+        self.assertIsNone(auth.password_policy_error("GoodPass1!"))
+        self.assertIsNone(auth.password_policy_error("An0ther!Pass"))
+
+        for weak in ("short1!", "alllower1!", "ALLUPPER1!", "NoNumber!", "NoSymbol1"):
+            r = self.client.post(
+                "/api/auth/register",
+                json={
+                    "email": "policy@example.com",
+                    "password": weak,
+                    "device_token": "cafe" * 8,
+                },
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 400, (weak, r.get_json()))
+            self.assertEqual(r.get_json()["code"], "weak_password")
+
+        data = self.register(
+            "policy@example.com", password="GoodPass1!", device_token="cafe" * 8
+        )
+        self.assertEqual(data["user"]["email"], "policy@example.com")
+
+        # Change password enforces the same policy.
+        r = self.client.post(
+            "/api/auth/password",
+            json={"current_password": "GoodPass1!", "new_password": "weakpass1!"},
+            headers=self.headers(),
+        )
+        self.assertEqual(r.status_code, 400, r.get_json())
+        self.assertEqual(r.get_json()["code"], "weak_password")
+        r = self.client.post(
+            "/api/auth/password",
+            json={"current_password": "GoodPass1!", "new_password": "NewPassw0rd!"},
+            headers=self.headers(),
+        )
+        self.assertEqual(r.status_code, 200, r.get_json())
+        self.assertTrue(r.get_json()["password_updated"])
+
+        # Reset password enforces the same policy.
+        old_enabled = config.EMAIL_ENABLED
+        old_send = auth.email_service.send_password_reset
+        sent = []
+
+        def fake_reset(to_email, reset_url, expires_minutes):
+            sent.append((to_email, reset_url, expires_minutes))
+            return True
+
+        config.EMAIL_ENABLED = True
+        auth.email_service.send_password_reset = fake_reset
+        try:
+            r = self.client.post(
+                "/api/auth/password/forgot",
+                json={"email": "policy@example.com"},
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+            self.assertEqual(len(sent), 1)
+            token = parse_qs(urlparse(sent[0][1]).query)["token"][0]
+            r = self.client.post(
+                "/api/auth/password/reset",
+                json={"token": token, "new_password": "NoSymbol1"},
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 400, r.get_json())
+            self.assertEqual(r.get_json()["code"], "weak_password")
+            r = self.client.post(
+                "/api/auth/password/reset",
+                json={"token": token, "new_password": "ResetPass1!"},
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+        finally:
+            auth.email_service.send_password_reset = old_send
+            config.EMAIL_ENABLED = old_enabled
+
+        # Branded HTML template: sender name "8image", absolute logo URL,
+        # orange CTA, footer and plain-text fallback for all three emails.
+        captured = []
+        old_mail = email_service.send_email
+        old_from = config.SMTP_FROM
+        config.SMTP_FROM = "no-reply@example.com"
+        email_service.send_email = lambda to, subject, text, html=None: (
+            captured.append((to, subject, text, html)) or True
+        )
+        try:
+            self.assertEqual(email_service._sender(), "8image <no-reply@example.com>")
+            email_service.send_verification_email(
+                "v@example.com", "https://image.example/verify-email?token=abc", 48
+            )
+            email_service.send_password_reset(
+                "r@example.com", "https://image.example/reset-password?token=xyz", 30
+            )
+            email_service.send_purchase_receipt(
+                "b@example.com", "Buyer", 15, 5.0, "Starter", 77
+            )
+        finally:
+            email_service.send_email = old_mail
+            config.SMTP_FROM = old_from
+        self.assertEqual(len(captured), 3)
+        for _to, subject, text, html in captured:
+            self.assertTrue(subject)
+            self.assertTrue(text)
+            self.assertIn("<!doctype html>", html.lower())
+            self.assertIn("/logo-email.png", html)
+            self.assertIn("http://127.0.0.1:5000/logo-email.png", html)
+            self.assertIn("#f97316", html)
+            self.assertIn("8image", html)
+            self.assertIn("Terms", html)
+            self.assertIn("Privacy", html)
+        self.assertIn("Verify my email", captured[0][3])
+        self.assertIn("Choose a new password", captured[1][3])
+        self.assertIn("View your balance", captured[2][3])
+        self.assertIn("1 token = 1 8K photo enhancement", captured[2][2])
+
+    # ── async enhance, idempotency, EXIF/GPS stripping ─────────────────
+    def test_enhance_async_idempotency_and_exif_stripped(self):
+        self.logout()
+        registered = self.register("async@example.com", device_token="beef" * 8)
+        uid = registered["user"]["id"]
+        self.logout()
+        self.login_admin()
+        r = self.client.post(
+            f"/api/admin/users/{uid}/tokens",
+            json={"delta": 2},
+            headers=self.headers(),
+        )
+        self.assertEqual(r.status_code, 200, r.get_json())
+        self.logout()
+        self.login("async@example.com")
+
+        # JPEG with identifying EXIF metadata.
+        exif = Image.Exif()
+        exif[0x010F] = "SecretCameraMaker"
+        exif[0x013B] = "secret-owner@example.com"
+        exif[0x0112] = 1
+        buf = io.BytesIO()
+        Image.new("RGB", (320, 200), (120, 80, 40)).save(
+            buf, format="JPEG", quality=92, exif=exif.tobytes()
+        )
+        raw_jpeg = buf.getvalue()
+        self.assertIn(b"Exif", raw_jpeg)
+        self.assertIn(b"SecretCameraMaker", raw_jpeg)
+        result_png = make_png(color=(20, 90, 140), size=(400, 300))
+
+        with self.mock_kie(result_bytes=result_png) as (calls, _state):
+            orig_upload = kie_service.upload_image
+
+            def slow_upload(raw, mime, ext, api_key=None):
+                time.sleep(0.55)
+                return orig_upload(raw, mime, ext, api_key=api_key)
+
+            kie_service.upload_image = slow_upload
+            try:
+                started = time.time()
+                r = self.enhance(
+                    watermark="off",
+                    raw=raw_jpeg,
+                    filename="exif-photo.jpg",
+                    idempotency_key="attempt-001",
+                )
+                elapsed = time.time() - started
+                self.assertEqual(r.status_code, 202, r.get_json())
+                # The request returns immediately; Kie upload happens in the
+                # background worker (which sleeps 0.55s in this test).
+                self.assertLess(elapsed, 0.4)
+                body = r.get_json()
+                gen_id = body["generation"]["id"]
+                self.assertEqual(body["generation"]["status"], "processing")
+                self.assertEqual(body["user"]["token_balance"], 1)
+
+                # A replay with the same idempotency key returns the same
+                # generation without charging another token.
+                replay = self.enhance(
+                    watermark="off",
+                    raw=raw_jpeg,
+                    filename="exif-photo.jpg",
+                    idempotency_key="attempt-001",
+                )
+                self.assertEqual(replay.status_code, 202, replay.get_json())
+                self.assertEqual(replay.get_json()["generation"]["id"], gen_id)
+                self.assertTrue(replay.get_json()["idempotent_replay"])
+                self.assertEqual(replay.get_json()["user"]["token_balance"], 1)
+
+                gen = self.wait_generation(gen_id)
+                self.assertEqual(gen["status"], "success", gen)
+                self.assertEqual(calls["creates"], 1)
+                self.assertEqual(calls["uploads"], 1)
+            finally:
+                kie_service.upload_image = orig_upload
+
+            conn = db.connect()
+            try:
+                rows = conn.execute(
+                    "SELECT * FROM generations WHERE user_id = ? AND idempotency_key = ?",
+                    (uid, "attempt-001"),
+                ).fetchall()
+                self.assertEqual(len(rows), 1)
+                row = rows[0]
+                self.assertTrue(row["original_media_path"])
+                self.assertTrue(row["result_media_path"])
+                original_abs = os.path.join(config.MEDIA_DIR, row["original_media_path"])
+                result_abs = os.path.join(config.MEDIA_DIR, row["result_media_path"])
+                self.assertTrue(os.path.isfile(original_abs))
+                self.assertTrue(os.path.isfile(result_abs))
+                stored_original = open(original_abs, "rb").read()
+                self.assertNotIn(b"Exif", stored_original)
+                self.assertNotIn(b"SecretCameraMaker", stored_original)
+                self.assertNotIn(b"secret-owner@example.com", stored_original)
+                self.assertEqual(open(result_abs, "rb").read(), result_png)
+                self.assertGreater(row["media_expires_ts"], time.time() + 13 * 86400)
+            finally:
+                conn.close()
+            # The worker uploaded the EXIF-stripped original to Kie.
+            uploaded_bytes = calls["last_upload"][0]
+            self.assertNotIn(b"Exif", uploaded_bytes)
+            self.assertNotIn(b"SecretCameraMaker", uploaded_bytes)
+            # Serving uses the local full-res master.
+            f = self.client.get(gen["download_url"])
+            self.assertEqual(f.status_code, 200)
+            self.assertEqual(f.data, result_png)
+            f.close()
+
+    # ── showcase end-to-end: eligibility, moderation, public downloads,
+    #    quarter credits, watermark, temp cleanup, account deletion ─────
+    def test_showcase_full_flow_credits_watermark_downloads_and_deletion(self):
+        import showcase as showcase_mod
+
+        self.logout()
+        user_client = self.app.test_client()
+        user_client.environ_base["REMOTE_ADDR"] = "198.51.100.90"
+        reg = self.register(
+            "showcase@example.com",
+            password="Showcase1!",
+            device_token="d00d" * 8,
+            client=user_client,
+        )
+        uid = reg["user"]["id"]
+        # Own password different from default helper; log back in with it.
+        self.logout(user_client)
+        self.login("showcase@example.com", "Showcase1!", client=user_client)
+
+        result_png = make_png(color=(130, 70, 20), size=(400, 300))
+        png_input = make_png(color=(90, 120, 50), size=(320, 240))
+        anon = self.app.test_client()
+        anon.environ_base["REMOTE_ADDR"] = "203.0.113.200"
+
+        def submit(generation_id, consent=True, **extra):
+            return user_client.post(
+                "/api/showcase/submissions",
+                json={
+                    "generation_id": generation_id,
+                    "consent": consent,
+                    **extra,
+                },
+                headers=self.headers(user_client),
+            )
+
+        def admin_add_tokens(delta):
+            self.logout()
+            self.login_admin()
+            r = self.client.post(
+                f"/api/admin/users/{uid}/tokens",
+                json={"delta": delta, "reason": "showcase test"},
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+
+        with self.mock_kie(result_bytes=result_png):
+            # 1) Free trial generation is never showcase-eligible.
+            r = self.enhance(
+                client=user_client, raw=png_input, device_token="d00d" * 8
+            )
+            self.assertEqual(r.status_code, 202, r.get_json())
+            free_gen = self.wait_generation(
+                r.get_json()["generation"]["id"], client=user_client
+            )
+            self.assertEqual(free_gen["status"], "success")
+            self.assertFalse(free_gen["showcase"]["eligible"])
+            self.assertEqual(free_gen["showcase"]["reason"], "free_trial")
+            r = submit(free_gen["id"])
+            self.assertEqual(r.status_code, 403, r.get_json())
+            self.assertEqual(r.get_json()["code"], "free_trial")
+
+            # 2) Paid generation without a paid purchase is not eligible.
+            admin_add_tokens(2)
+            self.login("showcase@example.com", "Showcase1!", client=user_client)
+            r = self.enhance(
+                client=user_client,
+                raw=png_input,
+                watermark="off",
+                device_token="d00d" * 8,
+            )
+            self.assertEqual(r.status_code, 202, r.get_json())
+            gen_ids = [r.get_json()["generation"]["id"]]
+            gen1 = self.wait_generation(gen_ids[0], client=user_client)
+            self.assertEqual(gen1["status"], "success")
+            self.assertFalse(gen1["showcase"]["eligible"])
+            self.assertEqual(gen1["showcase"]["reason"], "purchase_required")
+            r = submit(gen1["id"])
+            self.assertEqual(r.status_code, 403, r.get_json())
+            self.assertEqual(r.get_json()["code"], "purchase_required")
+
+            # 3) An active paid purchase unlocks eligibility.
+            # A fully refunded purchase does not count.
+            self.add_paid_purchase(
+                uid, amount_cents=500, tokens=15, refunded_cents=500
+            )
+            detail = user_client.get(f"/api/generations/{gen1['id']}").get_json()[
+                "generation"
+            ]
+            self.assertFalse(detail["showcase"]["eligible"])
+            self.assertEqual(detail["showcase"]["reason"], "purchase_required")
+            self.add_paid_purchase(uid, amount_cents=500, tokens=15)
+            detail = user_client.get(f"/api/generations/{gen1['id']}").get_json()[
+                "generation"
+            ]
+            self.assertTrue(detail["showcase"]["eligible"], detail["showcase"])
+            self.assertIsNotNone(detail["showcase"]["expires_at"])
+
+            # Consent must be explicit and boolean true.
+            r = submit(gen1["id"], consent=False)
+            self.assertEqual(r.status_code, 400, r.get_json())
+            self.assertEqual(r.get_json()["code"], "consent_required")
+            r = submit(gen1["id"], consent="yes")
+            self.assertEqual(r.status_code, 400, r.get_json())
+            self.assertEqual(r.get_json()["code"], "consent_required")
+            r = submit(
+                gen1["id"],
+                consent=True,
+                display_name="Alex",
+                caption="Golden hour",
+            )
+            self.assertEqual(r.status_code, 201, r.get_json())
+            entry = r.get_json()["entry"]
+            entry1_id = entry["id"]
+            self.assertEqual(entry["status"], "pending")
+            self.assertEqual(entry["submitted_name"], "Alex")
+            self.assertEqual(entry["submitted_caption"], "Golden hour")
+            self.assertTrue(
+                os.path.isdir(
+                    os.path.join(config.MEDIA_DIR, "showcase", entry1_id)
+                )
+            )
+            # Pending entries are not public.
+            pub = anon.get("/api/showcase")
+            self.assertEqual(pub.status_code, 200, pub.get_json())
+            self.assertNotIn(entry1_id, [x["id"] for x in pub.get_json()["items"]])
+            self.assertEqual(
+                anon.get(f"/api/showcase/{entry1_id}/media/before/thumb").status_code,
+                404,
+            )
+            self.assertEqual(
+                anon.get(f"/api/showcase/{entry1_id}/download/after").status_code, 404
+            )
+            r = submit(gen1["id"])
+            self.assertEqual(r.status_code, 409, r.get_json())
+            self.assertEqual(r.get_json()["code"], "already_submitted")
+            status = user_client.get(f"/api/generations/{gen1['id']}").get_json()[
+                "generation"
+            ]["showcase"]
+            self.assertEqual(status["status"], "pending")
+
+            # 4) Non-admins cannot access admin showcase endpoints.
+            self.assertEqual(
+                user_client.get("/api/admin/showcase").status_code, 403
+            )
+
+            # 5) Admin approval publishes the entry and awards 0.25 credit.
+            self.logout()
+            self.login_admin()
+            pending = self.client.get("/api/admin/showcase?status=pending").get_json()
+            self.assertIn(entry1_id, [e["id"] for e in pending["entries"]])
+            r = self.client.post(
+                f"/api/admin/showcase/{entry1_id}/approve",
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+            body = r.get_json()
+            self.assertTrue(body["award"]["quarter_awarded"])
+            self.assertFalse(body["award"]["token_awarded"])
+            self.assertEqual(body["award"]["quarters"], 1)
+            self.assertEqual(body["entry"]["status"], "published")
+            self.assertEqual(body["entry"]["label"], "Customer result")
+
+            me = user_client.get("/api/auth/me").get_json()["user"]
+            self.assertEqual(me["showcase_quarters"], 1)
+            self.assertAlmostEqual(me["showcase_credit"], 0.25)
+            self.assertEqual(me["showcase_approved_total"], 1)
+
+            # 6) Public showcase + full-res downloads work without login.
+            pub = anon.get("/api/showcase")
+            self.assertEqual(pub.status_code, 200)
+            items = pub.get_json()["items"]
+            pub_entry = next(x for x in items if x["id"] == entry1_id)
+            self.assertEqual(pub_entry["label"], "Customer result")
+            self.assertEqual(pub_entry["display_name"], "Alex")
+            self.assertEqual(pub_entry["caption"], "Golden hour")
+            self.assertNotIn("is_admin", pub_entry)
+            display = anon.get(pub_entry["after"]["display_url"])
+            self.assertEqual(display.status_code, 200)
+            self.assertEqual(display.mimetype, "image/webp")
+            self.assertTrue(display.headers.get("Cache-Control", "").startswith("public"))
+            self.assertTrue(display.data.startswith(b"RIFF"))
+            display.close()
+            thumb = anon.get(pub_entry["before"]["thumb_url"])
+            self.assertEqual(thumb.status_code, 200)
+            self.assertEqual(thumb.mimetype, "image/webp")
+            thumb.close()
+            dl_before = anon.get(pub_entry["before"]["download_url"])
+            self.assertEqual(dl_before.status_code, 200)
+            self.assertIn("attachment", dl_before.headers.get("Content-Disposition", ""))
+            self.assertTrue(dl_before.headers.get("Cache-Control", "").startswith("public"))
+            self.assertEqual(dl_before.data, png_input)
+            dl_before.close()
+            dl_after = anon.get(pub_entry["after"]["download_url"])
+            self.assertEqual(dl_after.status_code, 200)
+            self.assertEqual(dl_after.data, result_png)
+            self.assertIn("8k", dl_after.headers.get("Content-Disposition", "").lower())
+            dl_after.close()
+
+            # 7) Feature, unpublish/republish (no double credit) and reorder.
+            r = self.client.post(
+                f"/api/admin/showcase/{entry1_id}/feature",
+                json={"featured": True},
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+            self.assertTrue(r.get_json()["entry"]["featured"])
+            featured = anon.get("/api/showcase?featured=1").get_json()["items"]
+            self.assertIn(entry1_id, [x["id"] for x in featured])
+            r = self.client.post(
+                f"/api/admin/showcase/{entry1_id}/publish",
+                json={"published": False},
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+            self.assertEqual(r.get_json()["entry"]["status"], "unpublished")
+            self.assertNotIn(
+                entry1_id, [x["id"] for x in anon.get("/api/showcase").get_json()["items"]]
+            )
+            r = self.client.post(
+                f"/api/admin/showcase/{entry1_id}/publish",
+                json={"published": True},
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+            self.assertEqual(r.get_json()["entry"]["status"], "published")
+            self.assertFalse(r.get_json()["award"]["quarter_awarded"])
+            me = user_client.get("/api/auth/me").get_json()["user"]
+            self.assertEqual(me["showcase_quarters"], 1)
+            self.assertEqual(me["showcase_approved_total"], 1)
+
+            # 8) Approve three more submissions; the 4th adds +1 token and
+            # resets quarter slots to 0.
+            admin_add_tokens(3)
+            self.login("showcase@example.com", "Showcase1!", client=user_client)
+            expected_balances = []
+            for index in range(3):
+                r = self.enhance(
+                    client=user_client,
+                    raw=png_input,
+                    watermark="off",
+                    device_token="d00d" * 8,
+                )
+                self.assertEqual(r.status_code, 202, r.get_json())
+                gid = r.get_json()["generation"]["id"]
+                gen_ids.append(gid)
+                g = self.wait_generation(gid, client=user_client)
+                self.assertEqual(g["status"], "success", g)
+                r = submit(gid)
+                self.assertEqual(r.status_code, 201, r.get_json())
+                eid = r.get_json()["entry"]["id"]
+                r = self.client.post(
+                    f"/api/admin/showcase/{eid}/approve", headers=self.headers()
+                )
+                self.assertEqual(r.status_code, 200, r.get_json())
+                award = r.get_json()["award"]
+                if index < 2:
+                    self.assertTrue(award["quarter_awarded"])
+                    self.assertFalse(award["token_awarded"])
+                else:
+                    self.assertTrue(award["token_awarded"])
+                    self.assertEqual(award["quarters"], 0)
+                expected_balances.append(
+                    user_client.get("/api/auth/me").get_json()["user"]["token_balance"]
+                )
+            me = user_client.get("/api/auth/me").get_json()["user"]
+            self.assertEqual(me["showcase_quarters"], 0)
+            self.assertAlmostEqual(me["showcase_credit"], 0.0)
+            self.assertEqual(me["showcase_approved_total"], 4)
+            # Token ledger records the fourth-approval reward.
+            conn = db.connect()
+            try:
+                reward = conn.execute(
+                    "SELECT * FROM token_transactions WHERE user_id = ? AND type = 'showcase_reward'",
+                    (uid,),
+                ).fetchone()
+                self.assertIsNotNone(reward)
+                self.assertEqual(reward["delta"], 1)
+            finally:
+                conn.close()
+            # Reorder accepts an ordered id list.
+            listed = self.client.get("/api/admin/showcase?status=published").get_json()
+            pub_ids = [e["id"] for e in listed["entries"]]
+            reversed_ids = list(reversed(pub_ids))
+            r = self.client.post(
+                "/api/admin/showcase/reorder",
+                json={"ids": reversed_ids},
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+
+            # 9) Admin promo watermark only applies to admin-generated images.
+            r = self.client.post(
+                f"/api/admin/showcase/{entry1_id}/watermark",
+                json={"config": {"enabled": True}},
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 403, r.get_json())
+            self.assertEqual(r.get_json()["code"], "admin_generated_only")
+
+            admin_gen_resp = self.enhance(
+                watermark="off", raw=make_png(size=(320, 240))
+            )
+            self.assertEqual(admin_gen_resp.status_code, 202, admin_gen_resp.get_json())
+            admin_gen = self.wait_generation(admin_gen_resp.get_json()["generation"]["id"])
+            self.assertEqual(admin_gen["mode"], "admin")
+            r = user_client.post(
+                "/api/showcase/submissions",
+                json={"generation_id": admin_gen["id"], "consent": True},
+                headers=self.headers(user_client),
+            )
+            self.assertEqual(r.status_code, 404, r.get_json())
+            r = self.client.post(
+                "/api/showcase/submissions",
+                json={
+                    "generation_id": admin_gen["id"],
+                    "consent": True,
+                    "display_name": "",
+                    "caption": "",
+                },
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 201, r.get_json())
+            admin_entry = r.get_json()["entry"]
+            admin_entry_id = admin_entry["id"]
+            self.assertEqual(admin_entry["status"], "published")
+            self.assertTrue(admin_entry["is_admin_generated"])
+            self.assertEqual(admin_entry["label"], "Customer result")
+            before_resp = anon.get(
+                f"/api/showcase/{admin_entry_id}/download/after"
+            )
+            before_bake = before_resp.data
+            before_resp.close()
+            self.assertEqual(before_bake, result_png)
+            r = self.client.post(
+                f"/api/admin/showcase/{admin_entry_id}/watermark",
+                json={
+                    "config": {
+                        "enabled": True,
+                        "case": "uppercase",
+                        "mark": True,
+                        "color": "orange",
+                        "x": 0.3,
+                        "y": 0.8,
+                        "scale": 0.5,
+                    }
+                },
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+            cfg = r.get_json()["entry"]["watermark_config"]
+            self.assertTrue(cfg["enabled"])
+            self.assertEqual(cfg["case"], "uppercase")
+            self.assertTrue(cfg["mark"])
+            self.assertEqual(cfg["color"], "orange")
+            self.assertAlmostEqual(cfg["x"], 0.3)
+            self.assertAlmostEqual(cfg["y"], 0.8)
+            self.assertAlmostEqual(cfg["scale"], 0.5)
+            baked = anon.get(f"/api/showcase/{admin_entry_id}/download/after")
+            self.assertEqual(baked.status_code, 200)
+            self.assertTrue(baked.data.startswith(b"\x89PNG\r\n\x1a\n"))
+            self.assertNotEqual(baked.data, result_png)
+            baked.close()
+            # Disabling restores the clean master as the downloaded image.
+            r = self.client.post(
+                f"/api/admin/showcase/{admin_entry_id}/watermark",
+                json={"config": {"enabled": False}},
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+            self.assertFalse(r.get_json()["entry"]["watermark_config"]["enabled"])
+            restored = anon.get(f"/api/showcase/{admin_entry_id}/download/after")
+            self.assertEqual(restored.data, result_png)
+            restored.close()
+            self.assertEqual(
+                showcase_mod.watermark_text_for("lower", False),
+                "powered by image.8thfloorhq",
+            )
+            self.assertEqual(
+                showcase_mod.watermark_text_for("upper", True),
+                "∞  Powered by image.8thfloorhq",
+            )
+            self.assertEqual(
+                showcase_mod.watermark_text_for("uppercase", False),
+                "POWERED BY IMAGE.8THFLOORHQ",
+            )
+
+            # 10) Rejecting a pending entry deletes its row and files.
+            admin_add_tokens(1)
+            self.login("showcase@example.com", "Showcase1!", client=user_client)
+            r = self.enhance(
+                client=user_client,
+                raw=png_input,
+                watermark="off",
+                device_token="d00d" * 8,
+            )
+            self.assertEqual(r.status_code, 202, r.get_json())
+            gid = r.get_json()["generation"]["id"]
+            gen_ids.append(gid)
+            self.wait_generation(gid, client=user_client)
+            r = submit(gid)
+            self.assertEqual(r.status_code, 201, r.get_json())
+            rejected_id = r.get_json()["entry"]["id"]
+            r = self.client.post(
+                f"/api/admin/showcase/{rejected_id}/reject",
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+            self.assertFalse(
+                os.path.isdir(os.path.join(config.MEDIA_DIR, "showcase", rejected_id))
+            )
+            self.assertNotIn(
+                rejected_id,
+                [e["id"] for e in self.client.get("/api/admin/showcase").get_json()["entries"]],
+            )
+
+            # 11) 14-day temp cleanup deletes generation masters but not
+            # permanent showcase files.
+            conn = db.connect()
+            try:
+                with db.transaction(conn):
+                    conn.execute(
+                        """
+                        UPDATE generations SET finished_ts = ?, media_expires_ts = ?
+                        WHERE id = ?
+                        """,
+                        (time.time() - 15 * 86400, time.time() - 86400, gen_ids[0]),
+                    )
+                showcase_mod.cleanup_generation_temp_files(conn)
+            finally:
+                conn.close()
+            self.assertFalse(
+                os.path.isdir(
+                    os.path.join(config.MEDIA_DIR, "temp", gen_ids[0])
+                )
+            )
+            still = anon.get(f"/api/showcase/{entry1_id}/download/after")
+            self.assertEqual(still.status_code, 200)
+            self.assertEqual(still.data, result_png)
+            still.close()
+            expired_detail = user_client.get(
+                f"/api/generations/{gen_ids[0]}"
+            ).get_json()["generation"]
+            self.assertFalse(expired_detail["showcase"]["eligible"])
+            r = submit(gen_ids[0])
+            self.assertEqual(r.status_code, 409, r.get_json())
+            self.assertEqual(r.get_json()["code"], "already_submitted")
+
+            # 12) Support removal deletes files and does not claw back credit.
+            r = self.client.delete(
+                f"/api/admin/showcase/{entry1_id}", headers=self.headers()
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+            self.assertEqual(
+                anon.get(f"/api/showcase/{entry1_id}/download/after").status_code, 404
+            )
+            self.assertFalse(
+                os.path.isdir(os.path.join(config.MEDIA_DIR, "showcase", entry1_id))
+            )
+            me = user_client.get("/api/auth/me").get_json()["user"]
+            self.assertEqual(me["showcase_approved_total"], 4)
+
+            # 13) Account deletion removes pending showcase entries and all
+            # temp media, but approved entries stay public with user_id NULL.
+            del_client = self.app.test_client()
+            del_client.environ_base["REMOTE_ADDR"] = "198.51.100.91"
+            reg2 = self.register(
+                "showcase-del@example.com",
+                password="DeleteMe1!",
+                device_token="feed" * 8,
+                client=del_client,
+            )
+            del_uid = reg2["user"]["id"]
+            self.add_paid_purchase(del_uid, amount_cents=500, tokens=15)
+            r = self.client.post(
+                f"/api/admin/users/{del_uid}/tokens",
+                json={"delta": 2, "reason": "delete test"},
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+            self.login("showcase-del@example.com", "DeleteMe1!", client=del_client)
+            approved_id = pending_id = None
+            del_gen_ids = []
+            for idx in range(2):
+                r = self.enhance(
+                    client=del_client,
+                    raw=png_input,
+                    watermark="off",
+                    device_token="feed" * 8,
+                )
+                self.assertEqual(r.status_code, 202, r.get_json())
+                gid = r.get_json()["generation"]["id"]
+                del_gen_ids.append(gid)
+                gg = self.wait_generation(gid, client=del_client)
+                self.assertEqual(gg["status"], "success")
+                r = del_client.post(
+                    "/api/showcase/submissions",
+                    json={"generation_id": gid, "consent": True},
+                    headers=self.headers(del_client),
+                )
+                self.assertEqual(r.status_code, 201, r.get_json())
+                eid = r.get_json()["entry"]["id"]
+                if idx == 0:
+                    approved_id = eid
+                else:
+                    pending_id = eid
+            r = self.client.post(
+                f"/api/admin/showcase/{approved_id}/approve",
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+            r = del_client.post(
+                "/api/account/delete",
+                json={"password": "DeleteMe1!"},
+                headers=self.headers(del_client),
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+            for gid in del_gen_ids:
+                self.assertFalse(
+                    os.path.isdir(os.path.join(config.MEDIA_DIR, "temp", gid))
+                )
+            self.assertFalse(
+                os.path.isdir(os.path.join(config.MEDIA_DIR, "showcase", pending_id))
+            )
+            self.assertTrue(
+                os.path.isdir(os.path.join(config.MEDIA_DIR, "showcase", approved_id))
+            )
+            conn = db.connect()
+            try:
+                row = conn.execute(
+                    "SELECT * FROM showcase_entries WHERE id = ?", (approved_id,)
+                ).fetchone()
+                self.assertIsNotNone(row)
+                self.assertIsNone(row["user_id"])
+                self.assertEqual(row["status"], "published")
+                self.assertIsNone(
+                    conn.execute(
+                        "SELECT id FROM showcase_entries WHERE id = ?", (pending_id,)
+                    ).fetchone()
+                )
+                self.assertIsNone(
+                    conn.execute(
+                        "SELECT id FROM users WHERE id = ?", (del_uid,)
+                    ).fetchone()
+                )
+            finally:
+                conn.close()
+            survivor = anon.get(f"/api/showcase/{approved_id}/download/after")
+            self.assertEqual(survivor.status_code, 200)
+            self.assertEqual(survivor.data, result_png)
+            survivor.close()
+
+            # Admin can delete the admin-generated entry; pending delete cleans files.
+            r = self.client.delete(
+                f"/api/admin/showcase/{admin_entry_id}", headers=self.headers()
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
 
 
 if __name__ == "__main__":

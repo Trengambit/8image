@@ -14,6 +14,8 @@ import ContactPage from "@/pages/ContactPage";
 import VerifyEmailPage from "@/pages/VerifyEmailPage";
 import LegalPage, { legalTitle } from "@/pages/LegalPage";
 import ResetPasswordPage from "@/pages/ResetPasswordPage";
+import TestimonialsPage from "@/pages/TestimonialsPage";
+import { Logo } from "@/components/Logo";
 import { api, setCsrfToken, navigate } from "@/lib/api";
 import { track } from "@/lib/analytics";
 import { captureAttribution } from "@/lib/attribution";
@@ -34,6 +36,7 @@ const KNOWN_PATHS = new Set([
   "/account",
   "/admin",
   "/reset-password",
+  "/testimonials",
   ...LEGAL_PATHS,
 ]);
 
@@ -407,16 +410,27 @@ export default function App() {
   if (auth.loading) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center gap-4">
-        <img
-          src="/logo.png"
-          alt="8image"
-          className="h-16 w-16 rounded-[24%] shadow-[0_0_40px_rgba(249,115,22,0.25)] ring-1 ring-white/10"
-        />
+        <Logo size={68} />
         <div className="flex items-center gap-2 font-display text-xs text-muted-foreground">
           <Loader2 className="h-3.5 w-3.5 animate-spin text-orange-500" />
           Loading 8image…
         </div>
       </div>
+    );
+  }
+
+  if (path === "/testimonials") {
+    return (
+      <>
+        <Notice notice={notice} onDismiss={() => setNotice(null)} />
+        <div className="flex min-h-screen flex-col">
+          <PublicHeader />
+          <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:px-6 sm:py-10">
+            <TestimonialsPage auth={auth} />
+          </main>
+          <Footer />
+        </div>
+      </>
     );
   }
 
@@ -544,7 +558,13 @@ export default function App() {
         {path === "/" && (
           <GeneratorPage user={auth.user} refreshUser={refreshUser} config={config} />
         )}
-        {path === "/history" && <HistoryPage config={config} />}
+        {path === "/history" && (
+          <HistoryPage
+            config={config}
+            user={auth.user}
+            refreshUser={refreshUser}
+          />
+        )}
         {path === "/billing" && (
           <BillingPage user={auth.user} config={config} refreshUser={refreshUser} />
         )}

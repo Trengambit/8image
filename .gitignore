@@ -36,3 +36,15 @@ results/
 
 # Brand exploration candidates (not needed at runtime)
 assets/logo-candidates/
+assets/logo-original-glow.png
+assets/logo-clean.png
+
+# Local generation / verification artifacts (not needed at runtime)
+tools/demo_results/
+tools/seed_staging/
+tools/ui_screenshots/
+tools/.pw-data/
+tools/ab_prompts/inputs/
+tools/ab_prompts/results/
+tools/ab_prompts/*.jpg
+tools/ab_prompts/*.png

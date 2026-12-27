@@ -12,6 +12,7 @@ import {
   Loader2,
   UserRound,
   ArrowRight,
+  Image as ImageIcon,
 } from "lucide-react";
 import { BrandLockup } from "@/components/Logo";
 import { Button } from "@/components/ui/button";
@@ -21,6 +22,7 @@ import { cn } from "@/lib/utils";
 const NAV_ITEMS = [
   { href: "/", label: "Enhance", icon: Sparkles },
   { href: "/history", label: "History", icon: History },
+  { href: "/testimonials", label: "Results", icon: ImageIcon },
   { href: "/billing", label: "Add tokens", icon: CreditCard },
   { href: "/account", label: "Account", icon: UserRound },
 ];
@@ -146,6 +148,19 @@ export function Header({ user, path, onLogout }) {
 }
 
 export function PublicHeader({ showAnchors = false }) {
+  const scrollToAnchor = (event, id) => {
+    if (window.location.pathname !== "/") {
+      navigate(`/#${id}`);
+      return;
+    }
+    event.preventDefault();
+    const target = document.getElementById(id);
+    if (target) {
+      const top = target.getBoundingClientRect().top + window.scrollY - 84;
+      window.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
+    }
+    window.history.replaceState(null, "", `#${id}`);
+  };
   return (
     <header className="sticky top-0 z-40 border-b border-border/60 bg-black/80 backdrop-blur-xl">
       <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-2 px-3 sm:gap-3 sm:px-6">
@@ -159,13 +174,32 @@ export function PublicHeader({ showAnchors = false }) {
         </button>
         {showAnchors && (
           <nav className="hidden items-center gap-6 font-display text-xs font-medium text-muted-foreground md:flex">
-            <a href="#samples" className="transition-colors hover:text-white">
+            <a
+              href="#samples"
+              onClick={(e) => scrollToAnchor(e, "samples")}
+              className="transition-colors hover:text-white"
+            >
               Before / after
             </a>
-            <a href="#pricing" className="transition-colors hover:text-white">
+            <a
+              href="#results"
+              onClick={(e) => scrollToAnchor(e, "results")}
+              className="transition-colors hover:text-white"
+            >
+              Results
+            </a>
+            <a
+              href="#pricing"
+              onClick={(e) => scrollToAnchor(e, "pricing")}
+              className="transition-colors hover:text-white"
+            >
               Pricing
             </a>
-            <a href="#faq" className="transition-colors hover:text-white">
+            <a
+              href="#faq"
+              onClick={(e) => scrollToAnchor(e, "faq")}
+              className="transition-colors hover:text-white"
+            >
               FAQ
             </a>
           </nav>
@@ -199,6 +233,7 @@ export function Footer() {
       <p>8image · ∞ quality · non-destructive photography enhancement</p>
       <nav className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5 py-1 text-[11px]">
         {[
+          ["/testimonials", "Results"],
           ["/terms", "Terms"],
           ["/privacy", "Privacy"],
           ["/refunds", "Refunds"],

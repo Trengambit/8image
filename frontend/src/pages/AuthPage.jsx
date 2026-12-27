@@ -1,7 +1,5 @@
 import { useEffect, useState } from "react";
 import {
-  Eye,
-  EyeOff,
   Loader2,
   AlertCircle,
   Sparkles,
@@ -14,6 +12,7 @@ import {
 } from "lucide-react";
 import { BrandLockup } from "@/components/Logo";
 import { CaptchaWidget } from "@/components/CaptchaWidget";
+import PasswordField from "@/components/PasswordField";
 import { Button } from "@/components/ui/button";
 import {
   PROVIDER_ICONS,
@@ -24,6 +23,7 @@ import { formatUnitPrice } from "@/lib/editor";
 import { track } from "@/lib/analytics";
 import { getAttribution, getVisitorId } from "@/lib/attribution";
 import { getDeviceToken } from "@/lib/device";
+import { PASSWORD_HINT, passwordValid } from "@/lib/password";
 import { cn } from "@/lib/utils";
 
 const PROVIDERS = ["google", "github", "facebook", "instagram"];
@@ -57,7 +57,9 @@ export default function AuthPage({ auth, initialMode = "login", nextPath = "/", 
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [showPassword, setShowPassword] = useState(false);
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [passwordError, setPasswordError] = useState("");
+  const [confirmPasswordError, setConfirmPasswordError] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [twoFactorCode, setTwoFactorCode] = useState("");
@@ -86,6 +88,10 @@ export default function AuthPage({ auth, initialMode = "login", nextPath = "/", 
     if (auth?.twoFactorPending) return;
     setMode(initialMode === "register" ? "register" : "login");
     setError("");
+    setPassword("");
+    setConfirmPassword("");
+    setPasswordError("");
+    setConfirmPasswordError("");
     setCaptchaToken("");
     setCaptchaKey((k) => k + 1);
   }, [initialMode, auth?.twoFactorPending]);
@@ -95,6 +101,9 @@ export default function AuthPage({ auth, initialMode = "login", nextPath = "/", 
     setMode(next);
     setError("");
     setPassword("");
+    setConfirmPassword("");
+    setPasswordError("");
+    setConfirmPasswordError("");
     setTwoFactorCode("");
     setCaptchaToken("");
     setCaptchaKey((k) => k + 1);
@@ -138,9 +147,29 @@ export default function AuthPage({ auth, initialMode = "login", nextPath = "/", 
       setError("Enter a valid email address.");
       return;
     }
-    if (password.length < 8) {
-      setError("Password must be at least 8 characters.");
-      return;
+    if (mode === "login") {
+      if (!password) {
+        setError("Enter your password.");
+        return;
+      }
+    } else {
+      let invalid = false;
+      if (!passwordValid(password)) {
+        setPasswordError("Password doesn't meet all the requirements below.");
+        invalid = true;
+      } else {
+        setPasswordError("");
+      }
+      if (!confirmPassword) {
+        setConfirmPasswordError("Confirm your password.");
+        invalid = true;
+      } else if (password !== confirmPassword) {
+        setConfirmPasswordError("Passwords do not match.");
+        invalid = true;
+      } else {
+        setConfirmPasswordError("");
+      }
+      if (invalid) return;
     }
     if (mode === "register" && captchaRequired && !captchaToken) {
       setError("Please complete the human verification below.");
@@ -169,6 +198,9 @@ export default function AuthPage({ auth, initialMode = "login", nextPath = "/", 
       if (data.two_factor_required) {
         setMode("2fa");
         setPassword("");
+        setConfirmPassword("");
+        setPasswordError("");
+        setConfirmPasswordError("");
         setTwoFactorCode("");
         return;
       }
@@ -240,8 +272,8 @@ export default function AuthPage({ auth, initialMode = "login", nextPath = "/", 
             <BrandLockup size={46} />
           </button>
 
-          <div className="flex items-center gap-8">
-            <div className="min-w-0 flex-1">
+          <div>
+            <div className="min-w-0">
               <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-orange-500/25 bg-orange-500/10 px-3 py-1 font-display text-[10px] uppercase tracking-[0.2em] text-orange-300">
                 <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-orange-500" />
                 Nano Banana 3 · 8K · PNG
@@ -255,17 +287,6 @@ export default function AuthPage({ auth, initialMode = "login", nextPath = "/", 
                 8image turns everyday shots into full-frame camera quality while keeping
                 every face, object and detail exactly where it was.
               </p>
-            </div>
-
-            <div className="relative shrink-0">
-              <div className="absolute inset-2 rounded-[28%] bg-orange-500/30 blur-3xl" />
-              <img
-                src="/logo.png"
-                alt="8image logo"
-                width={168}
-                height={168}
-                className="relative h-[168px] w-[168px] rounded-[26%] object-cover shadow-[0_24px_70px_rgba(0,0,0,0.65)] ring-1 ring-white/10"
-              />
             </div>
           </div>
 
@@ -453,48 +474,32 @@ export default function AuthPage({ auth, initialMode = "login", nextPath = "/", 
               </div>
 
               <div>
-                <label
-                  htmlFor="auth-password"
-                  className="mb-1.5 block text-xs font-medium text-muted-foreground"
-                >
-                  Password
-                </label>
-                <div className="relative">
-                  <input
-                    id="auth-password"
-                    name="password"
-                    type={showPassword ? "text" : "password"}
-                    autoComplete={mode === "login" ? "current-password" : "new-password"}
-                    required
-                    minLength={8}
-                    maxLength={128}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder={mode === "login" ? "Your password" : "At least 8 characters"}
-                    className={cn(INPUT_CLASS, "pr-11")}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword((v) => !v)}
-                    aria-label={showPassword ? "Hide password" : "Show password"}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 rounded-md p-1 text-muted-foreground transition-colors hover:text-foreground"
-                  >
-                    {showPassword ? (
-                      <EyeOff className="h-4 w-4" />
-                    ) : (
-                      <Eye className="h-4 w-4" />
-                    )}
-                  </button>
-                </div>
-                {mode === "register" && (
-                  <p className="mt-1.5 text-[11px] text-muted-foreground/80">
-                    Minimum 8 characters. Free trial enhancements include a watermark.
-                    Free trials are limited per account, device and network.
-                    {auth?.emailVerificationRequired
-                      ? " We'll email a verification link to unlock your free trial."
-                      : ""}
-                  </p>
-                )}
+                <PasswordField
+                  id="auth-password"
+                  name="password"
+                  label="Password"
+                  value={password}
+                  onChange={(e) => {
+                    setPassword(e.target.value);
+                    if (passwordError) setPasswordError("");
+                    if (confirmPasswordError) setConfirmPasswordError("");
+                    if (error) setError("");
+                  }}
+                  autoComplete={mode === "login" ? "current-password" : "new-password"}
+                  placeholder={mode === "login" ? "Your password" : "Create a strong password"}
+                  required
+                  error={mode === "register" ? passwordError : ""}
+                  showChecklist={mode === "register"}
+                  helper={
+                    mode === "register"
+                      ? `${PASSWORD_HINT} Free trial enhancements include a watermark. Free trials are limited per account, device and network.${
+                          auth?.emailVerificationRequired
+                            ? " We'll email a verification link to unlock your free trial."
+                            : ""
+                        }`
+                      : ""
+                  }
+                />
                 {mode === "login" && (
                   <div className="mt-1.5 text-right">
                     <button
@@ -507,6 +512,24 @@ export default function AuthPage({ auth, initialMode = "login", nextPath = "/", 
                   </div>
                 )}
               </div>
+
+              {mode === "register" && (
+                <PasswordField
+                  id="auth-confirm-password"
+                  name="confirm_password"
+                  label="Confirm password"
+                  value={confirmPassword}
+                  onChange={(e) => {
+                    setConfirmPassword(e.target.value);
+                    if (confirmPasswordError) setConfirmPasswordError("");
+                    if (error) setError("");
+                  }}
+                  autoComplete="new-password"
+                  placeholder="Re-enter your password"
+                  required
+                  error={confirmPasswordError}
+                />
+              )}
 
               {mode === "register" && captchaRequired && (
                 <div className="rounded-xl border border-border/70 bg-black/30 px-3 py-2.5">

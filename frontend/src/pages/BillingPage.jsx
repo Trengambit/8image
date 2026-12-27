@@ -438,7 +438,7 @@ export default function BillingPage({ user, config, refreshUser }) {
               {
                 icon: Clock,
                 title: `Images available for ${retentionDays} days`,
-                body: `Kie.ai stores generated images for ${retentionDays} days. 8image doesn't keep a copy — we only save the Kie task ID, so download anything you want to keep.`,
+                body: `Paid and admin results keep the full-resolution original and 8K PNG on 8image for ${retentionDays} days, then they are deleted automatically (free trial results stay on Kie only). Approved public showcase entries are kept permanently.`,
               },
             ].map((item) => {
               const Icon = item.icon;

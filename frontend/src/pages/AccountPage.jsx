@@ -16,10 +16,12 @@ import {
 } from "lucide-react";
 import { PageHeading } from "@/components/Shell";
 import { Modal } from "@/components/Modal";
+import PasswordField from "@/components/PasswordField";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { api, setCsrfToken, formatDateTime } from "@/lib/api";
 import { downloadBlob } from "@/lib/media";
+import { passwordValid } from "@/lib/password";
 import { cn } from "@/lib/utils";
 
 const INPUT =
@@ -64,6 +66,8 @@ export default function AccountPage({ user, refreshUser }) {
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [newPasswordError, setNewPasswordError] = useState("");
+  const [confirmPasswordError, setConfirmPasswordError] = useState("");
   const [pwBusy, setPwBusy] = useState(false);
   const [pwError, setPwError] = useState("");
   const [pwSuccess, setPwSuccess] = useState("");
@@ -129,12 +133,22 @@ export default function AccountPage({ user, refreshUser }) {
     if (pwBusy) return;
     setPwError("");
     setPwSuccess("");
-    if (newPassword.length < 8) {
-      setPwError("New password must be at least 8 characters.");
+    setNewPasswordError("");
+    setConfirmPasswordError("");
+    if (user?.has_password && !currentPassword) {
+      setPwError("Enter your current password.");
+      return;
+    }
+    if (!passwordValid(newPassword)) {
+      setNewPasswordError("Password doesn't meet all the requirements below.");
+      return;
+    }
+    if (!confirmPassword) {
+      setConfirmPasswordError("Confirm your new password.");
       return;
     }
     if (newPassword !== confirmPassword) {
-      setPwError("The new passwords don't match.");
+      setConfirmPasswordError("The new passwords don't match.");
       return;
     }
     setPwBusy(true);
@@ -314,7 +328,7 @@ export default function AccountPage({ user, refreshUser }) {
                 ? "Changing your password signs out every other browser. You stay signed in here."
                 : "You signed up with a social account. Add a password to also sign in with your email."}
             </p>
-            <form onSubmit={submitPassword} className="mt-3.5 space-y-3">
+            <form onSubmit={submitPassword} className="mt-3.5 space-y-3" noValidate>
               {pwError && (
                 <div className="flex items-start gap-2 rounded-xl border border-red-500/30 bg-red-500/5 px-3 py-2.5 text-xs text-red-300">
                   <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
@@ -328,66 +342,57 @@ export default function AccountPage({ user, refreshUser }) {
                 </div>
               )}
               {user?.has_password && (
-                <div>
-                  <label
-                    htmlFor="account-current-password"
-                    className="mb-1.5 block text-xs font-medium text-muted-foreground"
-                  >
-                    Current password
-                  </label>
-                  <input
-                    id="account-current-password"
-                    type="password"
-                    autoComplete="current-password"
-                    value={currentPassword}
-                    onChange={(e) => setCurrentPassword(e.target.value)}
-                    className={INPUT}
-                    required
-                  />
-                </div>
+                <PasswordField
+                  id="account-current-password"
+                  name="current_password"
+                  label="Current password"
+                  value={currentPassword}
+                  onChange={(e) => {
+                    setCurrentPassword(e.target.value);
+                    if (pwError) setPwError("");
+                    if (pwSuccess) setPwSuccess("");
+                  }}
+                  autoComplete="current-password"
+                  inputClassName={INPUT}
+                  required
+                />
               )}
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div>
-                  <label
-                    htmlFor="account-new-password"
-                    className="mb-1.5 block text-xs font-medium text-muted-foreground"
-                  >
-                    New password
-                  </label>
-                  <input
-                    id="account-new-password"
-                    type="password"
-                    autoComplete="new-password"
-                    minLength={8}
-                    maxLength={128}
-                    value={newPassword}
-                    onChange={(e) => setNewPassword(e.target.value)}
-                    className={INPUT}
-                    required
-                  />
-                </div>
-                <div>
-                  <label
-                    htmlFor="account-confirm-password"
-                    className="mb-1.5 block text-xs font-medium text-muted-foreground"
-                  >
-                    Confirm new password
-                  </label>
-                  <input
-                    id="account-confirm-password"
-                    type="password"
-                    autoComplete="new-password"
-                    minLength={8}
-                    maxLength={128}
-                    value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
-                    className={INPUT}
-                    required
-                  />
-                </div>
-              </div>
+              <PasswordField
+                id="account-new-password"
+                name="new_password"
+                label="New password"
+                value={newPassword}
+                onChange={(e) => {
+                  setNewPassword(e.target.value);
+                  if (newPasswordError) setNewPasswordError("");
+                  if (confirmPasswordError) setConfirmPasswordError("");
+                  if (pwError) setPwError("");
+                  if (pwSuccess) setPwSuccess("");
+                }}
+                autoComplete="new-password"
+                inputClassName={INPUT}
+                error={newPasswordError}
+                showChecklist
+                required
+              />
+              <PasswordField
+                id="account-confirm-password"
+                name="confirm_password"
+                label="Confirm new password"
+                value={confirmPassword}
+                onChange={(e) => {
+                  setConfirmPassword(e.target.value);
+                  if (confirmPasswordError) setConfirmPasswordError("");
+                  if (pwError) setPwError("");
+                  if (pwSuccess) setPwSuccess("");
+                }}
+                autoComplete="new-password"
+                inputClassName={INPUT}
+                error={confirmPasswordError}
+                required
+              />
               <p className="text-[11px] text-muted-foreground/80">
-                At least 8 characters. Stored as a salted scrypt hash.
+                Stored as a salted scrypt hash.
               </p>
               <Button type="submit" size="sm" disabled={pwBusy}>
                 {pwBusy ? (
@@ -588,9 +593,11 @@ export default function AccountPage({ user, refreshUser }) {
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-red-400" />
             <span>
               This deletes your account, generation history, saved edits, preview thumbnails,
-              token ledger and purchase history from 8image. Remaining tokens are forfeited.
-              Stripe keeps payment records for tax and accounting. Images already sent to Kie.ai
-              remain subject to Kie&apos;s 14-day retention.
+              temporary full-resolution files, pending showcase submissions, token ledger and
+              purchase history from 8image. Remaining tokens are forfeited. Stripe keeps payment
+              records for tax and accounting, and Kie.ai images remain subject to Kie&apos;s
+              14-day retention. Approved public showcase entries remain public under the showcase
+              terms — contact support to request removal from future listing.
             </span>
           </div>
           {deleteError && (
