@@ -38,6 +38,7 @@ import { getDeviceToken } from "@/lib/device";
 import {
   canvasToBlob,
   downloadBlob,
+  fetchJsonUpload,
   fetchGenerationBytes,
   optimizeImageForUpload,
   xhrUpload,
@@ -93,16 +94,33 @@ const INITIAL_DIAG = {
 
 const MAX_BASE64_UPLOAD_BYTES = 25 * 1024 * 1024;
 
-function fileToBase64(file) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const result = String(reader.result || "");
-      resolve(result.slice(result.indexOf(",") + 1));
-    };
-    reader.onerror = () => reject(new Error("Could not read the photo."));
-    reader.readAsDataURL(file);
-  });
+async function fileToBase64(file) {
+  try {
+    const buffer = await file.arrayBuffer();
+    const bytes = new Uint8Array(buffer);
+    const chunkSize = 0x8000;
+    let binary = "";
+    for (let i = 0; i < bytes.length; i += chunkSize) {
+      binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunkSize));
+    }
+    return btoa(binary);
+  } catch {
+    const err = new Error("Could not read the photo.");
+    err.code = "base64_encode_failed";
+    throw err;
+  }
+}
+
+async function detectBrave() {
+  try {
+    if (typeof navigator === "undefined" || !navigator.brave) return false;
+    if (typeof navigator.brave.isBrave === "function") {
+      return !!(await navigator.brave.isBrave());
+    }
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function initialDiag() {
@@ -196,6 +214,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
   const [uploadProgress, setUploadProgress] = useState(null);
   const [diag, setDiag] = useState(initialDiag);
   const [showcaseOpen, setShowcaseOpen] = useState(false);
+  const [braveHelp, setBraveHelp] = useState(false);
 
   const isAdmin = !!user?.is_admin;
   const tokenBalance = user?.token_balance ?? 0;
@@ -706,11 +725,21 @@ export default function GeneratorPage({ user, refreshUser, config }) {
     setCurrentGeneration(null);
     setShowcaseOpen(false);
     setUploadProgress(0);
+    setBraveHelp(false);
 
     const fileForRun = selectedFile;
     const online = typeof navigator !== "undefined" ? navigator.onLine : true;
     lastProgressLogRef.current = -1;
     setStatus({ type: "loading", message: "Preparing upload…" });
+    let braveBrowser = false;
+    try {
+      braveBrowser = await detectBrave();
+    } catch {
+      braveBrowser = false;
+    }
+    const mobileUa =
+      typeof navigator !== "undefined" &&
+      /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || "");
     patchDiag({
       stage: "uploading",
       attempt: 1,
@@ -729,7 +758,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
       "start",
       `mode=${quotaMode} watermark=${watermarkOn ? "on" : "off"} captcha=${
         freeCaptchaRequired ? "on" : "off"
-      } reuseKey=${reuseNetworkKey ? 1 : 0}`,
+      } reuseKey=${reuseNetworkKey ? 1 : 0} brave=${braveBrowser ? 1 : 0}`,
       { includeUa: true }
     );
     acquireWakeLock();
@@ -750,14 +779,21 @@ export default function GeneratorPage({ user, refreshUser, config }) {
         return formData;
       };
 
-      // Mobile Brave Shields has been observed blocking multipart FormData
-      // uploads with binary blobs before they leave the device. Try a raw
-      // binary body first, then multipart, then JSON base64 (text-only) so the
-      // same idempotency key can always reach the server on any browser.
-      const transports =
+      // Binary uploads can be blocked by mobile Brave Shields before they
+      // leave the device. Normal browsers try raw first, then multipart, then
+      // JSON base64 (text-only); mobile Brave tries base64 first (see below).
+      const allTransports =
         fileForRun.size <= MAX_BASE64_UPLOAD_BYTES
           ? ["raw", "multipart", "base64"]
           : ["raw", "multipart"];
+      // Brave on Android has been observed cancelling binary uploads before
+      // they reach the server. Try text-only JSON base64 first there (it uses
+      // fetch, like /client-log which Shields allows), then the binary
+      // transports as a fallback.
+      const transports =
+        braveBrowser && mobileUa && allTransports.includes("base64")
+          ? ["base64", "raw", "multipart"]
+          : allTransports;
       const MAX_ATTEMPTS = transports.length;
       let data = null;
       let uploadHttpStatus = 0;
@@ -791,6 +827,10 @@ export default function GeneratorPage({ user, refreshUser, config }) {
               device_token: deviceToken || "",
               captcha_token: freeCaptchaRequired ? captchaToken : "",
             });
+            setStatus({
+              type: "loading",
+              message: attempt > 1 ? "Retrying upload…" : "Uploading…",
+            });
           } else {
             requestBody = buildFormData();
           }
@@ -799,25 +839,33 @@ export default function GeneratorPage({ user, refreshUser, config }) {
             "upload transport",
             `transport=${transport} attempt=${attempt}`
           );
-          const result = await xhrUpload(requestUrl, requestBody, {
-            headers,
-            timeoutMs: XHR_TIMEOUT_MS,
-            onProgress: (percent) => {
-              if (!aliveRef.current) return;
-              setUploadProgress(percent);
-              setStatus({
-                type: "loading",
-                message:
-                  attempt > 1 ? `Retrying upload — ${percent}%…` : `Uploading ${percent}%…`,
-              });
-              // Throttle progress diagnostics to 25% milestones (plus 100%).
-              const milestone = Math.floor(percent / 25) * 25;
-              if (percent >= 100 || milestone > lastProgressLogRef.current) {
-                lastProgressLogRef.current = milestone;
-                enhanceLog("info", "upload progress", `percent=${percent}%`);
-              }
-            },
-          });
+          const onProgress = (percent) => {
+            if (!aliveRef.current) return;
+            setUploadProgress(percent);
+            setStatus({
+              type: "loading",
+              message:
+                attempt > 1 ? `Retrying upload — ${percent}%…` : `Uploading ${percent}%…`,
+            });
+            // Throttle progress diagnostics to 25% milestones (plus 100%).
+            const milestone = Math.floor(percent / 25) * 25;
+            if (percent >= 100 || milestone > lastProgressLogRef.current) {
+              lastProgressLogRef.current = milestone;
+              enhanceLog("info", "upload progress", `percent=${percent}%`);
+            }
+          };
+          const result =
+            transport === "base64"
+              ? await fetchJsonUpload("/api/enhance", requestBody, {
+                  headers,
+                  timeoutMs: XHR_TIMEOUT_MS,
+                  onProgress,
+                })
+              : await xhrUpload(requestUrl, requestBody, {
+                  headers,
+                  timeoutMs: XHR_TIMEOUT_MS,
+                  onProgress,
+                });
           data = result.data;
           uploadHttpStatus = result.status;
           if (!data?.generation?.id) {
@@ -830,6 +878,29 @@ export default function GeneratorPage({ user, refreshUser, config }) {
           break;
         } catch (err) {
           const isNetwork = !!err?.isNetworkError || err?.status === 0;
+          const base64EncodeFailed =
+            transport === "base64" && err?.code === "base64_encode_failed";
+          if (base64EncodeFailed && attempt < MAX_ATTEMPTS && aliveRef.current) {
+            patchDiag({
+              attempt,
+              transport,
+              error: {
+                name: err.name || "Error",
+                message: err.message || "Could not read the photo.",
+                status: 0,
+                code: err.code,
+              },
+            });
+            enhanceLog(
+              "warn",
+              "base64 encode failed",
+              `transport=${transport} after=${((Date.now() - attemptStarted) / 1000).toFixed(1)}s`
+            );
+            patchDiag({ stage: "retrying", error: null });
+            await sleep(300);
+            if (!aliveRef.current) throw err;
+            continue;
+          }
           if (!isNetwork) throw err;
           // Whether the server received this upload is unknown: keep the key.
           patchDiag({
@@ -942,6 +1013,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
       }
       console.error(err);
       const isNetwork = !!err?.isNetworkError || err?.status === 0;
+      if (isNetwork && braveBrowser) setBraveHelp(true);
       // Network errors, poll timeouts and post-generation fetch failures are
       // ambiguous: the server may already have (or still be) processing this
       // attempt, so keep the key. Definitive failures get a fresh key next time.
@@ -1634,6 +1706,15 @@ export default function GeneratorPage({ user, refreshUser, config }) {
                 {diagFileSummary && (
                   <p className="break-words opacity-80">{diagFileSummary}</p>
                 )}
+              </div>
+            )}
+            {status.type === "error" && braveHelp && (
+              <div className="rounded-lg border border-orange-500/30 bg-orange-500/10 px-3 py-2 text-xs leading-relaxed text-orange-100">
+                <span className="font-semibold">Using Brave on your phone?</span>{" "}
+                Brave Shields can block uploads before they reach us. Tap the Brave
+                lion icon in the address bar, turn <span className="font-semibold">Shields off</span>{" "}
+                for image.8thfloorhq.com, or open this page in Chrome or Firefox, then
+                press Retry.
               </div>
             )}
           </motion.div>

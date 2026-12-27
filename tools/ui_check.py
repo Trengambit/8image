@@ -345,6 +345,74 @@ def main():
         page.screenshot(path=os.path.join(SHOTS, "11-history-after-submit.png"), full_page=True)
         ctx.close()
 
+        # ── Brave mobile: JSON base64 first, then binary fallbacks, + help ──
+        bctx = browser.new_context(
+            viewport={"width": 390, "height": 844},
+            is_mobile=True,
+            has_touch=True,
+            user_agent=(
+                "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 "
+                "(KHTML, like Gecko) Chrome/159.0.0.0 Mobile Safari/537.36"
+            ),
+        )
+        bctx.add_init_script(
+            """
+            Object.defineProperty(navigator, 'brave', {
+              configurable: true,
+              value: { isBrave: () => Promise.resolve(true) },
+            });
+            """
+        )
+        bpage = bctx.new_page()
+        bpage.goto(BASE + "/login", wait_until="networkidle")
+        bpage.fill('input[name="email"]', "pwuser@example.com")
+        bpage.fill('input[name="password"]', "TestPass1!")
+        bpage.locator('button[type="submit"]').click()
+        bpage.wait_for_url(BASE + "/", timeout=10000)
+        bpage.wait_for_load_state("networkidle")
+        b_attempts = []
+
+        def route_brave_enhance(route):
+            req = route.request
+            b_attempts.append(
+                (
+                    req.headers.get("content-type", ""),
+                    req.headers.get("x-idempotency-key"),
+                )
+            )
+            route.abort("failed")
+
+        bpage.route("**/api/enhance*", route_brave_enhance)
+        bpage.locator('input[type="file"]').set_input_files(before_path)
+        bpage.get_by_text("Photo added — ready to enhance").wait_for(state="visible", timeout=8000)
+        bpage.get_by_role("button", name="Enhance to 8K").click()
+        bpage.get_by_text("Brave Shields can block uploads", exact=False).wait_for(
+            state="visible", timeout=20000
+        )
+        check(
+            "Brave mobile tries JSON base64 first",
+            len(b_attempts) >= 1 and b_attempts[0][0].startswith("application/json"),
+            str(b_attempts),
+        )
+        check(
+            "Brave mobile falls back through raw then multipart",
+            len(b_attempts) == 3
+            and b_attempts[1][0].startswith("image/")
+            and b_attempts[2][0].startswith("multipart/form-data"),
+            str(b_attempts),
+        )
+        b_keys = [k for _, k in b_attempts]
+        check(
+            "Brave mobile keeps the same idempotency key",
+            len(set(b_keys)) == 1 and bool(b_keys[0]),
+            str(b_keys),
+        )
+        check(
+            "Brave Shields guidance shown after network failure",
+            bpage.get_by_text("turn Shields off", exact=False).count() >= 1,
+        )
+        bctx.close()
+
         # ── Admin showcase + watermark ────────────────────────────────
         admin_email, admin_password = config.admin_credentials()
         ctx = browser.new_context(viewport={"width": 1440, "height": 950})

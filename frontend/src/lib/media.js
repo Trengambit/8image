@@ -353,3 +353,77 @@ export function xhrUpload(
     }
   });
 }
+
+/**
+ * POST a JSON body with fetch(). Used as a text-only upload fallback for
+ * browsers (notably Brave on Android with Shields) that cancel binary XHR
+ * uploads before they leave the device. Mirrors xhrUpload's result/error shape.
+ */
+export async function fetchJsonUpload(
+  url,
+  body,
+  { headers = {}, timeoutMs = 180000, onProgress } = {}
+) {
+  const controller = new AbortController();
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
+
+  try {
+    const response = await fetch(url, {
+      method: "POST",
+      credentials: "same-origin",
+      headers,
+      body,
+      signal: controller.signal,
+    });
+    const text = await response.text();
+    let data = null;
+    if (text) {
+      try {
+        data = JSON.parse(text);
+      } catch {
+        data = null;
+      }
+    }
+    if (response.ok) {
+      if (onProgress) onProgress(100);
+      return { status: response.status, data };
+    }
+    if (
+      response.status === 401 &&
+      data?.code === "auth_required" &&
+      typeof window !== "undefined"
+    ) {
+      window.dispatchEvent(new Event("8image:unauthorized"));
+    }
+    const message =
+      (data && (data.error || data.message)) ||
+      (response.status === 413
+        ? "That file is too large."
+        : `Request failed (HTTP ${response.status}). Please try again.`);
+    const err = new Error(message);
+    err.name = "ApiError";
+    err.status = response.status;
+    err.code = data?.code || null;
+    err.data = data;
+    err.isNetworkError = false;
+    throw err;
+  } catch (err) {
+    if (err && typeof err.status === "number") throw err;
+    const wrapped = new Error(
+      timedOut
+        ? "The upload timed out — check your connection and try again."
+        : "Network error — check your connection and try again."
+    );
+    wrapped.name = timedOut ? "TimeoutError" : "NetworkError";
+    wrapped.status = 0;
+    wrapped.code = timedOut ? "timeout" : "network_error";
+    wrapped.isNetworkError = true;
+    throw wrapped;
+  } finally {
+    clearTimeout(timer);
+  }
+}
