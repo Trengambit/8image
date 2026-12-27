@@ -101,9 +101,6 @@ CREATE INDEX IF NOT EXISTS idx_generations_status
     ON generations (status, created_ts);
 CREATE INDEX IF NOT EXISTS idx_generations_task
     ON generations (task_id);
-CREATE UNIQUE INDEX IF NOT EXISTS idx_generations_idempotency
-    ON generations (user_id, idempotency_key)
-    WHERE idempotency_key IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS purchases (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
