@@ -6,6 +6,7 @@ Uses an isolated temporary DATA_DIR. Kie.ai upload/createTask/recordInfo/stream,
 Stripe and email sending are mocked; no real money, images or emails are sent.
 """
 
+import base64
 import contextlib
 import hashlib
 import hmac
@@ -903,6 +904,55 @@ class SaasBackendTest(unittest.TestCase):
         r = self.enhance(raw=b"not an image", filename="bad.txt")
         self.assertEqual(r.status_code, 400)
         self.assertIn("Unsupported image format", r.get_json()["error"])
+
+    def test_enhance_raw_and_json_upload_transports(self):
+        self.logout()
+        self.register("transports@example.com")
+        with self.mock_kie():
+            raw_headers = self.headers()
+            raw_headers.update(
+                {
+                    "Content-Type": "image/png",
+                    "X-Watermark": "off",
+                    "X-Device-Token": DEVICE_TOKEN,
+                }
+            )
+            r = self.client.post(
+                "/api/enhance?filename=raw-photo.png",
+                data=PNG_BYTES,
+                headers=raw_headers,
+                content_type="image/png",
+            )
+            self.assertEqual(r.status_code, 202, r.get_json())
+            gen1 = self.wait_generation(r.get_json()["generation"]["id"])
+            self.assertEqual(gen1["status"], "success", gen1)
+            self.assertEqual(gen1["original_filename"], "raw-photo.png")
+            self.assertTrue(gen1["watermark"])
+
+            payload = {
+                "image_base64": base64.b64encode(PNG_BYTES).decode("ascii"),
+                "filename": "json-photo.png",
+                "watermark": "off",
+                "device_token": DEVICE_TOKEN,
+                "idempotency_key": "json-transport-1",
+            }
+            r = self.client.post("/api/enhance", json=payload, headers=self.headers())
+            self.assertEqual(r.status_code, 202, r.get_json())
+            gen2 = self.wait_generation(r.get_json()["generation"]["id"])
+            self.assertEqual(gen2["status"], "success", gen2)
+            self.assertTrue(gen2["watermark"])
+            self.assertEqual(gen2["original_filename"], "json-photo.png")
+
+            # Replaying the same JSON/key returns the same generation, no extra charge.
+            r2 = self.client.post("/api/enhance", json=payload, headers=self.headers())
+            self.assertEqual(r2.status_code, 202, r2.get_json())
+            self.assertTrue(r2.get_json()["idempotent_replay"])
+            self.assertEqual(r2.get_json()["generation"]["id"], gen2["id"])
+
+            # Invalid base64 JSON is rejected cleanly.
+            bad = dict(payload, image_base64="not-base64!", idempotency_key="json-bad")
+            r = self.client.post("/api/enhance", json=bad, headers=self.headers())
+            self.assertEqual(r.status_code, 400, r.get_json())
 
     def test_heic_upload_is_converted_and_processed(self):
         if not HEIC_BYTES:

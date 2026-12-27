@@ -42,7 +42,8 @@ export function Header({ user, path, onLogout }) {
         <button
           type="button"
           onClick={() => navigate("/")}
-          className="rounded-xl text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60"
+          onMouseDown={(e) => e.preventDefault()}
+          className="cursor-pointer select-none rounded-xl text-left outline-none focus:outline-none focus-visible:outline-none"
           aria-label="8image home"
         >
           <BrandLockup size={38} />
@@ -167,7 +168,8 @@ export function PublicHeader({ showAnchors = false }) {
         <button
           type="button"
           onClick={() => navigate("/")}
-          className="rounded-xl text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60"
+          onMouseDown={(e) => e.preventDefault()}
+          className="cursor-pointer select-none rounded-xl text-left outline-none focus:outline-none focus-visible:outline-none"
           aria-label="8image home"
         >
           <BrandLockup size={38} />

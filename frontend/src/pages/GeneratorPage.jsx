@@ -79,6 +79,7 @@ function newIdempotencyKey() {
 const INITIAL_DIAG = {
   stage: "idle",
   attempt: 0,
+  transport: "",
   key: "",
   fileName: "",
   fileSize: 0,
@@ -89,6 +90,20 @@ const INITIAL_DIAG = {
   online: true,
   error: null,
 };
+
+const MAX_BASE64_UPLOAD_BYTES = 25 * 1024 * 1024;
+
+function fileToBase64(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = String(reader.result || "");
+      resolve(result.slice(result.indexOf(",") + 1));
+    };
+    reader.onerror = () => reject(new Error("Could not read the photo."));
+    reader.readAsDataURL(file);
+  });
+}
 
 function initialDiag() {
   return {
@@ -735,18 +750,56 @@ export default function GeneratorPage({ user, refreshUser, config }) {
         return formData;
       };
 
-      const MAX_ATTEMPTS = 2;
+      // Mobile Brave Shields has been observed blocking multipart FormData
+      // uploads with binary blobs before they leave the device. Try a raw
+      // binary body first, then multipart, then JSON base64 (text-only) so the
+      // same idempotency key can always reach the server on any browser.
+      const transports =
+        fileForRun.size <= MAX_BASE64_UPLOAD_BYTES
+          ? ["raw", "multipart", "base64"]
+          : ["raw", "multipart"];
+      const MAX_ATTEMPTS = transports.length;
       let data = null;
       let uploadHttpStatus = 0;
       for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
         if (!aliveRef.current) throw new Error("__cancelled__");
-        patchDiag({ stage: "uploading", attempt, error: null });
+        const transport = transports[attempt - 1];
+        patchDiag({ stage: "uploading", attempt, transport, error: null });
         const attemptStarted = Date.now();
         lastProgressLogRef.current = -1;
         try {
           const headers = { "X-Idempotency-Key": idemKey };
           if (csrfTokenRef.current) headers["X-CSRF-Token"] = csrfTokenRef.current;
-          const result = await xhrUpload("/api/enhance", buildFormData(), {
+          let requestBody;
+          let requestUrl = "/api/enhance";
+          if (transport === "raw") {
+            requestUrl = `/api/enhance?filename=${encodeURIComponent(
+              fileForRun.name || "photo.jpg"
+            )}`;
+            headers["Content-Type"] = fileForRun.type || "application/octet-stream";
+            headers["X-Watermark"] = watermarkOn ? "on" : "off";
+            if (deviceToken) headers["X-Device-Token"] = deviceToken;
+            if (freeCaptchaRequired) headers["X-Captcha-Token"] = captchaToken;
+            requestBody = fileForRun;
+          } else if (transport === "base64") {
+            headers["Content-Type"] = "application/json";
+            requestBody = JSON.stringify({
+              image_base64: await fileToBase64(fileForRun),
+              filename: fileForRun.name || "photo.jpg",
+              watermark: watermarkOn ? "on" : "off",
+              idempotency_key: idemKey,
+              device_token: deviceToken || "",
+              captcha_token: freeCaptchaRequired ? captchaToken : "",
+            });
+          } else {
+            requestBody = buildFormData();
+          }
+          enhanceLog(
+            "info",
+            "upload transport",
+            `transport=${transport} attempt=${attempt}`
+          );
+          const result = await xhrUpload(requestUrl, requestBody, {
             headers,
             timeoutMs: XHR_TIMEOUT_MS,
             onProgress: (percent) => {
@@ -781,6 +834,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
           // Whether the server received this upload is unknown: keep the key.
           patchDiag({
             attempt,
+            transport,
             online: typeof navigator !== "undefined" ? navigator.onLine : true,
             error: {
               name: err.name || "NetworkError",
@@ -792,7 +846,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
           enhanceLog(
             "warn",
             "network error",
-            `after=${((Date.now() - attemptStarted) / 1000).toFixed(1)}s`
+            `transport=${transport} after=${((Date.now() - attemptStarted) / 1000).toFixed(1)}s`
           );
           if (attempt < MAX_ATTEMPTS && aliveRef.current) {
             patchDiag({ stage: "retrying", error: null });
@@ -1097,6 +1151,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
   const diagSummary = [
     `stage: ${diagStageLabel}`,
     diag.attempt ? `attempt ${diag.attempt}` : null,
+    diag.transport ? `via ${diag.transport}` : null,
     diag.startedAt || diag.elapsed ? `${Math.max(0, Math.round(diag.elapsed || 0))}s` : null,
     diag.online ? "online" : "offline",
     diag.error?.status !== null && diag.error?.status !== undefined

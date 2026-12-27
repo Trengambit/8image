@@ -266,7 +266,8 @@ export default function AuthPage({ auth, initialMode = "login", nextPath = "/", 
           <button
             type="button"
             onClick={() => navigate("/")}
-            className="w-fit rounded-xl text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60"
+            onMouseDown={(e) => e.preventDefault()}
+            className="w-fit cursor-pointer select-none rounded-xl text-left outline-none focus:outline-none focus-visible:outline-none"
             aria-label="Back to 8image home"
           >
             <BrandLockup size={46} />
@@ -336,7 +337,8 @@ export default function AuthPage({ auth, initialMode = "login", nextPath = "/", 
             <button
               type="button"
               onClick={() => navigate("/")}
-              className="rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60"
+              onMouseDown={(e) => e.preventDefault()}
+              className="cursor-pointer select-none rounded-xl outline-none focus:outline-none focus-visible:outline-none"
               aria-label="Back to 8image home"
             >
               <BrandLockup size={42} />

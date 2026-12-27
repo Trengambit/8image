@@ -4,6 +4,7 @@ import {
   ChevronRight,
   Columns2,
   Download,
+  Infinity as InfinityIcon,
   MoveHorizontal,
   SquareStack,
   X,
@@ -85,14 +86,14 @@ export function BeforeAfterSlider({
         />
       </div>
       <div
-        className="pointer-events-none absolute inset-y-0 z-10 w-[2px] -translate-x-1/2 bg-white shadow-[0_0_18px_rgba(0,0,0,0.65)]"
+        className="pointer-events-none absolute inset-y-0 z-10 w-[2px] -translate-x-1/2 bg-orange-500 shadow-[0_0_18px_rgba(249,115,22,0.65)]"
         style={{ left: `${clamp}%` }}
       />
       <div
-        className="pointer-events-none absolute z-20 flex h-10 w-10 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-white/60 bg-white text-black shadow-xl"
+        className="pointer-events-none absolute z-20 flex h-10 w-10 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-orange-300/70 bg-orange-500 text-black shadow-[0_8px_28px_rgba(0,0,0,0.55)]"
         style={{ left: `${clamp}%`, top: "50%" }}
       >
-        <MoveHorizontal className="h-4 w-4" />
+        <InfinityIcon className="h-5 w-5" strokeWidth={2.6} />
       </div>
       {showLabels && (
         <>
@@ -151,6 +152,8 @@ export function BeforeAfterViewer({
   const [bothLayout, setBothLayout] = useState("slider");
   const [position, setPosition] = useState(50);
   const touchStartRef = useRef(null);
+  const sliderFrameRef = useRef(null);
+  const sliderDragRef = useRef({ active: false, moved: false, pointerId: null, rect: null });
   const closeRef = useRef(null);
 
   const go = useCallback(
@@ -203,8 +206,70 @@ export function BeforeAfterViewer({
   const clamp = Math.max(0, Math.min(100, position));
   const title = item.title || item.label || "Customer result";
   const note = item.note || "";
+  const labelText = item.label || "";
+  const showLabelPill =
+    !!labelText && labelText.trim().toLowerCase() !== title.trim().toLowerCase();
   const hasDownloads =
     showDownloads && (item.beforeDownload || item.afterDownload);
+
+  const setPositionFromClientX = (clientX) => {
+    const rect = sliderDragRef.current.rect || sliderFrameRef.current?.getBoundingClientRect();
+    if (!rect?.width) return;
+    const pct = ((clientX - rect.left) / rect.width) * 100;
+    setPosition(Math.max(0, Math.min(100, pct)));
+  };
+
+  const onSliderPointerDown = (e) => {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    const frame = sliderFrameRef.current;
+    if (!frame) return;
+    const rect = frame.getBoundingClientRect();
+    if (!rect.width) return;
+    sliderDragRef.current = {
+      active: true,
+      moved: false,
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      rect,
+    };
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Pointer capture is optional; drag still works inside the frame.
+    }
+    if (e.pointerType === "mouse") {
+      sliderDragRef.current.moved = true;
+      setPositionFromClientX(e.clientX);
+    }
+  };
+
+  const onSliderPointerMove = (e) => {
+    const drag = sliderDragRef.current;
+    if (!drag.active || e.pointerId !== drag.pointerId) return;
+    const dx = e.clientX - (drag.startX ?? e.clientX);
+    if (!drag.moved) {
+      const dy = e.clientY - (drag.startY ?? e.clientY);
+      if (Math.abs(dy) > Math.abs(dx) && Math.abs(dy) > 6) {
+        drag.active = false;
+        return;
+      }
+      if (Math.abs(dx) < 3) return;
+      drag.moved = true;
+    }
+    setPositionFromClientX(e.clientX);
+  };
+
+  const onSliderPointerEnd = (e) => {
+    const drag = sliderDragRef.current;
+    if (!drag.active || e.pointerId !== drag.pointerId) return;
+    drag.active = false;
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      // Capture may already have been released.
+    }
+  };
 
   const onTouchStart = (e) => {
     const t = e.touches?.[0];
@@ -238,11 +303,13 @@ export function BeforeAfterViewer({
       }}
     >
       {/* Top bar */}
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-white/10 bg-black/70 px-3 py-2.5 sm:px-5">
-        <div className="flex min-w-0 items-center gap-3">
-          <span className="rounded-full border border-orange-500/40 bg-orange-500/10 px-2.5 py-1 font-display text-[10px] font-semibold uppercase tracking-[0.16em] text-orange-300">
-            {item.label || "Customer result"}
-          </span>
+      <div className="relative flex shrink-0 flex-col gap-2 border-b border-white/10 bg-black/70 px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-2 sm:px-5">
+        <div className="flex min-w-0 items-center gap-3 pr-11 sm:pr-0">
+          {showLabelPill && (
+            <span className="hidden shrink-0 rounded-full border border-orange-500/40 bg-orange-500/10 px-2.5 py-1 font-display text-[10px] font-semibold uppercase tracking-[0.16em] text-orange-300 sm:inline-flex">
+              {labelText}
+            </span>
+          )}
           <div className="min-w-0">
             <p className="truncate font-display text-sm font-semibold text-white">
               {title}
@@ -255,7 +322,7 @@ export function BeforeAfterViewer({
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1.5 self-start sm:self-auto">
           <div
             className="flex items-center rounded-full border border-border/80 bg-card/70 p-1"
             role="tablist"
@@ -279,16 +346,16 @@ export function BeforeAfterViewer({
               </button>
             ))}
           </div>
-          <button
-            ref={closeRef}
-            type="button"
-            onClick={onClose}
-            aria-label="Close viewer (Esc)"
-            className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-border bg-card/70 text-muted-foreground transition-colors hover:border-orange-500/60 hover:text-white"
-          >
-            <X className="h-4 w-4" />
-          </button>
         </div>
+        <button
+          ref={closeRef}
+          type="button"
+          onClick={onClose}
+          aria-label="Close viewer (Esc)"
+          className="absolute right-3 top-2.5 inline-flex h-9 w-9 items-center justify-center rounded-full border border-border bg-card/70 text-muted-foreground transition-colors hover:border-orange-500/60 hover:text-white sm:static sm:ml-1"
+        >
+          <X className="h-4 w-4" />
+        </button>
       </div>
 
       {/* Main stage */}
@@ -303,7 +370,7 @@ export function BeforeAfterViewer({
               type="button"
               onClick={() => go(-1)}
               aria-label="Previous result"
-              className="absolute left-2 top-1/2 z-20 inline-flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-white/20 bg-black/65 text-white backdrop-blur transition-colors hover:border-orange-500/70 hover:text-orange-300 sm:left-4 sm:h-11 sm:w-11"
+              className="absolute left-2 top-1/2 z-40 inline-flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full border border-white/25 bg-black/70 text-white backdrop-blur transition-colors hover:border-orange-500/70 hover:text-orange-300 sm:left-4 sm:h-12 sm:w-12"
             >
               <ChevronLeft className="h-5 w-5" />
             </button>
@@ -311,7 +378,7 @@ export function BeforeAfterViewer({
               type="button"
               onClick={() => go(1)}
               aria-label="Next result"
-              className="absolute right-2 top-1/2 z-20 inline-flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-white/20 bg-black/65 text-white backdrop-blur transition-colors hover:border-orange-500/70 hover:text-orange-300 sm:right-4 sm:h-11 sm:w-11"
+              className="absolute right-2 top-1/2 z-40 inline-flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full border border-white/25 bg-black/70 text-white backdrop-blur transition-colors hover:border-orange-500/70 hover:text-orange-300 sm:right-4 sm:h-12 sm:w-12"
             >
               <ChevronRight className="h-5 w-5" />
             </button>
@@ -349,7 +416,15 @@ export function BeforeAfterViewer({
           </div>
         ) : mode === "both" ? (
           <div className="relative flex h-full w-full max-w-[1500px] items-center justify-center">
-            <div className="relative flex max-h-full w-full items-center justify-center overflow-hidden rounded-xl border border-white/10 bg-black">
+            <div
+              ref={sliderFrameRef}
+              onPointerDown={onSliderPointerDown}
+              onPointerMove={onSliderPointerMove}
+              onPointerUp={onSliderPointerEnd}
+              onPointerCancel={onSliderPointerEnd}
+              style={{ touchAction: "pan-y" }}
+              className="relative flex max-h-full w-full cursor-ew-resize touch-pan-y select-none items-center justify-center overflow-hidden rounded-xl border border-white/10 bg-black"
+            >
               <img
                 src={item.afterSrc}
                 alt={`After 8K: ${title}`}
@@ -368,14 +443,14 @@ export function BeforeAfterViewer({
                 />
               </div>
               <div
-                className="pointer-events-none absolute inset-y-0 z-10 w-[2px] -translate-x-1/2 bg-white shadow-[0_0_18px_rgba(0,0,0,0.65)]"
+                className="pointer-events-none absolute inset-y-0 z-10 w-[2px] -translate-x-1/2 bg-orange-500 shadow-[0_0_18px_rgba(249,115,22,0.65)]"
                 style={{ left: `${clamp}%` }}
               />
               <div
-                className="pointer-events-none absolute z-20 flex h-10 w-10 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-white/60 bg-white text-black shadow-xl"
+                className="pointer-events-none absolute z-20 flex h-11 w-11 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-orange-300/70 bg-orange-500 text-black shadow-[0_8px_28px_rgba(0,0,0,0.55)]"
                 style={{ left: `${clamp}%`, top: "50%" }}
               >
-                <MoveHorizontal className="h-4 w-4" />
+                <InfinityIcon className="h-5 w-5" strokeWidth={2.6} />
               </div>
               <span className="pointer-events-none absolute left-3 top-3 z-20 rounded-full border border-white/15 bg-black/70 px-2.5 py-1 font-display text-[10px] font-semibold uppercase tracking-wider text-white backdrop-blur">
                 Before
@@ -391,7 +466,7 @@ export function BeforeAfterViewer({
                 value={clamp}
                 onChange={(e) => setPosition(Number(e.target.value))}
                 aria-label="Reveal before and after"
-                className="absolute inset-0 z-30 h-full w-full cursor-ew-resize opacity-0"
+                className="sr-only"
               />
             </div>
           </div>

@@ -70,6 +70,85 @@ def main():
             check(f"sample asset {sample}-before loads", loaded)
         page.screenshot(path=os.path.join(SHOTS, "01-landing-desktop.png"), full_page=False)
 
+        # Logo must not show a focus outline/caret when focused.
+        logo_focus = page.evaluate(
+            """() => {
+                const btn = document.querySelector('button[aria-label="8image home"]');
+                if (!btn) return null;
+                btn.focus();
+                const cs = getComputedStyle(btn);
+                return {
+                    outline: cs.outlineStyle,
+                    outlineWidth: cs.outlineWidth,
+                    outlineColor: cs.outlineColor,
+                    boxShadow: cs.boxShadow,
+                };
+            }"""
+        )
+        check(
+            "logo button has no visible focus outline",
+            logo_focus is not None
+            and (
+                logo_focus["outline"] == "none"
+                or logo_focus["outlineWidth"] == "0px"
+                or logo_focus["outlineColor"] in ("transparent", "rgba(0, 0, 0, 0)")
+            )
+            and logo_focus["boxShadow"] == "none",
+            str(logo_focus),
+        )
+
+        # ── Mobile viewer: orange slider + next button works on touch ─────
+        mctx = browser.new_context(
+            viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True
+        )
+        mpage = mctx.new_page()
+        m_errors = []
+        mpage.on("pageerror", lambda e: m_errors.append(str(e)))
+        mpage.goto(BASE + "/", wait_until="networkidle")
+        mpage.wait_for_timeout(500)
+        mpage.locator('button[aria-label^="Open fullscreen before and after viewer for "]').first.click()
+        mviewer = mpage.locator('[role="dialog"][aria-label$="before and after viewer"]')
+        mviewer.wait_for(state="visible")
+        check("mobile viewer starts at 1 / 9", "1 / 9" in (mviewer.text_content() or ""))
+        check(
+            "mobile viewer top bar has no duplicate title pill",
+            mviewer.locator('span', has_text="City street").count() == 0
+            or mviewer.get_by_text("City street", exact=True).count() == 1,
+            (mviewer.text_content() or "")[:160],
+        )
+        bubble_bg = mviewer.evaluate(
+            """(el) => {
+                const svg = el.querySelector('svg.lucide-infinity');
+                const bubble = svg ? svg.parentElement : null;
+                const line = el.querySelector('div[style*="left: 50%"]');
+                return {
+                    hasInfinity: !!svg,
+                    bubbleBg: bubble ? getComputedStyle(bubble).backgroundColor : "",
+                    lineBg: line ? getComputedStyle(line).backgroundColor : "",
+                };
+            }"""
+        )
+        check(
+            "viewer slider/bubble is orange with black infinity",
+            bubble_bg["hasInfinity"]
+            and bubble_bg["bubbleBg"] == "rgb(249, 115, 22)"
+            and bubble_bg["lineBg"] == "rgb(249, 115, 22)",
+            str(bubble_bg),
+        )
+        mviewer.get_by_role("button", name="Next result").click()
+        mpage.wait_for_timeout(250)
+        check(
+            "mobile viewer next button advances image",
+            "2 / 9" in (mviewer.text_content() or ""),
+            (mviewer.text_content() or "")[:160],
+        )
+        mviewer.get_by_role("button", name="Previous result").click()
+        mpage.wait_for_timeout(250)
+        check("mobile viewer previous button goes back", "1 / 9" in (mviewer.text_content() or ""))
+        check("mobile viewer no page errors", not m_errors, str(m_errors))
+        mpage.screenshot(path=os.path.join(SHOTS, "16-mobile-viewer.png"), full_page=False)
+        mctx.close()
+
         # Results section from API featured entries
         page.wait_for_selector("#results", timeout=5000)
         page.wait_for_timeout(800)
@@ -205,13 +284,20 @@ def main():
         attempts = []
 
         def route_enhance(route):
-            attempts.append(route.request.post_data or "")
-            if len(attempts) == 1:
+            req = route.request
+            attempts.append(
+                {
+                    "key": req.headers.get("x-idempotency-key"),
+                    "contentType": req.headers.get("content-type", ""),
+                    "body": req.post_data or "",
+                }
+            )
+            if len(attempts) <= 2:
                 route.abort("failed")
             else:
                 route.continue_()
 
-        page.route("**/api/enhance", route_enhance)
+        page.route("**/api/enhance*", route_enhance)
         before_path = os.path.join(ROOT, "frontend", "public", "samples", "buddha-before.webp")
         page.locator('input[type="file"]').set_input_files(before_path)
         page.get_by_text("Photo added — ready to enhance").wait_for(state="visible", timeout=8000)
@@ -223,12 +309,17 @@ def main():
         # enhance -> first request aborted (network) -> auto retry same idempotency key
         page.get_by_role("button", name="Enhance to 8K").click()
         page.get_by_text("Add to showcase").wait_for(state="visible", timeout=30000)
-        check("network error auto-retried once", len(attempts) == 2, f"attempts={len(attempts)}")
-        keys = []
-        for body in attempts:
-            m = re.search(r'name="idempotency_key"\r\n\r\n([^\r\n]+)', body)
-            keys.append(m.group(1) if m else None)
+        check(
+            "network fallback tried raw, multipart, then json",
+            len(attempts) == 3
+            and attempts[0]["contentType"].startswith("image/")
+            and attempts[1]["contentType"].startswith("multipart/form-data")
+            and attempts[2]["contentType"].startswith("application/json"),
+            [(a["contentType"], len(a["body"])) for a in attempts],
+        )
+        keys = [a["key"] for a in attempts]
         check("auto-retry reused idempotency key", bool(keys[0]) and keys[0] == keys[1], str(keys))
+        check("json fallback reused idempotency key", bool(keys[0]) and keys[0] == keys[2], str(keys))
         page.screenshot(path=os.path.join(SHOTS, "09-mobile-result.png"), full_page=False)
         # showcase modal
         page.get_by_role("button", name="Add to showcase").click()

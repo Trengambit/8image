@@ -318,14 +318,14 @@ function HeroCompare({ sample, position, onPosition, onOpen }) {
         />
       </div>
       <div
-        className="pointer-events-none absolute inset-y-0 z-10 w-[2px] -translate-x-1/2 bg-white shadow-[0_0_18px_rgba(0,0,0,0.65)]"
+        className="pointer-events-none absolute inset-y-0 z-10 w-[2px] -translate-x-1/2 bg-orange-500 shadow-[0_0_18px_rgba(249,115,22,0.65)]"
         style={{ left: `${clamp}%` }}
       />
       <div
-        className="pointer-events-none absolute z-20 flex h-11 w-11 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-white/60 bg-white text-black shadow-xl"
+        className="pointer-events-none absolute z-20 flex h-11 w-11 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-orange-300/70 bg-orange-500 text-black shadow-[0_8px_28px_rgba(0,0,0,0.55)]"
         style={{ left: `${clamp}%`, top: "50%" }}
       >
-        <MoveHorizontal className="h-4 w-4" />
+        <InfinityIcon className="h-5 w-5" strokeWidth={2.6} />
       </div>
       <span className="pointer-events-none absolute left-3 top-3 z-20 rounded-full border border-white/15 bg-black/70 px-2.5 py-1 font-display text-[10px] font-semibold uppercase tracking-wider text-white backdrop-blur">
         Before

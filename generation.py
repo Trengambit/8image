@@ -14,6 +14,7 @@ Flow:
    after 14 days.
 """
 
+import base64
 import io
 import hashlib
 import logging
@@ -1227,6 +1228,65 @@ def _require_user():
     return user, None
 
 
+def _enhance_payload():
+    """Read an enhance upload from multipart, raw-body or JSON transport.
+
+    Some mobile browsers/extensions block multipart FormData uploads before
+    they leave the device. The frontend tries a raw binary body first and
+    falls back to JSON base64, while multipart stays supported for API clients
+    and existing tests. All transports return the same (raw, filename, field) shape.
+    """
+    if request.mimetype == "multipart/form-data":
+        file = request.files.get("image")
+        if file is None:
+            return None, (jsonify({"error": "No image file provided."}), 400)
+        if not file.filename:
+            return None, (jsonify({"error": "Empty filename."}), 400)
+        raw = file.read()
+        filename = file.filename
+
+        def field(name, default=""):
+            return request.form.get(name, default)
+
+        return (raw, filename, field), None
+
+    if request.is_json:
+        data = request.get_json(silent=True) or {}
+        encoded = data.get("image_base64")
+        if not isinstance(encoded, str) or not encoded:
+            return None, (jsonify({"error": "No image file provided."}), 400)
+        try:
+            raw = base64.b64decode(encoded, validate=True)
+        except Exception:
+            return None, (jsonify({"error": "The uploaded image data was invalid."}), 400)
+        filename = str(data.get("filename") or "photo.jpg").strip()[:200] or "photo.jpg"
+
+        def field(name, default=""):
+            value = data.get(name)
+            return default if value is None else str(value)
+
+        return (raw, filename, field), None
+
+    # Raw binary body (`Content-Type: image/jpeg` etc.) with metadata headers.
+    raw = request.get_data(cache=False)
+    filename = str(request.args.get("filename") or "photo.jpg").strip()[:200] or "photo.jpg"
+    header_names = {
+        "watermark": "X-Watermark",
+        "idempotency_key": "X-Idempotency-Key",
+        "device_token": "X-Device-Token",
+        "captcha_token": "X-Captcha-Token",
+    }
+
+    def field(name, default=""):
+        header = header_names.get(name)
+        value = request.headers.get(header) if header else None
+        if value is None:
+            value = request.args.get(name)
+        return default if value is None else str(value)
+
+    return (raw, filename, field), None
+
+
 @generation_bp.post("/enhance")
 def enhance():
     started = time.time()
@@ -1242,13 +1302,10 @@ def enhance():
         return error
     if not config.KIE_API_KEY:
         return jsonify({"error": "KIE_API_KEY is not configured in .env. Add your key and restart."}), 500
-    if "image" not in request.files:
-        return jsonify({"error": "No image file provided."}), 400
-    file = request.files["image"]
-    if not file.filename:
-        return jsonify({"error": "Empty filename."}), 400
-
-    raw = file.read()
+    upload, upload_error = _enhance_payload()
+    if upload_error:
+        return upload_error
+    raw, filename, field = upload
     if not raw:
         return jsonify({"error": "The uploaded file is empty."}), 400
     if len(raw) > config.MAX_UPLOAD_MB * 1024 * 1024:
@@ -1266,7 +1323,7 @@ def enhance():
         }), 413
 
     idem_raw = str(
-        request.form.get("idempotency_key")
+        field("idempotency_key")
         or request.headers.get("X-Idempotency-Key")
         or ""
     ).strip()
@@ -1308,7 +1365,7 @@ def enhance():
         }), 400
 
     client_ip = abuse.client_ip(request)
-    device_hash = abuse.hash_device_token(request.form.get("device_token"))
+    device_hash = abuse.hash_device_token(field("device_token"))
     using_free_trial = (
         not user["is_admin"]
         and int(user["token_balance"]) <= 0
@@ -1329,16 +1386,16 @@ def enhance():
             "user": db.public_user(user, db.get_db()),
         }), 403
     if using_free_trial and captcha.enabled():
-        if not captcha.verify_token(str(request.form.get("captcha_token", "")), client_ip):
+        if not captcha.verify_token(str(field("captcha_token", "")), client_ip):
             return jsonify({
                 "error": "Please complete the human verification and try again.",
                 "code": "captcha_failed",
             }), 400
 
-    watermark_requested = str(request.form.get("watermark", "off")).strip().lower() in (
+    watermark_requested = str(field("watermark", "off")).strip().lower() in (
         "on", "1", "true", "yes"
     )
-    original_filename = secure_filename(file.filename) or f"photo.{original_ext}"
+    original_filename = secure_filename(filename) or f"photo.{original_ext}"
 
     try:
         with _capacity_lock:

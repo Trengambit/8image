@@ -25,7 +25,12 @@ export function Logo({ size = 40, animated = false, className }) {
 
 export function BrandLockup({ size = 40, subtitle = true, className }) {
   return (
-    <span className={cn("flex items-center gap-2.5 sm:gap-3", className)}>
+    <span
+      className={cn(
+        "flex select-none items-center gap-2.5 caret-transparent sm:gap-3",
+        className
+      )}
+    >
       <Logo size={size} />
       <span className="flex flex-col">
         <span className="font-display text-lg font-bold leading-none tracking-tight text-white sm:text-xl">
