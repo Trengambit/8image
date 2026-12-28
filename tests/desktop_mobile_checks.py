@@ -1584,9 +1584,15 @@ return {footerBottom: fr ? Math.round(fr.bottom) : null, navTop: nr ? Math.round
             ]
             for tab, expected, shot in tabs:
                 self.set_step(f"Admin · {tab} — {name}", f"Tapping the {tab} tab on the phone-sized admin panel…")
-                # The Showcase tab can include a pending-count badge in its
-                # innerText, so match that label as a substring.
-                self.rc.click_text(tab, tags="button", exact=(tab != "Showcase"))
+                # Scope to <main> so the customer bottom-nav "Showcase" tab
+                # can't be clicked instead of the Admin "Showcase" tab, which
+                # may include a pending-count badge in its innerText.
+                self.rc.click_text(
+                    tab,
+                    tags="button",
+                    exact=(tab != "Showcase"),
+                    within="main",
+                )
                 self.wait_text(expected, timeout=20, desc=f"admin {tab} tab")
                 time.sleep(0.8)
                 self.assert_layout(f"{name} admin {tab}", expect_bottom_nav=True)

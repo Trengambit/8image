@@ -418,10 +418,24 @@ return {{
     def click_selector(self, selector: str, index: int = 0) -> dict:
         return self.click_js_el(f"return document.querySelectorAll({json.dumps(selector)})[{int(index)}] || null;")
 
-    def click_text(self, text: str, *, tags: str = "button,a", exact: bool = False, index: int = 0) -> dict:
+    def click_text(
+        self,
+        text: str,
+        *,
+        tags: str = "button,a",
+        exact: bool = False,
+        index: int = 0,
+        within: str | None = None,
+    ) -> dict:
+        root = (
+            f"document.querySelector({json.dumps(within)})"
+            if within
+            else "document"
+        )
         code = f"""
 const want = {json.dumps(text)};
-const els = [...document.querySelectorAll({json.dumps(tags)})];
+const root = {root};
+const els = root ? [...root.querySelectorAll({json.dumps(tags)})] : [];
 const matches = els.filter(el => {{
   const r = el.getBoundingClientRect();
   if (r.width < 2 || r.height < 2) return false;
