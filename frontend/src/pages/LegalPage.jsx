@@ -70,7 +70,7 @@ const DOCS = {
       {
         heading: "8. Third-party services",
         paragraphs: [
-          "8image relies on third parties including Kie.ai (AI processing and temporary media hosting), Stripe (payments), email delivery providers, and social login providers (Google, GitHub, Facebook, Instagram). Their services are subject to their own terms and privacy policies. We are not responsible for third-party outages or their independent acts and omissions.",
+          "8image relies on third parties including Kie.ai (AI processing and temporary media hosting), Stripe (payments), email delivery providers, and social login providers (Google, GitHub, X, TikTok, Facebook, Instagram). Their services are subject to their own terms and privacy policies. We are not responsible for third-party outages or their independent acts and omissions.",
         ],
       },
       {
@@ -139,7 +139,7 @@ const DOCS = {
           "Stripe — payment processing, receipts and fraud prevention.",
           "Cloudflare Turnstile — bot/human verification on sign-up and free-trial generations, when enabled.",
           "An optional moderation provider (currently OpenAI) — may receive a downscaled copy of an upload for safety screening when configured by the operator.",
-          "Google, GitHub, Facebook and Instagram — only if you choose to sign in with them; we receive basic profile data and, where the provider supplies it, a verified email address.",
+          "Google, GitHub, X, TikTok, Facebook and Instagram — only if you choose to sign in with them; we receive basic profile data and, where the provider supplies it, a verified email address.",
           "Hosting, database and email delivery providers that process data on our instructions.",
           "Email delivery provider (only when configured) — receives your email address to deliver verification, password reset and purchase receipt messages.",
         ],

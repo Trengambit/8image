@@ -26,7 +26,7 @@ import { getDeviceToken } from "@/lib/device";
 import { PASSWORD_HINT, passwordValid } from "@/lib/password";
 import { cn } from "@/lib/utils";
 
-const PROVIDERS = ["google", "github", "x", "facebook", "instagram"];
+const PROVIDERS = ["google", "github", "x", "tiktok", "facebook", "instagram"];
 
 const INPUT_CLASS =
   "w-full rounded-xl border border-border bg-black/50 px-3.5 py-2.5 text-sm text-white placeholder:text-muted-foreground/60 outline-none transition-colors focus:border-orange-500/60 focus:ring-2 focus:ring-orange-500/20";

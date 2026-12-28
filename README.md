@@ -56,7 +56,7 @@ Key product rules:
   black edges, plus crop presets for Instagram, YouTube, Shorts/TikTok, Facebook, X, LinkedIn,
   Pinterest, wallpapers and custom W × H. Output is exported at the exact target dimensions.
 - **Accounts & security:** email/password, optional password reset by email, Google/GitHub/
-  X/Facebook/Instagram OAuth, change password, sign out other devices, CSRF protection, and an
+  X/TikTok/Facebook/Instagram OAuth, change password, sign out other devices, CSRF protection, and an
   admin role that cannot be claimed by registration, request fields or OAuth email matching.
   When SMTP is configured, email/password sign-ups receive a verification link (free-trial
   generations require verification; paid tokens and admin accounts never do).
@@ -184,10 +184,12 @@ Prices and token quantities never come from the browser or from Stripe metadata.
 ### Accounts, auth & security
 - **Email + password** (scrypt via Werkzeug), 30-day signed HttpOnly SameSite=Lax session cookie,
   CSRF token required on every state-changing API call (except the Stripe-signed webhook).
-- **OAuth 2.0** login for **Google, GitHub, X, Facebook and Instagram** (authorization code +
+- **OAuth 2.0** login for **Google, GitHub, X, TikTok, Facebook and Instagram** (authorization code +
   state, access tokens discarded; X additionally uses PKCE S256). X requests the basic profile
   and `users.email` (confirmed email only) and falls back to `x_<id>@oauth.local` when X does not
-  return an email. Instagram uses Instagram API with Instagram Login
+  return an email. TikTok uses Login Kit (`user.info.basic`: display name + avatar, no email
+  returned → stable `tiktok_<open_id>@oauth.local` placeholder) with PKCE S256 using TikTok's
+  hex-encoded challenge. Instagram uses Instagram API with Instagram Login
   (`instagram_business_basic`, professional accounts only, no email returned → stable
   `instagram_<id>@oauth.local` placeholder).
 - Verified OAuth emails link to an existing **non-admin** account with the same email.
@@ -465,7 +467,7 @@ flowchart LR
     end
     KIE[Kie.ai API + CDN<br/>upload, createTask, recordInfo, media]
     STRIPE[Stripe Checkout + Webhooks]
-    OAUTH[Google / GitHub / X / Facebook / Instagram]
+    OAUTH[Google / GitHub / X / TikTok / Facebook / Instagram]
     SMTP[SMTP provider optional]
 
     UI --> AUTH
@@ -623,7 +625,7 @@ cd frontend && npm run dev  # Vite on :5173, proxies /api, /heartbeat, /bye, /cl
 | `OPENAI_MODERATION_MODEL` | `omni-moderation-latest` | OpenAI moderation model used when enabled. |
 | `RESET_ADMIN_2FA` | — | Set `1` for one restart to clear admin TOTP/recovery codes if locked out; remove afterwards. |
 | `TOTP_ISSUER` | `8image` | Issuer label shown in authenticator apps. |
-| `GOOGLE_…`, `GITHUB_…`, `X_…`, `FACEBOOK_…`, `INSTAGRAM_…` | — | OAuth client id/secret pairs. |
+| `GOOGLE_…`, `GITHUB_…`, `X_…`, `TIKTOK_…`, `FACEBOOK_…`, `INSTAGRAM_…` | — | OAuth client id/secret pairs. TikTok uses `TIKTOK_CLIENT_KEY` / `TIKTOK_CLIENT_SECRET` (the portal's "Client key" and "Client secret"). |
 | `OAUTH_DISABLED_PROVIDERS` | — | Comma-separated provider keys to hide and reject while keeping their credentials/code, e.g. `facebook,instagram`. |
 | `TOKEN_PACKS` | `1:2,5:15,10:40,20:90,50:250,200:1200` | USD:tokens for each prepaid pack. |
 | `KIE_CREDITS_PER_IMAGE` | `18` | Kie credits per 8K Nano Banana 3 image (cost basis). |
@@ -671,6 +673,7 @@ Local examples (`PUBLIC_BASE_URL=http://127.0.0.1:5000`):
 http://127.0.0.1:5000/api/auth/oauth/google/callback
 http://127.0.0.1:5000/api/auth/oauth/github/callback
 http://127.0.0.1:5000/api/auth/oauth/x/callback
+http://127.0.0.1:5000/api/auth/oauth/tiktok/callback
 http://127.0.0.1:5000/api/auth/oauth/facebook/callback
 http://127.0.0.1:5000/api/auth/oauth/instagram/callback
 ```
@@ -692,6 +695,14 @@ set `OAUTH_DISABLED_PROVIDERS=facebook,instagram` (or any comma-separated provid
   `tweet.read users.read users.email`. Uses OAuth 2.0 Authorization Code + PKCE S256 and reads
   the profile from `/2/users/me`. If X does not return `confirmed_email`, the account uses
   `x_<id>@oauth.local`.
+- **TikTok** — developers.tiktok.com → Manage apps → **Login Kit** → Web. Add the redirect URI
+  above (must be HTTPS and match exactly), copy the app's **Client key** to
+  `TIKTOK_CLIENT_KEY` and **Client secret** to `TIKTOK_CLIENT_SECRET`. Scope:
+  `user.info.basic` (display name + avatar). Login Kit does not return an email or unique
+  username, so accounts use `tiktok_<open_id>@oauth.local`. TikTok enforces PKCE S256 with a
+  lowercase hex SHA-256 challenge (its S256 variant; X uses the standard base64url form). Test
+  with target users in the app's **Sandbox** before public launch; production requires TikTok
+  App Review and URL ownership verification for the website, privacy and terms URLs.
 - **Facebook** — developers.facebook.com → Create App → Facebook Login → Settings; add the
   redirect URI. Scopes: `email public_profile`. Outside testers, Meta requires App Review/Live
   mode, a Privacy Policy URL, and a Data Deletion callback/instructions.

@@ -359,6 +359,11 @@ OAUTH_PROVIDERS = {
         "client_id_env": "X_CLIENT_ID",
         "client_secret_env": "X_CLIENT_SECRET",
     },
+    "tiktok": {
+        "label": "TikTok",
+        "client_id_env": "TIKTOK_CLIENT_KEY",
+        "client_secret_env": "TIKTOK_CLIENT_SECRET",
+    },
     "facebook": {
         "label": "Facebook",
         "client_id_env": "FACEBOOK_CLIENT_ID",

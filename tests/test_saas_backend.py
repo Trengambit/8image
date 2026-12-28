@@ -1397,6 +1397,236 @@ class SaasBackendTest(unittest.TestCase):
             auth.requests.post = orig_post
             auth.requests.get = orig_get
 
+    def test_oauth_tiktok_flow_and_provider_disable(self):
+        self.logout()
+        os.environ["TIKTOK_CLIENT_KEY"] = "tt-client-key"
+        os.environ["TIKTOK_CLIENT_SECRET"] = "tt-client-secret"
+        old_disabled = config.OAUTH_DISABLED_PROVIDERS
+        config.OAUTH_DISABLED_PROVIDERS = set()
+        orig = auth._EXCHANGERS["tiktok"]
+        try:
+            me = self.client.get("/api/auth/me").get_json()
+            self.assertTrue(me["oauth"]["tiktok"])
+
+            r = self.client.get("/api/auth/oauth/tiktok/start?next=/history")
+            self.assertEqual(r.status_code, 302)
+            location = r.headers["Location"]
+            self.assertTrue(location.startswith("https://www.tiktok.com/v2/auth/authorize/?"))
+            query = parse_qs(urlparse(location).query)
+            self.assertEqual(query["client_key"][0], "tt-client-key")
+            self.assertEqual(query["response_type"][0], "code")
+            self.assertEqual(query["scope"][0], "user.info.basic")
+            self.assertTrue(
+                query["redirect_uri"][0].endswith("/api/auth/oauth/tiktok/callback")
+            )
+            self.assertEqual(query["code_challenge_method"][0], "S256")
+            challenge = query["code_challenge"][0]
+            self.assertEqual(len(challenge), 64)
+            self.assertRegex(challenge, r"^[0-9a-f]{64}$")
+            state = query["state"][0]
+
+            seen = {}
+
+            def fake_exchange(code, uri, cid, secret, code_verifier=None):
+                seen.update(
+                    code=code, uri=uri, cid=cid, secret=secret, verifier=code_verifier
+                )
+                return {
+                    "provider": "tiktok",
+                    "provider_user_id": "tt-open-id-4242",
+                    "email": "tiktok_tt-open-id-4242@oauth.local",
+                    "email_is_real": False,
+                    "name": "TikTok Creator",
+                    "avatar_url": "https://p16.tiktokcdn.com/avatar.jpeg",
+                    "username": "TikTok Creator",
+                }
+
+            auth._EXCHANGERS["tiktok"] = fake_exchange
+            r = self.client.get(f"/api/auth/oauth/tiktok/callback?code=abc&state={state}")
+            self.assertEqual(r.status_code, 302)
+            self.assertEqual(r.headers["Location"], "/history")
+            self.assertEqual(seen["code"], "abc")
+            self.assertEqual(seen["cid"], "tt-client-key")
+            self.assertEqual(seen["secret"], "tt-client-secret")
+            self.assertTrue(seen["uri"].endswith("/api/auth/oauth/tiktok/callback"))
+            self.assertTrue(seen["verifier"])
+            self.assertEqual(
+                hashlib.sha256(seen["verifier"].encode("ascii")).hexdigest(), challenge
+            )
+            me = self.client.get("/api/auth/me").get_json()["user"]
+            self.assertEqual(me["email"], "tiktok_tt-open-id-4242@oauth.local")
+            self.assertEqual(me["name"], "TikTok Creator")
+            self.assertIn("tiktok", me["oauth_providers"])
+            self.assertFalse(me["has_password"])
+            self.assertFalse(me["is_admin"])
+
+            # A disabled provider disappears from /api/auth/me (so its button is
+            # hidden) and cannot be started even though credentials remain set.
+            self.logout()
+            config.OAUTH_DISABLED_PROVIDERS = {"tiktok"}
+            me = self.client.get("/api/auth/me").get_json()
+            self.assertFalse(me["oauth"]["tiktok"])
+            r = self.client.get("/api/auth/oauth/tiktok/start")
+            self.assertEqual(r.status_code, 302)
+            self.assertIn("auth_error=", r.headers["Location"])
+            message = unquote(r.headers["Location"].split("auth_error=")[1])
+            self.assertIn("TikTok sign-in is not configured yet", message)
+        finally:
+            auth._EXCHANGERS["tiktok"] = orig
+            config.OAUTH_DISABLED_PROVIDERS = old_disabled
+            os.environ.pop("TIKTOK_CLIENT_KEY", None)
+            os.environ.pop("TIKTOK_CLIENT_SECRET", None)
+
+    def test_oauth_tiktok_exchange_and_placeholder_email(self):
+        class FakeResponse:
+            def __init__(self, payload=None, ok=True):
+                self._payload = payload if payload is not None else {}
+                self.ok = ok
+
+            def json(self):
+                return self._payload
+
+        calls = {}
+        orig_post = auth.requests.post
+        orig_get = auth.requests.get
+        try:
+            def fake_post(url, headers=None, data=None, timeout=None, **kwargs):
+                calls["post"] = {"url": url, "headers": headers, "data": data}
+                return FakeResponse(
+                    {
+                        "access_token": "tt-access-token",
+                        "expires_in": 7200,
+                        "open_id": "tt-open-id-123",
+                        "refresh_token": "tt-refresh-token",
+                        "refresh_expires_in": 15552000,
+                        "scope": "user.info.basic",
+                        "token_type": "Bearer",
+                    }
+                )
+
+            def fake_get(url, params=None, headers=None, timeout=None, **kwargs):
+                calls["get"] = {"url": url, "params": params, "headers": headers}
+                return FakeResponse(
+                    {
+                        "data": {
+                            "user": {
+                                "open_id": "tt-open-id-123",
+                                "union_id": "tt-union-id-123",
+                                "display_name": "TikTok Creator",
+                                "avatar_url": "https://p16.tiktokcdn.com/avatar.jpeg",
+                            }
+                        },
+                        "error": {"code": "ok", "message": "", "log_id": "log-1"},
+                    }
+                )
+
+            auth.requests.post = fake_post
+            auth.requests.get = fake_get
+            profile = auth._exchange_tiktok(
+                "auth-code",
+                "https://image.8thfloorhq.com/api/auth/oauth/tiktok/callback",
+                "tt-client-key",
+                "tt-client-secret",
+                code_verifier="tt-pkce-verifier",
+            )
+            self.assertEqual(
+                calls["post"]["url"], "https://open.tiktokapis.com/v2/oauth/token/"
+            )
+            self.assertEqual(
+                calls["post"]["headers"]["Content-Type"],
+                "application/x-www-form-urlencoded",
+            )
+            self.assertEqual(
+                calls["post"]["data"],
+                {
+                    "client_key": "tt-client-key",
+                    "client_secret": "tt-client-secret",
+                    "code": "auth-code",
+                    "grant_type": "authorization_code",
+                    "redirect_uri": "https://image.8thfloorhq.com/api/auth/oauth/tiktok/callback",
+                    "code_verifier": "tt-pkce-verifier",
+                },
+            )
+            self.assertEqual(
+                calls["get"]["url"], "https://open.tiktokapis.com/v2/user/info/"
+            )
+            self.assertEqual(
+                calls["get"]["headers"],
+                {"Authorization": "Bearer tt-access-token"},
+            )
+            self.assertEqual(
+                calls["get"]["params"],
+                {"fields": "open_id,union_id,avatar_url,display_name"},
+            )
+            self.assertEqual(
+                profile,
+                {
+                    "provider": "tiktok",
+                    "provider_user_id": "tt-open-id-123",
+                    "email": "tiktok_tt-open-id-123@oauth.local",
+                    "email_is_real": False,
+                    "name": "TikTok Creator",
+                    "avatar_url": "https://p16.tiktokcdn.com/avatar.jpeg",
+                    "username": "TikTok Creator",
+                },
+            )
+
+            # A failed profile lookup still logs in using the open_id from the
+            # token response, with a stable placeholder name/email.
+            auth.requests.get = lambda *a, **kw: FakeResponse(
+                {
+                    "error": {
+                        "code": "access_token_invalid",
+                        "message": "The access token is invalid.",
+                        "log_id": "log-2",
+                    }
+                },
+                ok=False,
+            )
+            fallback = auth._exchange_tiktok(
+                "auth-code",
+                "https://image.8thfloorhq.com/api/auth/oauth/tiktok/callback",
+                "tt-client-key",
+                "tt-client-secret",
+                code_verifier="tt-pkce-verifier",
+            )
+            self.assertEqual(fallback["provider_user_id"], "tt-open-id-123")
+            self.assertEqual(fallback["email"], "tiktok_tt-open-id-123@oauth.local")
+            self.assertFalse(fallback["email_is_real"])
+            self.assertEqual(fallback["name"], "tiktok_tt-open-id-123")
+            self.assertEqual(fallback["username"], "tiktok_tt-open-id-123")
+            self.assertIsNone(fallback["avatar_url"])
+
+            # TikTok can report token errors as a top-level error string, even
+            # with HTTP 200; surface its description as an OAuthError.
+            auth.requests.post = lambda *a, **kw: FakeResponse(
+                {
+                    "error": "invalid_request",
+                    "error_description": "Redirect_uri is not matched with the uri when requesting code.",
+                    "log_id": "log-3",
+                }
+            )
+            with self.assertRaises(auth.OAuthError) as ctx:
+                auth._exchange_tiktok(
+                    "auth-code",
+                    "https://image.8thfloorhq.com/api/auth/oauth/tiktok/callback",
+                    "tt-client-key",
+                    "tt-client-secret",
+                    code_verifier="tt-pkce-verifier",
+                )
+            self.assertIn("Redirect_uri is not matched", str(ctx.exception))
+
+            with self.assertRaises(auth.OAuthError):
+                auth._exchange_tiktok(
+                    "auth-code",
+                    "https://image.8thfloorhq.com/api/auth/oauth/tiktok/callback",
+                    "tt-client-key",
+                    "tt-client-secret",
+                )
+        finally:
+            auth.requests.post = orig_post
+            auth.requests.get = orig_get
+
     # ── Stripe checkout / confirmation / webhook ──────────────────────
     def test_stripe_checkout_and_webhook_idempotency(self):
         self.logout()

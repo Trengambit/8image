@@ -32,6 +32,7 @@ const PROVIDER_LABELS = {
   google: "Google",
   github: "GitHub",
   x: "X",
+  tiktok: "TikTok",
   facebook: "Facebook",
   instagram: "Instagram",
 };

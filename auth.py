@@ -1,8 +1,10 @@
 """Authentication: email/password, signed sessions, CSRF and OAuth 2.0 logins.
 
-Supported OAuth providers: Google, GitHub, X (Twitter), Facebook and Instagram
-(Instagram API with Instagram Login; professional accounts only, and Instagram
-does not return an email address).
+Supported OAuth providers: Google, GitHub, X (Twitter), TikTok, Facebook and
+Instagram (Instagram API with Instagram Login; professional accounts only, and
+Instagram does not return an email address). TikTok Login Kit returns the
+display name and avatar but no email, so TikTok accounts also use a stable
+local placeholder address.
 """
 
 import base64
@@ -1146,10 +1148,99 @@ def _exchange_x(
     }
 
 
+def _tiktok_error_detail(payload: dict) -> str:
+    """Extract a human-readable error from TikTok's string or nested error shapes."""
+    error = payload.get("error")
+    if isinstance(error, dict):
+        code = str(error.get("code") or "").strip()
+        if code and code.lower() != "ok":
+            return str(error.get("message") or code)
+    elif isinstance(error, str) and error.strip() and error.strip().lower() != "ok":
+        return str(payload.get("error_description") or payload.get("error_message") or error)
+    description = payload.get("error_description") or payload.get("error_message")
+    return str(description) if description else ""
+
+
+def _exchange_tiktok(
+    code: str,
+    redirect_uri: str,
+    client_key: str,
+    client_secret: str,
+    code_verifier: str | None = None,
+) -> dict:
+    if not code_verifier:
+        raise OAuthError("TikTok sign-in session is missing its PKCE verifier.")
+    token_resp = requests.post(
+        "https://open.tiktokapis.com/v2/oauth/token/",
+        headers={
+            "Content-Type": "application/x-www-form-urlencoded",
+            "Cache-Control": "no-cache",
+        },
+        data={
+            "client_key": client_key,
+            "client_secret": client_secret,
+            "code": code,
+            "grant_type": "authorization_code",
+            "redirect_uri": redirect_uri,
+            "code_verifier": code_verifier,
+        },
+        timeout=25,
+    )
+    try:
+        token = token_resp.json()
+    except ValueError as exc:
+        raise OAuthError("TikTok token exchange returned an invalid response.") from exc
+    if not isinstance(token, dict):
+        raise OAuthError("TikTok token exchange returned an invalid response.")
+    detail = _tiktok_error_detail(token)
+    if detail or not token_resp.ok:
+        raise OAuthError(f"TikTok token exchange failed: {detail or 'request failed'}")
+    access_token = token.get("access_token")
+    token_open_id = str(token.get("open_id") or "").strip()
+    if not access_token or not token_open_id:
+        raise OAuthError("TikTok did not return an access token.")
+
+    # user.info.basic exposes open_id, union_id, avatar_url and display_name.
+    # The token response already contains the authenticated open_id, so a
+    # profile endpoint hiccup must not block an otherwise valid login.
+    user = {}
+    try:
+        info_resp = requests.get(
+            "https://open.tiktokapis.com/v2/user/info/",
+            params={"fields": "open_id,union_id,avatar_url,display_name"},
+            headers={"Authorization": f"Bearer {access_token}"},
+            timeout=25,
+        )
+        payload = info_resp.json()
+        if isinstance(payload, dict) and not _tiktok_error_detail(payload) and info_resp.ok:
+            data = payload.get("data")
+            if isinstance(data, dict) and isinstance(data.get("user"), dict):
+                user = data["user"]
+        else:
+            logger.warning("TikTok profile request failed; using token identity.")
+    except (requests.RequestException, ValueError):
+        logger.warning("TikTok profile request failed; using token identity.")
+
+    open_id = str(user.get("open_id") or token_open_id).strip()
+    display_name = str(user.get("display_name") or "").strip()
+    # TikTok Login Kit's basic scope does not return an email address or a
+    # unique @username; use a stable placeholder address and display name.
+    return {
+        "provider": "tiktok",
+        "provider_user_id": open_id,
+        "email": f"tiktok_{open_id}@oauth.local",
+        "email_is_real": False,
+        "name": display_name or f"tiktok_{open_id}",
+        "avatar_url": user.get("avatar_url"),
+        "username": display_name or f"tiktok_{open_id}",
+    }
+
+
 _EXCHANGERS = {
     "google": _exchange_google,
     "github": _exchange_github,
     "x": _exchange_x,
+    "tiktok": _exchange_tiktok,
     "facebook": _exchange_facebook,
     "instagram": _exchange_instagram,
 }
@@ -1193,6 +1284,19 @@ def _authorize_url(
             "code_challenge_method": "S256",
         }
         return f"https://x.com/i/oauth2/authorize?{urlencode(params)}"
+    if provider == "tiktok":
+        if not code_challenge:
+            raise OAuthError("TikTok sign-in requires a PKCE challenge.")
+        params = {
+            "client_key": client_id,
+            "response_type": "code",
+            "scope": "user.info.basic",
+            "redirect_uri": redirect_uri,
+            "state": state,
+            "code_challenge": code_challenge,
+            "code_challenge_method": "S256",
+        }
+        return f"https://www.tiktok.com/v2/auth/authorize/?{urlencode(params)}"
     if provider == "facebook":
         params = {
             "client_id": client_id,
@@ -1227,12 +1331,18 @@ def oauth_start(provider: str):
     state = secrets.token_urlsafe(32)
     code_challenge = None
     code_verifier = None
-    if provider == "x":
-        # X OAuth 2.0 requires PKCE S256. Keep the verifier in the signed
-        # session so the callback can prove it started this authorization.
+    if provider in ("x", "tiktok"):
+        # X OAuth 2.0 requires PKCE S256; TikTok also enforces PKCE (even
+        # though its Web docs omit it). Keep the verifier in the signed session
+        # so the callback can prove it started this authorization. X expects
+        # the RFC 7636 base64url challenge; TikTok's S256 verifier expects the
+        # lowercase hex SHA-256 digest instead.
         code_verifier = secrets.token_urlsafe(64)
         digest = hashlib.sha256(code_verifier.encode("ascii")).digest()
-        code_challenge = base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
+        if provider == "x":
+            code_challenge = base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
+        else:
+            code_challenge = digest.hex()
     next_path = _sanitize_next(request.args.get("next"))
     device_hash = session.pop("oauth_device_hash", None)
     device_ts = session.pop("oauth_device_ts", None)
@@ -1300,7 +1410,7 @@ def oauth_callback(provider: str):
     client_id, client_secret = creds
     redirect_uri = _redirect_uri(provider)
     try:
-        if provider == "x":
+        if provider in ("x", "tiktok"):
             profile = _EXCHANGERS[provider](
                 code,
                 redirect_uri,
