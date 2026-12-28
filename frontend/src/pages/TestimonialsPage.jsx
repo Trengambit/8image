@@ -29,7 +29,7 @@ function InlineLink({ href, children }) {
         e.preventDefault();
         navigate(href);
       }}
-      className="inline-block py-1 font-medium text-orange-300 underline underline-offset-4 transition-colors hover:text-orange-200"
+      className="inline-flex min-h-9 items-center font-medium text-orange-300 underline underline-offset-4 transition-colors hover:text-orange-200"
     >
       {children}
     </a>

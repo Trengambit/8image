@@ -332,7 +332,7 @@ export default function LegalPage({ path, publicView = false, onBack }) {
           Questions? Email{" "}
           <a
             href={`mailto:${SUPPORT_EMAIL}`}
-            className="text-orange-400 underline-offset-4 hover:underline"
+            className="inline-flex min-h-9 items-center text-orange-400 underline-offset-4 hover:underline"
           >
             {SUPPORT_EMAIL}
           </a>
