@@ -37,6 +37,7 @@ export function Header({ user, path, onLogout }) {
   const balance = user?.is_admin ? "∞" : user?.token_balance ?? 0;
 
   return (
+    <>
     <header className="sticky top-0 z-40 border-b border-border/60 bg-black/85 pt-[env(safe-area-inset-top)] backdrop-blur-xl">
       <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-2 px-3 sm:h-16 sm:gap-3 sm:px-6">
         <button
@@ -122,6 +123,7 @@ export function Header({ user, path, onLogout }) {
         </div>
       </div>
 
+    </header>
       {/* Mobile bottom navigation: stable, reachable tabs instead of a clipped horizontal strip. */}
       <nav
         aria-label="Main navigation"
@@ -151,7 +153,7 @@ export function Header({ user, path, onLogout }) {
           })}
         </div>
       </nav>
-    </header>
+    </>
   );
 }
 
@@ -257,7 +259,7 @@ export function Footer() {
               e.preventDefault();
               navigate(href);
             }}
-            className="inline-flex min-h-9 items-center px-1.5 text-muted-foreground/80 underline-offset-4 transition-colors hover:text-orange-400 hover:underline"
+            className="inline-flex min-h-10 items-center px-1.5 text-muted-foreground/80 underline-offset-4 transition-colors hover:text-orange-400 hover:underline"
           >
             {label}
           </a>
@@ -269,7 +271,7 @@ export function Footer() {
           href="https://8thfloorhq.com"
           target="_blank"
           rel="noopener noreferrer"
-          className="inline-flex min-h-9 items-center px-1 text-orange-400/80 underline-offset-4 transition-colors hover:text-orange-400 hover:underline"
+          className="inline-flex min-h-10 items-center px-1 text-orange-400/80 underline-offset-4 transition-colors hover:text-orange-400 hover:underline"
         >
           8thfloorhq.com
         </a>
