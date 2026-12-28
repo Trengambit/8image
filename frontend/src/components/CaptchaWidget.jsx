@@ -43,6 +43,7 @@ export function CaptchaWidget({ siteKey, onToken, resetKey = 0, className }) {
         widgetId = window.turnstile.render(containerRef.current, {
           sitekey: siteKey,
           theme: "dark",
+          size: window.innerWidth < 340 ? "compact" : "flexible",
           callback: (token) => onTokenRef.current?.(token || ""),
           "expired-callback": () => onTokenRef.current?.(""),
           "error-callback": () => onTokenRef.current?.(""),
@@ -68,7 +69,7 @@ export function CaptchaWidget({ siteKey, onToken, resetKey = 0, className }) {
     <div
       ref={containerRef}
       data-testid="captcha-widget"
-      className={cn("min-h-[65px]", className)}
+      className={cn("min-h-[65px] w-full", className)}
     />
   );
 }

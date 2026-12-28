@@ -1517,8 +1517,8 @@ export default function GeneratorPage({ user, refreshUser, config }) {
       </div>
 
       {freeCaptchaRequired && (
-        <div className="flex flex-col gap-2 rounded-2xl border border-border bg-card/40 px-3.5 py-3 sm:flex-row sm:items-center sm:justify-between">
-          <div>
+        <div className="flex flex-col gap-2 rounded-2xl border border-border bg-card/40 px-0 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-3.5">
+          <div className="px-3 sm:px-0">
             <p className="text-xs font-medium text-foreground">Quick human check</p>
             <p className="mt-0.5 text-[11px] leading-relaxed text-muted-foreground">
               Free trial enhancements are protected from bots. Paid generations never ask for this.

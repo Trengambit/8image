@@ -260,7 +260,7 @@ export default function AuthPage({ auth, initialMode = "login", nextPath = "/", 
         />
       </div>
 
-      <div className="mx-auto grid min-h-dvh w-full max-w-6xl items-center gap-6 px-4 py-5 sm:gap-10 sm:px-6 sm:py-8 lg:grid-cols-[1.05fr_0.95fr] lg:gap-14 lg:py-12">
+      <div className="mx-auto grid min-h-dvh w-full max-w-6xl items-center gap-6 px-3 py-5 sm:gap-10 sm:px-6 sm:py-8 lg:grid-cols-[1.05fr_0.95fr] lg:gap-14 lg:py-12">
         {/* Desktop hero */}
         <div className="hidden lg:flex lg:flex-col lg:gap-8">
           <button
@@ -534,8 +534,8 @@ export default function AuthPage({ auth, initialMode = "login", nextPath = "/", 
               )}
 
               {mode === "register" && captchaRequired && (
-                <div className="rounded-xl border border-border/70 bg-black/30 px-3 py-2.5">
-                  <p className="mb-1 text-[11px] text-muted-foreground">
+                <div className="rounded-xl border border-border/70 bg-black/30 px-0 py-2.5 sm:px-3">
+                  <p className="mb-1 px-3 text-[11px] text-muted-foreground sm:px-0">
                     Quick human check — keeps free trials free of bots.
                   </p>
                   <CaptchaWidget
