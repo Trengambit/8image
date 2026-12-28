@@ -665,6 +665,10 @@ def serialize_generation(row, *, include_admin: bool = False, user=None, conn=No
     if row["status"] == "success" and row["task_id"] and finished_ts is not None:
         expires_at = db.now_iso(finished_ts + retention_seconds)
     file_available = bool(row["status"] == "success" and row["task_id"] and not expired)
+    keys = row.keys()
+    original_path = row["original_media_path"] if "original_media_path" in keys else None
+    original_abs = showcase.safe_media_path(original_path)
+    original_available = bool(original_abs and os.path.isfile(original_abs))
     showcase_info = {
         "eligible": False,
         "status": None,
@@ -705,11 +709,18 @@ def serialize_generation(row, *, include_admin: bool = False, user=None, conn=No
         "download_url": f"/api/generations/{row['id']}/file?download=1" if file_available else None,
         "thumb_url": f"/api/generations/{row['id']}/thumb" if file_available else None,
         "direct_available": bool(file_available and not row["watermark"]),
+        "original_available": original_available,
+        "original_url": f"/api/generations/{row['id']}/original" if original_available else None,
+        "original_download_url": (
+            f"/api/generations/{row['id']}/original?download=1"
+            if original_available
+            else None
+        ),
+        "compare_available": bool(file_available and original_available),
         "moderation_status": row["moderation_status"] or "clear",
         "showcase": showcase_info,
     }
     if include_admin:
-        keys = row.keys()
         payload.update(
             {
                 "user_id": row["user_id"],
@@ -1898,6 +1909,41 @@ def delete_generation_edit(gen_id: str, edit_id: str):
         return jsonify({"error": "Saved edit not found."}), 404
     logger.info("Deleted edit: id=%s generation=%s user=%s", edit_id, gen_id, user["id"])
     return jsonify({"ok": True})
+
+
+@generation_bp.get("/generations/<gen_id>/original")
+def generation_original(gen_id: str):
+    """Serve the stored source photo for history before/after comparison."""
+    user, error = _require_user()
+    if error:
+        return error
+    conn = db.get_db()
+    row = conn.execute("SELECT * FROM generations WHERE id = ?", (gen_id,)).fetchone()
+    if row is None or (row["user_id"] != user["id"] and not user["is_admin"]):
+        return jsonify({"error": "Generation not found."}), 404
+    original = showcase.read_generation_original(row)
+    if original is None:
+        return jsonify({
+            "error": (
+                "The original photo is only stored for paid and admin results. "
+                "Free-trial uploads are removed after enhancement."
+            ),
+            "code": "original_unavailable",
+        }), 404
+    raw, mime, ext = original
+    download = str(request.args.get("download", "")).lower() in ("1", "true", "yes")
+    if download:
+        base = os.path.splitext(row["original_filename"] or "original")[0]
+        safe = secure_filename(base) or "original"
+        filename = f"8image-{row['id'][:8]}-original.{ext}"
+        response = Response(raw, mimetype=mime)
+        response.headers["Content-Disposition"] = (
+            f'attachment; filename="{filename}"; filename*=UTF-8\'\'{safe}.{ext}'
+        )
+    else:
+        response = Response(raw, mimetype=mime)
+    response.headers["Cache-Control"] = "private, max-age=600"
+    return response
 
 
 @generation_bp.get("/generations/<gen_id>/file")

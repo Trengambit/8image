@@ -15,7 +15,7 @@ from logging.handlers import RotatingFileHandler
 from threading import Timer
 from xml.sax.saxutils import escape as xml_escape
 
-from flask import Flask, Response, jsonify, request, send_from_directory
+from flask import Flask, Response, jsonify, redirect, request, send_from_directory
 from waitress import serve
 from werkzeug.middleware.proxy_fix import ProxyFix
 
@@ -147,7 +147,11 @@ def security_headers(response):
         # every other API response (including admin) must never be cached.
         if not (
             request.path.startswith("/api/generations/")
-            and (request.path.endswith("/file") or request.path.endswith("/thumb"))
+            and (
+                request.path.endswith("/file")
+                or request.path.endswith("/thumb")
+                or request.path.endswith("/original")
+            )
             and response.headers.get("Cache-Control", "").startswith("private")
         ) and not (
             request.path.startswith("/api/showcase/")
@@ -276,7 +280,7 @@ PUBLIC_INDEX_PATHS = {
     "/privacy",
     "/refunds",
     "/acceptable-use",
-    "/testimonials",
+    "/showcase",
 }
 
 FAQ_ITEMS = [
@@ -431,6 +435,14 @@ def index():
     return _send_index()
 
 
+@app.get("/testimonials")
+def legacy_showcase_redirect():
+    target = "/showcase"
+    if request.query_string:
+        target += "?" + request.query_string.decode("utf-8", "replace")
+    return redirect(target, code=301)
+
+
 @app.get("/robots.txt")
 def robots_txt():
     base = config.public_base_url(request)
@@ -467,7 +479,7 @@ def sitemap_xml():
         ("/privacy", "0.3", "yearly"),
         ("/refunds", "0.3", "yearly"),
         ("/acceptable-use", "0.3", "yearly"),
-        ("/testimonials", "0.7", "weekly"),
+        ("/showcase", "0.7", "weekly"),
     ]
     urls = "".join(
         "  <url>\n"

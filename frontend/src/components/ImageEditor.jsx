@@ -3,6 +3,7 @@ import {
   Check,
   Crop,
   Info,
+  Loader2,
   Move,
   RotateCcw,
   RotateCw,
@@ -43,7 +44,7 @@ function draftLabel(presetId, customValid, customW, customH) {
   return presetById(presetId)?.label || "Crop";
 }
 
-export function ImageEditor({ open, image, value, onApply, onCancel }) {
+export function ImageEditor({ open, image, value, onApply, onCancel, applying = false }) {
   const [rotation, setRotation] = useState(0);
   const [presetId, setPresetId] = useState(ORIGINAL_PRESET);
   const [customW, setCustomW] = useState("1080");
@@ -519,11 +520,20 @@ export function ImageEditor({ open, image, value, onApply, onCancel }) {
                 type="button"
                 data-testid="editor-apply"
                 onClick={handleApply}
-                disabled={!canApply}
+                disabled={!canApply || applying}
                 className="w-full"
               >
-                <Check className="h-4 w-4" />
-                Apply crop &amp; rotation
+                {applying ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    Saving…
+                  </>
+                ) : (
+                  <>
+                    <Check className="h-4 w-4" />
+                    Apply crop &amp; rotation
+                  </>
+                )}
               </Button>
               <div className="flex gap-2">
                 <Button
@@ -531,6 +541,7 @@ export function ImageEditor({ open, image, value, onApply, onCancel }) {
                   variant="outline"
                   size="sm"
                   onClick={handleReset}
+                  disabled={applying}
                   className="flex-1"
                 >
                   <Undo2 className="h-3.5 w-3.5" /> Reset
@@ -541,6 +552,7 @@ export function ImageEditor({ open, image, value, onApply, onCancel }) {
                   size="sm"
                   data-testid="editor-cancel"
                   onClick={onCancel}
+                  disabled={applying}
                   className="flex-1"
                 >
                   Cancel

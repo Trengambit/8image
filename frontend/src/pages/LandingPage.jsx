@@ -33,7 +33,7 @@ import { track } from "@/lib/analytics";
 import { cn } from "@/lib/utils";
 
 const HEADER_OFFSET = 84;
-const ANCHOR_IDS = ["samples", "results", "pricing", "faq"];
+const ANCHOR_IDS = ["samples", "showcase", "pricing", "faq"];
 
 function scrollToId(id, { smooth = true } = {}) {
   const element = document.getElementById(id);
@@ -386,7 +386,8 @@ export default function LandingPage({ auth }) {
 
   // Scroll to a deep link on first load with the sticky-header offset applied.
   useEffect(() => {
-    const hash = window.location.hash.slice(1);
+    const rawHash = window.location.hash.slice(1);
+    const hash = rawHash === "results" ? "showcase" : rawHash;
     if (!ANCHOR_IDS.includes(hash)) return undefined;
     const markScrolled = () => {
       if (initialAnchorRef.current) userScrolledRef.current = true;
@@ -444,7 +445,7 @@ export default function LandingPage({ auth }) {
     if (resultsStatus === "loading") return;
     const anchor = initialAnchorRef.current;
     initialAnchorRef.current = null;
-    if (!anchor || anchor.id === "samples" || anchor.id === "results") return;
+    if (!anchor || anchor.id === "samples" || anchor.id === "showcase") return;
     if (window.location.hash !== `#${anchor.id}`) return;
     if (userScrolledRef.current) return;
     scrollToId(anchor.id, { smooth: false });
@@ -470,7 +471,7 @@ export default function LandingPage({ auth }) {
 
   const goAllResults = (location = "results") => {
     track("cta_click", { path: "/", meta: { location, label: "see_all_results" } });
-    navigate("/testimonials");
+    navigate("/showcase");
   };
 
   const scrollToPricing = () => {
@@ -480,7 +481,7 @@ export default function LandingPage({ auth }) {
 
   const scrollToResults = () => {
     track("cta_click", { path: "/", meta: { location: "hero", label: "see_results" } });
-    scrollToId("results");
+    scrollToId("showcase");
   };
 
   const selectSample = (id) => {
@@ -578,7 +579,7 @@ export default function LandingPage({ auth }) {
                 onClick={scrollToResults}
                 className="group mt-3 inline-flex min-h-10 items-center gap-1.5 rounded py-1 text-xs font-medium text-orange-300 underline-offset-4 transition-colors hover:text-orange-200 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60"
               >
-                See real results from the public showcase
+                Explore the public showcase
                 <ArrowDown className="h-3.5 w-3.5 transition-transform group-hover:translate-y-0.5" />
               </button>
 
@@ -658,8 +659,8 @@ export default function LandingPage({ auth }) {
           </div>
         </section>
 
-        {/* ── Results (public showcase) ────────────────────────── */}
-        <section id="results" className="scroll-mt-24">
+        {/* ── Showcase (public gallery) ────────────────────────── */}
+        <section id="showcase" className="scroll-mt-24">
           <div className="mx-auto w-full max-w-6xl px-4 py-14 sm:px-6 sm:py-16">
             <div className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
               <div className="max-w-3xl">
@@ -667,7 +668,7 @@ export default function LandingPage({ auth }) {
                   Public showcase
                 </p>
                 <h2 className="mt-2 font-display text-2xl font-bold tracking-tight text-white sm:text-3xl lg:text-4xl">
-                  Real results from the public showcase
+                  Real results in the public showcase
                 </h2>
                 <p className="mt-3 text-sm leading-relaxed text-muted-foreground sm:text-[15px]">
                   Customers can submit eligible paid results for review, and every entry here
@@ -679,10 +680,10 @@ export default function LandingPage({ auth }) {
                 <Button
                   type="button"
                   variant="outline"
-                  onClick={() => goAllResults("results")}
+                  onClick={() => goAllResults("showcase")}
                   className="shrink-0 self-start sm:self-auto"
                 >
-                  See all results
+                  View the showcase
                   <ArrowRight className="h-4 w-4" />
                 </Button>
               )}
@@ -784,7 +785,7 @@ export default function LandingPage({ auth }) {
                   <Images className="h-5 w-5" />
                 </span>
                 <h3 className="mt-4 font-display text-xl font-semibold text-white sm:text-2xl">
-                  Fresh customer results are being curated
+                  Fresh showcase entries are being curated
                 </h3>
                 <p className="mx-auto mt-2 max-w-xl text-sm leading-relaxed text-muted-foreground">
                   Approved customer enhancements will appear here, publicly viewable and
@@ -797,7 +798,7 @@ export default function LandingPage({ auth }) {
                     variant="outline"
                     onClick={() => goAllResults("results_empty")}
                   >
-                    See all results
+                    View the showcase
                     <ArrowRight className="h-4 w-4" />
                   </Button>
                   <Button type="button" onClick={() => goSignup("results_empty")}>

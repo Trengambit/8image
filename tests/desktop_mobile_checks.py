@@ -412,8 +412,12 @@ return {{status: x.status, data}};
         self.rc.click_selector('form button[type="submit"]')
         self.wait_until(lambda p: p.get("signedIn"), timeout=30, desc=f"signed in as {label}")
         # Dismiss Chrome's "Save password?" bubble without saving anything.
+        # Focus the page's top-left margin first: pressing Esc while DevTools
+        # has focus would close the console drawer used for DOM reads.
         time.sleep(1.0)
         self.rc.focus()
+        self.rc.click_xy(2, 2)
+        time.sleep(0.15)
         pyautogui.press("esc")
         time.sleep(0.35)
         user = self.me()
@@ -857,7 +861,7 @@ return {items, type: document.querySelector('#auth-password').type};
         assert self.rc is not None
         name = device["name"]
         self.set_step(f"Auditing public pages — {name}", "Checking public showcase, contact/abuse and legal pages.")
-        self.go("/testimonials", wait_text="Real results, generated with 8image")
+        self.go("/showcase", wait_text="Showcase — real before & after results")
         self.assert_layout(f"{name} public showcase", expect_bottom_nav=False)
         self.check(
             f"{name} public showcase: public header shown for guests",
@@ -921,7 +925,7 @@ return {
         )
         self.check(
             f"{name} generator: bottom nav exposes all 5 customer tabs",
-            state["navTexts"] == ["Enhance", "History", "Results", "Add tokens", "Account"],
+            state["navTexts"] == ["Enhance", "History", "Showcase", "Add tokens", "Account"],
             f"{state['navTexts']}",
         )
         self.check(
@@ -1214,15 +1218,39 @@ return {box: r ? {x:r.x,y:r.y,w:r.width,h:r.height} : null, vw: innerWidth, vh: 
 const text = document.body.innerText;
 const add = [...document.querySelectorAll('button')].find(b => (b.innerText || '').trim() === 'Add to showcase');
 const dl = [...document.querySelectorAll('button')].find(b => (b.innerText || '').trim() === 'Download PNG');
+const compare = [...document.querySelectorAll('button')].find(b => (b.innerText || '').trim() === 'Compare');
+const edit = [...document.querySelectorAll('button')].find(b => (b.innerText || '').trim() === 'Edit');
 const saved = [...document.querySelectorAll('button[aria-label^="Download "]')].some(b => (b.getAttribute('aria-label') || '').includes('Instagram Post'));
 const del = [...document.querySelectorAll('button[aria-label^="Delete "]')].some(b => (b.getAttribute('aria-label') || '').includes('Instagram Post'));
 const max = document.querySelector('button[aria-label="Maximize image"]');
-return {add: !!add, dl: !!dl, saved, del, max: max ? max.getBoundingClientRect().toJSON() : null, text: text.includes('Saved edits (1)')};
+const countMatch = text.match(/Saved edits \\((\\d+)\\)/);
+return {
+  add: !!add,
+  dl: !!dl,
+  saved,
+  del,
+  compare: compare ? {disabled: compare.disabled, ...compare.getBoundingClientRect().toJSON()} : null,
+  edit: edit ? {disabled: edit.disabled, ...edit.getBoundingClientRect().toJSON()} : null,
+  max: max ? max.getBoundingClientRect().toJSON() : null,
+  savedCount: countMatch ? Number(countMatch[1]) : 0,
+};
 """
         )
         self.check(
-            f"{name} history: result, showcase, download and saved-edit actions are present",
-            hist["add"] and hist["dl"] and hist["saved"] and hist["del"] and hist["text"],
+            f"{name} history: result, Compare, Edit, showcase, download and saved-edit actions are present",
+            bool(
+                hist["add"]
+                and hist["dl"]
+                and hist["saved"]
+                and hist["del"]
+                and hist["savedCount"] >= 1
+                and hist["compare"]
+                and not hist["compare"]["disabled"]
+                and hist["compare"]["height"] >= 36
+                and hist["edit"]
+                and not hist["edit"]["disabled"]
+                and hist["edit"]["height"] >= 36
+            ),
             f"{hist}",
         )
         self.check(
@@ -1235,20 +1263,157 @@ return {add: !!add, dl: !!dl, saved, del, max: max ? max.getBoundingClientRect()
         self.wait_until(lambda p: bool(self.eval("return !!document.querySelector('button[aria-label=\"Close image preview\"]');")), timeout=10, desc="history lightbox")
         lb = self.eval(
             """
+const dialog = document.querySelector('[role="dialog"][aria-modal="true"]');
 const close = document.querySelector('button[aria-label="Close image preview"]');
-const add = [...document.querySelectorAll('button')].find(b => (b.innerText || '').trim() === 'Add to showcase');
-return {close: close ? close.getBoundingClientRect().toJSON() : null, add: add ? add.getBoundingClientRect().toJSON() : null};
+const find = (label) => [...(dialog ? dialog.querySelectorAll('button') : [])].find(b => (b.innerText || '').trim() === label);
+const add = find('Add to showcase');
+const compare = find('Compare');
+const edit = find('Edit');
+const box = (el) => el ? el.getBoundingClientRect().toJSON() : null;
+const fits = (r) => !!r && r.left >= -1 && r.right <= innerWidth + 1 && r.top >= -1 && r.bottom <= innerHeight + 1;
+return {
+  close: box(close),
+  add: box(add),
+  compare: box(compare),
+  edit: box(edit),
+  fits: {add: fits(box(add)), compare: fits(box(compare)), edit: fits(box(edit))},
+  vw: innerWidth,
+  vh: innerHeight,
+};
 """
         )
         self.check(
-            "history lightbox: image, showcase CTA and close button fit the screen",
-            bool(lb["close"] and lb["close"]["width"] >= 40 and lb["add"] and lb["add"]["height"] >= 36),
+            "history lightbox: Compare, Edit, showcase CTA and close button fit the screen",
+            bool(
+                lb["close"]
+                and lb["close"]["width"] >= 40
+                and lb["add"]
+                and lb["add"]["height"] >= 36
+                and lb["compare"]
+                and lb["compare"]["height"] >= 36
+                and lb["edit"]
+                and lb["edit"]["height"] >= 36
+                and all(lb["fits"].values())
+            ),
             f"{lb}",
         )
         self.screenshot(f"{device['key']}-history-lightbox")
         self.rc.click_selector('button[aria-label="Close image preview"]')
         time.sleep(0.4)
         self.check("history lightbox: closes cleanly", "Close image preview" not in self.info()["text"], "")
+
+        if deep:
+            # Compare original vs enhanced result directly from History.
+            self.rc.click_text("Compare", tags="button", exact=True)
+            self.wait_until(
+                lambda p: bool(self.eval("return !!document.querySelector('[role=\"dialog\"][aria-label*=\"before and after viewer\"]');")),
+                timeout=10,
+                desc="history compare viewer",
+            )
+            self.wait_until(
+                lambda p: bool(
+                    self.eval(
+                        """
+const d = document.querySelector('[role="dialog"][aria-label*="before and after viewer"]');
+const before = d ? d.querySelector('img[alt^="Before:"]') : null;
+const after = d ? d.querySelector('img[alt^="After 8K:"]') : null;
+return !!(before && after && before.complete && after.complete && before.naturalWidth > 0 && after.naturalWidth > 0);
+"""
+                    )
+                ),
+                timeout=20,
+                desc="history compare images loaded",
+            )
+            cmp = self.eval(
+                """
+const d = document.querySelector('[role="dialog"][aria-label*="before and after viewer"]');
+const before = d ? d.querySelector('img[alt^="Before:"]') : null;
+const after = d ? d.querySelector('img[alt^="After 8K:"]') : null;
+const close = d ? d.querySelector('button[aria-label^="Close viewer"]') : null;
+return {
+  before: before ? {src: before.getAttribute('src') || '', w: before.naturalWidth, h: before.naturalHeight} : null,
+  after: after ? {src: after.getAttribute('src') || '', w: after.naturalWidth, h: after.naturalHeight} : null,
+  modes: d ? [...d.querySelectorAll('[role="tab"]')].map(b => (b.innerText || '').trim()) : [],
+  close: close ? close.getBoundingClientRect().toJSON() : null,
+};
+"""
+            )
+            self.check(
+                "history: Compare opens the before/after viewer with the original and 8K result",
+                bool(
+                    cmp["before"]
+                    and "/original" in cmp["before"]["src"]
+                    and cmp["after"]
+                    and "/file" in cmp["after"]["src"]
+                    and cmp["modes"] == ["Before", "After", "Both"]
+                    and cmp["close"]
+                    and cmp["close"]["width"] >= 40
+                ),
+                f"{cmp}",
+            )
+            self.screenshot(f"{device['key']}-history-compare")
+            self.rc.click_selector('button[aria-label^="Close viewer"]')
+            time.sleep(0.4)
+            self.check(
+                "history: Compare viewer closes cleanly",
+                not self.eval("return !!document.querySelector('[role=\"dialog\"][aria-label*=\"before and after viewer\"]');"),
+                "",
+            )
+
+            # Edit directly from History; Apply saves a new reusable edit.
+            self.rc.click_text("Edit", tags="button", exact=True)
+            self.wait_text("Edit & crop", timeout=15)
+            time.sleep(0.5)
+            edit_fit = self.eval(
+                """
+const d = document.querySelector('[role="dialog"][aria-label="Edit and crop image"]');
+const box = d ? d.firstElementChild : null;
+const r = box ? box.getBoundingClientRect() : null;
+const stage = d ? d.querySelector('[data-testid="editor-stage"]') : null;
+return {
+  box: r ? {x: r.x, y: r.y, w: r.width, h: r.height} : null,
+  vw: innerWidth,
+  vh: innerHeight,
+  stage: stage ? stage.getBoundingClientRect().toJSON() : null,
+};
+"""
+            )
+            self.check(
+                "history: Edit opens the crop/rotate editor with a usable stage",
+                bool(
+                    edit_fit["box"]
+                    and edit_fit["box"]["x"] >= 0
+                    and edit_fit["box"]["y"] >= 0
+                    and edit_fit["box"]["x"] + edit_fit["box"]["w"] <= edit_fit["vw"] + 0.5
+                    and edit_fit["box"]["y"] + edit_fit["box"]["h"] <= edit_fit["vh"] + 0.5
+                    and edit_fit["stage"]
+                    and edit_fit["stage"]["width"] > 150
+                ),
+                f"{edit_fit['box']} vp={edit_fit['vw']}x{edit_fit['vh']}",
+            )
+            self.screenshot(f"{device['key']}-history-editor")
+            self.rc.click_selector('button[aria-label="Rotate right 90 degrees"]')
+            time.sleep(0.35)
+            self.rc.click_selector('[data-testid="editor-apply"]')
+            self.wait_until(
+                lambda p: not self.eval("return !!document.querySelector('[role=\"dialog\"][aria-label=\"Edit and crop image\"]');"),
+                timeout=20,
+                desc="history editor closed after saving",
+            )
+            self.wait_until(
+                lambda p: "Saved edits (2)" in (p.get("text") or "") and "Saved " in (p.get("text") or ""),
+                timeout=20,
+                desc="history saved edit count",
+            )
+            hist_saved = self.info()["text"]
+            self.check(
+                "history: editing saves a new reusable edit and keeps it downloadable",
+                "Saved edits (2)" in hist_saved
+                and "Saved \"Original\"" in hist_saved
+                and bool(self.eval("return [...document.querySelectorAll('button[aria-label^=\"Download \"]')].some(b => (b.getAttribute('aria-label') || '') === 'Download Original' && b.getBoundingClientRect().height >= 36);")),
+                "",
+            )
+            self.screenshot(f"{device['key']}-history-edited")
 
         # Billing
         self.set_step(f"Auditing Billing — {name}", "Checking summary cards, 2-column pack grid and enabled checkout buttons.")
@@ -1350,15 +1515,15 @@ return {box: r ? {x:r.x,y:r.y,w:r.width,h:r.height} : null, vw: innerWidth, vh: 
             time.sleep(0.4)
             self.check("account: delete modal closes without deleting", "Delete your account?" not in self.info()["text"], "")
 
-        # Results inside the app shell (signed in) and Contact/Terms.
-        self.go("/testimonials", wait_text="Real results, generated with 8image")
-        self.assert_layout(f"{name} results (signed in)", expect_bottom_nav=True)
+        # Showcase inside the app shell (signed in) and Contact/Terms.
+        self.go("/showcase", wait_text="Showcase — real before & after results")
+        self.assert_layout(f"{name} showcase (signed in)", expect_bottom_nav=True)
         self.check(
-            f"{name} results: signed-in users keep the app header + bottom nav (no guest Sign in/Start free)",
+            f"{name} showcase: signed-in users keep the app header + bottom nav (no guest Sign in/Start free)",
             "Sign in" not in self.info()["text"] and "Start free" not in self.info()["text"],
             "",
         )
-        self.screenshot(f"{device['key']}-results-signed-in")
+        self.screenshot(f"{device['key']}-showcase-signed-in")
         self.go("/contact", wait_text="Contact 8image")
         self.assert_layout(f"{name} contact (signed in)", expect_bottom_nav=True)
         self.go("/terms", wait_text="Terms of Service")
@@ -1516,7 +1681,7 @@ return {scrollWidth: wrap.scrollWidth, clientWidth: wrap.clientWidth, scrollable
 
             # ── Per-device app pages (History/Billing/Account/etc.) ───
             for device in DEVICES:
-                self.set_step(f"Auditing customer pages — {device['name']}", "History, Billing, Account, Results, Contact and Terms at this phone size.")
+                self.set_step(f"Auditing customer pages — {device['name']}", "History, Billing, Account, Showcase, Contact and Terms at this phone size.")
                 self.set_device(device)
                 self.app_pages_checks(device, deep=(device["key"] == "iphone_se"))
             # Public landing / auth at the other two sizes (layout-focused).
@@ -1602,9 +1767,10 @@ return {scrollWidth: wrap.scrollWidth, clientWidth: wrap.clientWidth, scrollable
                 )
                 sys.exit(1)
             if final_error:
+                passed_before_error = passed
                 self.panel.finish(
-                    "MOBILE RUN FAILED",
-                    f"{final_error}\n\n{summary}. Chrome was left open. Results: {MOBILE_STATE}",
+                    "MOBILE RUN ERROR",
+                    f"{passed_before_error}/{len(checks)} checks passed before the harness error.\n\n{final_error}\n\nChrome was left open. Results: {MOBILE_STATE}",
                     auto_close_seconds=45,
                 )
                 sys.exit(1)

@@ -29,7 +29,7 @@ function InlineLink({ href, children }) {
         e.preventDefault();
         navigate(href);
       }}
-      className="inline-flex min-h-9 items-center font-medium text-orange-300 underline underline-offset-4 transition-colors hover:text-orange-200"
+      className="inline-flex min-h-9 min-w-9 items-center justify-center px-1 font-medium text-orange-300 underline underline-offset-4 transition-colors hover:text-orange-200"
     >
       {children}
     </a>
@@ -178,7 +178,7 @@ function SkeletonGrid() {
       role="status"
       aria-live="polite"
     >
-      <span className="sr-only">Loading public showcase results…</span>
+            <span className="sr-only">Loading public showcase entries…</span>
       {Array.from({ length: 6 }).map((_, i) => (
         <div
           key={i}
@@ -268,8 +268,8 @@ export default function TestimonialsPage({ user, auth } = {}) {
   return (
     <div className="flex flex-col gap-5 sm:gap-6">
       <PageHeading
-        eyebrow="Public showcase"
-        title="Real results, generated with 8image"
+        eyebrow="Public gallery"
+        title="Showcase — real before & after results"
         description="Before-and-after enhancements created with 8image and shared publicly by their owners. Every showcase entry is public — anyone can download both the original and the full-resolution 8K result, free, with no login, and use it commercially with no attribution."
         actions={
           <Button
@@ -314,7 +314,7 @@ export default function TestimonialsPage({ user, auth } = {}) {
             <AlertCircle className="h-6 w-6" />
           </div>
           <h2 className="font-display text-lg font-semibold text-white">
-            Couldn&apos;t load the showcase
+          Couldn&apos;t load the showcase
           </h2>
           <p className="mt-1.5 max-w-sm text-sm text-muted-foreground">{error}</p>
           <Button type="button" className="mt-5" onClick={retry} disabled={loading}>
@@ -328,7 +328,7 @@ export default function TestimonialsPage({ user, auth } = {}) {
             <ImageIcon className="h-6 w-6" />
           </div>
           <h2 className="font-display text-lg font-semibold text-white">
-            No public results yet — be the first
+            No public showcase entries yet — be the first
           </h2>
           <p className="mt-1.5 max-w-md text-sm text-muted-foreground">
             Enhance a photo with 8image, then choose “Add to showcase” on an
@@ -390,10 +390,10 @@ export default function TestimonialsPage({ user, auth } = {}) {
 
           <div className="flex flex-wrap items-end justify-between gap-2">
             <h2 className="font-display text-sm font-semibold uppercase tracking-[0.18em] text-muted-foreground">
-              Customer results
+              Showcase entries
             </h2>
             <p className="text-xs text-muted-foreground">
-              {shownCount} public result{shownCount === 1 ? "" : "s"}
+              {shownCount} public showcase {shownCount === 1 ? "entry" : "entries"}
               {total > items.length ? ` · showing ${items.length}` : ""}
             </p>
           </div>

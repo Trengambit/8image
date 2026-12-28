@@ -45,6 +45,7 @@ DEVICE_NAMES = {
 # warnings from stacking up into an issues popover over the prompt.
 CLEAR_CONSOLE = (1075, 871)
 CONSOLE_PROMPT = (1090, 990)
+DEVTOOLS_FOCUS = (1150, 400)
 PAGE_PANE_W = 1028
 TASKBAR_TOP = 1039
 
@@ -96,6 +97,52 @@ class RealChrome:
         return tuple(self.refresh_window()["rect"])
 
     # ── DevTools console bridge ──────────────────────────────────────
+    @staticmethod
+    def _console_drawer_open() -> bool:
+        """Detect the active Console drawer tab from DevTools' blue underline."""
+        try:
+            im = ImageGrab.grab(bbox=(1025, 852, 1279, 862)).convert("RGB")
+        except Exception:
+            return False
+        for y in range(im.height):
+            run = 0
+            for x in range(im.width):
+                r, g, b = im.getpixel((x, y))
+                if b > r + 35 and b > 110:
+                    run += 1
+                    if run >= 35:
+                        return True
+                else:
+                    run = 0
+        return False
+
+    def _ensure_console_drawer(self) -> None:
+        """Open the DevTools Console drawer (Esc toggles it; never send Esc blindly)."""
+        if self._console_drawer_open():
+            return
+        self.focus()
+        pyautogui.click(*DEVTOOLS_FOCUS)
+        time.sleep(0.12)
+        pyautogui.press("esc")
+        time.sleep(0.55)
+        if not self._console_drawer_open():
+            # Second Esc covers the rare case where the drawer opened to a
+            # different tab first, or focus was outside DevTools.
+            pyautogui.click(*DEVTOOLS_FOCUS)
+            time.sleep(0.12)
+            pyautogui.press("esc")
+            time.sleep(0.55)
+
+    def _select_top_context(self) -> None:
+        """Switch the Console execution context back to the top page."""
+        self.focus()
+        pyautogui.click(1157, 871)
+        time.sleep(0.3)
+        pyautogui.press("home")
+        time.sleep(0.08)
+        pyautogui.press("enter")
+        time.sleep(0.25)
+
     def eval_js(self, body: str, *, timeout: float = 8.0):
         """Run JS in the active tab through the DevTools Console drawer."""
         expr = (
@@ -104,10 +151,11 @@ class RealChrome:
             + "\n})()}catch(e){return {__js_error:String(e&&e.stack||e)}}})()))"
         )
         last = ""
-        for attempt in range(2):
+        for attempt in range(4):
             sentinel = "__8IMAGE_SENTINEL_" + secrets.token_hex(8) + "__"
             ui.set_clipboard(sentinel)
             self.focus()
+            self._ensure_console_drawer()
             # Clear old output/issues and focus the console prompt input.
             pyautogui.click(*CLEAR_CONSOLE)
             time.sleep(0.12)
@@ -136,7 +184,23 @@ class RealChrome:
                 except Exception as exc:  # noqa: BLE001
                     raise RuntimeError(f"Chrome console returned non-JSON: {raw[:200]!r}") from exc
                 if isinstance(data, dict) and "__js_error" in data:
-                    raise RuntimeError(f"Console JS error: {data['__js_error'][:500]}")
+                    msg = str(data["__js_error"])
+                    # While a page/iframe is loading, the console focus can
+                    # briefly land in a subframe (e.g. Turnstile) where
+                    # `document`/`location` are undefined. Retry in top.
+                    if attempt < 3 and any(
+                        needle in msg
+                        for needle in (
+                            "document is not defined",
+                            "location is not defined",
+                            "window is not defined",
+                            "innerWidth is not defined",
+                        )
+                    ):
+                        self._select_top_context()
+                        time.sleep(0.6)
+                        continue
+                    raise RuntimeError(f"Console JS error: {msg[:500]}")
                 return data
             last = raw
             if attempt == 0:
@@ -146,6 +210,10 @@ class RealChrome:
                 time.sleep(0.15)
                 pyautogui.press("enter")
                 time.sleep(0.4)
+            else:
+                self._ensure_console_drawer()
+                self._select_top_context()
+                time.sleep(0.5)
         raise RuntimeError(
             "Chrome console JS returned no value "
             f"(clipboard={last[:160]!r}). Is the DevTools console drawer open?"

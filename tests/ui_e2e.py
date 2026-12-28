@@ -238,7 +238,7 @@ def test_public_pages(browser):
     page.get_by_role("heading", name="Report abuse").wait_for(timeout=8000)
     check("report-abuse page has abuse mailto links", page.locator('a[href^="mailto:"]').count() >= 1)
 
-    page.goto(BASE + "/testimonials", wait_until="networkidle")
+    page.goto(BASE + "/showcase", wait_until="networkidle")
     check("testimonials page has h1", page.locator("h1").count() == 1)
     check("testimonials lists public entries", "customer result" in page.locator("body").inner_text().lower())
 
@@ -905,7 +905,7 @@ def test_admin_ui(browser):
     page.get_by_role("button", name="Approve", exact=True).first.click()
     page.get_by_text("Approved", exact=False).first.wait_for(timeout=10000)
     check("admin approve action shows notice", True)
-    page.goto(BASE + "/testimonials", wait_until="networkidle")
+    page.goto(BASE + "/showcase", wait_until="networkidle")
     page.get_by_text("Jamie", exact=False).first.wait_for(timeout=8000)
     check("approved showcase entry appears publicly", True)
     page.goto(BASE + "/admin", wait_until="networkidle")
@@ -987,7 +987,7 @@ def test_mobile_responsive(browser):
         ("/billing", "Add tokens"),
         ("/account", "Account & security"),
         ("/contact", "Contact 8image"),
-        ("/testimonials", None),
+        ("/showcase", None),
         ("/terms", "Terms of Service"),
     ]
     for path, heading in pages:
@@ -1014,7 +1014,7 @@ def test_mobile_responsive(browser):
 def test_accessibility_basics(browser):
     ui = UI(browser)
     page = ui.page
-    for path in ("/", "/login", "/signup", "/contact", "/terms", "/testimonials"):
+    for path in ("/", "/login", "/signup", "/contact", "/terms", "/showcase"):
         page.goto(BASE + path, wait_until="networkidle")
         imgs_missing_alt = page.evaluate(
             "() => Array.from(document.querySelectorAll('img')).filter(i => !i.hasAttribute('alt')).map(i => i.outerHTML.slice(0, 120))"

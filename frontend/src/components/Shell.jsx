@@ -22,7 +22,7 @@ import { cn } from "@/lib/utils";
 const NAV_ITEMS = [
   { href: "/", label: "Enhance", icon: Sparkles },
   { href: "/history", label: "History", icon: History },
-  { href: "/testimonials", label: "Results", icon: ImageIcon },
+  { href: "/showcase", label: "Showcase", icon: ImageIcon },
   { href: "/billing", label: "Add tokens", icon: CreditCard },
   { href: "/account", label: "Account", icon: UserRound },
 ];
@@ -193,11 +193,11 @@ export function PublicHeader({ showAnchors = false }) {
               Before / after
             </a>
             <a
-              href="#results"
-              onClick={(e) => scrollToAnchor(e, "results")}
+              href="#showcase"
+              onClick={(e) => scrollToAnchor(e, "showcase")}
               className="transition-colors hover:text-white"
             >
-              Results
+              Showcase
             </a>
             <a
               href="#pricing"
@@ -244,7 +244,7 @@ export function Footer() {
       <p>8image · ∞ quality · non-destructive photography enhancement</p>
       <nav className="flex flex-wrap items-center justify-center gap-x-1 gap-y-0 py-1 text-[11px]">
         {[
-          ["/testimonials", "Results"],
+          ["/showcase", "Showcase"],
           ["/terms", "Terms"],
           ["/privacy", "Privacy"],
           ["/refunds", "Refunds"],

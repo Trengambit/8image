@@ -23,6 +23,7 @@ import { captureAttribution } from "@/lib/attribution";
 const LEGAL_PATHS = new Set(["/terms", "/privacy", "/refunds", "/acceptable-use"]);
 const AUTH_PATHS = new Set(["/login", "/signup"]);
 const CONTACT_PATHS = new Set(["/contact", "/report-abuse"]);
+const SHOWCASE_PATHS = new Set(["/showcase", "/testimonials"]);
 const PROTECTED_PATHS = new Set(["/history", "/billing", "/account", "/admin"]);
 const KNOWN_PATHS = new Set([
   "/",
@@ -36,9 +37,15 @@ const KNOWN_PATHS = new Set([
   "/account",
   "/admin",
   "/reset-password",
+  "/showcase",
   "/testimonials",
   ...LEGAL_PATHS,
 ]);
+const normalizePath = (value) => (value === "/testimonials" ? "/showcase" : value);
+const resolvePath = (value) => {
+  const normalized = normalizePath(value);
+  return KNOWN_PATHS.has(normalized) ? normalized : "/";
+};
 
 const INITIAL_AUTH = {
   loading: true,
@@ -95,9 +102,7 @@ function AdminDenied() {
 
 export default function App() {
   const [auth, setAuth] = useState(INITIAL_AUTH);
-  const [path, setPath] = useState(() =>
-    KNOWN_PATHS.has(window.location.pathname) ? window.location.pathname : "/"
-  );
+  const [path, setPath] = useState(() => resolvePath(window.location.pathname));
   const [notice, setNotice] = useState(null);
   const checkoutHandledRef = useRef(false);
   const lastPageViewRef = useRef("");
@@ -215,8 +220,14 @@ export default function App() {
 
   // Keep route state in sync with browser back/forward and navigate().
   useEffect(() => {
+    if (window.location.pathname === "/testimonials") {
+      window.history.replaceState({}, "", "/showcase" + window.location.search + window.location.hash);
+    }
+  }, []);
+
+  useEffect(() => {
     const onPop = () => {
-      const next = KNOWN_PATHS.has(window.location.pathname) ? window.location.pathname : "/";
+      const next = resolvePath(window.location.pathname);
       setPath(next);
       window.scrollTo(0, 0);
     };
@@ -419,7 +430,7 @@ export default function App() {
     );
   }
 
-  if (path === "/testimonials" && !auth.user) {
+  if (SHOWCASE_PATHS.has(path) && !auth.user) {
     return (
       <>
         <Notice notice={notice} onDismiss={() => setNotice(null)} />
@@ -571,7 +582,7 @@ export default function App() {
         {path === "/account" && (
           <AccountPage user={auth.user} config={config} refreshUser={refreshUser} />
         )}
-        {path === "/testimonials" && (
+        {SHOWCASE_PATHS.has(path) && (
           <TestimonialsPage user={auth.user} auth={auth} />
         )}
         {path === "/admin" &&

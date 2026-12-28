@@ -17,14 +17,18 @@ import {
   Clock,
   CheckCircle2,
   EyeOff,
+  Pencil,
+  Columns2,
 } from "lucide-react";
 import { PageHeading } from "@/components/Shell";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { BeforeAfterViewer } from "@/components/BeforeAfterViewer";
+import { ImageEditor } from "@/components/ImageEditor";
 import ShowcaseSubmitModal from "@/components/ShowcaseSubmitModal";
 import ShowcaseCreditBadge from "@/components/ShowcaseCreditBadge";
 import { api, navigate, formatDateTime, formatDuration } from "@/lib/api";
-import { renderEditedCanvas } from "@/lib/editor";
+import { defaultEdit, renderEditedCanvas } from "@/lib/editor";
 import {
   canvasToBlob,
   downloadBlob,
@@ -225,6 +229,12 @@ export default function HistoryPage({ config, user, refreshUser }) {
   const [showcaseTarget, setShowcaseTarget] = useState(null);
   const [fetchedUser, setFetchedUser] = useState(null);
   const [userOverride, setUserOverride] = useState(null);
+  const [compareId, setCompareId] = useState(null);
+  const [editorOpen, setEditorOpen] = useState(false);
+  const [editorTarget, setEditorTarget] = useState(null);
+  const [editorLoadingId, setEditorLoadingId] = useState(null);
+  const [editorSaving, setEditorSaving] = useState(false);
+  const [savedNotice, setSavedNotice] = useState("");
 
   const showcaseUser = userOverride || user || fetchedUser;
 
@@ -313,6 +323,24 @@ export default function HistoryPage({ config, user, refreshUser }) {
     return item.file_url || "";
   };
 
+  const compareEntries = items
+    .filter((item) => item.file_available && item.original_url)
+    .map((item) => ({
+      id: item.id,
+      title: item.original_filename || "Enhanced photo",
+      note: formatDateTime(item.created_at),
+      label: "Your history",
+      beforeSrc: item.original_url,
+      afterSrc: item.file_url || previewSrc(item),
+      beforeThumb: item.original_url,
+      afterThumb: previewSrc(item),
+      beforeDownload: item.original_download_url || item.original_url,
+      afterDownload: item.download_url || "",
+    }));
+  const compareIndex = compareId
+    ? compareEntries.findIndex((entry) => entry.id === compareId)
+    : -1;
+
   const reportError = (message) => {
     setError(message || "Something went wrong.");
     if (/expired|no longer available/i.test(message || "")) load(0);
@@ -334,6 +362,78 @@ export default function HistoryPage({ config, user, refreshUser }) {
           : item
       )
     );
+  };
+
+  const openCompare = (item) => {
+    if (!item?.file_available || !item?.original_url) return;
+    setLightbox(null);
+    setCompareId(item.id);
+  };
+
+  const openHistoryEditor = async (item) => {
+    if (!item?.file_available || editorLoadingId) return;
+    setEditorLoadingId(item.id);
+    setSavedNotice("");
+    try {
+      const bytes = await fetchGenerationBytes(item);
+      const image = await loadImageFromBlob(bytes);
+      setLightbox(null);
+      setEditorTarget({
+        item,
+        image,
+        edit: defaultEdit(image.naturalWidth, image.naturalHeight),
+      });
+      setEditorOpen(true);
+      setError("");
+    } catch (err) {
+      reportError(err.message || "Could not load this image for editing.");
+    } finally {
+      setEditorLoadingId(null);
+    }
+  };
+
+  const closeHistoryEditor = () => {
+    if (editorSaving) return;
+    setEditorOpen(false);
+    setEditorTarget(null);
+  };
+
+  const handleHistoryEditorApply = async (nextEdit) => {
+    if (!editorTarget?.item || editorSaving) return;
+    const item = editorTarget.item;
+    setEditorSaving(true);
+    try {
+      const data = await api(`/api/generations/${item.id}/edits`, {
+        method: "POST",
+        body: {
+          label: nextEdit.label || "Edited",
+          preset_id: nextEdit.presetId || "custom",
+          rotation: Number(nextEdit.rotation || 0),
+          crop: nextEdit.crop,
+          out_w: Math.max(1, Math.round(nextEdit.outW)),
+          out_h: Math.max(1, Math.round(nextEdit.outH)),
+        },
+      });
+      const saved = data.edit;
+      const applySaved = (entry) =>
+        entry && entry.id === item.id
+          ? { ...entry, edits: [...(entry.edits || []), saved] }
+          : entry;
+      setItems((prev) => prev.map(applySaved));
+      setLightbox((prev) => (prev ? applySaved(prev) : prev));
+      setEditorOpen(false);
+      setEditorTarget(null);
+      setError("");
+      setSavedNotice(
+        `Saved "${saved.label}" (${saved.out_w}×${saved.out_h} px) to this item. Download it from Saved edits below.`
+      );
+    } catch (err) {
+      setEditorOpen(false);
+      setEditorTarget(null);
+      reportError(err.message || "Could not save this edit.");
+    } finally {
+      setEditorSaving(false);
+    }
   };
 
   const openShowcaseModal = (item) => {
@@ -403,8 +503,9 @@ export default function HistoryPage({ config, user, refreshUser }) {
             {total > 0
               ? `${total} generation${total === 1 ? "" : "s"} in your library.`
               : "Every enhancement you create lands here."}{" "}
-            Paid and admin files stay downloadable for {retentionDays} days — save anything you
-            want to keep. Free trial results are not stored at full resolution.
+            Paid and admin files stay editable and downloadable for {retentionDays} days — compare
+            the original, crop or rotate, and save anything you want to keep. Free trial results
+            are not stored at full resolution.
           </>
         }
         actions={
@@ -430,6 +531,16 @@ export default function HistoryPage({ config, user, refreshUser }) {
           <Button type="button" variant="ghost" size="sm" onClick={() => load(0)}>
             Retry
           </Button>
+        </div>
+      )}
+
+      {savedNotice && (
+        <div
+          role="status"
+          className="flex items-start gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2.5 text-sm text-emerald-200"
+        >
+          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
+          <span className="flex-1">{savedNotice}</span>
         </div>
       )}
 
@@ -473,6 +584,7 @@ export default function HistoryPage({ config, user, refreshUser }) {
               const ModeIcon = meta.icon;
               const showcaseStatus = showcasePillMeta(item.showcase?.status);
               const ShowcaseStatusIcon = showcaseStatus?.icon;
+              const canCompare = !!(item.file_available && item.original_url);
               return (
                 <Card
                   key={item.id}
@@ -618,20 +730,51 @@ export default function HistoryPage({ config, user, refreshUser }) {
                           </Button>
                         )}
                         {item.file_available ? (
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            onClick={() => downloadItem(item)}
-                            disabled={downloadingId === item.id}
-                          >
-                            {downloadingId === item.id ? (
-                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                            ) : (
-                              <Download className="h-3.5 w-3.5" />
-                            )}
-                            {downloadingId === item.id ? "Preparing…" : "Download PNG"}
-                          </Button>
+                          <>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() => openCompare(item)}
+                              disabled={!canCompare}
+                              title={
+                                canCompare
+                                  ? "Compare the original photo with the 8K result"
+                                  : "The original photo is only kept for paid and admin results"
+                              }
+                            >
+                              <Columns2 className="h-3.5 w-3.5" />
+                              Compare
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() => openHistoryEditor(item)}
+                              disabled={editorLoadingId === item.id}
+                            >
+                              {editorLoadingId === item.id ? (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              ) : (
+                                <Pencil className="h-3.5 w-3.5" />
+                              )}
+                              {editorLoadingId === item.id ? "Loading…" : "Edit"}
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() => downloadItem(item)}
+                              disabled={downloadingId === item.id}
+                            >
+                              {downloadingId === item.id ? (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              ) : (
+                                <Download className="h-3.5 w-3.5" />
+                              )}
+                              {downloadingId === item.id ? "Preparing…" : "Download PNG"}
+                            </Button>
+                          </>
                         ) : (
                           <span className="text-[10px] uppercase tracking-wider text-muted-foreground/60">
                             {item.status === "processing"
@@ -681,14 +824,14 @@ export default function HistoryPage({ config, user, refreshUser }) {
             <X className="h-5 w-5" />
           </button>
           <div
-            className="flex max-h-full w-full max-w-5xl flex-col items-center gap-3"
+            className="flex max-h-full w-full max-w-5xl flex-col items-center gap-3 overflow-y-auto"
             onClick={(e) => e.stopPropagation()}
           >
             <img
               src={previewSrc(lightbox)}
               alt="Enhanced 8K result preview"
               onError={() => handleThumbError(lightbox)}
-              className="max-h-[80vh] w-auto max-w-full rounded-lg object-contain shadow-2xl"
+              className="max-h-[64dvh] w-auto max-w-full rounded-lg object-contain shadow-2xl sm:max-h-[78vh]"
             />
             <div className="flex flex-wrap items-center justify-center gap-3 text-xs text-muted-foreground">
               <span className="inline-flex items-center gap-1.5">
@@ -710,6 +853,39 @@ export default function HistoryPage({ config, user, refreshUser }) {
               <span className="text-[10px] text-muted-foreground/70">
                 Preview — download for the full-resolution PNG
               </span>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  openCompare(lightbox);
+                }}
+                disabled={!lightbox.file_available || !lightbox.original_url}
+                title={
+                  lightbox.original_url
+                    ? "Compare the original photo with the 8K result"
+                    : "The original photo is only kept for paid and admin results"
+                }
+                className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-white/20 bg-black/60 px-3.5 py-2 text-xs font-medium text-white transition-colors hover:border-orange-500/60 hover:text-orange-300 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <Columns2 className="h-3.5 w-3.5" />
+                Compare
+              </button>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  openHistoryEditor(lightbox);
+                }}
+                disabled={editorLoadingId === lightbox.id}
+                className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-white/20 bg-black/60 px-3.5 py-2 text-xs font-medium text-white transition-colors hover:border-orange-500/60 hover:text-orange-300 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {editorLoadingId === lightbox.id ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Pencil className="h-3.5 w-3.5" />
+                )}
+                {editorLoadingId === lightbox.id ? "Loading…" : "Edit"}
+              </button>
               {lightbox.showcase?.eligible && (
                 <button
                   type="button"
@@ -739,6 +915,28 @@ export default function HistoryPage({ config, user, refreshUser }) {
             </div>
           </div>
         </div>
+      )}
+
+      <ImageEditor
+        open={editorOpen}
+        image={editorTarget?.image || null}
+        value={editorTarget?.edit || null}
+        onApply={handleHistoryEditorApply}
+        onCancel={closeHistoryEditor}
+        applying={editorSaving}
+      />
+
+      {compareIndex >= 0 && compareEntries[compareIndex] && (
+        <BeforeAfterViewer
+          entries={compareEntries}
+          index={compareIndex}
+          onIndexChange={(next) => {
+            const entry = compareEntries[next];
+            if (entry) setCompareId(entry.id);
+          }}
+          onClose={() => setCompareId(null)}
+          showDownloads
+        />
       )}
 
       <ShowcaseSubmitModal
