@@ -20,8 +20,10 @@ from __future__ import annotations
 import io
 import json
 import logging
+import math
 import mimetypes
 import os
+import re
 import shutil
 import struct
 import time
@@ -41,15 +43,92 @@ showcase_bp = Blueprint("showcase", __name__, url_prefix="/api/showcase")
 
 PUBLIC_LABEL = "Customer result"
 WATERMARK_BASE_TEXT = "powered by image.8thfloorhq.com"
-WATERMARK_FONT_PATH = os.path.join(
-    config.ASSETS_DIR, "fonts", "SpaceGrotesk-Variable.ttf"
-)
-WATERMARK_COLORS = {
-    "black": (0, 0, 0),
-    "orange": (249, 115, 22),
+# Keep font keys/weights in sync with frontend/src/lib/watermark.js and the
+# @font-face declarations in frontend/src/index.css.
+WATERMARK_FONTS = {
+    "space-grotesk": {
+        "label": "Space Grotesk",
+        "file": "SpaceGrotesk-Variable.ttf",
+        "min_weight": 300,
+        "max_weight": 700,
+    },
+    "inter": {
+        "label": "Inter",
+        "file": "Inter-Variable.ttf",
+        "min_weight": 100,
+        "max_weight": 900,
+    },
+    "oswald": {
+        "label": "Oswald",
+        "file": "Oswald-Variable.ttf",
+        "min_weight": 200,
+        "max_weight": 700,
+    },
+    "playfair": {
+        "label": "Playfair Display",
+        "file": "PlayfairDisplay-Variable.ttf",
+        "min_weight": 400,
+        "max_weight": 900,
+    },
+    "montserrat": {
+        "label": "Montserrat",
+        "file": "Montserrat-Variable.ttf",
+        "min_weight": 100,
+        "max_weight": 900,
+    },
+    "caveat": {
+        "label": "Caveat",
+        "file": "Caveat-Variable.ttf",
+        "min_weight": 400,
+        "max_weight": 700,
+    },
+    "jetbrains-mono": {
+        "label": "JetBrains Mono",
+        "file": "JetBrainsMono-Variable.ttf",
+        "min_weight": 100,
+        "max_weight": 800,
+    },
 }
-WATERMARK_CASES = ("lower", "upper", "uppercase")
-WATERMARK_BACKGROUNDS = ("none", "black", "orange")
+WATERMARK_DEFAULT_FONT = "space-grotesk"
+WATERMARK_FONT_PATH = os.path.join(
+    config.ASSETS_DIR, "fonts", WATERMARK_FONTS[WATERMARK_DEFAULT_FONT]["file"]
+)
+WATERMARK_LEGACY_COLORS = {
+    "black": "#000000",
+    "orange": "#f97316",
+    "white": "#ffffff",
+}
+WATERMARK_DEFAULTS = {
+    "enabled": True,
+    "text": WATERMARK_BASE_TEXT,
+    "case": "lower",
+    "mark": True,
+    "font": WATERMARK_DEFAULT_FONT,
+    "weight": 700,
+    "color": "#f97316",
+    "background": "none",
+    "background_opacity": 1.0,
+    "outline": False,
+    "outline_color": "#000000",
+    "outline_width": 0.06,
+    "opacity": 0.92,
+    "x": 0.5,
+    "y": 0.86,
+    "scale": 0.42,
+    "letter_spacing": 0.0,
+    "line_height": 1.15,
+    "padding_x": 0.28,
+    "padding_y": 0.16,
+    "radius": 0.2,
+    "align": "center",
+    "rotation": 0,
+}
+WATERMARK_CASES = ("original", "lower", "upper", "uppercase")
+WATERMARK_ALIGNS = ("left", "center", "right")
+MARK_WIDTH_EM = 0.66
+MARK_HEIGHT_EM = 0.36
+MARK_GAP_EM = 0.28
+MARK_STROKE_EM = 0.095
 
 
 class ShowcaseError(Exception):
@@ -440,40 +519,69 @@ def regenerate_derivatives(entry_id: str, before_abs: str, after_abs: str) -> di
 
 
 # ── Promo watermark (admin-generated images only) ─────────────────────
-def _load_font(size: int):
-    font = ImageFont.truetype(WATERMARK_FONT_PATH, size)
+def _load_font(size: int, font_key: str = WATERMARK_DEFAULT_FONT, weight: int = 700):
+    font_cfg = WATERMARK_FONTS.get(font_key, WATERMARK_FONTS[WATERMARK_DEFAULT_FONT])
+    path = os.path.join(config.ASSETS_DIR, "fonts", font_cfg["file"])
+    if not os.path.isfile(path):
+        path = WATERMARK_FONT_PATH
+    font = ImageFont.truetype(path, max(1, int(round(size))))
     try:
-        font.set_variation_by_axes([700])
+        axes = font.get_variation_axes()
+        values = []
+        for axis in axes:
+            name = axis.get("name", "")
+            if isinstance(name, bytes):
+                name = name.decode("utf-8", "ignore")
+            lname = str(name).lower()
+            if "weight" in lname or lname == "wght":
+                lo = axis.get("minimum", 100)
+                hi = axis.get("maximum", 900)
+                values.append(max(lo, min(hi, int(weight))))
+            else:
+                values.append(axis.get("default", axis.get("minimum", 400)))
+        if values:
+            font.set_variation_by_axes(values)
     except Exception:
+        # Static fonts (or older Pillow) simply ignore the weight axis.
         pass
     return font
 
 
-def watermark_text_for(case: str, mark: bool) -> str:
-    base = WATERMARK_BASE_TEXT
+def watermark_text_for(case: str, mark: bool, text: str | None = None) -> str:
+    base = text if isinstance(text, str) and text.strip() else WATERMARK_BASE_TEXT
+    base = base.replace("\r\n", "\n").replace("\r", "\n").strip()[:200]
+    if not base:
+        base = WATERMARK_BASE_TEXT
     case = (case or "lower").lower()
     if case == "uppercase":
-        text = base.upper()
+        base = base.upper()
     elif case == "upper":
-        text = base[0].upper() + base[1:]
-    else:
-        text = base
+        base = base[0].upper() + base[1:]
+    elif case == "lower":
+        base = base.lower()
     if mark:
-        text = f"∞  {text}"
-    return text
+        base = f"∞  {base}"
+    return base
+
+
+def _normalize_hex_color(value, default: str) -> str:
+    raw = str(value if value is not None else "").strip().lower()
+    if raw in WATERMARK_LEGACY_COLORS:
+        return WATERMARK_LEGACY_COLORS[raw]
+    if re.fullmatch(r"#[0-9a-f]{6}", raw):
+        return raw
+    if re.fullmatch(r"#[0-9a-f]{3}", raw):
+        return f"#{raw[1] * 2}{raw[2] * 2}{raw[3] * 2}"
+    return default
+
+
+def _hex_to_rgb(value: str) -> tuple[int, int, int]:
+    raw = value.lstrip("#")
+    return tuple(int(raw[i : i + 2], 16) for i in (0, 2, 4))
 
 
 def normalize_watermark_config(raw: dict | None) -> dict:
     raw = raw if isinstance(raw, dict) else {}
-    case = str(raw.get("case", "lower")).lower()
-    if case not in WATERMARK_CASES:
-        case = "lower"
-    color = str(raw.get("color", "orange")).lower()
-    if color not in WATERMARK_COLORS:
-        color = "orange"
-    background = str(raw.get("background", "none")).lower()
-    if background not in WATERMARK_BACKGROUNDS:
-        background = "none"
 
     def clamp_float(value, default, lo, hi):
         try:
@@ -484,21 +592,138 @@ def normalize_watermark_config(raw: dict | None) -> dict:
             f = default
         return max(lo, min(hi, f))
 
+    default = WATERMARK_DEFAULTS
+    case = str(raw.get("case", default["case"])).strip().lower()
+    if case not in WATERMARK_CASES:
+        case = default["case"]
+    font = str(raw.get("font", default["font"])).strip().lower()
+    if font not in WATERMARK_FONTS:
+        font = default["font"]
+    font_cfg = WATERMARK_FONTS[font]
+    weight = int(
+        round(
+            clamp_float(
+                raw.get("weight"),
+                default["weight"],
+                font_cfg["min_weight"],
+                font_cfg["max_weight"],
+            )
+        )
+    )
+    align = str(raw.get("align", default["align"])).strip().lower()
+    if align not in WATERMARK_ALIGNS:
+        align = default["align"]
+    text_raw = raw.get("text", default["text"])
+    if not isinstance(text_raw, str):
+        text_raw = default["text"]
+    text = text_raw.replace("\r\n", "\n").replace("\r", "\n").strip()[:200]
+    if not text:
+        text = default["text"]
+    text = "\n".join(text.split("\n")[:6])
+    background_raw = str(raw.get("background", default["background"])).strip().lower()
+    background = (
+        "none"
+        if background_raw in ("none", "transparent", "")
+        else _normalize_hex_color(background_raw, "none")
+    )
+
     return {
-        "enabled": bool(raw.get("enabled", True)),
+        "enabled": bool(raw.get("enabled", default["enabled"])),
+        "text": text,
         "case": case,
-        "mark": bool(raw.get("mark", True)),
-        "color": color,
+        "mark": bool(raw.get("mark", default["mark"])),
+        "font": font,
+        "weight": weight,
+        "color": _normalize_hex_color(raw.get("color"), default["color"]),
         "background": background,
-        "x": round(clamp_float(raw.get("x"), 0.5, 0.0, 1.0), 4),
-        "y": round(clamp_float(raw.get("y"), 0.5, 0.0, 1.0), 4),
-        "scale": round(clamp_float(raw.get("scale"), 0.45, 0.05, 0.95), 4),
+        "background_opacity": round(
+            clamp_float(
+                raw.get("background_opacity"),
+                default["background_opacity"],
+                0.0,
+                1.0,
+            ),
+            4,
+        ),
+        "outline": bool(raw.get("outline", default["outline"])),
+        "outline_color": _normalize_hex_color(
+            raw.get("outline_color"), default["outline_color"]
+        ),
+        "outline_width": round(
+            clamp_float(
+                raw.get("outline_width"),
+                default["outline_width"],
+                0.0,
+                0.35,
+            ),
+            4,
+        ),
+        "opacity": round(
+            clamp_float(raw.get("opacity"), default["opacity"], 0.05, 1.0), 4
+        ),
+        "x": round(clamp_float(raw.get("x"), default["x"], 0.0, 1.0), 4),
+        "y": round(clamp_float(raw.get("y"), default["y"], 0.0, 1.0), 4),
+        "scale": round(clamp_float(raw.get("scale"), default["scale"], 0.05, 0.95), 4),
+        "letter_spacing": round(
+            clamp_float(
+                raw.get("letter_spacing"),
+                default["letter_spacing"],
+                -0.08,
+                0.5,
+            ),
+            4,
+        ),
+        "line_height": round(
+            clamp_float(raw.get("line_height"), default["line_height"], 0.8, 2.0), 4
+        ),
+        "padding_x": round(
+            clamp_float(raw.get("padding_x"), default["padding_x"], 0.0, 1.5), 4
+        ),
+        "padding_y": round(
+            clamp_float(raw.get("padding_y"), default["padding_y"], 0.0, 1.5), 4
+        ),
+        "radius": round(clamp_float(raw.get("radius"), default["radius"], 0.0, 1.5), 4),
+        "align": align,
+        "rotation": int(
+            round(clamp_float(raw.get("rotation"), default["rotation"], -180, 180))
+        ),
     }
+
+
+def _measure_advances(font, line: str) -> tuple[list[str], list[float]]:
+    chars = list(line)
+    advances = []
+    for ch in chars:
+        try:
+            w = float(font.getlength(ch))
+        except Exception:
+            w = 0.0
+        advances.append(w)
+    return chars, advances
+
+
+def _infinity_points(cx: float, cy: float, width: float, height: float):
+    steps = 72
+    half_w = width / 2.0
+    y_scale = height / 0.41421356
+    points = []
+    for i in range(steps + 1):
+        t = (i / steps) * math.pi * 2.0
+        sin_t = math.sin(t)
+        cos_t = math.cos(t)
+        denom = 1.0 + sin_t * sin_t
+        x = cx + (half_w * cos_t) / denom
+        y = cy + (y_scale * sin_t * cos_t) / denom
+        points.append((x, y))
+    return points
 
 
 def bake_watermark_file(master_abs: str, out_abs: str, raw_config: dict | None) -> dict:
     """Bake the promo watermark onto a copy of the clean master.
 
+    Layout mirrors frontend/src/lib/watermark.js so the main canvas export and
+    the showcase bake look the same (fonts, weight, letter spacing, outline,
+    background box padding/opacity, alignment, opacity and rotation).
     Returns the normalized config plus (width, height, bytes) of the output.
     """
     cfg = normalize_watermark_config(raw_config)
@@ -510,52 +735,213 @@ def bake_watermark_file(master_abs: str, out_abs: str, raw_config: dict | None) 
         )
         if has_alpha:
             base = base.convert("RGBA")
-            target = Image.new("RGBA", base.size, (0, 0, 0, 0))
-            draw = ImageDraw.Draw(target)
         else:
             base = base.convert("RGB")
-            target = base
-            draw = ImageDraw.Draw(base, "RGBA")
         width, height = base.size
-        text = watermark_text_for(cfg["case"], cfg["mark"])
-        target_width = max(32.0, width * float(cfg["scale"]))
-        base_size = max(12, int(width * 0.18))
-        font = _load_font(base_size)
-        bbox = draw.textbbox((0, 0), text, font=font)
-        measured = max(1, bbox[2] - bbox[0])
-        font_size = max(12, int(base_size * target_width / measured))
-        font = _load_font(font_size)
-        bbox = draw.textbbox((0, 0), text, font=font)
-        text_w = bbox[2] - bbox[0]
-        text_h = bbox[3] - bbox[1]
-        center_x = float(cfg["x"]) * width
-        center_y = float(cfg["y"]) * height
-        glyph_left = center_x - text_w / 2
-        glyph_top = center_y - text_h / 2
-        x = glyph_left - bbox[0]
-        y = glyph_top - bbox[1]
-        if cfg["background"] != "none":
-            pad_x = max(2, int(round(font_size * 0.28)))
-            pad_y = max(2, int(round(font_size * 0.16)))
-            radius = max(4, int(round(font_size * 0.20)))
-            br, bg, bb = WATERMARK_COLORS[cfg["background"]]
+
+        # The infinity mark is rendered as the same vector lemniscate as the
+        # frontend canvas (font glyph metrics vary wildly across renderers).
+        body_text = watermark_text_for(cfg["case"], False, cfg["text"])
+        raw_lines = body_text.split("\n")[:6]
+        target_width = max(4.0, width * float(cfg["scale"]))
+
+        base_font = _load_font(100, cfg["font"], cfg["weight"])
+        base_glyph_widths = []
+        for line in raw_lines:
+            _, advances = _measure_advances(base_font, line)
+            base_glyph_widths.append(sum(advances))
+        mark_base_width = (
+            (MARK_WIDTH_EM + MARK_GAP_EM) * 100.0 if cfg["mark"] else 0.0
+        )
+        base_line_widths = [
+            glyph_width + (mark_base_width if index == 0 else 0.0)
+            for index, glyph_width in enumerate(base_glyph_widths)
+        ]
+        max_base_glyph = max(1.0, max(base_line_widths))
+        font_size = max(1, int(round((target_width / max_base_glyph) * 100)))
+        font = _load_font(font_size, cfg["font"], cfg["weight"])
+        letter_spacing_px = font_size * float(cfg["letter_spacing"])
+        mark_width = font_size * MARK_WIDTH_EM if cfg["mark"] else 0.0
+        mark_height = font_size * MARK_HEIGHT_EM if cfg["mark"] else 0.0
+        mark_gap = font_size * MARK_GAP_EM if cfg["mark"] else 0.0
+        mark_stroke = (
+            max(1, int(round(font_size * MARK_STROKE_EM))) if cfg["mark"] else 0
+        )
+
+        # Text measurements relative to each line's baseline ("ls" anchor).
+        measure_draw = ImageDraw.Draw(Image.new("RGBA", (1, 1)))
+        line_data = []
+        max_line_width = 0.0
+        max_ascent = 0.0
+        max_descent = 0.0
+        for index, line in enumerate(raw_lines):
+            chars, advances = _measure_advances(font, line)
+            glyph_width = sum(advances)
+            mark_extra = mark_width + mark_gap if index == 0 and cfg["mark"] else 0.0
+            line_width = max(
+                0.0,
+                glyph_width
+                + letter_spacing_px * max(0, len(chars) - 1)
+                + mark_extra,
+            )
+            if line.strip():
+                try:
+                    bbox = measure_draw.textbbox((0, 0), line, font=font, anchor="ls")
+                    ascent = max(0.0, float(-bbox[1]))
+                    descent = max(0.0, float(bbox[3]))
+                except Exception:
+                    ascent = font_size * 0.74
+                    descent = font_size * 0.22
+            else:
+                ascent = font_size * 0.74
+                descent = font_size * 0.22
+            max_ascent = max(max_ascent, ascent)
+            max_descent = max(max_descent, descent)
+            max_line_width = max(max_line_width, line_width)
+            line_data.append((chars, advances, line_width, ascent, descent))
+
+        pad_x = max(0.0, font_size * float(cfg["padding_x"]))
+        pad_y = max(0.0, font_size * float(cfg["padding_y"]))
+        radius = max(0.0, font_size * float(cfg["radius"]))
+        line_step = font_size * float(cfg["line_height"])
+        block_height = max_ascent + max_descent + max(0, len(line_data) - 1) * line_step
+        box_w = max(1.0, max_line_width + pad_x * 2)
+        box_h = max(1.0, block_height + pad_y * 2)
+        outline_width_px = (
+            max(0.0, font_size * float(cfg["outline_width"]))
+            if cfg["outline"]
+            else 0.0
+        )
+
+        # Work on a compact RGBA layer around the watermark, then composite it
+        # onto the image (handles alpha, opacity and rotation cleanly).
+        margin = int(math.ceil(max(outline_width_px, font_size * 0.2) + 4))
+        layer_w = max(1, int(math.ceil(box_w)) + margin * 2)
+        layer_h = max(1, int(math.ceil(box_h)) + margin * 2)
+        layer = Image.new("RGBA", (layer_w, layer_h), (0, 0, 0, 0))
+        draw = ImageDraw.Draw(layer, "RGBA")
+        cx0 = layer_w / 2.0
+        cy0 = layer_h / 2.0
+
+        if cfg["background"] != "none" and cfg["background_opacity"] > 0:
+            br, bg, bb = _hex_to_rgb(cfg["background"])
+            bg_alpha = int(round(255 * float(cfg["background_opacity"])))
             draw.rounded_rectangle(
                 (
-                    glyph_left - pad_x,
-                    glyph_top - pad_y,
-                    glyph_left + text_w + pad_x,
-                    glyph_top + text_h + pad_y,
+                    cx0 - box_w / 2.0,
+                    cy0 - box_h / 2.0,
+                    cx0 + box_w / 2.0,
+                    cy0 + box_h / 2.0,
                 ),
                 radius=radius,
-                fill=(br, bg, bb, 235),
+                fill=(br, bg, bb, bg_alpha),
             )
-        r, g, b = WATERMARK_COLORS[cfg["color"]]
-        draw.text((x, y), text, font=font, fill=(r, g, b, 235))
-        result = Image.alpha_composite(base, target) if has_alpha else base
+
+        tr, tg, tb = _hex_to_rgb(cfg["color"])
+        or_, og, ob = _hex_to_rgb(cfg["outline_color"])
+        stroke_width = max(1, int(round(outline_width_px))) if outline_width_px > 0 else 0
+        inner_left = cx0 - box_w / 2.0 + pad_x
+        inner_right = cx0 + box_w / 2.0 - pad_x
+        for index, (chars, advances, line_width, ascent, descent) in enumerate(
+            line_data
+        ):
+            if cfg["align"] == "left":
+                start_x = inner_left
+            elif cfg["align"] == "right":
+                start_x = inner_right - line_width
+            else:
+                start_x = cx0 - line_width / 2.0
+            baseline_y = cy0 - block_height / 2.0 + max_ascent + index * line_step
+            show_mark = index == 0 and cfg["mark"]
+            mark_cx = start_x + mark_width / 2.0 if show_mark else 0.0
+            mark_cy = baseline_y + (descent - ascent) / 2.0 if show_mark else 0.0
+            mark_points = (
+                _infinity_points(mark_cx, mark_cy, mark_width, mark_height)
+                if show_mark
+                else None
+            )
+            text_start_x = start_x + mark_width + mark_gap if show_mark else start_x
+
+            # Pass 1: outline/silhouette for the mark and glyphs (matching the
+            # canvas renderer, which strokes all glyphs before filling them).
+            if stroke_width:
+                if show_mark:
+                    draw.line(
+                        mark_points,
+                        fill=(or_, og, ob, 255),
+                        width=max(1, mark_stroke + 2 * stroke_width),
+                        joint="curve",
+                    )
+                x = text_start_x
+                for ch, advance in zip(chars, advances):
+                    if ch.strip():
+                        draw.text(
+                            (x, baseline_y),
+                            ch,
+                            font=font,
+                            anchor="ls",
+                            fill=(or_, og, ob, 255),
+                            stroke_width=stroke_width,
+                            stroke_fill=(or_, og, ob, 255),
+                        )
+                    x += advance + letter_spacing_px
+
+            # Pass 2: fill the mark and glyphs in the text color.
+            if show_mark:
+                draw.line(
+                    mark_points,
+                    fill=(tr, tg, tb, 255),
+                    width=max(1, mark_stroke),
+                    joint="curve",
+                )
+            x = text_start_x
+            for ch, advance in zip(chars, advances):
+                if ch.strip():
+                    draw.text(
+                        (x, baseline_y),
+                        ch,
+                        font=font,
+                        anchor="ls",
+                        fill=(tr, tg, tb, 255),
+                    )
+                x += advance + letter_spacing_px
+
+        opacity = float(cfg["opacity"])
+        if opacity < 0.999:
+            alpha = layer.getchannel("A")
+            alpha = alpha.point(lambda a: int(round(a * opacity)))
+            layer.putalpha(alpha)
+
+        rotation = int(cfg["rotation"])
+        if rotation:
+            layer = layer.rotate(
+                -rotation,
+                resample=Image.Resampling.BICUBIC,
+                expand=True,
+            )
+
+        center_x = float(cfg["x"]) * width
+        center_y = float(cfg["y"]) * height
+        dest_x = int(round(center_x - layer.width / 2.0))
+        dest_y = int(round(center_y - layer.height / 2.0))
+        if has_alpha:
+            x0 = max(0, dest_x)
+            y0 = max(0, dest_y)
+            x1 = min(width, dest_x + layer.width)
+            y1 = min(height, dest_y + layer.height)
+            if x1 > x0 and y1 > y0:
+                src_crop = layer.crop(
+                    (x0 - dest_x, y0 - dest_y, x1 - dest_x, y1 - dest_y)
+                )
+                region = base.crop((x0, y0, x1, y1))
+                base.paste(Image.alpha_composite(region, src_crop), (x0, y0))
+        else:
+            base.paste(layer, (dest_x, dest_y), layer)
+
         os.makedirs(os.path.dirname(out_abs), exist_ok=True)
         tmp = f"{out_abs}.{uuid.uuid4().hex}.tmp"
         try:
-            result.save(tmp, format="PNG")
+            base.save(tmp, format="PNG")
             os.replace(tmp, out_abs)
         except Exception:
             try:

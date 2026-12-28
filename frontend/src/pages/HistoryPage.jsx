@@ -29,6 +29,7 @@ import ShowcaseSubmitModal from "@/components/ShowcaseSubmitModal";
 import ShowcaseCreditBadge from "@/components/ShowcaseCreditBadge";
 import { api, navigate, formatDateTime, formatDuration } from "@/lib/api";
 import { defaultEdit, renderEditedCanvas } from "@/lib/editor";
+import { ensureWatermarkFont } from "@/lib/watermark";
 import {
   canvasToBlob,
   downloadBlob,
@@ -117,11 +118,15 @@ function SavedEditRow({ item, edit, thumbUrl, onDeleted, onError }) {
   useEffect(() => {
     if (!thumbUrl) return undefined;
     let cancelled = false;
+    const savedEdit = editorEditFromSaved(edit);
     const img = new window.Image();
-    img.onload = () => {
+    img.onload = async () => {
       if (cancelled) return;
       try {
-        const savedEdit = editorEditFromSaved(edit);
+        if (savedEdit.watermark) {
+          await ensureWatermarkFont(savedEdit.watermark.font, savedEdit.watermark.weight);
+        }
+        if (cancelled) return;
         const canvas = renderEditedCanvas(img, savedEdit, 240, savedEdit.watermark);
         setPreview(canvas.toDataURL("image/jpeg", 0.82));
       } catch {
@@ -144,6 +149,9 @@ function SavedEditRow({ item, edit, thumbUrl, onDeleted, onError }) {
       const bytes = await fetchGenerationBytes(item);
       const img = await loadImageFromBlob(bytes);
       const savedEdit = editorEditFromSaved(edit);
+      if (savedEdit.watermark) {
+        await ensureWatermarkFont(savedEdit.watermark.font, savedEdit.watermark.weight);
+      }
       const canvas = renderEditedCanvas(img, savedEdit, null, savedEdit.watermark);
       const blob = await canvasToBlob(canvas, "image/png");
       const base = (item.original_filename || "image").replace(/\.[^.]+$/, "");

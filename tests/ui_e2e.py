@@ -19,6 +19,7 @@ import json
 import os
 import re
 import sys
+import tempfile
 import time
 from urllib.parse import parse_qs, urlparse
 
@@ -28,7 +29,7 @@ for _stream in (sys.stdout, sys.stderr):
     except Exception:
         pass
 
-from PIL import Image
+from PIL import Image, ImageChops
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 from playwright.sync_api import sync_playwright
@@ -1025,6 +1026,22 @@ def test_admin_ui(browser):
         modal.get_by_role("button", name="UPPERCASE", exact=True).click()
         modal.get_by_text("POWERED BY IMAGE.8THFLOORHQ.COM", exact=False).first.wait_for(timeout=4000)
         check("promo watermark preview supports uppercase", True)
+        check(
+            "promo watermark editor exposes deep customization controls",
+            modal.get_by_test_id("watermark-font").locator("button").count() >= 7
+            and modal.locator("#watermark-weight").count() == 1
+            and modal.locator("#watermark-letter-spacing").count() == 1
+            and modal.locator("#watermark-opacity").count() == 1
+            and modal.locator("#watermark-outline-width").count() == 1
+            and modal.locator("#watermark-rotation").count() == 1
+            and modal.get_by_role("switch", name="Enable text outline").count() == 1
+            and modal.get_by_role("switch", name="Snap to guides").count() == 1
+            and modal.get_by_text("guides magnet at center and thirds", exact=False).count() >= 1,
+        )
+        modal.get_by_test_id("watermark-text").fill("E2E Promo")
+        modal.get_by_test_id("watermark-text").blur()
+        modal.get_by_text("E2E PROMO", exact=False).first.wait_for(timeout=4000)
+        check("promo watermark custom text updates live preview", True)
         modal.get_by_role("button", name=re.compile("Save watermark")).click()
         page.get_by_text("Promo watermark saved", exact=False).first.wait_for(timeout=10000)
         check("promo watermark save succeeds", True)
@@ -1077,6 +1094,128 @@ def test_admin_ui(browser):
     page.get_by_text("Not enabled", exact=True).wait_for(timeout=8000)
 
     ui.check_errors("admin UI")
+    ui.close()
+
+
+@section
+def test_admin_promo_watermark_preview_export_parity(browser):
+    ui = UI(browser)
+    page = ui.page
+    admin_email, admin_password = config.admin_credentials()
+    ui.login(admin_email, admin_password)
+    page.get_by_role("heading", name="Enhance a photo").wait_for(timeout=10000)
+    page.locator('input[type="file"]').set_input_files(SAMPLE_BEFORE)
+    page.get_by_text("Photo ready", exact=False).wait_for(timeout=8000)
+    page.get_by_role("button", name="Enhance to 8K", exact=True).click()
+    page.locator('img[alt="Enhanced"]').first.wait_for(state="visible", timeout=30000)
+    page.get_by_text("Enhanced at 8K", exact=False).first.wait_for(timeout=10000)
+    page.wait_for_timeout(300)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        clean_path = os.path.join(tmp, "clean.png")
+        with page.expect_download() as download:
+            page.get_by_role("button", name="Download enhanced image").click()
+        download.value.save_as(clean_path)
+
+        page.get_by_test_id("open-promo-watermark").click()
+        modal = page.get_by_role("dialog")
+        modal.wait_for(state="visible", timeout=5000)
+        page.wait_for_timeout(400)
+        check("promo watermark preview is canvas-rendered", modal.locator("canvas").count() == 1)
+        bounds = page.evaluate(
+            """() => {
+                const c = document.querySelector('[role="dialog"] canvas');
+                if (!c) return null;
+                const ctx = c.getContext('2d');
+                const data = ctx.getImageData(0, 0, c.width, c.height).data;
+                let minx=1e9, miny=1e9, maxx=-1, maxy=-1;
+                for (let y=0; y<c.height; y++) for (let x=0; x<c.width; x++) {
+                    if (data[(y*c.width+x)*4+3] > 8) {
+                        if (x<minx) minx=x; if (x>maxx) maxx=x;
+                        if (y<miny) miny=y; if (y>maxy) maxy=y;
+                    }
+                }
+                return {cw:c.width, ch:c.height, minx, miny, maxx, maxy};
+            }"""
+        )
+        check(
+            "promo watermark preview canvas draws the watermark",
+            bounds and bounds["maxx"] > bounds["minx"] and bounds["maxy"] > bounds["miny"],
+            bounds,
+        )
+        modal.get_by_role("button", name="Apply to image").click()
+        page.get_by_text("Promo watermark applied", exact=False).first.wait_for(timeout=5000)
+        page.wait_for_timeout(300)
+        promo_path = os.path.join(tmp, "promo.png")
+        with page.expect_download() as download:
+            page.get_by_role("button", name="Download enhanced image").click()
+        download.value.save_as(promo_path)
+        clean = Image.open(clean_path).convert("RGB")
+        promo = Image.open(promo_path).convert("RGB")
+        diff_bbox = ImageChops.difference(clean, promo).getbbox()
+        check("promo watermark export includes the watermark", diff_bbox is not None)
+        preview_norm = (
+            bounds["minx"] / bounds["cw"],
+            bounds["miny"] / bounds["ch"],
+            (bounds["maxx"] + 1) / bounds["cw"],
+            (bounds["maxy"] + 1) / bounds["ch"],
+        )
+        export_norm = (
+            diff_bbox[0] / promo.width,
+            diff_bbox[1] / promo.height,
+            diff_bbox[2] / promo.width,
+            diff_bbox[3] / promo.height,
+        )
+        check(
+            "promo watermark preview matches the exported watermark",
+            all(abs(a - b) < 0.025 for a, b in zip(preview_norm, export_norm)),
+            (preview_norm, export_norm),
+        )
+
+        # Customize text/font/outline and magnet-snap to the center guides.
+        page.get_by_test_id("open-promo-watermark").click()
+        modal = page.get_by_role("dialog")
+        modal.wait_for(state="visible", timeout=5000)
+        page.wait_for_timeout(300)
+        modal.get_by_test_id("watermark-text").fill("Parity Promo")
+        modal.get_by_test_id("watermark-text").blur()
+        modal.get_by_role("button", name="Oswald", exact=True).click()
+        modal.get_by_role("switch", name="Enable text outline").click()
+        for selector, value in (("#watermark-x", "0.48"), ("#watermark-y", "0.52")):
+            page.locator(selector).evaluate(
+                """(el, v) => {
+                    const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+                    setter.call(el, v);
+                    el.dispatchEvent(new Event('input', { bubbles: true }));
+                    el.dispatchEvent(new Event('change', { bubbles: true }));
+                }""",
+                value,
+            )
+        check(
+            "watermark position magnet-snaps to center guides",
+            page.locator("#watermark-x").input_value() == "0.5"
+            and page.locator("#watermark-y").input_value() == "0.5",
+            (page.locator("#watermark-x").input_value(), page.locator("#watermark-y").input_value()),
+        )
+        modal.get_by_role("button", name="Apply to image").click()
+        page.get_by_text("Promo watermark applied", exact=False).first.wait_for(timeout=5000)
+        page.wait_for_timeout(200)
+        page.get_by_role("button", name="Save edit to History", exact=True).click()
+        page.get_by_text("Saved", exact=False).first.wait_for(timeout=8000)
+        hist = page.request.get(BASE + "/api/history").json()
+        saved_wm = hist["items"][0]["edits"][0]["watermark_config"]
+        check(
+            "saved edit keeps deep promo watermark customization",
+            saved_wm
+            and saved_wm["text"] == "Parity Promo"
+            and saved_wm["font"] == "oswald"
+            and saved_wm["outline"] is True
+            and abs(saved_wm["x"] - 0.5) < 0.001
+            and abs(saved_wm["y"] - 0.5) < 0.001,
+            saved_wm,
+        )
+
+    ui.check_errors("admin promo watermark")
     ui.close()
 
 
@@ -1157,6 +1296,7 @@ def main():
             test_billing_ui,
             test_account_flow_and_pack_intent,
             test_admin_ui,
+            test_admin_promo_watermark_preview_export_parity,
             test_mobile_responsive,
             test_accessibility_basics,
         ]

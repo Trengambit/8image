@@ -29,6 +29,7 @@ import {
   beforeAfterItemFromEntry,
 } from "@/components/BeforeAfterViewer";
 import { api, formatDateTime } from "@/lib/api";
+import { normalizeWatermarkConfig } from "@/lib/watermark";
 import { cn } from "@/lib/utils";
 
 const STATUS_META = {
@@ -503,18 +504,13 @@ function WatermarkModal({ entry, afterSrc, onClose, onSaved }) {
   const savedEnabled = !!entry.watermark_config?.enabled;
 
   const persist = async (config) => {
+    const normalized = normalizeWatermarkConfig(config);
     const data = await api(`/api/admin/showcase/${entry.id}/watermark`, {
       method: "POST",
       body: {
         config: {
-          enabled: !!config.enabled,
-          case: config.case,
-          mark: !!config.mark,
-          color: config.color,
-          background: config.background,
-          x: Math.round(config.x * 10000) / 10000,
-          y: Math.round(config.y * 10000) / 10000,
-          scale: Math.round(config.scale * 10000) / 10000,
+          ...normalized,
+          enabled: !!normalized.enabled,
         },
       },
     });

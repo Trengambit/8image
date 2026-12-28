@@ -1,53 +1,182 @@
 /**
- * Shared promo-watermark configuration, text and canvas drawing.
+ * Shared promo-watermark configuration, text, layout and canvas drawing.
  *
- * The same config shape is stored on showcase entries and saved edits, and is
- * drawn client-side for admin exports and server-side for showcase images.
+ * The same config shape is stored on showcase entries and saved edits, drawn
+ * client-side for admin previews/exports and baked server-side for showcase
+ * images. `drawPromoWatermark` is the single source of truth for the frontend:
+ * the modal preview and the exported PNG use the exact same renderer so what
+ * you build is what you get.
  */
 
 export const WATERMARK_BASE_TEXT = "powered by image.8thfloorhq.com";
 export const WATERMARK_ORANGE = "#f97316";
 export const WATERMARK_BLACK = "#000000";
+export const WATERMARK_WHITE = "#ffffff";
+
+export const WATERMARK_FONTS = [
+  {
+    value: "space-grotesk",
+    label: "Space Grotesk",
+    family: "WM Space Grotesk",
+    stack: '"WM Space Grotesk", "Space Grotesk", ui-sans-serif, sans-serif',
+    minWeight: 300,
+    maxWeight: 700,
+  },
+  {
+    value: "inter",
+    label: "Inter",
+    family: "WM Inter",
+    stack: '"WM Inter", Inter, ui-sans-serif, sans-serif',
+    minWeight: 100,
+    maxWeight: 900,
+  },
+  {
+    value: "oswald",
+    label: "Oswald",
+    family: "WM Oswald",
+    stack: '"WM Oswald", "Arial Narrow", sans-serif',
+    minWeight: 200,
+    maxWeight: 700,
+  },
+  {
+    value: "playfair",
+    label: "Playfair Display",
+    family: "WM Playfair Display",
+    stack: '"WM Playfair Display", Georgia, serif',
+    minWeight: 400,
+    maxWeight: 900,
+  },
+  {
+    value: "montserrat",
+    label: "Montserrat",
+    family: "WM Montserrat",
+    stack: '"WM Montserrat", sans-serif',
+    minWeight: 100,
+    maxWeight: 900,
+  },
+  {
+    value: "caveat",
+    label: "Caveat",
+    family: "WM Caveat",
+    stack: '"WM Caveat", cursive',
+    minWeight: 400,
+    maxWeight: 700,
+  },
+  {
+    value: "jetbrains-mono",
+    label: "JetBrains Mono",
+    family: "WM JetBrains Mono",
+    stack: '"WM JetBrains Mono", ui-monospace, monospace',
+    minWeight: 100,
+    maxWeight: 800,
+  },
+];
+
+export const WATERMARK_FONT_MAP = Object.fromEntries(
+  WATERMARK_FONTS.map((font) => [font.value, font])
+);
+
+export function watermarkFontOption(value) {
+  return WATERMARK_FONT_MAP[value] || WATERMARK_FONTS[0];
+}
 
 export const WATERMARK_DEFAULTS = {
   enabled: true,
+  text: WATERMARK_BASE_TEXT,
   case: "lower",
   mark: true,
-  color: "orange",
+  font: "space-grotesk",
+  weight: 700,
+  color: WATERMARK_ORANGE,
   background: "none",
+  background_opacity: 1,
+  outline: false,
+  outline_color: WATERMARK_BLACK,
+  outline_width: 0.06,
+  opacity: 0.92,
   x: 0.5,
   y: 0.86,
   scale: 0.42,
+  letter_spacing: 0,
+  line_height: 1.15,
+  padding_x: 0.28,
+  padding_y: 0.16,
+  radius: 0.2,
+  align: "center",
+  rotation: 0,
 };
 
 export const WATERMARK_CASES = [
+  { value: "original", label: "As typed" },
   { value: "lower", label: "lower" },
   { value: "upper", label: "Upper" },
   { value: "uppercase", label: "UPPERCASE" },
 ];
 
-export const WATERMARK_COLOR_OPTIONS = [
-  { value: "black", label: "Black", dotClass: "bg-black", hex: WATERMARK_BLACK },
-  { value: "orange", label: "Orange", dotClass: "bg-orange-500", hex: WATERMARK_ORANGE },
+export const WATERMARK_CASE_VALUES = WATERMARK_CASES.map((option) => option.value);
+
+export const WATERMARK_ALIGN_OPTIONS = [
+  { value: "left", label: "Left" },
+  { value: "center", label: "Center" },
+  { value: "right", label: "Right" },
 ];
 
-export const WATERMARK_BACKGROUND_OPTIONS = [
-  { value: "none", label: "None", dotClass: "bg-transparent" },
-  { value: "black", label: "Black", dotClass: "bg-black" },
-  { value: "orange", label: "Orange", dotClass: "bg-orange-500" },
+export const WATERMARK_COLOR_SWATCHES = [
+  { value: "#ffffff", label: "White" },
+  { value: "#000000", label: "Black" },
+  { value: "#f97316", label: "Orange" },
+  { value: "#ef4444", label: "Red" },
+  { value: "#f59e0b", label: "Amber" },
+  { value: "#eab308", label: "Yellow" },
+  { value: "#22c55e", label: "Green" },
+  { value: "#14b8a6", label: "Teal" },
+  { value: "#3b82f6", label: "Blue" },
+  { value: "#8b5cf6", label: "Violet" },
+  { value: "#ec4899", label: "Pink" },
 ];
 
-export const WATERMARK_BACKGROUNDS = ["none", "black", "orange"];
+export const WATERMARK_BACKGROUND_PRESETS = [
+  { value: "none", label: "None" },
+  { value: "#000000", label: "Black" },
+  { value: "#f97316", label: "Orange" },
+  { value: "#ffffff", label: "White" },
+];
 
-export function watermarkTextFor(cfg) {
-  let text = WATERMARK_BASE_TEXT;
-  const caseValue = String(cfg?.case || "lower").toLowerCase();
-  if (caseValue === "uppercase") {
-    text = WATERMARK_BASE_TEXT.toUpperCase();
-  } else if (caseValue === "upper") {
-    text = WATERMARK_BASE_TEXT[0].toUpperCase() + WATERMARK_BASE_TEXT.slice(1);
+/** Vertical/horizontal alignment magnets shown in the editor preview. */
+export const WATERMARK_GUIDES = [1 / 3, 0.5, 2 / 3];
+
+// The infinity mark is drawn as a vector symbol instead of relying on a font
+// glyph: font fallbacks (and Pillow's glyph metrics) render U+221E very
+// differently across families, which would make the preview, export and
+// showcase bake drift apart. All values are multiples of the font size.
+const MARK_WIDTH_EM = 0.66;
+const MARK_HEIGHT_EM = 0.36;
+const MARK_GAP_EM = 0.28;
+const MARK_STROKE_EM = 0.095;
+
+const LEGACY_COLOR_MAP = {
+  black: WATERMARK_BLACK,
+  orange: WATERMARK_ORANGE,
+  white: WATERMARK_WHITE,
+};
+
+const HEX_RE = /^#[0-9a-f]{6}$/i;
+const HEX_SHORT_RE = /^#[0-9a-f]{3}$/i;
+
+export function normalizeHexColor(value) {
+  const raw = String(value ?? "").trim().toLowerCase();
+  if (LEGACY_COLOR_MAP[raw]) return LEGACY_COLOR_MAP[raw];
+  if (HEX_RE.test(raw)) return raw;
+  if (HEX_SHORT_RE.test(raw)) {
+    return `#${raw[1]}${raw[1]}${raw[2]}${raw[2]}${raw[3]}${raw[3]}`;
   }
-  return cfg?.mark ? `∞  ${text}` : text;
+  return null;
+}
+
+function normalizeColor(value, fallback, { allowNone = false } = {}) {
+  const raw = String(value ?? "").trim().toLowerCase();
+  if (allowNone && ["none", "transparent", ""].includes(raw)) return "none";
+  return normalizeHexColor(value) || fallback;
 }
 
 function clampNumber(value, lo, hi, fallback) {
@@ -57,56 +186,131 @@ function clampNumber(value, lo, hi, fallback) {
   return Math.min(hi, Math.max(lo, n));
 }
 
-export function normalizeWatermarkConfig(raw) {
-  const src = raw && typeof raw === "object" ? raw : {};
-  const caseValue = String(src.case || "").toLowerCase();
-  const colorValue = String(src.color || "").toLowerCase();
-  const backgroundValue = String(src.background || "").toLowerCase();
-  return {
-    enabled: typeof src.enabled === "boolean" ? src.enabled : WATERMARK_DEFAULTS.enabled,
-    case: ["lower", "upper", "uppercase"].includes(caseValue)
-      ? caseValue
-      : WATERMARK_DEFAULTS.case,
-    mark: typeof src.mark === "boolean" ? src.mark : WATERMARK_DEFAULTS.mark,
-    color: colorValue === "black" || colorValue === "orange" ? colorValue : WATERMARK_DEFAULTS.color,
-    background: WATERMARK_BACKGROUNDS.includes(backgroundValue)
-      ? backgroundValue
-      : WATERMARK_DEFAULTS.background,
-    x: clampNumber(src.x, 0, 1, WATERMARK_DEFAULTS.x),
-    y: clampNumber(src.y, 0, 1, WATERMARK_DEFAULTS.y),
-    scale: clampNumber(src.scale, 0.05, 0.95, WATERMARK_DEFAULTS.scale),
-  };
-}
-
 export function round4(value) {
   return Math.round(value * 10000) / 10000;
 }
 
-/**
- * Padding/radius around the text glyphs as a fraction of font size. Keep these
- * in sync with showcase.bake_watermark_file so preview, export and showcase
- * bake look the same.
- */
-export function watermarkBoxMetrics(fontSize) {
-  const size = Math.max(1, Number(fontSize) || 0);
+function normalizeWatermarkText(raw) {
+  if (typeof raw !== "string") return WATERMARK_DEFAULTS.text;
+  const cleaned = raw
+    .replace(/\r\n/g, "\n")
+    .replace(/\r/g, "\n")
+    .trim()
+    .slice(0, 200);
+  if (!cleaned) return WATERMARK_DEFAULTS.text;
+  return cleaned.split("\n").slice(0, 6).join("\n");
+}
+
+export function normalizeWatermarkConfig(raw) {
+  const src = raw && typeof raw === "object" ? raw : {};
+  const caseValue = String(src.case || "").toLowerCase();
+  const fontValue = String(src.font || "").toLowerCase();
+  const font = WATERMARK_FONT_MAP[fontValue] ? fontValue : WATERMARK_DEFAULTS.font;
+  const fontOpt = watermarkFontOption(font);
+  const weightDefault = Math.min(
+    fontOpt.maxWeight,
+    Math.max(fontOpt.minWeight, WATERMARK_DEFAULTS.weight)
+  );
+  const alignValue = String(src.align || "").toLowerCase();
   return {
-    padX: Math.max(2, Math.round(size * 0.28)),
-    padY: Math.max(2, Math.round(size * 0.16)),
-    radius: Math.max(4, Math.round(size * 0.2)),
+    enabled: typeof src.enabled === "boolean" ? src.enabled : WATERMARK_DEFAULTS.enabled,
+    text: normalizeWatermarkText(src.text),
+    case: WATERMARK_CASE_VALUES.includes(caseValue) ? caseValue : WATERMARK_DEFAULTS.case,
+    mark: typeof src.mark === "boolean" ? src.mark : WATERMARK_DEFAULTS.mark,
+    font,
+    weight: Math.round(
+      clampNumber(src.weight, fontOpt.minWeight, fontOpt.maxWeight, weightDefault)
+    ),
+    color: normalizeColor(src.color, WATERMARK_DEFAULTS.color),
+    background: normalizeColor(src.background, WATERMARK_DEFAULTS.background, {
+      allowNone: true,
+    }),
+    background_opacity: round4(
+      clampNumber(src.background_opacity, 0, 1, WATERMARK_DEFAULTS.background_opacity)
+    ),
+    outline: typeof src.outline === "boolean" ? src.outline : WATERMARK_DEFAULTS.outline,
+    outline_color: normalizeColor(src.outline_color, WATERMARK_DEFAULTS.outline_color),
+    outline_width: round4(
+      clampNumber(src.outline_width, 0, 0.35, WATERMARK_DEFAULTS.outline_width)
+    ),
+    opacity: round4(clampNumber(src.opacity, 0.05, 1, WATERMARK_DEFAULTS.opacity)),
+    x: round4(clampNumber(src.x, 0, 1, WATERMARK_DEFAULTS.x)),
+    y: round4(clampNumber(src.y, 0, 1, WATERMARK_DEFAULTS.y)),
+    scale: round4(clampNumber(src.scale, 0.05, 0.95, WATERMARK_DEFAULTS.scale)),
+    letter_spacing: round4(
+      clampNumber(src.letter_spacing, -0.08, 0.5, WATERMARK_DEFAULTS.letter_spacing)
+    ),
+    line_height: round4(
+      clampNumber(src.line_height, 0.8, 2.0, WATERMARK_DEFAULTS.line_height)
+    ),
+    padding_x: round4(clampNumber(src.padding_x, 0, 1.5, WATERMARK_DEFAULTS.padding_x)),
+    padding_y: round4(clampNumber(src.padding_y, 0, 1.5, WATERMARK_DEFAULTS.padding_y)),
+    radius: round4(clampNumber(src.radius, 0, 1.5, WATERMARK_DEFAULTS.radius)),
+    align: ["left", "center", "right"].includes(alignValue)
+      ? alignValue
+      : WATERMARK_DEFAULTS.align,
+    rotation: Math.round(clampNumber(src.rotation, -180, 180, WATERMARK_DEFAULTS.rotation)),
   };
 }
 
-export function watermarkColorsFor(cfg) {
-  const normalized = normalizeWatermarkConfig(cfg);
+export function watermarkTextFor(rawConfig) {
+  const cfg = normalizeWatermarkConfig(rawConfig);
+  const text = watermarkBodyTextFor(cfg);
+  return cfg.mark ? `∞  ${text}` : text;
+}
+
+export function watermarkBodyTextFor(rawConfig) {
+  const cfg = normalizeWatermarkConfig(rawConfig);
+  let text = cfg.text;
+  if (cfg.case === "uppercase") {
+    text = text.toUpperCase();
+  } else if (cfg.case === "upper") {
+    text = text.charAt(0).toUpperCase() + text.slice(1);
+  } else if (cfg.case === "lower") {
+    text = text.toLowerCase();
+  }
+  return text;
+}
+
+export function watermarkColorsFor(rawConfig) {
+  const cfg = normalizeWatermarkConfig(rawConfig);
   return {
-    text: normalized.color === "orange" ? WATERMARK_ORANGE : WATERMARK_BLACK,
-    background:
-      normalized.background === "orange"
-        ? WATERMARK_ORANGE
-        : normalized.background === "black"
-        ? WATERMARK_BLACK
-        : "transparent",
+    text: cfg.color,
+    background: cfg.background === "none" ? "transparent" : cfg.background,
+    outline: cfg.outline_color,
   };
+}
+
+/**
+ * CSS pixel metrics of the outline/background box around the text. Kept for
+ * callers that just need the values without a full canvas layout.
+ */
+export function watermarkBoxMetrics(fontSize, rawConfig) {
+  const cfg = normalizeWatermarkConfig(rawConfig);
+  const size = Math.max(0, Number(fontSize) || 0);
+  return {
+    padX: size * cfg.padding_x,
+    padY: size * cfg.padding_y,
+    radius: size * cfg.radius,
+  };
+}
+
+export async function ensureWatermarkFont(fontKey, weight = 700) {
+  if (typeof document === "undefined" || !document.fonts?.load) return;
+  const font = watermarkFontOption(fontKey);
+  const safeWeight = Math.min(font.maxWeight, Math.max(font.minWeight, Number(weight) || 700));
+  try {
+    await document.fonts.load(`${safeWeight} 48px "${font.family}"`);
+  } catch {
+    // Missing font files fall back to the next family in the stack.
+  }
+}
+
+export async function preloadWatermarkFonts() {
+  if (typeof document === "undefined" || !document.fonts?.load) return;
+  await Promise.all(
+    WATERMARK_FONTS.map((font) => ensureWatermarkFont(font.value, font.maxWeight))
+  );
 }
 
 function roundedRectPath(ctx, x, y, w, h, r) {
@@ -129,58 +333,259 @@ function roundedRectPath(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
+function measureChars(ctx, line) {
+  const chars = Array.from(line || "");
+  const widths = [];
+  let glyphWidth = 0;
+  for (const ch of chars) {
+    let w = 0;
+    try {
+      w = ctx.measureText(ch).width || 0;
+    } catch {
+      w = 0;
+    }
+    widths.push(w);
+    glyphWidth += w;
+  }
+  return { chars, widths, glyphWidth };
+}
+
+/**
+ * Compute the watermark layout at the target canvas/render size. All sizing is
+ * relative to the image width/font size so a small preview and an 8K export
+ * share the exact same proportions.
+ */
+export function computeWatermarkLayout(ctx, width, height, rawConfig) {
+  const cfg = normalizeWatermarkConfig(rawConfig);
+  if (!ctx || !(width > 0) || !(height > 0)) return null;
+  const fontOpt = watermarkFontOption(cfg.font);
+  const text = watermarkTextFor(cfg);
+  const rawLines = watermarkBodyTextFor(cfg).split("\n").slice(0, 6);
+
+  ctx.save();
+  ctx.font = `${cfg.weight} 100px ${fontOpt.stack}`;
+  const baseLines = rawLines.map((line) => measureChars(ctx, line));
+  const markBaseWidth = cfg.mark ? (MARK_WIDTH_EM + MARK_GAP_EM) * 100 : 0;
+  const baseLineWidths = baseLines.map(
+    (line, index) => line.glyphWidth + (index === 0 ? markBaseWidth : 0)
+  );
+  const maxBaseGlyph = Math.max(1, ...baseLineWidths);
+  const targetGlyphWidth = Math.max(4, width * cfg.scale);
+  const fontSize = Math.max(1, (targetGlyphWidth / maxBaseGlyph) * 100);
+  const letterSpacingPx = fontSize * cfg.letter_spacing;
+  const mark = cfg.mark
+    ? {
+        width: fontSize * MARK_WIDTH_EM,
+        height: fontSize * MARK_HEIGHT_EM,
+        gap: fontSize * MARK_GAP_EM,
+        strokeWidth: Math.max(0.25, fontSize * MARK_STROKE_EM),
+      }
+    : null;
+
+  ctx.font = `${cfg.weight} ${fontSize}px ${fontOpt.stack}`;
+  let maxLineWidth = 0;
+  let maxAscent = 0;
+  let maxDescent = 0;
+  const lines = rawLines.map((rawLine, index) => {
+    const baseLine = baseLines[index];
+    const chars = baseLine.chars;
+    const widths = chars.map((ch) => {
+      try {
+        return ctx.measureText(ch).width || 0;
+      } catch {
+        return 0;
+      }
+    });
+    const glyphWidth = widths.reduce((sum, w) => sum + w, 0);
+    const gaps = Math.max(0, chars.length - 1);
+    const markExtra = index === 0 && mark ? mark.width + mark.gap : 0;
+    const lineWidth = Math.max(0, glyphWidth + letterSpacingPx * gaps + markExtra);
+    let ascent = fontSize * 0.74;
+    let descent = fontSize * 0.22;
+    if (rawLine.trim()) {
+      try {
+        const metrics = ctx.measureText(rawLine);
+        if (Number.isFinite(metrics.actualBoundingBoxAscent) && metrics.actualBoundingBoxAscent > 0) {
+          ascent = metrics.actualBoundingBoxAscent;
+        }
+        if (
+          Number.isFinite(metrics.actualBoundingBoxDescent) &&
+          metrics.actualBoundingBoxDescent >= 0
+        ) {
+          descent = metrics.actualBoundingBoxDescent;
+        }
+      } catch {
+        // Fall back to font-size estimates.
+      }
+    }
+    maxAscent = Math.max(maxAscent, ascent);
+    maxDescent = Math.max(maxDescent, descent);
+    maxLineWidth = Math.max(maxLineWidth, lineWidth);
+    return { chars, widths, rawLine, lineWidth, ascent, descent };
+  });
+  ctx.restore();
+
+  const padX = Math.max(0, fontSize * cfg.padding_x);
+  const padY = Math.max(0, fontSize * cfg.padding_y);
+  const radius = Math.max(0, fontSize * cfg.radius);
+  const lineStep = fontSize * cfg.line_height;
+  const blockHeight = maxAscent + maxDescent + Math.max(0, lines.length - 1) * lineStep;
+  const boxW = Math.max(1, maxLineWidth + padX * 2);
+  const boxH = Math.max(1, blockHeight + padY * 2);
+  const outlineWidthPx = cfg.outline ? Math.max(0, fontSize * cfg.outline_width) : 0;
+
+  return {
+    cfg,
+    text,
+    fontOpt,
+    lines,
+    fontSize,
+    letterSpacingPx,
+    maxAscent,
+    maxDescent,
+    lineStep,
+    blockHeight,
+    boxW,
+    boxH,
+    padX,
+    padY,
+    radius,
+    outlineWidthPx,
+    targetGlyphWidth,
+    mark,
+  };
+}
+
+function traceInfinityPath(ctx, cx, cy, width, height) {
+  const steps = 72;
+  const halfW = width / 2;
+  // Lemniscate of Bernoulli: normalise y so its visual height matches `height`.
+  const yScale = height / 0.41421356;
+  ctx.beginPath();
+  for (let i = 0; i <= steps; i += 1) {
+    const t = (i / steps) * Math.PI * 2;
+    const sin = Math.sin(t);
+    const cos = Math.cos(t);
+    const denom = 1 + sin * sin;
+    const x = cx + (halfW * cos) / denom;
+    const y = cy + (yScale * sin * cos) / denom;
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  ctx.closePath();
+}
+
 /**
  * Draw the promo watermark on a 2D canvas. Coordinates are relative to the
  * output canvas so the overlay stays centered/correctly placed after crop or
- * rotation, and at any export resolution.
+ * rotation, and at any export resolution. Returns the layout (including the
+ * background/outline box size) or null when the watermark is disabled.
  */
 export function drawPromoWatermark(ctx, width, height, rawConfig) {
-  const cfg = normalizeWatermarkConfig(rawConfig);
-  if (!cfg.enabled || !ctx || width <= 0 || height <= 0) return;
-  const text = watermarkTextFor(cfg);
-  const targetWidth = Math.max(8, width * cfg.scale);
-  const base = 100;
-  ctx.save();
-  ctx.font = `700 ${base}px "Space Grotesk", Inter, ui-sans-serif, sans-serif`;
-  let measured = 0;
-  try {
-    measured = ctx.measureText(text).width;
-  } catch {
-    measured = 0;
-  }
-  if (!(measured > 0)) measured = Math.max(1, text.length * base * 0.52);
-  const fontSize = Math.max(12, (targetWidth / measured) * base);
-  ctx.font = `700 ${fontSize}px "Space Grotesk", Inter, ui-sans-serif, sans-serif`;
-  ctx.textAlign = "center";
-  ctx.textBaseline = "alphabetic";
-  let metrics = null;
-  try {
-    metrics = ctx.measureText(text);
-  } catch {
-    metrics = null;
-  }
-  const textWidth = metrics?.width || targetWidth;
-  const ascent = metrics?.actualBoundingBoxAscent || fontSize * 0.74;
-  const descent = metrics?.actualBoundingBoxDescent || fontSize * 0.22;
-  const glyphHeight = Math.max(1, ascent + descent);
+  const layout = computeWatermarkLayout(ctx, width, height, rawConfig);
+  if (!layout) return null;
+  const { cfg } = layout;
+  if (!cfg.enabled) return null;
+
   const cx = cfg.x * width;
   const cy = cfg.y * height;
-  const top = cy - glyphHeight / 2;
-  const baselineY = top + ascent;
+  const innerLeft = -layout.boxW / 2 + layout.padX;
+  const innerRight = layout.boxW / 2 - layout.padX;
 
-  ctx.globalAlpha = 235 / 255;
-  if (cfg.background !== "none") {
-    const { padX, padY, radius } = watermarkBoxMetrics(fontSize);
-    const colors = watermarkColorsFor(cfg);
-    const rx = cx - textWidth / 2 - padX;
-    const ry = top - padY;
-    const rw = textWidth + padX * 2;
-    const rh = glyphHeight + padY * 2;
-    ctx.fillStyle = colors.background;
-    roundedRectPath(ctx, rx, ry, rw, rh, radius);
-    ctx.fill();
+  ctx.save();
+  ctx.globalAlpha = 1;
+  ctx.font = `${cfg.weight} ${layout.fontSize}px ${layout.fontOpt.stack}`;
+  ctx.translate(cx, cy);
+  if (cfg.rotation) {
+    ctx.rotate((cfg.rotation * Math.PI) / 180);
   }
-  ctx.fillStyle = watermarkColorsFor(cfg).text;
-  ctx.fillText(text, cx, baselineY);
+
+  if (cfg.background !== "none" && cfg.background_opacity > 0) {
+    ctx.save();
+    ctx.globalAlpha = cfg.opacity * cfg.background_opacity;
+    ctx.fillStyle = cfg.background;
+    roundedRectPath(
+      ctx,
+      -layout.boxW / 2,
+      -layout.boxH / 2,
+      layout.boxW,
+      layout.boxH,
+      layout.radius
+    );
+    ctx.fill();
+    ctx.restore();
+  }
+
+  ctx.textAlign = "left";
+  ctx.textBaseline = "alphabetic";
+
+  for (let i = 0; i < layout.lines.length; i += 1) {
+    const line = layout.lines[i];
+    let startX = -line.lineWidth / 2;
+    if (cfg.align === "left") startX = innerLeft;
+    else if (cfg.align === "right") startX = innerRight - line.lineWidth;
+    const baselineY = -layout.blockHeight / 2 + layout.maxAscent + i * layout.lineStep;
+    const showMark = i === 0 && layout.mark;
+    const textStartX = showMark ? startX + layout.mark.width + layout.mark.gap : startX;
+    const markCx = showMark ? startX + layout.mark.width / 2 : 0;
+    const markCy = showMark
+      ? baselineY + (line.descent - line.ascent) / 2
+      : 0;
+
+    if (layout.outlineWidthPx > 0) {
+      ctx.save();
+      ctx.globalAlpha = cfg.opacity;
+      ctx.strokeStyle = cfg.outline_color;
+      ctx.lineJoin = "round";
+      ctx.lineCap = "round";
+      if (showMark) {
+        traceInfinityPath(ctx, markCx, markCy, layout.mark.width, layout.mark.height);
+        ctx.lineWidth = layout.mark.strokeWidth + layout.outlineWidthPx * 2;
+        ctx.stroke();
+      }
+      // Canvas strokes are centered on the glyph edge; double the width so
+      // the visible outside outline thickness matches the server bake.
+      ctx.lineWidth = layout.outlineWidthPx * 2;
+      let x = textStartX;
+      for (let j = 0; j < line.chars.length; j += 1) {
+        if (line.chars[j].trim()) ctx.strokeText(line.chars[j], x, baselineY);
+        x += line.widths[j] + layout.letterSpacingPx;
+      }
+      ctx.restore();
+    }
+
+    ctx.save();
+    ctx.globalAlpha = cfg.opacity;
+    ctx.fillStyle = cfg.color;
+    if (showMark) {
+      ctx.strokeStyle = cfg.color;
+      ctx.lineJoin = "round";
+      ctx.lineCap = "round";
+      ctx.lineWidth = layout.mark.strokeWidth;
+      traceInfinityPath(ctx, markCx, markCy, layout.mark.width, layout.mark.height);
+      ctx.stroke();
+    }
+    let x = textStartX;
+    for (let j = 0; j < line.chars.length; j += 1) {
+      if (line.chars[j].trim()) ctx.fillText(line.chars[j], x, baselineY);
+      x += line.widths[j] + layout.letterSpacingPx;
+    }
+    ctx.restore();
+  }
+
   ctx.restore();
+  return layout;
+}
+
+export function nearestWatermarkGuide(value, threshold = 0.02) {
+  let best = null;
+  let bestDistance = Infinity;
+  for (const guide of WATERMARK_GUIDES) {
+    const distance = Math.abs(value - guide);
+    if (distance <= threshold && distance < bestDistance) {
+      best = guide;
+      bestDistance = distance;
+    }
+  }
+  return best;
 }

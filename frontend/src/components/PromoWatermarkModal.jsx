@@ -1,22 +1,52 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AlertCircle, Loader2, Move, Stamp, Trash2 } from "lucide-react";
+import {
+  AlertCircle,
+  AlignCenter,
+  AlignLeft,
+  AlignRight,
+  Loader2,
+  Magnet,
+  Move,
+  RotateCcw,
+  Stamp,
+  Trash2,
+} from "lucide-react";
 import { Modal } from "@/components/Modal";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import {
-  WATERMARK_BACKGROUND_OPTIONS,
+  WATERMARK_ALIGN_OPTIONS,
+  WATERMARK_BACKGROUND_PRESETS,
+  WATERMARK_BASE_TEXT,
   WATERMARK_CASES,
-  WATERMARK_COLOR_OPTIONS,
+  WATERMARK_COLOR_SWATCHES,
+  WATERMARK_DEFAULTS,
+  WATERMARK_FONTS,
+  WATERMARK_GUIDES,
+  drawPromoWatermark,
+  ensureWatermarkFont,
+  nearestWatermarkGuide,
+  normalizeHexColor,
   normalizeWatermarkConfig,
   round4,
-  watermarkBoxMetrics,
-  watermarkColorsFor,
+  watermarkFontOption,
   watermarkTextFor,
 } from "@/lib/watermark";
 
 function clampValue(value, lo, hi) {
   if (!Number.isFinite(value)) return lo;
   return Math.min(hi, Math.max(lo, value));
+}
+
+function weightLabel(weight) {
+  if (weight <= 250) return "Thin";
+  if (weight <= 350) return "Light";
+  if (weight <= 450) return "Regular";
+  if (weight <= 550) return "Medium";
+  if (weight <= 650) return "SemiBold";
+  if (weight <= 750) return "Bold";
+  if (weight <= 850) return "ExtraBold";
+  return "Black";
 }
 
 function Toggle({ checked, onChange, label, disabled = false }) {
@@ -43,7 +73,7 @@ function Toggle({ checked, onChange, label, disabled = false }) {
   );
 }
 
-function ChoiceButton({ active, onClick, children, disabled = false, title }) {
+function ChoiceButton({ active, onClick, children, disabled = false, title, className }) {
   return (
     <button
       type="button"
@@ -55,7 +85,8 @@ function ChoiceButton({ active, onClick, children, disabled = false, title }) {
         "inline-flex min-h-10 items-center justify-center rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/40 disabled:opacity-40",
         active
           ? "border-orange-500/60 bg-orange-500/15 text-orange-300"
-          : "border-border bg-black/40 text-muted-foreground hover:border-orange-500/40 hover:text-foreground"
+          : "border-border bg-black/40 text-muted-foreground hover:border-orange-500/40 hover:text-foreground",
+        className
       )}
     >
       {children}
@@ -63,8 +94,136 @@ function ChoiceButton({ active, onClick, children, disabled = false, title }) {
   );
 }
 
-function snapToCenter(value) {
-  return Math.abs(value - 0.5) <= 0.015 ? 0.5 : value;
+function SectionCard({ title, hint, children, className }) {
+  return (
+    <section className={cn("rounded-xl border border-border/70 bg-black/30 px-3 py-2.5", className)}>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+        <h3 className="text-xs font-medium text-foreground">{title}</h3>
+        {hint && <p className="text-[10px] text-muted-foreground">{hint}</p>}
+      </div>
+      <div className="mt-2">{children}</div>
+    </section>
+  );
+}
+
+function RangeField({
+  id,
+  label,
+  value,
+  min,
+  max,
+  step = 0.01,
+  display,
+  hint,
+  disabled = false,
+  onChange,
+}) {
+  return (
+    <div>
+      <div className="flex items-center justify-between gap-2">
+        <label htmlFor={id} className="text-xs font-medium text-foreground">
+          {label}
+        </label>
+        <span className="font-display text-[11px] tabular-nums text-orange-300">{display}</span>
+      </div>
+      <input
+        id={id}
+        type="range"
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        disabled={disabled}
+        onChange={(event) => onChange(Number(event.target.value))}
+        className="mt-2 w-full accent-orange-500 disabled:opacity-40"
+      />
+      {hint && <p className="mt-1 text-[10px] leading-relaxed text-muted-foreground">{hint}</p>}
+    </div>
+  );
+}
+
+function HexColorControl({ value, onChange, disabled = false, allowNone = false, inputLabel }) {
+  const [draft, setDraft] = useState(value);
+  useEffect(() => {
+    setDraft(value);
+  }, [value]);
+  const safeHex = normalizeHexColor(value) || "#000000";
+  const commitDraft = (raw) => {
+    if (allowNone && String(raw).trim().toLowerCase() === "none") {
+      onChange("none");
+      return;
+    }
+    const normalized = normalizeHexColor(raw);
+    if (normalized) onChange(normalized);
+  };
+  return (
+    <label className="inline-flex h-10 items-center gap-2 rounded-lg border border-border bg-black/40 px-2 text-[11px] text-muted-foreground focus-within:border-orange-500/50">
+      <input
+        type="color"
+        value={safeHex}
+        disabled={disabled}
+        onChange={(event) => {
+          setDraft(event.target.value);
+          onChange(event.target.value);
+        }}
+        aria-label={inputLabel || "Pick custom color"}
+        className="h-6 w-6 cursor-pointer rounded border-0 bg-transparent p-0 disabled:cursor-not-allowed"
+      />
+      <input
+        type="text"
+        value={draft}
+        disabled={disabled || allowNone}
+        aria-label={`${inputLabel || "Custom color"} hex value`}
+        onChange={(event) => {
+          const next = event.target.value;
+          setDraft(next);
+          if (allowNone && next.trim().toLowerCase() === "none") {
+            onChange("none");
+            return;
+          }
+          const normalized = normalizeHexColor(next);
+          if (normalized) onChange(normalized);
+        }}
+        onBlur={() => setDraft(normalizeHexColor(draft) || (allowNone ? value : safeHex))}
+        spellCheck={false}
+        className="w-[72px] bg-transparent text-xs text-foreground outline-none placeholder:text-muted-foreground/60 disabled:opacity-50"
+      />
+    </label>
+  );
+}
+
+function SwatchRow({ value, onChange, disabled = false, swatches = WATERMARK_COLOR_SWATCHES, labelPrefix = "Text color" }) {
+  return (
+    <div className="flex flex-wrap items-center gap-1.5">
+      {swatches.map((swatch) => (
+        <button
+          key={swatch.value}
+          type="button"
+          title={swatch.label}
+          aria-label={`${labelPrefix}: ${swatch.label}`}
+          aria-pressed={value === swatch.value}
+          disabled={disabled}
+          onClick={() => onChange(swatch.value)}
+          className={cn(
+            "h-7 w-7 rounded-full border border-white/25 transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 disabled:opacity-40",
+            value === swatch.value
+              ? "scale-110 ring-2 ring-orange-400 ring-offset-2 ring-offset-[#0b0b0c]"
+              : "hover:scale-105"
+          )}
+          style={{ backgroundColor: swatch.value }}
+        />
+      ))}
+    </div>
+  );
+}
+
+function positionLabel(row, col) {
+  const vertical = ["top", "middle", "bottom"][row];
+  const horizontal = ["left", "center", "right"][col];
+  if (row === 1 && col === 1) return "Center";
+  if (col === 1) return vertical === "middle" ? "Middle" : `${vertical} center`;
+  if (row === 1) return `${horizontal} middle`;
+  return `${vertical} ${horizontal}`;
 }
 
 /**
@@ -93,13 +252,16 @@ export function PromoWatermarkModal({
   const [natural, setNatural] = useState({ w: 0, h: 0 });
   const [imgError, setImgError] = useState(false);
   const [dragMode, setDragMode] = useState(null);
+  const [hitBox, setHitBox] = useState({ w: 0, h: 0 });
+  const [snapEnabled, setSnapEnabled] = useState(true);
   const wrapRef = useRef(null);
   const previewRef = useRef(null);
+  const previewCanvasRef = useRef(null);
   const dragRef = useRef(null);
 
   const busy = submitting !== null;
   const text = watermarkTextFor(cfg);
-  const colors = watermarkColorsFor(cfg);
+  const fontOpt = watermarkFontOption(cfg.font);
   const hasBackground = cfg.background !== "none";
   const configSignature = JSON.stringify(normalizeWatermarkConfig(config));
 
@@ -110,7 +272,9 @@ export function PromoWatermarkModal({
     setSubmitting(null);
     setImgError(false);
     setNatural({ w: 0, h: 0 });
+    setHitBox({ w: 0, h: 0 });
     setDragMode(null);
+    setSnapEnabled(true);
     dragRef.current = null;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, configSignature]);
@@ -123,8 +287,8 @@ export function PromoWatermarkModal({
     const measure = () => {
       const availableWidth = el.clientWidth || 0;
       const maxHeight = Math.max(
-        160,
-        Math.min(460, Math.round((window.innerHeight || 800) * 0.42))
+        170,
+        Math.min(430, Math.round((window.innerHeight || 800) * 0.4))
       );
       const imageWidth = natural.w > 0 ? natural.w : 4;
       const imageHeight = natural.h > 0 ? natural.h : 3;
@@ -135,7 +299,7 @@ export function PromoWatermarkModal({
         height = maxHeight;
         width = height * ratio;
       }
-      const next = { width: Math.round(width), height: Math.round(height) };
+      const next = { width: Math.max(1, Math.round(width)), height: Math.max(1, Math.round(height)) };
       setBox((prev) => (prev.width === next.width && prev.height === next.height ? prev : next));
     };
     measure();
@@ -151,26 +315,61 @@ export function PromoWatermarkModal({
     };
   }, [open, natural.w, natural.h]);
 
-  // Approximate the server's font scaling: text width = image width * scale.
-  const fontSize = useMemo(() => {
-    if (!box.width) return 0;
-    const targetWidth = Math.max(8, box.width * cfg.scale);
-    const fallback = targetWidth / Math.max(1, text.length * 0.52);
-    try {
-      const canvas = document.createElement("canvas");
+  // Draw the watermark with the exact same canvas renderer used for exports.
+  useEffect(() => {
+    if (!open || !box.width || !box.height) return undefined;
+    let cancelled = false;
+    const render = async () => {
+      await ensureWatermarkFont(cfg.font, cfg.weight);
+      if (cancelled) return;
+      const canvas = previewCanvasRef.current;
+      if (!canvas) return;
+      const dpr = Math.min(3, Math.max(1, window.devicePixelRatio || 1));
+      const pixelWidth = Math.max(1, Math.round(box.width * dpr));
+      const pixelHeight = Math.max(1, Math.round(box.height * dpr));
+      if (canvas.width !== pixelWidth) canvas.width = pixelWidth;
+      if (canvas.height !== pixelHeight) canvas.height = pixelHeight;
       const ctx = canvas.getContext("2d");
-      if (!ctx) return Math.max(12, Math.min(box.width, fallback));
-      const base = 100;
-      ctx.font = `700 ${base}px "Space Grotesk", Inter, ui-sans-serif, sans-serif`;
-      let measured = ctx.measureText(text).width;
-      if (!(measured > 0)) measured = text.length * base * 0.52;
-      return Math.max(12, Math.min(box.width, (targetWidth / measured) * base));
-    } catch {
-      return Math.max(12, Math.min(box.width, fallback));
-    }
-  }, [box.width, cfg.scale, text]);
+      if (!ctx) return;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, box.width, box.height);
+      const layout = drawPromoWatermark(ctx, box.width, box.height, cfg);
+      const nextBox = layout
+        ? { w: Math.max(1, layout.boxW), h: Math.max(1, layout.boxH) }
+        : { w: 0, h: 0 };
+      setHitBox((prev) =>
+        Math.abs(prev.w - nextBox.w) < 0.25 && Math.abs(prev.h - nextBox.h) < 0.25 ? prev : nextBox
+      );
+    };
+    render();
+    return () => {
+      cancelled = true;
+    };
+  }, [open, box.width, box.height, cfg]);
 
-  const boxMetrics = useMemo(() => watermarkBoxMetrics(fontSize), [fontSize]);
+  const snapThresholdX = box.width
+    ? Math.min(0.05, Math.max(0.014, 12 / box.width))
+    : 0.02;
+  const snapThresholdY = box.height
+    ? Math.min(0.05, Math.max(0.014, 12 / box.height))
+    : 0.02;
+  const snappedGuideX = snapEnabled ? nearestWatermarkGuide(cfg.x, snapThresholdX) : null;
+  const snappedGuideY = snapEnabled ? nearestWatermarkGuide(cfg.y, snapThresholdY) : null;
+
+  const applySnap = (nextX, nextY, allowSnap = snapEnabled) => {
+    if (!allowSnap) return { x: round4(nextX), y: round4(nextY) };
+    const gx = nearestWatermarkGuide(nextX, snapThresholdX);
+    const gy = nearestWatermarkGuide(nextY, snapThresholdY);
+    return {
+      x: round4(gx ?? nextX),
+      y: round4(gy ?? nextY),
+    };
+  };
+
+  const updatePosition = (nextX, nextY, allowSnap = snapEnabled) => {
+    const next = applySnap(clampValue(nextX, 0, 1), clampValue(nextY, 0, 1), allowSnap);
+    setCfg((prev) => ({ ...prev, ...next }));
+  };
 
   const beginDrag = (event) => {
     if (!cfg.enabled || busy) return;
@@ -198,9 +397,10 @@ export function PromoWatermarkModal({
     const rect = previewRef.current?.getBoundingClientRect();
     if (!rect || !rect.width || !rect.height) return;
     event.preventDefault();
-    const x = clampValue(round4(drag.origX + (event.clientX - drag.startX) / rect.width), 0, 1);
-    const y = clampValue(round4(drag.origY + (event.clientY - drag.startY) / rect.height), 0, 1);
-    setCfg((prev) => ({ ...prev, x: snapToCenter(x), y: snapToCenter(y) }));
+    const rawX = drag.origX + (event.clientX - drag.startX) / rect.width;
+    const rawY = drag.origY + (event.clientY - drag.startY) / rect.height;
+    const allowSnap = snapEnabled && !event.altKey;
+    updatePosition(rawX, rawY, allowSnap);
   };
 
   const endDrag = (event) => {
@@ -227,20 +427,36 @@ export function PromoWatermarkModal({
     else if (event.key === "ArrowDown") dy = step;
     else return;
     event.preventDefault();
-    setCfg((prev) => ({
-      ...prev,
-      x: clampValue(round4(prev.x + dx), 0, 1),
-      y: clampValue(round4(prev.y + dy), 0, 1),
-    }));
+    updatePosition(cfg.x + dx, cfg.y + dy, snapEnabled && !event.altKey);
   };
 
   const selectBackground = (background) => {
     setCfg((prev) => ({
       ...prev,
       background,
-      // Pair readable defaults automatically; the text color can still be changed.
       color:
-        background === "black" ? "orange" : background === "orange" ? "black" : prev.color,
+        background === "#000000"
+          ? "#f97316"
+          : background === "#f97316"
+          ? "#000000"
+          : background === "#ffffff"
+          ? "#000000"
+          : prev.color,
+    }));
+  };
+
+  const selectFont = (nextFont) => {
+    const opt = watermarkFontOption(nextFont);
+    setCfg((prev) => ({
+      ...prev,
+      font: opt.value,
+      weight: Math.min(opt.maxWeight, Math.max(opt.minWeight, prev.weight)),
+    }));
+  };
+
+  const resetToDefaults = () => {
+    setCfg((prev) => ({
+      ...normalizeWatermarkConfig({ ...WATERMARK_DEFAULTS, enabled: prev.enabled }),
     }));
   };
 
@@ -268,6 +484,24 @@ export function PromoWatermarkModal({
     }
   };
 
+  const previewStyle = useMemo(
+    () => ({
+      fontFamily: fontOpt.stack,
+      fontWeight: cfg.weight,
+      letterSpacing: `${cfg.letter_spacing}em`,
+      color: cfg.color,
+      backgroundColor: hasBackground ? cfg.background : "transparent",
+      opacity: cfg.opacity,
+      outline: cfg.outline
+        ? `${Math.max(1, Math.round(cfg.outline_width * 100))}px solid ${cfg.outline_color}`
+        : "none",
+    }),
+    [cfg, fontOpt.stack, hasBackground]
+  );
+
+  const quickColumns = [0.15, 0.5, 0.85];
+  const quickRows = [0.12, 0.5, 0.88];
+
   return (
     <Modal
       open={open}
@@ -285,7 +519,7 @@ export function PromoWatermarkModal({
           </div>
         )}
 
-        {/* Live preview with center alignment guides */}
+        {/* Live preview with alignment guides */}
         <div className="rounded-xl border border-border/70 bg-black/50 p-2 sm:p-3">
           <div ref={wrapRef} className="flex w-full justify-center">
             {box.width > 0 && (
@@ -310,7 +544,7 @@ export function PromoWatermarkModal({
                       }
                     }}
                     onError={() => setImgError(true)}
-                    className="pointer-events-none h-full w-full object-contain"
+                    className="pointer-events-none absolute inset-0 h-full w-full object-contain"
                   />
                 )}
                 {imgError && (
@@ -319,18 +553,57 @@ export function PromoWatermarkModal({
                   </div>
                 )}
 
-                {/* Center lines: vertical + horizontal guides to align the mark */}
+                {/* Alignment guides: center + thirds, stronger when snapped */}
                 <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-[5]">
-                  <span className="absolute left-1/2 top-0 h-full w-px -translate-x-1/2 bg-white/35" />
-                  <span className="absolute left-0 top-1/2 h-px w-full -translate-y-1/2 bg-white/35" />
+                  {WATERMARK_GUIDES.map((guide) => {
+                    const active = snappedGuideX === guide;
+                    return (
+                      <span
+                        key={`v-${guide}`}
+                        className={cn(
+                          "absolute top-0 h-full w-px -translate-x-1/2",
+                          active
+                            ? "bg-orange-400 shadow-[0_0_8px_rgba(251,146,60,0.9)]"
+                            : guide === 0.5
+                            ? "bg-white/35"
+                            : "bg-white/15"
+                        )}
+                        style={{ left: `${guide * 100}%` }}
+                      />
+                    );
+                  })}
+                  {WATERMARK_GUIDES.map((guide) => {
+                    const active = snappedGuideY === guide;
+                    return (
+                      <span
+                        key={`h-${guide}`}
+                        className={cn(
+                          "absolute left-0 h-px w-full -translate-y-1/2",
+                          active
+                            ? "bg-orange-400 shadow-[0_0_8px_rgba(251,146,60,0.9)]"
+                            : guide === 0.5
+                            ? "bg-white/35"
+                            : "bg-white/15"
+                        )}
+                        style={{ top: `${guide * 100}%` }}
+                      />
+                    );
+                  })}
                   <span className="absolute left-1/2 top-1/2 h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full border border-white/60" />
                 </div>
 
-                {cfg.enabled && fontSize > 0 && (
+                {/* Watermark pixels: same canvas renderer as the export */}
+                <canvas
+                  ref={previewCanvasRef}
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 z-10 h-full w-full"
+                />
+
+                {cfg.enabled && hitBox.w > 0 && (
                   <div
                     role="group"
                     tabIndex={0}
-                    aria-label="Watermark overlay. Drag to move, use the arrow keys, or use the Overlay width slider to resize."
+                    aria-label="Watermark overlay. Drag to move, use the arrow keys, or use the Position and Size controls."
                     onPointerDown={beginDrag}
                     onPointerMove={moveDrag}
                     onPointerUp={endDrag}
@@ -338,41 +611,23 @@ export function PromoWatermarkModal({
                     onLostPointerCapture={endDrag}
                     onKeyDown={handleOverlayKeyDown}
                     className={cn(
-                      "absolute z-10 cursor-grab touch-none select-none rounded-sm outline-none ring-1 transition-shadow focus-visible:ring-orange-400",
+                      "absolute z-20 cursor-grab touch-none select-none rounded-sm outline-none ring-1 transition-shadow focus-visible:ring-orange-400",
                       dragMode === "move"
                         ? "cursor-grabbing ring-orange-400/80"
-                        : "ring-white/25 hover:ring-orange-400/70"
+                        : "ring-transparent hover:ring-orange-400/60"
                     )}
                     style={{
                       left: `${cfg.x * 100}%`,
                       top: `${cfg.y * 100}%`,
-                      transform: "translate(-50%, -50%)",
+                      width: `${Math.max(20, hitBox.w)}px`,
+                      height: `${Math.max(20, hitBox.h)}px`,
+                      transform: `translate(-50%, -50%) rotate(${cfg.rotation}deg)`,
                     }}
-                  >
-                    <span
-                      className="pointer-events-none block font-display"
-                      style={{
-                        fontFamily: '"Space Grotesk", Inter, ui-sans-serif, sans-serif',
-                        fontSize: `${fontSize}px`,
-                        fontWeight: 700,
-                        lineHeight: 1,
-                        color: colors.text,
-                        backgroundColor: hasBackground ? colors.background : "transparent",
-                        padding: hasBackground
-                          ? `${boxMetrics.padY}px ${boxMetrics.padX}px`
-                          : 0,
-                        borderRadius: hasBackground ? `${boxMetrics.radius}px` : 0,
-                        opacity: 0.92,
-                        whiteSpace: "pre",
-                      }}
-                    >
-                      {text}
-                    </span>
-                  </div>
+                  />
                 )}
 
                 {!cfg.enabled && (
-                  <span className="pointer-events-none absolute left-1/2 top-3 z-10 -translate-x-1/2 whitespace-nowrap rounded-full border border-white/15 bg-black/70 px-2.5 py-1 font-display text-[10px] font-semibold uppercase tracking-wider text-white backdrop-blur">
+                  <span className="pointer-events-none absolute left-1/2 top-3 z-20 -translate-x-1/2 whitespace-nowrap rounded-full border border-white/15 bg-black/70 px-2.5 py-1 font-display text-[10px] font-semibold uppercase tracking-wider text-white backdrop-blur">
                     Watermark off
                   </span>
                 )}
@@ -384,92 +639,44 @@ export function PromoWatermarkModal({
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 text-[11px] text-muted-foreground">
           <span className="inline-flex items-center gap-1.5">
             <Move className="h-3.5 w-3.5 text-orange-400" />
-            Drag the text to position it · center guides snap
+            Drag the watermark to position it · guides magnet at center and thirds
+            {snapEnabled ? " · hold Alt to bypass" : ""}
           </span>
           <span className="font-display tabular-nums text-foreground/80">
             x {(cfg.x * 100).toFixed(0)}% · y {(cfg.y * 100).toFixed(0)}% · width{" "}
             {(cfg.scale * 100).toFixed(0)}%
+            {snappedGuideX !== null || snappedGuideY !== null ? (
+              <span className="ml-2 text-orange-300">· snapped</span>
+            ) : null}
           </span>
         </div>
 
-        {/* Controls */}
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div className="flex items-center justify-between gap-3 rounded-xl border border-border/70 bg-black/30 px-3 py-2.5 sm:col-span-2">
-            <div>
-              <p className="text-xs font-medium text-foreground">Watermark enabled</p>
-              <p className="mt-0.5 text-[11px] text-muted-foreground">
-                Turn off to export the image without any promo watermark.
-              </p>
-            </div>
-            <Toggle
-              checked={cfg.enabled}
-              onChange={(value) => setCfg((prev) => ({ ...prev, enabled: value }))}
-              label="Enable watermark"
-              disabled={busy}
-            />
-          </div>
-
-          <div
-            data-testid="watermark-background"
-            className="rounded-xl border border-border/70 bg-black/30 px-3 py-2.5 sm:col-span-2"
-          >
-            <p className="text-xs font-medium text-foreground">Background style</p>
-            <div className="mt-2 flex flex-wrap gap-1.5">
-              {WATERMARK_BACKGROUND_OPTIONS.map((option) => (
-                <ChoiceButton
-                  key={option.value}
-                  active={cfg.background === option.value}
-                  onClick={() => selectBackground(option.value)}
-                  disabled={busy}
-                >
-                  <span className="inline-flex items-center gap-1.5">
-                    <span
-                      className={cn(
-                        "h-2.5 w-2.5 rounded-full border border-white/30",
-                        option.dotClass
-                      )}
-                    />
-                    {option.label}
-                  </span>
-                </ChoiceButton>
-              ))}
-            </div>
-            <p className="mt-2 text-[10px] leading-relaxed text-muted-foreground">
-              Black background pairs with orange text; orange background pairs with black text.
-              You can still fine-tune the text color below.
-            </p>
-          </div>
-
-          <div
-            data-testid="watermark-color"
-            className="rounded-xl border border-border/70 bg-black/30 px-3 py-2.5"
-          >
-            <p className="text-xs font-medium text-foreground">Text color</p>
-            <div className="mt-2 flex flex-wrap gap-1.5">
-              {WATERMARK_COLOR_OPTIONS.map((option) => (
-                <ChoiceButton
-                  key={option.value}
-                  active={cfg.color === option.value}
-                  onClick={() => setCfg((prev) => ({ ...prev, color: option.value }))}
-                  disabled={busy}
-                >
-                  <span className="inline-flex items-center gap-1.5">
-                    <span
-                      className={cn(
-                        "h-2.5 w-2.5 rounded-full border border-white/30",
-                        option.dotClass
-                      )}
-                    />
-                    {option.label}
-                  </span>
-                </ChoiceButton>
-              ))}
-            </div>
-          </div>
-
-          <div className="rounded-xl border border-border/70 bg-black/30 px-3 py-2.5">
-            <p className="text-xs font-medium text-foreground">Letter case</p>
-            <div className="mt-2 flex flex-wrap gap-1.5">
+        {/* Content + typography */}
+        <SectionCard title="Content" hint="Custom text supports line breaks (up to 6 lines)">
+          <label htmlFor="watermark-text" className="sr-only">
+            Watermark text
+          </label>
+          <textarea
+            id="watermark-text"
+            data-testid="watermark-text"
+            rows={2}
+            value={cfg.text}
+            maxLength={200}
+            disabled={busy}
+            onChange={(event) =>
+              setCfg((prev) => ({ ...prev, text: event.target.value }))
+            }
+            onBlur={(event) =>
+              setCfg((prev) => ({
+                ...prev,
+                text: event.target.value.trim() || WATERMARK_BASE_TEXT,
+              }))
+            }
+            placeholder={WATERMARK_BASE_TEXT}
+            className="w-full resize-y rounded-lg border border-border bg-black/50 px-3 py-2 text-sm text-white outline-none placeholder:text-muted-foreground/50 focus:border-orange-500/60 focus:ring-2 focus:ring-orange-500/20"
+          />
+          <div className="mt-2 flex flex-wrap items-end justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
               {WATERMARK_CASES.map((option) => (
                 <ChoiceButton
                   key={option.value}
@@ -481,128 +688,456 @@ export function PromoWatermarkModal({
                 </ChoiceButton>
               ))}
             </div>
+            <label className="inline-flex items-center gap-2 text-[11px] text-muted-foreground">
+              <span>∞ mark</span>
+              <Toggle
+                checked={cfg.mark}
+                onChange={(value) => setCfg((prev) => ({ ...prev, mark: value }))}
+                label="Show infinity mark"
+                disabled={busy}
+              />
+            </label>
           </div>
+        </SectionCard>
 
-          <div className="flex items-center justify-between gap-3 rounded-xl border border-border/70 bg-black/30 px-3 py-2.5">
-            <div>
-              <p className="text-xs font-medium text-foreground">∞ mark</p>
-              <p className="mt-0.5 text-[11px] text-muted-foreground">
-                Prefixes the text with ∞.
-              </p>
-            </div>
-            <Toggle
-              checked={cfg.mark}
-              onChange={(value) => setCfg((prev) => ({ ...prev, mark: value }))}
-              label="Show infinity mark"
+        <SectionCard title="Font">
+          <div
+            data-testid="watermark-font"
+            className="grid grid-cols-2 gap-1.5 sm:grid-cols-3"
+          >
+            {WATERMARK_FONTS.map((font) => (
+              <button
+                key={font.value}
+                type="button"
+                aria-pressed={cfg.font === font.value}
+                onClick={() => selectFont(font.value)}
+                disabled={busy}
+                style={{
+                  fontFamily: font.stack,
+                  fontWeight: Math.min(font.maxWeight, Math.max(font.minWeight, cfg.weight)),
+                }}
+                className={cn(
+                  "min-h-10 truncate rounded-lg border px-3 py-1.5 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/40 disabled:opacity-40",
+                  cfg.font === font.value
+                    ? "border-orange-500/60 bg-orange-500/15 text-orange-200"
+                    : "border-border bg-black/40 text-muted-foreground hover:border-orange-500/40 hover:text-foreground"
+                )}
+              >
+                {font.label}
+              </button>
+            ))}
+          </div>
+          <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <RangeField
+              id="watermark-weight"
+              label="Boldness"
+              value={cfg.weight}
+              min={fontOpt.minWeight}
+              max={fontOpt.maxWeight}
+              step={10}
+              display={`${cfg.weight} · ${weightLabel(cfg.weight)}`}
               disabled={busy}
+              onChange={(value) =>
+                setCfg((prev) => ({
+                  ...prev,
+                  weight: Math.round(
+                    clampValue(value, fontOpt.minWeight, fontOpt.maxWeight)
+                  ),
+                }))
+              }
             />
-          </div>
-
-          <div className="rounded-xl border border-border/70 bg-black/30 px-3 py-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <label htmlFor="watermark-scale" className="text-xs font-medium text-foreground">
-                Overlay width
-              </label>
-              <span className="font-display text-[11px] tabular-nums text-orange-300">
-                {Math.round(cfg.scale * 100)}%
-              </span>
-            </div>
-            <input
+            <RangeField
               id="watermark-scale"
-              type="range"
-              min="0.05"
-              max="0.95"
-              step="0.01"
+              label="Size (overlay width)"
               value={cfg.scale}
-              onChange={(event) =>
+              min={0.05}
+              max={0.95}
+              step={0.01}
+              display={`${Math.round(cfg.scale * 100)}%`}
+              disabled={busy}
+              onChange={(value) =>
                 setCfg((prev) => ({
                   ...prev,
-                  scale: round4(clampValue(Number(event.target.value), 0.05, 0.95)),
+                  scale: round4(clampValue(value, 0.05, 0.95)),
                 }))
               }
+            />
+            <RangeField
+              id="watermark-letter-spacing"
+              label="Letter spacing"
+              value={cfg.letter_spacing}
+              min={-0.08}
+              max={0.5}
+              step={0.005}
+              display={`${cfg.letter_spacing >= 0 ? "+" : ""}${(cfg.letter_spacing * 100).toFixed(1)}%`}
               disabled={busy}
-              className="mt-2 w-full accent-orange-500"
+              onChange={(value) =>
+                setCfg((prev) => ({
+                  ...prev,
+                  letter_spacing: round4(clampValue(value, -0.08, 0.5)),
+                }))
+              }
+            />
+            <RangeField
+              id="watermark-line-height"
+              label="Line height"
+              value={cfg.line_height}
+              min={0.8}
+              max={2}
+              step={0.01}
+              display={`${Math.round(cfg.line_height * 100)}%`}
+              disabled={busy}
+              onChange={(value) =>
+                setCfg((prev) => ({
+                  ...prev,
+                  line_height: round4(clampValue(value, 0.8, 2)),
+                }))
+              }
+            />
+            <RangeField
+              id="watermark-opacity"
+              label="Opacity"
+              value={cfg.opacity}
+              min={0.05}
+              max={1}
+              step={0.01}
+              display={`${Math.round(cfg.opacity * 100)}%`}
+              disabled={busy}
+              onChange={(value) =>
+                setCfg((prev) => ({
+                  ...prev,
+                  opacity: round4(clampValue(value, 0.05, 1)),
+                }))
+              }
+            />
+            <RangeField
+              id="watermark-rotation"
+              label="Rotation"
+              value={cfg.rotation}
+              min={-180}
+              max={180}
+              step={1}
+              display={`${cfg.rotation}°`}
+              disabled={busy}
+              onChange={(value) =>
+                setCfg((prev) => ({
+                  ...prev,
+                  rotation: Math.round(clampValue(value, -180, 180)),
+                }))
+              }
             />
           </div>
+        </SectionCard>
+
+        {/* Colors */}
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <SectionCard title="Text color" className="h-full">
+            <div data-testid="watermark-color">
+              <SwatchRow
+                value={cfg.color}
+                onChange={(value) => setCfg((prev) => ({ ...prev, color: value }))}
+                disabled={busy}
+                labelPrefix="Text color"
+              />
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <HexColorControl
+                  value={cfg.color}
+                  onChange={(value) => setCfg((prev) => ({ ...prev, color: value }))}
+                  disabled={busy}
+                  inputLabel="Text color"
+                />
+                <span className="text-[10px] text-muted-foreground">{cfg.color}</span>
+              </div>
+            </div>
+          </SectionCard>
+
+          <SectionCard title="Text outline" className="h-full">
+            <div className="flex items-center justify-between gap-3">
+              <p className="text-[11px] leading-relaxed text-muted-foreground">
+                Stroke around each glyph for contrast on busy photos.
+              </p>
+              <Toggle
+                checked={cfg.outline}
+                onChange={(value) => setCfg((prev) => ({ ...prev, outline: value }))}
+                label="Enable text outline"
+                disabled={busy}
+              />
+            </div>
+            <div className={cn("mt-2 space-y-2", !cfg.outline && "opacity-60")}>
+              <SwatchRow
+                value={cfg.outline_color}
+                onChange={(value) => setCfg((prev) => ({ ...prev, outline_color: value }))}
+                disabled={busy}
+                labelPrefix="Outline color"
+              />
+              <div className="flex flex-wrap items-center gap-2">
+                <HexColorControl
+                  value={cfg.outline_color}
+                  onChange={(value) =>
+                    setCfg((prev) => ({ ...prev, outline_color: value }))
+                  }
+                  disabled={busy}
+                  inputLabel="Outline color"
+                />
+                <span className="font-display text-[11px] tabular-nums text-orange-300">
+                  {(cfg.outline_width * 100).toFixed(0)}%
+                </span>
+              </div>
+              <RangeField
+                id="watermark-outline-width"
+                label="Outline thickness"
+                value={cfg.outline_width}
+                min={0}
+                max={0.35}
+                step={0.005}
+                display={`${(cfg.outline_width * 100).toFixed(1)}%`}
+                disabled={busy}
+                onChange={(value) =>
+                  setCfg((prev) => ({
+                    ...prev,
+                    outline_width: round4(clampValue(value, 0, 0.35)),
+                  }))
+                }
+              />
+            </div>
+          </SectionCard>
         </div>
 
-        <div className="grid grid-cols-1 gap-3 rounded-xl border border-border/70 bg-black/30 px-3 py-2.5 sm:grid-cols-2">
-          <div>
-            <div className="flex items-center justify-between gap-2">
-              <label htmlFor="watermark-x" className="text-xs font-medium text-foreground">
-                Horizontal position
-              </label>
-              <span className="font-display text-[11px] tabular-nums text-orange-300">
-                {Math.round(cfg.x * 100)}%
-              </span>
-            </div>
-            <input
-              id="watermark-x"
-              type="range"
-              min="0"
-              max="1"
-              step="0.01"
-              value={cfg.x}
-              onChange={(event) =>
-                setCfg((prev) => ({
-                  ...prev,
-                  x: round4(clampValue(Number(event.target.value), 0, 1)),
-                }))
-              }
+        {/* Background box + centering */}
+        <SectionCard
+          title="Background box"
+          hint="Text is centered vertically and horizontally inside the box"
+        >
+          <div data-testid="watermark-background" className="flex flex-wrap items-center gap-1.5">
+            {WATERMARK_BACKGROUND_PRESETS.map((option) => (
+              <ChoiceButton
+                key={option.value}
+                active={cfg.background === option.value}
+                onClick={() => selectBackground(option.value)}
+                disabled={busy}
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  {option.value !== "none" && (
+                    <span
+                      className="h-2.5 w-2.5 rounded-full border border-white/30"
+                      style={{ backgroundColor: option.value }}
+                    />
+                  )}
+                  {option.label}
+                </span>
+              </ChoiceButton>
+            ))}
+            <HexColorControl
+              value={cfg.background === "none" ? "#000000" : cfg.background}
+              onChange={(value) => setCfg((prev) => ({ ...prev, background: value }))}
               disabled={busy}
-              className="mt-2 w-full accent-orange-500"
+              inputLabel="Background color"
             />
           </div>
-          <div>
-            <div className="flex items-center justify-between gap-2">
-              <label htmlFor="watermark-y" className="text-xs font-medium text-foreground">
-                Vertical position
-              </label>
-              <span className="font-display text-[11px] tabular-nums text-orange-300">
-                {Math.round(cfg.y * 100)}%
-              </span>
-            </div>
-            <input
-              id="watermark-y"
-              type="range"
-              min="0"
-              max="1"
-              step="0.01"
-              value={cfg.y}
-              onChange={(event) =>
-                setCfg((prev) => ({
-                  ...prev,
-                  y: round4(clampValue(Number(event.target.value), 0, 1)),
-                }))
-              }
-              disabled={busy}
-              className="mt-2 w-full accent-orange-500"
-            />
-          </div>
-        </div>
-
-        <div className="rounded-xl border border-border/70 bg-black/30 p-3 text-[11px] leading-relaxed text-muted-foreground">
-          <p className="font-medium text-foreground/90">Preview text</p>
-          <p className="mt-2">
-            <span
-              className="inline-block font-display text-xs font-semibold"
-              style={{
-                color: colors.text,
-                backgroundColor: hasBackground ? colors.background : "transparent",
-                padding: hasBackground ? "4px 9px" : 0,
-                borderRadius: hasBackground ? "6px" : 0,
-                whiteSpace: "pre",
-              }}
-            >
-              {text}
-            </span>
+          <p className="mt-2 text-[10px] leading-relaxed text-muted-foreground">
+            Black and orange presets automatically pair a readable text color; you can always
+            override the text or background color above.
           </p>
-          {previewNote && <p className="mt-2">{previewNote}</p>}
-          {savedEnabled && cfg.enabled && (
-            <p className="mt-1 text-amber-300/90">
-              This image already has a saved promo watermark baked into the showcase after image.
+          <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <RangeField
+              id="watermark-background-opacity"
+              label="Background opacity"
+              value={cfg.background_opacity}
+              min={0}
+              max={1}
+              step={0.01}
+              display={`${Math.round(cfg.background_opacity * 100)}%`}
+              disabled={busy || !hasBackground}
+              onChange={(value) =>
+                setCfg((prev) => ({
+                  ...prev,
+                  background_opacity: round4(clampValue(value, 0, 1)),
+                }))
+              }
+            />
+            <RangeField
+              id="watermark-padding-x"
+              label="Box padding X"
+              value={cfg.padding_x}
+              min={0}
+              max={1.5}
+              step={0.01}
+              display={`${(cfg.padding_x * 100).toFixed(0)}%`}
+              disabled={busy}
+              onChange={(value) =>
+                setCfg((prev) => ({
+                  ...prev,
+                  padding_x: round4(clampValue(value, 0, 1.5)),
+                }))
+              }
+            />
+            <RangeField
+              id="watermark-padding-y"
+              label="Box padding Y"
+              value={cfg.padding_y}
+              min={0}
+              max={1.5}
+              step={0.01}
+              display={`${(cfg.padding_y * 100).toFixed(0)}%`}
+              disabled={busy}
+              onChange={(value) =>
+                setCfg((prev) => ({
+                  ...prev,
+                  padding_y: round4(clampValue(value, 0, 1.5)),
+                }))
+              }
+            />
+          </div>
+          <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <RangeField
+              id="watermark-radius"
+              label="Corner radius"
+              value={cfg.radius}
+              min={0}
+              max={1.5}
+              step={0.01}
+              display={`${(cfg.radius * 100).toFixed(0)}%`}
+              disabled={busy}
+              onChange={(value) =>
+                setCfg((prev) => ({
+                  ...prev,
+                  radius: round4(clampValue(value, 0, 1.5)),
+                }))
+              }
+            />
+            <div>
+              <p className="text-xs font-medium text-foreground">Text alignment in box</p>
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {WATERMARK_ALIGN_OPTIONS.map((option) => {
+                  const Icon =
+                    option.value === "left"
+                      ? AlignLeft
+                      : option.value === "right"
+                        ? AlignRight
+                        : AlignCenter;
+                  return (
+                    <ChoiceButton
+                      key={option.value}
+                      active={cfg.align === option.value}
+                      onClick={() =>
+                        setCfg((prev) => ({ ...prev, align: option.value }))
+                      }
+                      disabled={busy}
+                    >
+                      <span className="inline-flex items-center gap-1.5">
+                        <Icon className="h-3.5 w-3.5" />
+                        {option.label}
+                      </span>
+                    </ChoiceButton>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        </SectionCard>
+
+        {/* Position + snapping */}
+        <SectionCard title="Position & guides">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div>
+              <p className="mb-1.5 text-[11px] text-muted-foreground">Quick position</p>
+              <div className="grid w-fit grid-cols-3 gap-1" role="group" aria-label="Quick watermark position">
+                {quickRows.map((y, row) =>
+                  quickColumns.map((x, col) => {
+                    const active =
+                      Math.abs(cfg.x - x) < 0.015 && Math.abs(cfg.y - y) < 0.015;
+                    return (
+                      <button
+                        key={`${row}-${col}`}
+                        type="button"
+                        title={positionLabel(row, col)}
+                        aria-label={`Move watermark ${positionLabel(row, col)}`}
+                        aria-pressed={active}
+                        disabled={busy}
+                        onClick={() => setCfg((prev) => ({ ...prev, x, y }))}
+                        className={cn(
+                          "h-8 w-9 rounded-md border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/40 disabled:opacity-40",
+                          active
+                            ? "border-orange-500/70 bg-orange-500/25"
+                            : "border-border bg-black/40 hover:border-orange-500/40"
+                        )}
+                      />
+                    );
+                  })
+                )}
+              </div>
+            </div>
+            <div className="min-w-[180px] flex-1 space-y-3">
+              <div className="flex items-center justify-between gap-3 rounded-lg border border-border/70 bg-black/30 px-3 py-2">
+                <span className="inline-flex items-center gap-1.5 text-xs text-foreground">
+                  <Magnet className="h-3.5 w-3.5 text-orange-400" />
+                  Snap to guides
+                </span>
+                <Toggle
+                  checked={snapEnabled}
+                  onChange={setSnapEnabled}
+                  label="Snap to guides"
+                  disabled={busy}
+                />
+              </div>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <RangeField
+                  id="watermark-x"
+                  label="Horizontal position"
+                  value={cfg.x}
+                  min={0}
+                  max={1}
+                  step={0.005}
+                  display={`${Math.round(cfg.x * 100)}%`}
+                  disabled={busy}
+                  onChange={(value) => updatePosition(value, cfg.y)}
+                />
+                <RangeField
+                  id="watermark-y"
+                  label="Vertical position"
+                  value={cfg.y}
+                  min={0}
+                  max={1}
+                  step={0.005}
+                  display={`${Math.round(cfg.y * 100)}%`}
+                  disabled={busy}
+                  onChange={(value) => updatePosition(cfg.x, value)}
+                />
+              </div>
+            </div>
+          </div>
+        </SectionCard>
+
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/70 bg-black/30 p-3 text-[11px] leading-relaxed text-muted-foreground">
+          <div className="min-w-0 flex-1">
+            <p className="font-medium text-foreground/90">Preview text</p>
+            <p className="mt-2">
+              <span
+                className="inline-block whitespace-pre rounded px-2 py-1 text-xs"
+                style={previewStyle}
+              >
+                {text}
+              </span>
             </p>
-          )}
+            {previewNote && <p className="mt-2">{previewNote}</p>}
+            {savedEnabled && cfg.enabled && (
+              <p className="mt-1 text-amber-300/90">
+                This image already has a saved promo watermark baked into the showcase after
+                image.
+              </p>
+            )}
+          </div>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={resetToDefaults}
+            disabled={busy}
+            className="shrink-0"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+            Reset style
+          </Button>
         </div>
 
         <div className="flex flex-col-reverse gap-2 pt-1 sm:flex-row sm:items-center sm:justify-end">

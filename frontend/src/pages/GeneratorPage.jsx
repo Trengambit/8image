@@ -50,7 +50,11 @@ import {
   normalizeAngle,
   renderEditedCanvas,
 } from "@/lib/editor";
-import { WATERMARK_DEFAULTS, normalizeWatermarkConfig } from "@/lib/watermark";
+import {
+  WATERMARK_DEFAULTS,
+  ensureWatermarkFont,
+  normalizeWatermarkConfig,
+} from "@/lib/watermark";
 import { cn } from "@/lib/utils";
 
 const XHR_TIMEOUT_MS = 180000;
@@ -527,17 +531,28 @@ export default function GeneratorPage({ user, refreshUser, config }) {
       setEditedDims(null);
       return;
     }
-    const canvas = renderEditedCanvas(
-      baseImage,
-      edit,
-      1400,
-      promoActive ? promoWatermark : null
-    );
-    setEditedPreviewUrl(canvas.toDataURL("image/jpeg", 0.92));
-    setEditedDims({
-      w: Math.max(1, Math.round(edit.outW)),
-      h: Math.max(1, Math.round(edit.outH)),
-    });
+    let cancelled = false;
+    const render = async () => {
+      if (promoActive) {
+        await ensureWatermarkFont(promoWatermark.font, promoWatermark.weight);
+      }
+      if (cancelled) return;
+      const canvas = renderEditedCanvas(
+        baseImage,
+        edit,
+        1400,
+        promoActive ? promoWatermark : null
+      );
+      setEditedPreviewUrl(canvas.toDataURL("image/jpeg", 0.92));
+      setEditedDims({
+        w: Math.max(1, Math.round(edit.outW)),
+        h: Math.max(1, Math.round(edit.outH)),
+      });
+    };
+    render();
+    return () => {
+      cancelled = true;
+    };
   }, [baseImage, edit, promoActive, promoWatermark]);
 
   const resetOutput = () => {
@@ -1153,6 +1168,9 @@ export default function GeneratorPage({ user, refreshUser, config }) {
     if (!baseImage || !edit || !outputBlob || isExporting) return;
     setIsExporting(true);
     try {
+      if (promoActive) {
+        await ensureWatermarkFont(promoWatermark.font, promoWatermark.weight);
+      }
       const canvas = renderEditedCanvas(
         baseImage,
         edit,

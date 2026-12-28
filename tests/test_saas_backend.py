@@ -5024,11 +5024,26 @@ class SaasBackendTest(unittest.TestCase):
                         "enabled": True,
                         "case": "uppercase",
                         "mark": True,
+                        "text": "custom promo text",
+                        "font": "inter",
+                        "weight": 650,
                         "color": "orange",
                         "background": "orange",
+                        "background_opacity": 0.8,
+                        "outline": True,
+                        "outline_color": "white",
+                        "outline_width": 0.1,
+                        "opacity": 0.75,
                         "x": 0.3,
                         "y": 0.8,
                         "scale": 0.5,
+                        "letter_spacing": 0.05,
+                        "line_height": 1.3,
+                        "padding_x": 0.4,
+                        "padding_y": 0.25,
+                        "radius": 0.5,
+                        "align": "right",
+                        "rotation": 12,
                     }
                 },
                 headers=self.headers(),
@@ -5038,11 +5053,26 @@ class SaasBackendTest(unittest.TestCase):
             self.assertTrue(cfg["enabled"])
             self.assertEqual(cfg["case"], "uppercase")
             self.assertTrue(cfg["mark"])
-            self.assertEqual(cfg["color"], "orange")
-            self.assertEqual(cfg["background"], "orange")
+            self.assertEqual(cfg["text"], "custom promo text")
+            self.assertEqual(cfg["font"], "inter")
+            self.assertEqual(cfg["weight"], 650)
+            self.assertEqual(cfg["color"], "#f97316")
+            self.assertEqual(cfg["background"], "#f97316")
+            self.assertAlmostEqual(cfg["background_opacity"], 0.8)
+            self.assertTrue(cfg["outline"])
+            self.assertEqual(cfg["outline_color"], "#ffffff")
+            self.assertAlmostEqual(cfg["outline_width"], 0.1)
+            self.assertAlmostEqual(cfg["opacity"], 0.75)
             self.assertAlmostEqual(cfg["x"], 0.3)
             self.assertAlmostEqual(cfg["y"], 0.8)
             self.assertAlmostEqual(cfg["scale"], 0.5)
+            self.assertAlmostEqual(cfg["letter_spacing"], 0.05)
+            self.assertAlmostEqual(cfg["line_height"], 1.3)
+            self.assertAlmostEqual(cfg["padding_x"], 0.4)
+            self.assertAlmostEqual(cfg["padding_y"], 0.25)
+            self.assertAlmostEqual(cfg["radius"], 0.5)
+            self.assertEqual(cfg["align"], "right")
+            self.assertEqual(cfg["rotation"], 12)
             baked = anon.get(f"/api/showcase/{admin_entry_id}/download/after")
             self.assertEqual(baked.status_code, 200)
             self.assertTrue(baked.data.startswith(b"\x89PNG\r\n\x1a\n"))
@@ -5071,6 +5101,20 @@ class SaasBackendTest(unittest.TestCase):
                 showcase_mod.watermark_text_for("uppercase", False),
                 "POWERED BY IMAGE.8THFLOORHQ.COM",
             )
+            self.assertEqual(
+                showcase_mod.watermark_text_for("original", False, "My Custom Text"),
+                "My Custom Text",
+            )
+            self.assertEqual(
+                showcase_mod.watermark_text_for("lower", True, "My Custom Text"),
+                "∞  my custom text",
+            )
+            legacy = showcase_mod.normalize_watermark_config(
+                {"color": "black", "background": "orange", "weight": 9999}
+            )
+            self.assertEqual(legacy["color"], "#000000")
+            self.assertEqual(legacy["background"], "#f97316")
+            self.assertEqual(legacy["weight"], 700)  # default font max weight
 
             # 10) Rejecting a pending entry deletes its row and files.
             admin_add_tokens(1)
