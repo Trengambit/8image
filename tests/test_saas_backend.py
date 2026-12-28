@@ -1219,6 +1219,184 @@ class SaasBackendTest(unittest.TestCase):
             os.environ.pop("GOOGLE_CLIENT_ID", None)
             os.environ.pop("GOOGLE_CLIENT_SECRET", None)
 
+    def test_oauth_x_pkce_flow_and_provider_disable(self):
+        self.logout()
+        os.environ["X_CLIENT_ID"] = "x-test-id"
+        os.environ["X_CLIENT_SECRET"] = "x-test-secret"
+        old_disabled = config.OAUTH_DISABLED_PROVIDERS
+        config.OAUTH_DISABLED_PROVIDERS = set()
+        orig = auth._EXCHANGERS["x"]
+        try:
+            me = self.client.get("/api/auth/me").get_json()
+            self.assertTrue(me["oauth"]["x"])
+
+            r = self.client.get("/api/auth/oauth/x/start?next=/history")
+            self.assertEqual(r.status_code, 302)
+            location = r.headers["Location"]
+            self.assertTrue(location.startswith("https://x.com/i/oauth2/authorize?"))
+            query = parse_qs(urlparse(location).query)
+            self.assertEqual(query["client_id"][0], "x-test-id")
+            self.assertEqual(query["response_type"][0], "code")
+            self.assertEqual(query["scope"][0], "tweet.read users.read users.email")
+            self.assertEqual(query["code_challenge_method"][0], "S256")
+            self.assertTrue(
+                query["redirect_uri"][0].endswith("/api/auth/oauth/x/callback")
+            )
+            challenge = query["code_challenge"][0]
+            self.assertGreaterEqual(len(challenge), 43)
+            state = query["state"][0]
+
+            seen = {}
+
+            def fake_exchange(code, uri, cid, secret, code_verifier=None):
+                seen.update(
+                    code=code,
+                    uri=uri,
+                    cid=cid,
+                    secret=secret,
+                    verifier=code_verifier,
+                )
+                return {
+                    "provider": "x",
+                    "provider_user_id": "x-4242",
+                    "email": "x.user@example.com",
+                    "email_is_real": True,
+                    "name": "X User",
+                    "avatar_url": "https://example.com/x.png",
+                    "username": "xuser",
+                }
+
+            auth._EXCHANGERS["x"] = fake_exchange
+            r = self.client.get(f"/api/auth/oauth/x/callback?code=abc&state={state}")
+            self.assertEqual(r.status_code, 302)
+            self.assertEqual(r.headers["Location"], "/history")
+            self.assertEqual(seen["code"], "abc")
+            self.assertEqual(seen["cid"], "x-test-id")
+            self.assertEqual(seen["secret"], "x-test-secret")
+            self.assertTrue(seen["uri"].endswith("/api/auth/oauth/x/callback"))
+            self.assertTrue(seen["verifier"])
+            expected_challenge = (
+                base64.urlsafe_b64encode(
+                    hashlib.sha256(seen["verifier"].encode("ascii")).digest()
+                )
+                .rstrip(b"=")
+                .decode("ascii")
+            )
+            self.assertEqual(expected_challenge, challenge)
+            me = self.client.get("/api/auth/me").get_json()["user"]
+            self.assertEqual(me["email"], "x.user@example.com")
+            self.assertEqual(me["name"], "X User")
+            self.assertIn("x", me["oauth_providers"])
+            self.assertFalse(me["has_password"])
+            self.assertFalse(me["is_admin"])
+
+            # A disabled provider disappears from /api/auth/me (so its button is
+            # hidden) and cannot be started even though credentials remain set.
+            self.logout()
+            config.OAUTH_DISABLED_PROVIDERS = {"x"}
+            me = self.client.get("/api/auth/me").get_json()
+            self.assertFalse(me["oauth"]["x"])
+            r = self.client.get("/api/auth/oauth/x/start")
+            self.assertEqual(r.status_code, 302)
+            self.assertIn("auth_error=", r.headers["Location"])
+            message = unquote(r.headers["Location"].split("auth_error=")[1])
+            self.assertIn("X sign-in is not configured yet", message)
+        finally:
+            auth._EXCHANGERS["x"] = orig
+            config.OAUTH_DISABLED_PROVIDERS = old_disabled
+            os.environ.pop("X_CLIENT_ID", None)
+            os.environ.pop("X_CLIENT_SECRET", None)
+
+    def test_oauth_x_exchange_and_placeholder_email(self):
+        class FakeResponse:
+            def __init__(self, payload=None, ok=True):
+                self._payload = payload or {}
+                self.ok = ok
+
+            def json(self):
+                return self._payload
+
+        calls = {}
+        orig_post = auth.requests.post
+        orig_get = auth.requests.get
+        try:
+            def fake_post(url, auth=None, data=None, timeout=None, **kwargs):
+                calls["post"] = {"url": url, "auth": auth, "data": data}
+                return FakeResponse({"access_token": "x-access-token", "token_type": "bearer"})
+
+            def fake_get(url, params=None, headers=None, timeout=None, **kwargs):
+                calls["get"] = {"url": url, "params": params, "headers": headers}
+                return FakeResponse(
+                    {
+                        "data": {
+                            "id": "424242",
+                            "username": "8thfloorhq",
+                            "name": "8th Floor HQ",
+                            "confirmed_email": "owner@example.com",
+                            "profile_image_url": "https://pbs.twimg.com/profile.png",
+                        }
+                    }
+                )
+
+            auth.requests.post = fake_post
+            auth.requests.get = fake_get
+            profile = auth._exchange_x(
+                "auth-code",
+                "https://image.8thfloorhq.com/api/auth/oauth/x/callback",
+                "x-client-id",
+                "x-client-secret",
+                code_verifier="pkce-verifier",
+            )
+            self.assertEqual(calls["post"]["url"], "https://api.x.com/2/oauth2/token")
+            self.assertEqual(calls["post"]["auth"], ("x-client-id", "x-client-secret"))
+            self.assertEqual(
+                calls["post"]["data"],
+                {
+                    "code": "auth-code",
+                    "grant_type": "authorization_code",
+                    "redirect_uri": "https://image.8thfloorhq.com/api/auth/oauth/x/callback",
+                    "code_verifier": "pkce-verifier",
+                },
+            )
+            self.assertEqual(calls["get"]["url"], "https://api.x.com/2/users/me")
+            self.assertEqual(
+                calls["get"]["headers"], {"Authorization": "Bearer x-access-token"}
+            )
+            self.assertEqual(calls["get"]["params"]["user.fields"], "profile_image_url,confirmed_email")
+            self.assertEqual(profile["provider"], "x")
+            self.assertEqual(profile["provider_user_id"], "424242")
+            self.assertEqual(profile["username"], "8thfloorhq")
+            self.assertEqual(profile["email"], "owner@example.com")
+            self.assertTrue(profile["email_is_real"])
+            self.assertEqual(profile["avatar_url"], "https://pbs.twimg.com/profile.png")
+
+            # X only returns confirmed_email for confirmed accounts; fall back
+            # to a stable placeholder so login still works.
+            auth.requests.get = lambda *a, **kw: FakeResponse(
+                {"data": {"id": "424242", "username": "8thfloorhq"}}
+            )
+            fallback = auth._exchange_x(
+                "auth-code",
+                "https://image.8thfloorhq.com/api/auth/oauth/x/callback",
+                "x-client-id",
+                "x-client-secret",
+                code_verifier="pkce-verifier",
+            )
+            self.assertEqual(fallback["email"], "x_424242@oauth.local")
+            self.assertFalse(fallback["email_is_real"])
+            self.assertEqual(fallback["name"], "8thfloorhq")
+
+            with self.assertRaises(auth.OAuthError):
+                auth._exchange_x(
+                    "auth-code",
+                    "https://image.8thfloorhq.com/api/auth/oauth/x/callback",
+                    "x-client-id",
+                    "x-client-secret",
+                )
+        finally:
+            auth.requests.post = orig_post
+            auth.requests.get = orig_get
+
     # ── Stripe checkout / confirmation / webhook ──────────────────────
     def test_stripe_checkout_and_webhook_idempotency(self):
         self.logout()

@@ -73,6 +73,7 @@ const PROVIDER_LABELS = {
   password: "Email",
   google: "Google",
   github: "GitHub",
+  x: "X",
   facebook: "Facebook",
   instagram: "Instagram",
 };

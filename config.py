@@ -335,6 +335,14 @@ THUMBNAIL_MAX_DIM = env_int("THUMBNAIL_MAX_DIM", 1280)
 THUMBNAIL_UPLOAD_MAX_BYTES = 2 * 1024 * 1024
 
 # ── OAuth providers ───────────────────────────────────────────────────
+# Providers whose credentials are present can be hidden or rejected without
+# deleting their env vars or code, e.g. OAUTH_DISABLED_PROVIDERS=facebook,instagram.
+OAUTH_DISABLED_PROVIDERS = {
+    item.strip().lower()
+    for item in env_str("OAUTH_DISABLED_PROVIDERS").split(",")
+    if item.strip()
+}
+
 OAUTH_PROVIDERS = {
     "google": {
         "label": "Google",
@@ -345,6 +353,11 @@ OAUTH_PROVIDERS = {
         "label": "GitHub",
         "client_id_env": "GITHUB_CLIENT_ID",
         "client_secret_env": "GITHUB_CLIENT_SECRET",
+    },
+    "x": {
+        "label": "X",
+        "client_id_env": "X_CLIENT_ID",
+        "client_secret_env": "X_CLIENT_SECRET",
     },
     "facebook": {
         "label": "Facebook",
@@ -361,7 +374,7 @@ OAUTH_PROVIDERS = {
 
 def oauth_credentials(provider: str) -> tuple[str, str] | None:
     meta = OAUTH_PROVIDERS.get(provider)
-    if not meta:
+    if not meta or provider in OAUTH_DISABLED_PROVIDERS:
         return None
     client_id = env_str(meta["client_id_env"])
     client_secret = env_str(meta["client_secret_env"])

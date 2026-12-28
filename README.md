@@ -56,7 +56,7 @@ Key product rules:
   black edges, plus crop presets for Instagram, YouTube, Shorts/TikTok, Facebook, X, LinkedIn,
   Pinterest, wallpapers and custom W × H. Output is exported at the exact target dimensions.
 - **Accounts & security:** email/password, optional password reset by email, Google/GitHub/
-  Facebook/Instagram OAuth, change password, sign out other devices, CSRF protection, and an
+  X/Facebook/Instagram OAuth, change password, sign out other devices, CSRF protection, and an
   admin role that cannot be claimed by registration, request fields or OAuth email matching.
   When SMTP is configured, email/password sign-ups receive a verification link (free-trial
   generations require verification; paid tokens and admin accounts never do).
@@ -184,8 +184,10 @@ Prices and token quantities never come from the browser or from Stripe metadata.
 ### Accounts, auth & security
 - **Email + password** (scrypt via Werkzeug), 30-day signed HttpOnly SameSite=Lax session cookie,
   CSRF token required on every state-changing API call (except the Stripe-signed webhook).
-- **OAuth 2.0** login for **Google, GitHub, Facebook and Instagram** (authorization code + state,
-  access tokens discarded). Instagram uses Instagram API with Instagram Login
+- **OAuth 2.0** login for **Google, GitHub, X, Facebook and Instagram** (authorization code +
+  state, access tokens discarded; X additionally uses PKCE S256). X requests the basic profile
+  and `users.email` (confirmed email only) and falls back to `x_<id>@oauth.local` when X does not
+  return an email. Instagram uses Instagram API with Instagram Login
   (`instagram_business_basic`, professional accounts only, no email returned → stable
   `instagram_<id>@oauth.local` placeholder).
 - Verified OAuth emails link to an existing **non-admin** account with the same email.
@@ -463,7 +465,7 @@ flowchart LR
     end
     KIE[Kie.ai API + CDN<br/>upload, createTask, recordInfo, media]
     STRIPE[Stripe Checkout + Webhooks]
-    OAUTH[Google / GitHub / Facebook / Instagram]
+    OAUTH[Google / GitHub / X / Facebook / Instagram]
     SMTP[SMTP provider optional]
 
     UI --> AUTH
@@ -621,7 +623,8 @@ cd frontend && npm run dev  # Vite on :5173, proxies /api, /heartbeat, /bye, /cl
 | `OPENAI_MODERATION_MODEL` | `omni-moderation-latest` | OpenAI moderation model used when enabled. |
 | `RESET_ADMIN_2FA` | — | Set `1` for one restart to clear admin TOTP/recovery codes if locked out; remove afterwards. |
 | `TOTP_ISSUER` | `8image` | Issuer label shown in authenticator apps. |
-| `GOOGLE_…`, `GITHUB_…`, `FACEBOOK_…`, `INSTAGRAM_…` | — | OAuth client id/secret pairs. |
+| `GOOGLE_…`, `GITHUB_…`, `X_…`, `FACEBOOK_…`, `INSTAGRAM_…` | — | OAuth client id/secret pairs. |
+| `OAUTH_DISABLED_PROVIDERS` | — | Comma-separated provider keys to hide and reject while keeping their credentials/code, e.g. `facebook,instagram`. |
 | `TOKEN_PACKS` | `1:2,5:15,10:40,20:90,50:250,200:1200` | USD:tokens for each prepaid pack. |
 | `KIE_CREDITS_PER_IMAGE` | `18` | Kie credits per 8K Nano Banana 3 image (cost basis). |
 | `KIE_CREDIT_USD_VALUE` | `0.005` | USD value of one Kie credit. |
@@ -667,12 +670,14 @@ Local examples (`PUBLIC_BASE_URL=http://127.0.0.1:5000`):
 ```text
 http://127.0.0.1:5000/api/auth/oauth/google/callback
 http://127.0.0.1:5000/api/auth/oauth/github/callback
+http://127.0.0.1:5000/api/auth/oauth/x/callback
 http://127.0.0.1:5000/api/auth/oauth/facebook/callback
 http://127.0.0.1:5000/api/auth/oauth/instagram/callback
 ```
 
-Then put the client id/secret in `.env` and restart. Buttons for unconfigured providers stay
-disabled with a tooltip.
+Then put the client id/secret in `.env` and restart. Buttons are shown only for configured,
+enabled providers. To temporarily hide providers without deleting their credentials or code,
+set `OAUTH_DISABLED_PROVIDERS=facebook,instagram` (or any comma-separated provider keys).
 
 - **Google** — Google Cloud Console → APIs & Services → Credentials → OAuth client ID (Web
   application). Scopes: `openid email profile`. Only `email_verified: true` addresses are treated
@@ -681,6 +686,12 @@ disabled with a tooltip.
   `read:user user:email`. Only verified addresses from `/user/emails` are trusted; the public
   profile email is never used for account linking (users without a verified email get a
   `github_<id>@oauth.local` placeholder).
+- **X (Twitter)** — console.x.com → Apps → User authentication settings. Choose **Read** and
+  **Web App, Automated App or Bot** (confidential client), enable **Request email from users**,
+  and add the callback URL plus website, terms and privacy URLs. Scopes:
+  `tweet.read users.read users.email`. Uses OAuth 2.0 Authorization Code + PKCE S256 and reads
+  the profile from `/2/users/me`. If X does not return `confirmed_email`, the account uses
+  `x_<id>@oauth.local`.
 - **Facebook** — developers.facebook.com → Create App → Facebook Login → Settings; add the
   redirect URI. Scopes: `email public_profile`. Outside testers, Meta requires App Review/Live
   mode, a Privacy Policy URL, and a Data Deletion callback/instructions.

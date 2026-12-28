@@ -1,10 +1,11 @@
 """Authentication: email/password, signed sessions, CSRF and OAuth 2.0 logins.
 
-Supported OAuth providers: Google, GitHub, Facebook and Instagram (Instagram
-API with Instagram Login; professional accounts only, and Instagram does not
-return an email address).
+Supported OAuth providers: Google, GitHub, X (Twitter), Facebook and Instagram
+(Instagram API with Instagram Login; professional accounts only, and Instagram
+does not return an email address).
 """
 
+import base64
 import hashlib
 import hmac
 import logging
@@ -1095,15 +1096,72 @@ def _exchange_instagram(code: str, redirect_uri: str, client_id: str, client_sec
     }
 
 
+def _exchange_x(
+    code: str,
+    redirect_uri: str,
+    client_id: str,
+    client_secret: str,
+    code_verifier: str | None = None,
+) -> dict:
+    if not code_verifier:
+        raise OAuthError("X sign-in session is missing its PKCE verifier.")
+    token_resp = requests.post(
+        "https://api.x.com/2/oauth2/token",
+        auth=(client_id, client_secret),
+        data={
+            "code": code,
+            "grant_type": "authorization_code",
+            "redirect_uri": redirect_uri,
+            "code_verifier": code_verifier,
+        },
+        timeout=25,
+    )
+    token = _request_json(token_resp, "X token exchange")
+    access_token = token.get("access_token")
+    if not access_token:
+        raise OAuthError("X did not return an access token.")
+    info_resp = requests.get(
+        "https://api.x.com/2/users/me",
+        params={"user.fields": "profile_image_url,confirmed_email"},
+        headers={"Authorization": f"Bearer {access_token}"},
+        timeout=25,
+    )
+    payload = _request_json(info_resp, "X profile request")
+    info = payload.get("data") if isinstance(payload.get("data"), dict) else {}
+    uid = str(info.get("id") or "")
+    if not uid:
+        raise OAuthError("X did not return an account id.")
+    username = str(info.get("username") or "").strip()
+    real_email = str(info.get("confirmed_email") or "").strip().lower()
+    email_is_real = bool(real_email)
+    email = real_email if email_is_real else f"x_{uid}@oauth.local"
+    return {
+        "provider": "x",
+        "provider_user_id": uid,
+        "email": email,
+        "email_is_real": email_is_real,
+        "name": info.get("name") or username,
+        "avatar_url": info.get("profile_image_url"),
+        "username": username,
+    }
+
+
 _EXCHANGERS = {
     "google": _exchange_google,
     "github": _exchange_github,
+    "x": _exchange_x,
     "facebook": _exchange_facebook,
     "instagram": _exchange_instagram,
 }
 
 
-def _authorize_url(provider: str, state: str, redirect_uri: str, client_id: str) -> str:
+def _authorize_url(
+    provider: str,
+    state: str,
+    redirect_uri: str,
+    client_id: str,
+    code_challenge: str | None = None,
+) -> str:
     if provider == "google":
         params = {
             "client_id": client_id,
@@ -1122,6 +1180,19 @@ def _authorize_url(provider: str, state: str, redirect_uri: str, client_id: str)
             "state": state,
         }
         return f"https://github.com/login/oauth/authorize?{urlencode(params)}"
+    if provider == "x":
+        if not code_challenge:
+            raise OAuthError("X sign-in requires a PKCE challenge.")
+        params = {
+            "response_type": "code",
+            "client_id": client_id,
+            "redirect_uri": redirect_uri,
+            "scope": "tweet.read users.read users.email",
+            "state": state,
+            "code_challenge": code_challenge,
+            "code_challenge_method": "S256",
+        }
+        return f"https://x.com/i/oauth2/authorize?{urlencode(params)}"
     if provider == "facebook":
         params = {
             "client_id": client_id,
@@ -1154,6 +1225,14 @@ def oauth_start(provider: str):
         return _oauth_fail(f"{label} sign-in is not configured yet.")
     client_id, _ = creds
     state = secrets.token_urlsafe(32)
+    code_challenge = None
+    code_verifier = None
+    if provider == "x":
+        # X OAuth 2.0 requires PKCE S256. Keep the verifier in the signed
+        # session so the callback can prove it started this authorization.
+        code_verifier = secrets.token_urlsafe(64)
+        digest = hashlib.sha256(code_verifier.encode("ascii")).digest()
+        code_challenge = base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
     next_path = _sanitize_next(request.args.get("next"))
     device_hash = session.pop("oauth_device_hash", None)
     device_ts = session.pop("oauth_device_ts", None)
@@ -1166,10 +1245,13 @@ def oauth_start(provider: str):
         "provider": provider,
         "next": next_path,
         "device_hash": device_hash,
+        "code_verifier": code_verifier,
         "ts": time.time(),
     }
     redirect_uri = _redirect_uri(provider)
-    return redirect(_authorize_url(provider, state, redirect_uri, client_id))
+    return redirect(
+        _authorize_url(provider, state, redirect_uri, client_id, code_challenge=code_challenge)
+    )
 
 
 @auth_bp.post("/oauth/device")
@@ -1218,7 +1300,16 @@ def oauth_callback(provider: str):
     client_id, client_secret = creds
     redirect_uri = _redirect_uri(provider)
     try:
-        profile = _EXCHANGERS[provider](code, redirect_uri, client_id, client_secret)
+        if provider == "x":
+            profile = _EXCHANGERS[provider](
+                code,
+                redirect_uri,
+                client_id,
+                client_secret,
+                code_verifier=saved.get("code_verifier"),
+            )
+        else:
+            profile = _EXCHANGERS[provider](code, redirect_uri, client_id, client_secret)
     except OAuthError as exc:
         logger.warning("OAuth exchange failed for %s: %s", provider, exc)
         return _oauth_fail("Could not sign in with that provider. Please try again.")
