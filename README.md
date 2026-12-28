@@ -189,7 +189,9 @@ Prices and token quantities never come from the browser or from Stripe metadata.
   and `users.email` (confirmed email only) and falls back to `x_<id>@oauth.local` when X does not
   return an email. TikTok uses Login Kit (`user.info.basic`: display name + avatar, no email
   returned → stable `tiktok_<open_id>@oauth.local` placeholder) with PKCE S256 using TikTok's
-  hex-encoded challenge. Instagram uses Instagram API with Instagram Login
+  hex-encoded challenge, and sends `disable_auto_auth=1` so TikTok always displays the consent
+  screen instead of silently reusing an existing browser session. Instagram uses Instagram API
+  with Instagram Login
   (`instagram_business_basic`, professional accounts only, no email returned → stable
   `instagram_<id>@oauth.local` placeholder).
 - Verified OAuth emails link to an existing **non-admin** account with the same email.
@@ -700,9 +702,15 @@ set `OAUTH_DISABLED_PROVIDERS=facebook,instagram` (or any comma-separated provid
   `TIKTOK_CLIENT_KEY` and **Client secret** to `TIKTOK_CLIENT_SECRET`. Scope:
   `user.info.basic` (display name + avatar). Login Kit does not return an email or unique
   username, so accounts use `tiktok_<open_id>@oauth.local`. TikTok enforces PKCE S256 with a
-  lowercase hex SHA-256 challenge (its S256 variant; X uses the standard base64url form). Test
-  with target users in the app's **Sandbox** before public launch; production requires TikTok
-  App Review and URL ownership verification for the website, privacy and terms URLs.
+  lowercase hex SHA-256 challenge (its S256 variant; X uses the standard base64url form). The
+  authorize URL includes `disable_auto_auth=1`, so the consent page is always shown (even for
+  already-authorized Sandbox target users) and the requested scope is visible to reviewers.
+  Verify website, privacy and terms URLs as URL properties in the portal; this deployment's
+  production verification token is kept in
+  `frontend/public/tiktokzJkElf6Q4uBWSETzInzccqTszByvJ3d4.txt` so frontend builds keep serving
+  it. Test with target users in the app's **Sandbox** before public launch; production requires
+  TikTok App Review. Sandbox and production apps mint different `open_id`s, so switching from
+  Sandbox to production credentials creates a separate linked 8image account.
 - **Facebook** — developers.facebook.com → Create App → Facebook Login → Settings; add the
   redirect URI. Scopes: `email public_profile`. Outside testers, Meta requires App Review/Live
   mode, a Privacy Policy URL, and a Data Deletion callback/instructions.
@@ -1093,6 +1101,12 @@ Operational notes:
 - The admin account is seeded from `.env` (`ADMIN_EMAIL` / `ADMIN_PASSWORD`);
   change the password, keep `.env` restricted, and enable TOTP 2FA in
   **Admin → Security** immediately after first login.
+- **TikTok Login Kit is approved and live** for the production app **8image** (live since
+  Dec 28, 2026). The production `TIKTOK_CLIENT_KEY` / `TIKTOK_CLIENT_SECRET` live only in
+  `/srv/8image/app/.env` (never commit them). When rotating them, back up `.env`, update both
+  values, restart `8image.service`, and verify `/api/auth/oauth/tiktok/start` redirects with the
+  production client key and `disable_auto_auth=1`. Keep TikTok's URL-prefix verification file in
+  `frontend/public/` so frontend rebuilds preserve it.
 - Cloudflare proxies wait up to **100 s** for an origin response. Free-trial
   (watermarked) results are fetched from Kie and watermarked before the first
   byte is returned; a live test took 34.6 s to first byte (67 s render, 65.5 MB
@@ -1132,6 +1146,13 @@ Operational notes:
 - **OAuth button disabled / redirect_uri_mismatch** — add the provider keys, restart, set
   `PUBLIC_BASE_URL` to the exact public origin, and register
   `<PUBLIC_BASE_URL>/api/auth/oauth/<provider>/callback`.
+- **TikTok says “8image (Sandbox)” / only Sandbox target users can sign in** — the server still
+  has Sandbox credentials in `.env`; install the production Client key/secret, restart, and
+  confirm `/api/auth/oauth/tiktok/start` redirects with the production `client_key`. Sandbox and
+  production `open_id`s differ, so the production login creates a new linked account.
+- **TikTok auto-approves without showing the consent screen** — make sure the TikTok authorize
+  URL sends `disable_auto_auth=1`; this repo always includes it so the profile-info grant is
+  shown explicitly.
 - **Forgot-password email not arriving** — SMTP isn't configured or credentials are wrong; the
   reset page says so when email is disabled. Check `DATA_DIR/8image-log.txt` for SMTP errors.
 - **"Admins only" / no Admin tab** — the signed-in user is not `is_admin`. Use the seeded admin
