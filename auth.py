@@ -1295,6 +1295,10 @@ def _authorize_url(
             "state": state,
             "code_challenge": code_challenge,
             "code_challenge_method": "S256",
+            # Always show TikTok's consent screen instead of silently
+            # reusing an existing TikTok browser session. This also makes the
+            # Login Kit grant visible during app review demos.
+            "disable_auto_auth": "1",
         }
         return f"https://www.tiktok.com/v2/auth/authorize/?{urlencode(params)}"
     if provider == "facebook":

@@ -1416,6 +1416,7 @@ class SaasBackendTest(unittest.TestCase):
             self.assertEqual(query["client_key"][0], "tt-client-key")
             self.assertEqual(query["response_type"][0], "code")
             self.assertEqual(query["scope"][0], "user.info.basic")
+            self.assertEqual(query["disable_auto_auth"][0], "1")
             self.assertTrue(
                 query["redirect_uri"][0].endswith("/api/auth/oauth/tiktok/callback")
             )
