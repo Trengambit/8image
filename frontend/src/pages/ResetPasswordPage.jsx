@@ -110,9 +110,9 @@ export default function ResetPasswordPage({ auth }) {
     if (done && token) {
       // A password reset revokes all sessions (including a stale local one),
       // so do a full load to refresh auth state cleanly.
-      window.location.assign("/");
+      window.location.assign("/login");
     } else {
-      navigate("/");
+      navigate("/login");
     }
   };
 
