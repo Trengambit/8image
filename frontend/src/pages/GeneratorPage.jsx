@@ -197,6 +197,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
 
   // Photo pick UX, huge-photo handling and diagnostics state.
   const previewCardRef = useRef(null);
+  const enhancedCardRef = useRef(null);
   const photoNoticeTimerRef = useRef(null);
   const highlightTimerRef = useRef(null);
   const processingRef = useRef(false);
@@ -409,6 +410,19 @@ export default function GeneratorPage({ user, refreshUser, config }) {
         highlightTimerRef.current = null;
         setPreviewHighlight(false);
       }, PREVIEW_HIGHLIGHT_MS);
+    }
+  };
+
+  const scrollToEnhanced = () => {
+    const el = enhancedCardRef.current;
+    if (!el) return;
+    try {
+      const reduceMotion =
+        typeof window.matchMedia === "function" &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      el.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "start" });
+    } catch {
+      // Older browsers may not support scrollIntoView options.
     }
   };
 
@@ -1004,6 +1018,11 @@ export default function GeneratorPage({ user, refreshUser, config }) {
         type: "success",
         message: `Enhanced at 8K. Compare, edit, crop, or download — in History for ${retentionDays} days.`,
       });
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          if (aliveRef.current) scrollToEnhanced();
+        });
+      });
       refreshUser();
     } catch (err) {
       if (err?.message === "__cancelled__") return;
@@ -1296,7 +1315,10 @@ export default function GeneratorPage({ user, refreshUser, config }) {
           onDragLeave={() => setIsDragging(false)}
           onDrop={handleDrop}
           className={cn(
-            "relative cursor-pointer rounded-2xl border border-dashed p-6 sm:p-10 text-center transition-all duration-200",
+            "relative cursor-pointer rounded-2xl border border-dashed transition-all duration-200",
+            selectedFile && originalUrl
+              ? "p-3 text-left sm:p-6"
+              : "p-6 text-center sm:p-10",
             "bg-card/40 hover:bg-card/70",
             isPhotoBusy && "cursor-wait",
             isDragging
@@ -1325,24 +1347,24 @@ export default function GeneratorPage({ user, refreshUser, config }) {
               <p className="text-xs text-muted-foreground">Hang tight — this only takes a moment.</p>
             </div>
           ) : selectedFile && originalUrl ? (
-            <div className="flex flex-col items-center gap-3 text-center sm:flex-row sm:justify-between sm:text-left">
-              <div className="flex min-w-0 flex-col items-center gap-3 sm:flex-row">
+            <div className="flex items-center justify-between gap-2 text-left sm:gap-4">
+              <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
                 <img
                   src={originalUrl}
                   alt="Selected photo thumbnail"
-                  className="h-14 w-14 shrink-0 rounded-xl border border-border object-cover"
+                  className="h-12 w-12 shrink-0 rounded-xl border border-border object-cover sm:h-14 sm:w-14"
                 />
                 <div className="min-w-0 max-w-full">
                   <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2 py-0.5 text-[11px] font-medium text-emerald-300">
                     Photo ready ✓
                   </span>
                   <p
-                    className="mt-1 max-w-[260px] truncate text-sm font-medium text-foreground sm:max-w-xs"
+                    className="mt-1 max-w-[116px] truncate text-sm font-medium text-foreground sm:max-w-xs"
                     title={selectedFile.name}
                   >
                     {selectedFile.name}
                   </p>
-                  <p className="text-xs text-muted-foreground">
+                  <p className="truncate text-[11px] text-muted-foreground sm:text-xs">
                     {formatBytes(selectedFile.size)}
                     {photoMeta?.optimized
                       ? ` · optimized${photoMeta.width && photoMeta.height ? ` to ${photoMeta.width}×${photoMeta.height}` : ""} from ${formatBytes(photoMeta.originalBytes)}`
@@ -1363,6 +1385,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
                   }}
                   onKeyDown={(e) => e.stopPropagation()}
                   disabled={isPhotoBusy}
+                  className="px-2.5 sm:px-3.5"
                 >
                   <ImagePlus className="h-3.5 w-3.5" />
                   Change photo
@@ -1598,10 +1621,11 @@ export default function GeneratorPage({ user, refreshUser, config }) {
 
         {(selectedFile || baseImage) && (
           <Button
-            variant="destructive"
+            variant="ghost"
+            size="sm"
             onClick={handleReset}
             disabled={isProcessing || isExporting}
-            className="w-full sm:w-auto"
+            className="w-full text-red-300/80 hover:bg-red-500/10 hover:text-red-200 sm:w-auto"
           >
             <RotateCcw className="h-4 w-4" />
             Reset
@@ -1796,7 +1820,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
         </motion.div>
       )}
 
-      {(originalUrl || outputUrl) && (
+      {enhancedSrc && (
         <div className="flex items-center justify-end">
           <Button
             type="button"
@@ -1887,7 +1911,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
           </CardContent>
         </Card>
 
-        <Card>
+        <Card ref={enhancedCardRef} style={{ scrollMarginTop: "72px" }}>
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <Sparkles className="h-3.5 w-3.5 text-orange-500" /> Enhanced
@@ -1901,6 +1925,22 @@ export default function GeneratorPage({ user, refreshUser, config }) {
                   ? `${(outputBlob.size / 1024).toFixed(0)} KB`
                   : "—"}
               </span>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={handleDownload}
+                disabled={!baseImage || isProcessing || isExporting}
+                aria-label="Download enhanced image"
+                title="Download PNG"
+                className="h-10 w-10 p-0 sm:h-9 sm:w-9"
+              >
+                {isExporting ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Download className="h-3.5 w-3.5" />
+                )}
+              </Button>
               <Button
                 type="button"
                 variant="ghost"
@@ -2178,7 +2218,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
                   dismissPhotoNotice();
                   scrollToPreview({ highlight: true });
                 }}
-                className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1.5 text-xs font-medium text-emerald-200 transition-colors hover:bg-emerald-500/20"
+                className="inline-flex min-h-9 shrink-0 items-center gap-1 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1.5 text-xs font-medium text-emerald-200 transition-colors hover:bg-emerald-500/20"
               >
                 <Eye className="h-3.5 w-3.5" />
                 View photo
@@ -2187,7 +2227,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
                 type="button"
                 onClick={dismissPhotoNotice}
                 aria-label="Dismiss notification"
-                className="shrink-0 rounded-md p-1 text-emerald-200/70 transition-colors hover:text-emerald-100"
+                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-emerald-200/70 transition-colors hover:text-emerald-100"
               >
                 <X className="h-3.5 w-3.5" />
               </button>
