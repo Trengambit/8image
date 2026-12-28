@@ -41,14 +41,17 @@ fi
 # own inodes intact. Keep the 14 newest media snapshots.
 if [ -d "$MEDIA_DIR" ]; then
   MEDIA_SNAP="$BACKUP_DIR/media-$STAMP"
-  PREV_MEDIA="$(ls -1dt "$BACKUP_DIR"/media-* 2>/dev/null | head -n 1 || true)"
+  # Sort by snapshot name (timestamp), not mtime: rsync -a preserves the source
+  # media directory's mtime, so mtime ordering can pick an older snapshot or
+  # prune the wrong one.
+  PREV_MEDIA="$(ls -1d "$BACKUP_DIR"/media-* 2>/dev/null | sort | tail -n 1 || true)"
   if [ -n "$PREV_MEDIA" ] && [ -d "$PREV_MEDIA" ]; then
     rsync -a --delete --link-dest="$PREV_MEDIA" "$MEDIA_DIR/" "$MEDIA_SNAP/"
   else
     rsync -a "$MEDIA_DIR/" "$MEDIA_SNAP/"
   fi
   chmod 0700 "$MEDIA_SNAP"
-  ls -1dt "$BACKUP_DIR"/media-* | tail -n +15 | xargs -r rm -rf --
+  ls -1d "$BACKUP_DIR"/media-* | sort -r | tail -n +15 | xargs -r rm -rf --
   echo "$(date -u +%FT%TZ) media snapshot ok: media-$STAMP ($(du -sh "$MEDIA_SNAP" | cut -f1))"
 fi
 

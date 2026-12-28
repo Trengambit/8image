@@ -1,0 +1,4 @@
+# 8image uptime + error-log monitor (installed as /etc/cron.d/8image-monitor)
+SHELL=/bin/sh
+PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin
+*/5 * * * * root /usr/local/sbin/8image-monitor >> /var/log/8image-monitor.log 2>&1

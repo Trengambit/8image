@@ -1,0 +1,313 @@
+#!/usr/bin/env python3
+"""Lightweight production uptime + error log monitor for 8image.
+
+Installed as /usr/local/sbin/8image-monitor and run every 5 minutes from
+/etc/cron.d/8image-monitor as root. It checks the systemd service, the local
+Waitress health endpoint and the public HTTPS health URL, scans the app log for
+new ERROR/CRITICAL entries, and emails ADMIN_EMAIL through the existing Resend
+SMTP settings when the state changes (down/recovered) or new errors appear.
+
+This covers host-level uptime, service health and application errors. A full
+external synthetic monitor (e.g. UptimeRobot or Cloudflare Notifications) is
+still useful for alerting when the whole VPS or its network is unreachable,
+because a host-local cron cannot send mail while the host itself is down.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+import re
+import smtplib
+import ssl
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+from email.message import EmailMessage
+from email.utils import formataddr, parseaddr
+
+ENV_FILE = os.environ.get("MONITOR_ENV_FILE", "/srv/8image/app/.env")
+STATE_DIR = os.environ.get("MONITOR_STATE_DIR", "/var/lib/8image-monitor")
+LOG_FILE = os.environ.get("MONITOR_LOG_FILE", "/var/log/8image-monitor.log")
+APP_LOG = os.environ.get("MONITOR_APP_LOG", "/srv/8image/instance/8image-log.txt")
+PUBLIC_HEALTH_URL = os.environ.get(
+    "MONITOR_PUBLIC_URL", "https://image.8thfloorhq.com/api/health"
+)
+LOCAL_HEALTH_URL = os.environ.get("MONITOR_LOCAL_URL", "http://127.0.0.1:8230/api/health")
+SERVICE = "8image.service"
+ALERT_TO_DEFAULT = "admin@8thfloorhq.com"
+DOWN_REMINDER_SECONDS = 6 * 3600
+ERROR_COOLDOWN_SECONDS = 15 * 60
+MAX_LOG_BYTES = 1_000_000
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s %(levelname)s %(message)s",
+    datefmt="%Y-%m-%dT%H:%M:%SZ",
+)
+log = logging.getLogger("8image-monitor")
+
+
+def _env() -> dict[str, str]:
+    values: dict[str, str] = {}
+    try:
+        with open(ENV_FILE, "r", encoding="utf-8") as fh:
+            for line in fh:
+                line = line.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                key, value = line.split("=", 1)
+                values[key.strip()] = value.strip().strip('"').strip("'")
+    except OSError as exc:
+        log.warning("Could not read %s: %s", ENV_FILE, exc)
+    return values
+
+
+def _rotate_log_if_needed() -> None:
+    try:
+        if os.path.getsize(LOG_FILE) <= MAX_LOG_BYTES:
+            return
+        rotated = LOG_FILE + ".1"
+        if os.path.exists(rotated):
+            os.remove(rotated)
+        os.replace(LOG_FILE, rotated)
+    except OSError:
+        pass
+
+
+def _send_email(subject: str, body: str, env: dict[str, str] | None = None) -> bool:
+    env = env if env is not None else _env()
+    host = env.get("SMTP_HOST", "").strip()
+    sender = env.get("SMTP_FROM", "").strip()
+    recipient = env.get("ADMIN_EMAIL", "").strip() or ALERT_TO_DEFAULT
+    if not host or not sender:
+        log.error("SMTP is not configured; cannot send alert: %s", subject)
+        return False
+    try:
+        port = int(env.get("SMTP_PORT", "587") or "587")
+    except ValueError:
+        port = 587
+    username = env.get("SMTP_USERNAME", "").strip()
+    password = env.get("SMTP_PASSWORD", "")
+    use_ssl = env.get("SMTP_SSL", "0").strip().lower() in ("1", "true", "yes", "on")
+    use_starttls = env.get("SMTP_STARTTLS", "1").strip().lower() not in (
+        "0",
+        "false",
+        "no",
+        "off",
+    )
+    message = EmailMessage()
+    message["Subject"] = subject
+    name, address = parseaddr(sender)
+    message["From"] = formataddr((name or "8image monitor", address or sender))
+    message["To"] = recipient
+    message.set_content(body)
+    try:
+        if use_ssl:
+            with smtplib.SMTP_SSL(
+                host, port, timeout=20, context=ssl.create_default_context()
+            ) as smtp:
+                if username:
+                    smtp.login(username, password)
+                smtp.send_message(message)
+        else:
+            with smtplib.SMTP(host, port, timeout=20) as smtp:
+                smtp.ehlo()
+                if use_starttls:
+                    smtp.starttls(context=ssl.create_default_context())
+                    smtp.ehlo()
+                if username:
+                    smtp.login(username, password)
+                smtp.send_message(message)
+    except (smtplib.SMTPException, OSError) as exc:
+        log.error("SMTP alert send failed (%s): %s", subject, type(exc).__name__)
+        return False
+    log.info("Alert email accepted by SMTP: %s", subject)
+    return True
+
+
+def _check_health(name: str, url: str) -> tuple[bool, str]:
+    try:
+        req = urllib.request.Request(
+            url,
+            headers={
+                "User-Agent": "8image-monitor/1.0",
+                "Cache-Control": "no-cache",
+            },
+        )
+        with urllib.request.urlopen(req, timeout=12) as resp:
+            status = resp.status
+            raw = resp.read(4096)
+        try:
+            payload = json.loads(raw.decode("utf-8", "replace"))
+        except ValueError:
+            return False, f"{name}: HTTP {status}, non-JSON response"
+        if status == 200 and payload.get("status") == "ok":
+            return True, f"{name}: ok"
+        return False, f"{name}: HTTP {status}, payload={payload!r}"
+    except urllib.error.HTTPError as exc:
+        return False, f"{name}: HTTP {exc.code}"
+    except Exception as exc:  # noqa: BLE001 - surface any network error
+        return False, f"{name}: {type(exc).__name__}: {exc}"
+
+
+def _check_service() -> tuple[bool, str]:
+    try:
+        proc = subprocess.run(
+            ["systemctl", "is-active", SERVICE],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+        state = proc.stdout.strip() or proc.stderr.strip() or "unknown"
+        return state == "active", f"service: {state}"
+    except Exception as exc:  # noqa: BLE001
+        return False, f"service: check failed ({type(exc).__name__})"
+
+
+def _scan_app_log(state: dict) -> tuple[list[str], dict]:
+    """Read new app log bytes since the previous offset and return error lines."""
+    offset = int(state.get("app_log_offset") or 0)
+    try:
+        size = os.path.getsize(APP_LOG)
+    except OSError:
+        return [], state
+    if size < offset:
+        offset = 0
+    errors: list[str] = []
+    if size > offset:
+        try:
+            with open(APP_LOG, "rb") as fh:
+                fh.seek(offset)
+                chunk = fh.read(min(size - offset, 2_000_000))
+        except OSError as exc:
+            log.warning("Could not read app log: %s", exc)
+            return [], state
+        offset += len(chunk)
+        text = chunk.decode("utf-8", "replace")
+        pattern = re.compile(r"\[(ERROR|CRITICAL)\]|Traceback \(most recent call last\)")
+        for line in text.splitlines():
+            if pattern.search(line):
+                errors.append(line[:300])
+    state["app_log_offset"] = offset
+    return errors, state
+
+
+def _load_state() -> dict:
+    try:
+        with open(os.path.join(STATE_DIR, "state.json"), "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+            return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _save_state(state: dict) -> None:
+    os.makedirs(STATE_DIR, mode=0o700, exist_ok=True)
+    path = os.path.join(STATE_DIR, "state.json")
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(state, fh, sort_keys=True)
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, path)
+
+
+def _run_checks() -> tuple[bool, list[str], list[str]]:
+    results = [_check_service(), _check_health("local", LOCAL_HEALTH_URL), _check_health("public", PUBLIC_HEALTH_URL)]
+    healthy = all(ok for ok, _ in results)
+    details = [detail for _, detail in results]
+    return healthy, details, [detail for ok, detail in results if not ok]
+
+
+def run(dry_run: bool = False, test_email: bool = False) -> int:
+    os.makedirs(STATE_DIR, mode=0o700, exist_ok=True)
+    os.chmod(STATE_DIR, 0o700)
+    env = _env()
+    healthy, details, failures = _run_checks()
+    state = _load_state()
+    errors, state = _scan_app_log(state)
+    now = time.time()
+    alerts: list[tuple[str, str]] = []
+
+    previous_healthy = state.get("healthy")
+    down_since = state.get("down_since")
+    if not healthy:
+        if previous_healthy is not False:
+            state["down_since"] = now
+            down_since = now
+        last_down_alert = float(state.get("last_down_alert_ts") or 0)
+        if previous_healthy is not False or now - last_down_alert >= DOWN_REMINDER_SECONDS:
+            duration = int(now - float(down_since or now))
+            alerts.append((
+                "[8image] DOWN: health check failed",
+                "8image monitoring detected a failure.\n\n"
+                + "\n".join(f"- {d}" for d in details)
+                + f"\n\nDown for: {duration}s\nTime (UTC): {time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(now))}\n",
+            ))
+            state["last_down_alert_ts"] = now
+    else:
+        if previous_healthy is False and down_since:
+            duration = int(now - float(down_since))
+            alerts.append((
+                "[8image] RECOVERED: service is healthy again",
+                "8image monitoring sees the service healthy again.\n\n"
+                + "\n".join(f"- {d}" for d in details)
+                + f"\n\nDowntime: {duration}s\nTime (UTC): {time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(now))}\n",
+            ))
+        state.pop("down_since", None)
+        state.pop("last_down_alert_ts", None)
+
+    if errors:
+        last_error_alert = float(state.get("last_error_alert_ts") or 0)
+        if last_error_alert == 0 or now - last_error_alert >= ERROR_COOLDOWN_SECONDS:
+            sample = "\n".join(f"- {line}" for line in errors[-15:])
+            alerts.append((
+                f"[8image] {len(errors)} new error log line{'s' if len(errors) != 1 else ''}",
+                "New ERROR/CRITICAL entries in the 8image app log:\n\n"
+                + sample
+                + f"\n\nTime (UTC): {time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(now))}\n",
+            ))
+            state["last_error_alert_ts"] = now
+        else:
+            log.info("Suppressed %s error line(s) within alert cooldown", len(errors))
+    else:
+        state.pop("last_error_alert_ts", None)
+
+    if test_email:
+        alerts.append((
+            "[8image] monitoring test",
+            "8image uptime/error monitoring is active.\n\n"
+            + "\n".join(f"- {d}" for d in details)
+            + f"\n\nSMTP recipient: {env.get('ADMIN_EMAIL') or ALERT_TO_DEFAULT}\n"
+            + "Checks run every 5 minutes via /etc/cron.d/8image-monitor.\n",
+        ))
+
+    state["healthy"] = healthy
+    state["last_check_ts"] = now
+    state["last_detail"] = "; ".join(details)
+
+    status_line = "UP" if healthy else "DOWN"
+    error_note = f" errors={len(errors)}" if errors else ""
+    log.info("%s %s%s", status_line, "; ".join(details), error_note)
+    for subject, body in alerts:
+        if dry_run:
+            log.info("DRY_RUN would send: %s", subject)
+            print(f"DRY_RUN_SUBJECT={subject}")
+            continue
+        if not _send_email(subject, body, env):
+            _save_state(state)
+            return 1
+    _save_state(state)
+    _rotate_log_if_needed()
+    return 0
+
+
+if __name__ == "__main__":
+    os.makedirs(STATE_DIR, mode=0o700, exist_ok=True)
+    if "--test-email" in sys.argv:
+        sys.exit(run(dry_run="--dry-run" in sys.argv, test_email=True))
+    sys.exit(run(dry_run="--dry-run" in sys.argv))
