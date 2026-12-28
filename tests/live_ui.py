@@ -255,7 +255,14 @@ def move_new_firefox_window(existing_handles: set[int], timeout: float = 20.0) -
 
 # ── Right-hand control panel ───────────────────────────────────────────
 class Panel:
-    def __init__(self) -> None:
+    def __init__(
+        self,
+        *,
+        title: str = "8image · LIVE PRODUCTION CHECKS",
+        subtitle: str = "Firefox left 2/3  ·  control panel right 1/3",
+        initial_step: str = "Ready to start",
+        initial_detail: str = "Click START to open Firefox and begin the live checks.",
+    ) -> None:
         self.root = tk.Tk()
         self.root.overrideredirect(True)
         self.root.geometry(f"{PANEL_W}x{LEFT_H}+{PANEL_X}+0")
@@ -271,7 +278,7 @@ class Panel:
 
         tk.Label(
             outer,
-            text="8image · LIVE PRODUCTION CHECKS",
+            text=title,
             bg="#050505",
             fg="#f97316",
             font=("Segoe UI", 12, "bold"),
@@ -279,7 +286,7 @@ class Panel:
         ).pack(fill="x", padx=16, pady=(16, 2))
         tk.Label(
             outer,
-            text="Firefox left 2/3  ·  control panel right 1/3",
+            text=subtitle,
             bg="#050505",
             fg="#a1a1aa",
             font=("Segoe UI", 9),
@@ -298,7 +305,7 @@ class Panel:
         ).pack(fill="x", padx=12, pady=(10, 0))
         self.step_label = tk.Label(
             step_card,
-            text="Ready to start",
+            text=initial_step,
             bg="#0b0b0c",
             fg="#ffffff",
             font=("Segoe UI", 15, "bold"),
@@ -309,7 +316,7 @@ class Panel:
         self.step_label.pack(fill="x", padx=12, pady=(2, 4))
         self.detail_label = tk.Label(
             step_card,
-            text="Click START to open Firefox and begin the live checks.",
+            text=initial_detail,
             bg="#0b0b0c",
             fg="#d4d4d8",
             font=("Segoe UI", 10),
@@ -582,5 +589,4 @@ class Panel:
                 pass
         except tk.TclError:
             pass
-
 
