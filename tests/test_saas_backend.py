@@ -4426,6 +4426,262 @@ class SaasBackendTest(unittest.TestCase):
             self.assertIn("attachment", o.headers.get("Content-Disposition", ""))
             o.close()
 
+    # ── landing demo curation: seed defaults, reorder/remove, showcase add ──
+    def test_landing_demo_admin_controls(self):
+        import landing_demo
+
+        self.logout()
+        anon = self.app.test_client()
+        anon.environ_base["REMOTE_ADDR"] = "203.0.113.210"
+
+        expected_ids = [
+            "street",
+            "mountain",
+            "coffee",
+            "buddha",
+            "valley",
+            "garden",
+            "architecture",
+            "portrait",
+            "car",
+        ]
+        r = anon.get("/api/landing/demo")
+        self.assertEqual(r.status_code, 200, r.get_json())
+        initial = r.get_json()["items"]
+        self.assertEqual([item["id"] for item in initial], expected_ids)
+        self.assertEqual(initial[0]["label"], "City street")
+        self.assertEqual(initial[0]["before"], "/samples/street-before.webp")
+        self.assertEqual(initial[0]["after"], "/samples/street-after.webp")
+
+        # Prepare a published and a pending showcase entry directly (files on disk
+        # so the public media URLs resolve without running a real generation).
+        entry_id = f"demopub{int(time.time() * 1000)}"
+        pending_id = f"demopend{int(time.time() * 1000)}"
+        ts = time.time()
+        entry_dir = os.path.join(config.MEDIA_DIR, "showcase", entry_id)
+        os.makedirs(entry_dir, exist_ok=True)
+        before_file = os.path.join(entry_dir, "before.png")
+        after_file = os.path.join(entry_dir, "after.png")
+        with open(before_file, "wb") as fh:
+            fh.write(make_png(color=(20, 60, 100), size=(64, 48)))
+        with open(after_file, "wb") as fh:
+            fh.write(make_png(color=(120, 60, 20), size=(128, 96)))
+        rel_before = f"showcase/{entry_id}/before.png"
+        rel_after = f"showcase/{entry_id}/after.png"
+        with db.db_connection() as conn:
+            with db.transaction(conn):
+                conn.execute(
+                    """
+                    INSERT INTO showcase_entries
+                        (id, user_id, generation_id, status, display_name, caption,
+                         featured, sort_order, is_admin,
+                         before_full_path, after_full_path, after_master_path,
+                         before_width, before_height, after_width, after_height,
+                         created_at, created_ts, published_at, published_ts,
+                         updated_at, updated_ts)
+                    VALUES (?, NULL, ?, 'published', 'Demo Person', 'Demo caption',
+                            0, 0, 0, ?, ?, ?, 64, 48, 128, 96,
+                            ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        entry_id,
+                        f"demo-gen-{entry_id}",
+                        rel_before,
+                        rel_after,
+                        rel_after,
+                        db.now_iso(ts),
+                        ts,
+                        db.now_iso(ts),
+                        ts,
+                        db.now_iso(ts),
+                        ts,
+                    ),
+                )
+                conn.execute(
+                    """
+                    INSERT INTO showcase_entries
+                        (id, user_id, generation_id, status, display_name, caption,
+                         featured, sort_order, is_admin,
+                         before_full_path, after_full_path, after_master_path,
+                         created_at, created_ts, updated_at, updated_ts)
+                    VALUES (?, NULL, ?, 'pending', 'Pending Person', '',
+                            0, 0, 0, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        pending_id,
+                        f"demo-gen-{pending_id}",
+                        rel_before,
+                        rel_after,
+                        rel_after,
+                        db.now_iso(ts),
+                        ts,
+                        db.now_iso(ts),
+                        ts,
+                    ),
+                )
+
+        try:
+            # Non-admins are locked out.
+            self.assertEqual(anon.get("/api/admin/landing-demo").status_code, 401)
+            self.assertEqual(
+                anon.post(
+                    "/api/admin/landing-demo/reorder",
+                    json={"ids": []},
+                    headers=self.headers(anon),
+                ).status_code,
+                401,
+            )
+
+            self.login_admin()
+            admin = self.client.get("/api/admin/landing-demo").get_json()
+            self.assertEqual(admin["counts"]["demo"], 9)
+            self.assertEqual(admin["counts"]["builtin_in_demo"], 9)
+            self.assertEqual(len(admin["builtin_catalog"]), 9)
+            self.assertTrue(all(item["in_demo"] for item in admin["builtin_catalog"]))
+            showcase_ids = [entry["id"] for entry in admin["showcase_catalog"]]
+            self.assertIn(entry_id, showcase_ids)
+            self.assertNotIn(pending_id, showcase_ids)
+
+            # Pending/unpublished showcase entries cannot be added.
+            r = self.client.post(
+                "/api/admin/landing-demo/from-showcase",
+                json={"showcase_entry_id": pending_id},
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 409, r.get_json())
+            self.assertEqual(r.get_json()["code"], "not_published")
+
+            # Add a published showcase entry; it lands last in the demo.
+            r = self.client.post(
+                "/api/admin/landing-demo/from-showcase",
+                json={"showcase_entry_id": entry_id},
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+            payload = r.get_json()
+            added = next(
+                item
+                for item in payload["items"]
+                if item.get("showcase_entry_id") == entry_id
+            )
+            self.assertEqual(added["kind"], "showcase")
+            self.assertEqual(added["label"], "Demo Person")
+            self.assertEqual(added["note"], "Demo caption")
+            self.assertEqual(payload["items"][-1]["id"], added["id"])
+            r = self.client.post(
+                "/api/admin/landing-demo/from-showcase",
+                json={"showcase_entry_id": entry_id},
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 409, r.get_json())
+            self.assertEqual(r.get_json()["code"], "already_in_demo")
+
+            pub = anon.get("/api/landing/demo").get_json()["items"]
+            self.assertEqual(len(pub), 10)
+            self.assertEqual(pub[-1]["id"], added["id"])
+            self.assertEqual(pub[-1]["label"], "Demo Person")
+            self.assertEqual(pub[-1]["note"], "Demo caption")
+            self.assertEqual(
+                pub[-1]["after"], f"/api/showcase/{entry_id}/media/after/display"
+            )
+            media = anon.get(pub[-1]["after"])
+            self.assertEqual(media.status_code, 200)
+            self.assertEqual(media.mimetype, "image/png")
+            media.close()
+
+            # Rename the caption and reorder the showcase entry to the top.
+            r = self.client.post(
+                f"/api/admin/landing-demo/{added['id']}",
+                json={"label": "Recent result", "note": "Moved to the front"},
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+            pub = anon.get("/api/landing/demo").get_json()["items"]
+            top = next(item for item in pub if item["id"] == added["id"])
+            self.assertEqual(top["label"], "Recent result")
+            self.assertEqual(top["note"], "Moved to the front")
+
+            new_order = [added["id"]] + [
+                item["id"] for item in pub if item["id"] != added["id"]
+            ]
+            r = self.client.post(
+                "/api/admin/landing-demo/reorder",
+                json={"ids": new_order},
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+            pub = anon.get("/api/landing/demo").get_json()["items"]
+            self.assertEqual([item["id"] for item in pub], new_order)
+
+            # Remove a built-in and restore it at the end.
+            r = self.client.delete(
+                "/api/admin/landing-demo/street", headers=self.headers()
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+            pub = anon.get("/api/landing/demo").get_json()["items"]
+            self.assertNotIn("street", [item["id"] for item in pub])
+            self.assertEqual(len(pub), 9)
+            r = self.client.post(
+                "/api/admin/landing-demo/builtin",
+                json={"sample_id": "street"},
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+            pub = anon.get("/api/landing/demo").get_json()["items"]
+            self.assertEqual(pub[-1]["id"], "street")
+            self.assertEqual(pub[-1]["label"], "City street")
+            r = self.client.post(
+                "/api/admin/landing-demo/builtin",
+                json={"sample_id": "street"},
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 409, r.get_json())
+
+            # Unpublishing hides the showcase-backed demo item publicly while
+            # keeping the link in the admin list; republishing restores it.
+            r = self.client.post(
+                f"/api/admin/showcase/{entry_id}/publish",
+                json={"published": False},
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+            pub = anon.get("/api/landing/demo").get_json()["items"]
+            self.assertNotIn(added["id"], [item["id"] for item in pub])
+            admin = self.client.get("/api/admin/landing-demo").get_json()
+            hidden = next(item for item in admin["items"] if item["id"] == added["id"])
+            self.assertFalse(hidden["available"])
+            self.assertIn("published again", hidden["unavailable_reason"])
+            r = self.client.post(
+                f"/api/admin/showcase/{entry_id}/publish",
+                json={"published": True},
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+            pub = anon.get("/api/landing/demo").get_json()["items"]
+            self.assertEqual(pub[0]["id"], added["id"])
+
+            # Deleting the showcase entry removes the demo link too.
+            r = self.client.delete(
+                f"/api/admin/showcase/{entry_id}", headers=self.headers()
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+            pub = anon.get("/api/landing/demo").get_json()["items"]
+            self.assertNotIn(added["id"], [item["id"] for item in pub])
+            r = anon.get(f"/api/showcase/{entry_id}/media/after/display")
+            self.assertEqual(r.status_code, 404)
+            r.close()
+        finally:
+            # Restore the seeded default order for any tests that run after this.
+            with db.db_connection() as conn:
+                with db.transaction(conn):
+                    conn.execute(
+                        "DELETE FROM showcase_entries WHERE id IN (?, ?)",
+                        (entry_id, pending_id),
+                    )
+                    conn.execute("DELETE FROM landing_demo_items")
+                    landing_demo.seed_defaults(conn)
+            shutil.rmtree(entry_dir, ignore_errors=True)
+
     # ── showcase end-to-end: eligibility, moderation, public downloads,
     #    quarter credits, watermark, temp cleanup, account deletion ─────
     def test_showcase_full_flow_credits_watermark_downloads_and_deletion(self):

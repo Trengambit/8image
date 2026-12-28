@@ -285,6 +285,31 @@ CREATE INDEX IF NOT EXISTS idx_showcase_status
 CREATE INDEX IF NOT EXISTS idx_showcase_user
     ON showcase_entries (user_id, created_ts DESC);
 
+-- Curated landing-page hero demo. Built-in sample rows start with the original
+-- nine samples; admins can reorder/remove them and add published showcase
+-- entries. Showcase-backed rows are hidden publicly when the entry is
+-- unpublished and removed when the entry is deleted/rejected.
+CREATE TABLE IF NOT EXISTS landing_demo_items (
+    id TEXT PRIMARY KEY,
+    kind TEXT NOT NULL CHECK (kind IN ('builtin', 'showcase')),
+    sample_id TEXT,
+    showcase_entry_id TEXT,
+    label TEXT NOT NULL,
+    note TEXT,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    created_ts REAL NOT NULL,
+    updated_at TEXT,
+    updated_ts REAL
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_landing_demo_sample
+    ON landing_demo_items (sample_id) WHERE sample_id IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_landing_demo_showcase
+    ON landing_demo_items (showcase_entry_id) WHERE showcase_entry_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_landing_demo_order
+    ON landing_demo_items (sort_order ASC, created_ts ASC);
+
 -- Persistent anti-abuse ledger. Kept when an account is deleted so free-trial
 -- limits cannot be reset by deleting and recreating accounts.
 CREATE TABLE IF NOT EXISTS abuse_events (
@@ -520,6 +545,12 @@ def _migrate(conn: sqlite3.Connection) -> None:
                     user_id=row["user_id"],
                 )
         set_meta(conn, "abuse_events_backfilled_v1", "1")
+
+    if get_meta(conn, "landing_demo_seeded_v1") is None:
+        import landing_demo
+
+        landing_demo.seed_defaults(conn)
+        set_meta(conn, "landing_demo_seeded_v1", "1")
 
 
 # ── Helpers ───────────────────────────────────────────────────────────

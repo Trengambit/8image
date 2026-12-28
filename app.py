@@ -27,6 +27,7 @@ import admin
 import account
 import billing
 import generation
+import landing_demo
 import showcase
 
 BASE_DIR = config.BASE_DIR
@@ -113,6 +114,7 @@ app.register_blueprint(admin.admin_bp)
 app.register_blueprint(account.account_bp)
 app.register_blueprint(analytics.analytics_bp)
 app.register_blueprint(showcase.showcase_bp)
+app.register_blueprint(landing_demo.landing_demo_bp)
 
 
 # ── Request hooks ─────────────────────────────────────────────────────

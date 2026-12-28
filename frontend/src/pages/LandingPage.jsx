@@ -106,14 +106,21 @@ const SAMPLES = [
   ),
 ];
 
-const SAMPLE_VIEWER_ENTRIES = SAMPLES.map((item) => ({
-  id: item.id,
-  label: item.label,
-  note: item.note,
-  title: item.label,
-  beforeSrc: item.before,
-  afterSrc: item.after,
-}));
+function normalizeDemoItems(raw) {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((item) => item && item.id && item.before && item.after)
+    .map((item) => ({
+      id: String(item.id),
+      kind: item.kind || "builtin",
+      label: item.label || "Demo",
+      note: item.note || "",
+      before: item.before,
+      after: item.after,
+      beforeThumb: item.before_thumb || item.before,
+      afterThumb: item.after_thumb || item.after,
+    }));
+}
 
 const FALLBACK_PACKS = [
   { id: "pack_1", label: "Trial", amount_usd: 1, tokens: 2, unit_price_usd: 0.5, savings_pct: 0, badge: null },
@@ -353,6 +360,9 @@ function HeroCompare({ sample, position, onPosition, onOpen }) {
 export default function LandingPage({ auth }) {
   const [sampleId, setSampleId] = useState(SAMPLES[0].id);
   const [position, setPosition] = useState(52);
+  // Seed with the original built-in samples so the hero matches the current
+  // landing page immediately; the admin-curated order replaces this once loaded.
+  const [demoItems, setDemoItems] = useState(SAMPLES);
   const [openFaq, setOpenFaq] = useState(0);
   const [heroViewerIndex, setHeroViewerIndex] = useState(null);
   const [resultViewerIndex, setResultViewerIndex] = useState(null);
@@ -361,11 +371,9 @@ export default function LandingPage({ auth }) {
   const initialAnchorRef = useRef(null);
   const userScrolledRef = useRef(false);
 
-  const sampleIndex = Math.max(
-    0,
-    SAMPLES.findIndex((item) => item.id === sampleId)
-  );
-  const sample = SAMPLES[sampleIndex] || SAMPLES[0];
+  const foundSampleIndex = demoItems.findIndex((item) => item.id === sampleId);
+  const sampleIndex = foundSampleIndex >= 0 ? foundSampleIndex : 0;
+  const sample = demoItems[sampleIndex] || null;
 
   const packs = [...(auth?.tokenPacks?.length ? auth.tokenPacks : FALLBACK_PACKS)].sort(
     (a, b) => a.amount_usd - b.amount_usd
@@ -383,6 +391,46 @@ export default function LandingPage({ auth }) {
     () => results.map((entry) => beforeAfterItemFromEntry(entry)).filter(Boolean),
     [results]
   );
+
+  const heroViewerEntries = useMemo(
+    () =>
+      demoItems.map((item) => ({
+        id: item.id,
+        label: item.label,
+        note: item.note,
+        title: item.label,
+        beforeSrc: item.before,
+        afterSrc: item.after,
+        beforeThumb: item.beforeThumb || item.before,
+        afterThumb: item.afterThumb || item.after,
+      })),
+    [demoItems]
+  );
+
+  // Load the admin-curated landing demo order. If the request fails we keep
+  // the built-in fallback above rather than showing an empty hero.
+  useEffect(() => {
+    let cancelled = false;
+    api("/api/landing/demo")
+      .then((data) => {
+        if (cancelled || !Array.isArray(data?.items)) return;
+        setDemoItems(normalizeDemoItems(data.items));
+      })
+      .catch(() => {
+        // Keep the built-in samples if the demo endpoint is unreachable.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (demoItems.length === 0) return;
+    if (!demoItems.some((item) => item.id === sampleId)) {
+      setSampleId(demoItems[0].id);
+      setPosition(52);
+    }
+  }, [demoItems, sampleId]);
 
   // Scroll to a deep link on first load with the sticky-header offset applied.
   useEffect(() => {
@@ -490,17 +538,18 @@ export default function LandingPage({ auth }) {
   };
 
   const openHeroViewer = () => {
+    if (!sample) return;
     setHeroViewerIndex(sampleIndex);
   };
 
   const handleHeroViewerIndex = useCallback((next) => {
     setHeroViewerIndex(next);
-    const nextSample = SAMPLES[next];
+    const nextSample = demoItems[next];
     if (nextSample) {
       setSampleId(nextSample.id);
       setPosition(52);
     }
-  }, []);
+  }, [demoItems]);
 
   const closeHeroViewer = useCallback(() => setHeroViewerIndex(null), []);
   const closeResultViewer = useCallback(() => setResultViewerIndex(null), []);
@@ -598,63 +647,82 @@ export default function LandingPage({ auth }) {
             </div>
 
             <div className="min-w-0">
-              <HeroCompare
-                sample={sample}
-                position={position}
-                onPosition={setPosition}
-                onOpen={openHeroViewer}
-              />
+              {sample ? (
+                <>
+                  <HeroCompare
+                    sample={sample}
+                    position={position}
+                    onPosition={setPosition}
+                    onOpen={openHeroViewer}
+                  />
 
-              <div className="mt-4 flex items-start justify-between gap-4">
-                <div className="min-w-0">
-                  <p className="font-display text-sm font-semibold text-white">{sample.label}</p>
-                  <p className="mt-1 text-[13px] leading-relaxed text-muted-foreground">
-                    {sample.note}
+                  <div className="mt-4 flex items-start justify-between gap-4">
+                    <div className="min-w-0">
+                      <p className="font-display text-sm font-semibold text-white">{sample.label}</p>
+                      {sample.note && (
+                        <p className="mt-1 text-[13px] leading-relaxed text-muted-foreground">
+                          {sample.note}
+                        </p>
+                      )}
+                    </div>
+                    <span className="hidden shrink-0 items-center gap-1.5 whitespace-nowrap pt-0.5 text-[11px] text-muted-foreground sm:inline-flex">
+                      <MoveHorizontal className="h-3.5 w-3.5 text-orange-400" />
+                      Drag to compare
+                    </span>
+                  </div>
+
+                  {demoItems.length > 1 && (
+                    <div
+                      className="mt-4 flex gap-2 overflow-x-auto pb-1.5"
+                      role="group"
+                      aria-label="Choose a demo sample"
+                    >
+                      {demoItems.map((item, index) => (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => selectSample(item.id)}
+                          title={item.label}
+                          aria-label={`Show ${item.label} before and after`}
+                          aria-pressed={sampleId === item.id}
+                          className={cn(
+                            "relative aspect-[4/3] w-20 shrink-0 overflow-hidden rounded-lg border bg-black transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60 sm:w-24",
+                            sampleId === item.id
+                              ? "border-orange-500 ring-2 ring-orange-500/30"
+                              : "border-border opacity-60 hover:opacity-100"
+                          )}
+                        >
+                          <img
+                            src={item.after}
+                            alt=""
+                            loading="lazy"
+                            draggable={false}
+                            className="h-full w-full object-cover"
+                          />
+                          <span className="absolute left-1 top-1 rounded bg-black/65 px-1 font-display text-[9px] font-semibold leading-4 text-white/85">
+                            {index + 1}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  <p className="mt-2.5 text-[11px] leading-relaxed text-muted-foreground/80">
+                    Real 8image output, not mockups · click the image for fullscreen with before,
+                    after and side-by-side views
+                  </p>
+                </>
+              ) : (
+                <div className="flex min-h-[280px] flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-border bg-card/30 px-6 py-12 text-center">
+                  <Images className="h-7 w-7 text-muted-foreground/50" />
+                  <p className="font-display text-sm font-semibold text-white">
+                    Fresh demo images are being curated
+                  </p>
+                  <p className="max-w-sm text-xs leading-relaxed text-muted-foreground">
+                    Check back soon, or try 8image with your own photo — the public showcase is
+                    open below.
                   </p>
                 </div>
-                <span className="hidden shrink-0 items-center gap-1.5 whitespace-nowrap pt-0.5 text-[11px] text-muted-foreground sm:inline-flex">
-                  <MoveHorizontal className="h-3.5 w-3.5 text-orange-400" />
-                  Drag to compare
-                </span>
-              </div>
-
-              <div
-                className="mt-4 flex gap-2 overflow-x-auto pb-1.5 sm:grid sm:grid-cols-9 sm:overflow-visible sm:pb-0"
-                role="group"
-                aria-label="Choose a demo sample"
-              >
-                {SAMPLES.map((item, index) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => selectSample(item.id)}
-                    title={item.label}
-                    aria-label={`Show ${item.label} before and after`}
-                    aria-pressed={sampleId === item.id}
-                    className={cn(
-                      "relative aspect-[4/3] w-20 shrink-0 overflow-hidden rounded-lg border bg-black transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60 sm:w-auto",
-                      sampleId === item.id
-                        ? "border-orange-500 ring-2 ring-orange-500/30"
-                        : "border-border opacity-60 hover:opacity-100"
-                    )}
-                  >
-                    <img
-                      src={item.after}
-                      alt=""
-                      loading="lazy"
-                      draggable={false}
-                      className="h-full w-full object-cover"
-                    />
-                    <span className="absolute left-1 top-1 rounded bg-black/65 px-1 font-display text-[9px] font-semibold leading-4 text-white/85">
-                      {index + 1}
-                    </span>
-                  </button>
-                ))}
-              </div>
-              <p className="mt-2.5 text-[11px] leading-relaxed text-muted-foreground/80">
-                Real 8image output, not mockups · click the image for fullscreen with before,
-                after and side-by-side views
-              </p>
+              )}
             </div>
           </div>
         </section>
@@ -1140,8 +1208,8 @@ export default function LandingPage({ auth }) {
 
       {heroViewerIndex !== null && (
         <BeforeAfterViewer
-          entries={SAMPLE_VIEWER_ENTRIES}
-          index={heroViewerIndex}
+          entries={heroViewerEntries}
+          index={Math.min(heroViewerIndex, Math.max(0, heroViewerEntries.length - 1))}
           onIndexChange={handleHeroViewerIndex}
           onClose={closeHeroViewer}
           showDownloads={false}

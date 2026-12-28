@@ -37,12 +37,14 @@ import {
   Eye,
   UserPlus,
   Images,
+  GalleryHorizontal,
 } from "lucide-react";
 import { PageHeading } from "@/components/Shell";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Modal } from "@/components/Modal";
 import { ShowcaseAdminPanel } from "@/components/ShowcaseAdminPanel";
+import { LandingDemoAdminPanel } from "@/components/LandingDemoAdminPanel";
 import {
   api,
   formatDateTime,
@@ -64,6 +66,7 @@ const TABS = [
   { id: "users", label: "Users", icon: Users },
   { id: "generations", label: "Generations", icon: ImageIcon },
   { id: "showcase", label: "Showcase", icon: Images },
+  { id: "landing-demo", label: "Landing demo", icon: GalleryHorizontal },
   { id: "purchases", label: "Purchases", icon: ReceiptText },
   { id: "analytics", label: "Analytics", icon: TrendingUp },
   { id: "security", label: "Security", icon: KeyRound },
@@ -2853,6 +2856,9 @@ export default function AdminPage({ user }) {
       {tab === "showcase" && (
         <ShowcaseAdminPanel onPendingCountChange={setShowcasePending} />
       )}
+
+      {/* ── Landing page demo ────────────────────────────────────── */}
+      {tab === "landing-demo" && <LandingDemoAdminPanel />}
 
       {/* ── Security ─────────────────────────────────────────────── */}
       {tab === "security" && (

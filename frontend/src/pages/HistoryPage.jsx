@@ -558,7 +558,7 @@ export default function HistoryPage({ config, user, refreshUser }) {
               key={i}
               className="overflow-hidden rounded-2xl border border-border bg-card/60"
             >
-              <div className="aspect-[4/3] animate-pulse bg-white/[0.04]" />
+              <div className="w-full animate-pulse bg-white/[0.04] pb-[75%]" />
               <div className="space-y-2 p-3.5">
                 <div className="h-3 w-24 animate-pulse rounded bg-white/[0.06]" />
                 <div className="h-3 w-32 animate-pulse rounded bg-white/[0.04]" />
@@ -597,51 +597,57 @@ export default function HistoryPage({ config, user, refreshUser }) {
                   key={item.id}
                   className="flex flex-col overflow-hidden rounded-2xl"
                 >
-                  <div className="relative flex aspect-[4/3] items-center justify-center overflow-hidden bg-black/60">
-                    {item.file_available && !brokenIds[item.id] && previewSrc(item) ? (
-                      <>
-                        <img
-                          src={previewSrc(item)}
-                          alt="Enhanced 8K result preview"
-                          loading="lazy"
-                          onError={() => handleThumbError(item)}
-                          onClick={() => setLightbox(item)}
-                          className="h-full w-full cursor-zoom-in object-contain"
-                        />
-                        {thumbRetries[item.id] && !brokenIds[item.id] && (
-                          <span className="pointer-events-none absolute bottom-2 right-2 inline-flex items-center gap-1 rounded-full border border-white/15 bg-black/70 px-2 py-0.5 text-[10px] text-muted-foreground">
-                            <Loader2 className="h-3 w-3 animate-spin" /> Building preview
+                  {/* Padding-based 4:3 box instead of CSS aspect-ratio: Safari
+                      can collapse aspect-ratio flex children inside a column
+                      flex card, which hid the previews on iPhone. */}
+                  <div className="relative w-full shrink-0 overflow-hidden bg-black/60">
+                    <div aria-hidden="true" className="w-full pb-[75%]" />
+                    <div className="absolute inset-0 flex items-center justify-center">
+                      {item.file_available && !brokenIds[item.id] && previewSrc(item) ? (
+                        <>
+                          <img
+                            src={previewSrc(item)}
+                            alt="Enhanced 8K result preview"
+                            loading="lazy"
+                            onError={() => handleThumbError(item)}
+                            onClick={() => setLightbox(item)}
+                            className="h-full w-full cursor-zoom-in object-contain"
+                          />
+                          {thumbRetries[item.id] && !brokenIds[item.id] && (
+                            <span className="pointer-events-none absolute bottom-2 right-2 inline-flex items-center gap-1 rounded-full border border-white/15 bg-black/70 px-2 py-0.5 text-[10px] text-muted-foreground">
+                              <Loader2 className="h-3 w-3 animate-spin" /> Building preview
+                            </span>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => setLightbox(item)}
+                            aria-label="Maximize image"
+                            title="Maximize"
+                            className="absolute right-2 top-2 inline-flex h-11 w-11 items-center justify-center rounded-full border border-white/15 bg-black/65 text-white backdrop-blur-sm transition-colors hover:border-orange-500/60 hover:text-orange-400"
+                          >
+                            <Maximize2 className="h-3.5 w-3.5" />
+                          </button>
+                          <span
+                            className={cn(
+                              "absolute left-2 top-2 inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium backdrop-blur-sm",
+                              item.watermark
+                                ? "border-orange-500/40 bg-black/70 text-orange-300"
+                                : "border-emerald-500/30 bg-black/70 text-emerald-300"
+                            )}
+                          >
+                            {item.watermark ? (
+                              <>
+                                <Stamp className="h-3 w-3" /> Watermarked
+                              </>
+                            ) : (
+                              "No watermark"
+                            )}
                           </span>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => setLightbox(item)}
-                          aria-label="Maximize image"
-                          title="Maximize"
-                          className="absolute right-2 top-2 inline-flex h-11 w-11 items-center justify-center rounded-full border border-white/15 bg-black/65 text-white backdrop-blur-sm transition-colors hover:border-orange-500/60 hover:text-orange-400"
-                        >
-                          <Maximize2 className="h-3.5 w-3.5" />
-                        </button>
-                        <span
-                          className={cn(
-                            "absolute left-2 top-2 inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium backdrop-blur-sm",
-                            item.watermark
-                              ? "border-orange-500/40 bg-black/70 text-orange-300"
-                              : "border-emerald-500/30 bg-black/70 text-emerald-300"
-                          )}
-                        >
-                          {item.watermark ? (
-                            <>
-                              <Stamp className="h-3 w-3" /> Watermarked
-                            </>
-                          ) : (
-                            "No watermark"
-                          )}
-                        </span>
-                      </>
-                    ) : (
-                      <StatusPlaceholder item={item} failedToLoad={!!brokenIds[item.id]} />
-                    )}
+                        </>
+                      ) : (
+                        <StatusPlaceholder item={item} failedToLoad={!!brokenIds[item.id]} />
+                      )}
+                    </div>
                   </div>
 
                   <div className="flex flex-1 flex-col gap-2.5 p-3.5">

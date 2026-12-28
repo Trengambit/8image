@@ -58,14 +58,24 @@ export function BeforeAfterSlider({
 }) {
   const [position, setPosition] = useState(initialPosition);
   const clamp = Math.max(0, Math.min(100, position));
+  // Use a padding-based spacer rather than CSS aspect-ratio on the root:
+  // Safari can collapse aspect-ratio flex children inside column flex cards.
+  const aspectPadding = {
+    "aspect-[4/3]": "pb-[75%]",
+    "aspect-video": "pb-[56.25%]",
+    "aspect-[16/9]": "pb-[56.25%]",
+    "aspect-square": "pb-[100%]",
+    "aspect-[3/4]": "pb-[133.333%]",
+    "aspect-[9/16]": "pb-[177.778%]",
+  }[aspectClass] || "pb-[75%]";
   return (
     <div
       className={cn(
         "group relative w-full select-none overflow-hidden rounded-2xl border border-border bg-black shadow-[0_30px_80px_rgba(0,0,0,0.55)]",
-        aspectClass,
         className
       )}
     >
+      <div aria-hidden="true" className={cn("w-full", aspectPadding)} />
       <img
         src={afterSrc}
         alt={afterAlt}

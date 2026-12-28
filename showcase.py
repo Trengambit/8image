@@ -1221,6 +1221,12 @@ def admin_reject(entry_id: str) -> None:
     with db.transaction(conn):
         conn.execute("DELETE FROM showcase_entries WHERE id = ?", (entry_id,))
     delete_showcase_entry_paths(entry)
+    try:
+        import landing_demo
+
+        landing_demo.remove_for_showcase_entry(entry_id)
+    except Exception:
+        logger.exception("Could not clean landing demo link for rejected entry %s", entry_id)
     logger.info("Showcase rejected and files deleted: entry=%s", entry_id)
 
 
@@ -1306,6 +1312,12 @@ def admin_delete(entry_id: str, admin_user) -> None:
     with db.transaction(conn):
         conn.execute("DELETE FROM showcase_entries WHERE id = ?", (entry_id,))
     delete_showcase_entry_paths(entry)
+    try:
+        import landing_demo
+
+        landing_demo.remove_for_showcase_entry(entry_id)
+    except Exception:
+        logger.exception("Could not clean landing demo link for deleted entry %s", entry_id)
     logger.info(
         "Showcase deleted by admin: entry=%s actor=%s status=%s",
         entry_id,

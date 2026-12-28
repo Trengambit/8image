@@ -14,6 +14,7 @@ import billing
 import config
 import db
 import generation
+import landing_demo
 import showcase
 import two_factor
 
@@ -643,6 +644,83 @@ def admin_showcase_watermark(entry_id: str):
     except showcase.ShowcaseError as exc:
         return _showcase_error(exc)
     return jsonify({"ok": True, "entry": entry})
+
+
+# ── Landing-page demo controls ────────────────────────────────────────
+def _landing_demo_error(exc: landing_demo.LandingDemoError):
+    return jsonify({"error": str(exc), "code": exc.code}), exc.status
+
+
+@admin_bp.get("/landing-demo")
+def admin_landing_demo_list():
+    _admin, error = _require_admin()
+    if error:
+        return error
+    return jsonify(landing_demo.admin_payload(db.get_db()))
+
+
+@admin_bp.post("/landing-demo/reorder")
+def admin_landing_demo_reorder():
+    _admin, error = _require_admin()
+    if error:
+        return error
+    data = request.get_json(silent=True) or {}
+    try:
+        payload = landing_demo.reorder_items(data.get("ids"))
+    except landing_demo.LandingDemoError as exc:
+        return _landing_demo_error(exc)
+    return jsonify({"ok": True, **payload})
+
+
+@admin_bp.post("/landing-demo/from-showcase")
+def admin_landing_demo_add_showcase():
+    _admin, error = _require_admin()
+    if error:
+        return error
+    data = request.get_json(silent=True) or {}
+    try:
+        payload = landing_demo.add_from_showcase(data.get("showcase_entry_id"))
+    except landing_demo.LandingDemoError as exc:
+        return _landing_demo_error(exc)
+    return jsonify({"ok": True, **payload})
+
+
+@admin_bp.post("/landing-demo/builtin")
+def admin_landing_demo_add_builtin():
+    _admin, error = _require_admin()
+    if error:
+        return error
+    data = request.get_json(silent=True) or {}
+    try:
+        payload = landing_demo.add_builtin(data.get("sample_id"))
+    except landing_demo.LandingDemoError as exc:
+        return _landing_demo_error(exc)
+    return jsonify({"ok": True, **payload})
+
+
+@admin_bp.delete("/landing-demo/<item_id>")
+def admin_landing_demo_delete(item_id: str):
+    _admin, error = _require_admin()
+    if error:
+        return error
+    try:
+        payload = landing_demo.remove_item(item_id)
+    except landing_demo.LandingDemoError as exc:
+        return _landing_demo_error(exc)
+    return jsonify({"ok": True, **payload})
+
+
+@admin_bp.post("/landing-demo/<item_id>")
+def admin_landing_demo_update(item_id: str):
+    _admin, error = _require_admin()
+    if error:
+        return error
+    data = request.get_json(silent=True) or {}
+    try:
+        payload = landing_demo.update_item(item_id, data.get("label"), data.get("note"))
+    except landing_demo.LandingDemoError as exc:
+        return _landing_demo_error(exc)
+    return jsonify({"ok": True, **payload})
 
 
 @admin_bp.post("/users/<int:user_id>/tokens")
