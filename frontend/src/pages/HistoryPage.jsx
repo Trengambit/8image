@@ -717,7 +717,7 @@ export default function HistoryPage({ config, user, refreshUser }) {
                     e.stopPropagation();
                     openShowcaseModal(lightbox);
                   }}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-orange-500/40 bg-orange-500/10 px-3 py-1 font-medium text-orange-300 transition-colors hover:bg-orange-500/20"
+                  className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-orange-500/40 bg-orange-500/10 px-3.5 py-2 text-xs font-medium text-orange-300 transition-colors hover:bg-orange-500/20"
                 >
                   <Sparkles className="h-3.5 w-3.5" />
                   Add to showcase
@@ -727,7 +727,7 @@ export default function HistoryPage({ config, user, refreshUser }) {
                 type="button"
                 onClick={() => downloadItem(lightbox)}
                 disabled={downloadingId === lightbox.id}
-                className="inline-flex items-center gap-1.5 rounded-full border border-orange-500/40 bg-orange-500/10 px-3 py-1 font-medium text-orange-300 transition-colors hover:bg-orange-500/20"
+                className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-orange-500/40 bg-orange-500/10 px-3.5 py-2 text-xs font-medium text-orange-300 transition-colors hover:bg-orange-500/20"
               >
                 {downloadingId === lightbox.id ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
