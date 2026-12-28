@@ -669,6 +669,11 @@ def serialize_generation(row, *, include_admin: bool = False, user=None, conn=No
     original_path = row["original_media_path"] if "original_media_path" in keys else None
     original_abs = showcase.safe_media_path(original_path)
     original_available = bool(original_abs and os.path.isfile(original_abs))
+    result_path = row["result_media_path"] if "result_media_path" in keys else None
+    result_abs = showcase.safe_media_path(result_path)
+    result_width, result_height = (
+        showcase.image_dimensions(result_abs) if result_abs and os.path.isfile(result_abs) else (0, 0)
+    )
     showcase_info = {
         "eligible": False,
         "status": None,
@@ -717,6 +722,8 @@ def serialize_generation(row, *, include_admin: bool = False, user=None, conn=No
             else None
         ),
         "compare_available": bool(file_available and original_available),
+        "result_width": result_width or None,
+        "result_height": result_height or None,
         "moderation_status": row["moderation_status"] or "clear",
         "showcase": showcase_info,
     }

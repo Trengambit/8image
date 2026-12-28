@@ -285,7 +285,7 @@ function TokenModal({ state, currentBalance, onClose, onSaved }) {
                   type="button"
                   onClick={() => setAmount(String(n))}
                   disabled={!isAdd && n > currentBalance}
-                  className="rounded-lg border border-border bg-black/40 px-2 py-1 font-display text-[11px] text-muted-foreground transition-colors hover:border-orange-500/50 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-35"
+                  className="inline-flex min-h-10 items-center justify-center rounded-lg border border-border bg-black/40 px-3 py-1 font-display text-[11px] text-muted-foreground transition-colors hover:border-orange-500/50 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-35"
                 >
                   {isAdd ? "+" : "−"}
                   {n}
@@ -295,7 +295,7 @@ function TokenModal({ state, currentBalance, onClose, onSaved }) {
                 <button
                   type="button"
                   onClick={() => setAmount(String(currentBalance))}
-                  className="rounded-lg border border-border bg-black/40 px-2 py-1 font-display text-[11px] text-muted-foreground transition-colors hover:border-orange-500/50 hover:text-foreground"
+                  className="inline-flex min-h-10 items-center justify-center rounded-lg border border-border bg-black/40 px-3 py-1 font-display text-[11px] text-muted-foreground transition-colors hover:border-orange-500/50 hover:text-foreground"
                 >
                   All ({currentBalance})
                 </button>
@@ -792,7 +792,7 @@ function AdminAnalytics() {
               type="button"
               onClick={() => setDays(value)}
               className={cn(
-                "rounded-lg px-3 py-1.5 text-xs font-medium transition-colors",
+                "inline-flex min-h-10 items-center justify-center rounded-lg px-3 py-1.5 text-xs font-medium transition-colors",
                 days === value
                   ? "bg-orange-500/15 text-orange-400"
                   : "text-muted-foreground hover:bg-white/5 hover:text-foreground"

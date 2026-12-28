@@ -133,7 +133,7 @@ function ChoiceButton({ active, onClick, children, disabled = false }) {
       onClick={onClick}
       disabled={disabled}
       className={cn(
-        "rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/40 disabled:opacity-40",
+        "inline-flex min-h-10 items-center justify-center rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/40 disabled:opacity-40",
         active
           ? "border-orange-500/60 bg-orange-500/15 text-orange-300"
           : "border-border bg-black/40 text-muted-foreground hover:border-orange-500/40 hover:text-foreground"
@@ -1483,7 +1483,7 @@ export function ShowcaseAdminPanel({ onPendingCountChange }) {
               onClick={() => setFilter(item.id)}
               aria-pressed={filter === item.id}
               className={cn(
-                "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors",
+                "inline-flex min-h-10 items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors",
                 filter === item.id
                   ? "bg-orange-500/15 text-orange-400"
                   : "text-muted-foreground hover:bg-white/5 hover:text-foreground"

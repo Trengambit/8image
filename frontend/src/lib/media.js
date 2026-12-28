@@ -46,6 +46,19 @@ export async function fetchGenerationBytes(gen) {
   return await res.blob();
 }
 
+/** Fetch the compact preview for interactive editing, falling back to full bytes. */
+export async function fetchGenerationPreviewBytes(gen) {
+  if (gen?.thumb_url) {
+    try {
+      const res = await fetch(gen.thumb_url, { credentials: "same-origin" });
+      if (res.ok) return await res.blob();
+    } catch {
+      // Fall through to the full-resolution result.
+    }
+  }
+  return fetchGenerationBytes(gen);
+}
+
 /** Load an image blob into an HTMLImageElement for canvas rendering. */
 export function loadImageFromBlob(blob) {
   return new Promise((resolve, reject) => {

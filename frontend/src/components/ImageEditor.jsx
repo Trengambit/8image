@@ -44,7 +44,16 @@ function draftLabel(presetId, customValid, customW, customH) {
   return presetById(presetId)?.label || "Crop";
 }
 
-export function ImageEditor({ open, image, value, onApply, onCancel, applying = false }) {
+export function ImageEditor({
+  open,
+  image,
+  value,
+  onApply,
+  onCancel,
+  applying = false,
+  sourceWidth,
+  sourceHeight,
+}) {
   const [rotation, setRotation] = useState(0);
   const [presetId, setPresetId] = useState(ORIGINAL_PRESET);
   const [customW, setCustomW] = useState("1080");
@@ -60,8 +69,8 @@ export function ImageEditor({ open, image, value, onApply, onCancel, applying = 
   // Load the applied edit (or defaults) whenever the modal opens.
   useEffect(() => {
     if (!open || !image) return;
-    const W = image.naturalWidth;
-    const H = image.naturalHeight;
+    const W = sourceWidth || image.naturalWidth;
+    const H = sourceHeight || image.naturalHeight;
     const current = value || {};
     setRotation(Number(current.rotation || 0));
     setPresetId(current.presetId || ORIGINAL_PRESET);
@@ -71,7 +80,7 @@ export function ImageEditor({ open, image, value, onApply, onCancel, applying = 
     setCustomW(String(current.customW || Math.min(W, MAX_CUSTOM_DIM)));
     setCustomH(String(current.customH || Math.min(H, MAX_CUSTOM_DIM)));
     setDragging(false);
-  }, [open, image, value]);
+  }, [open, image, value, sourceWidth, sourceHeight]);
 
   // Full-stage preview, with rotation auto-zoomed to fill the stage.
   useEffect(() => {
@@ -111,8 +120,8 @@ export function ImageEditor({ open, image, value, onApply, onCancel, applying = 
 
   if (!open || !image) return null;
 
-  const W = image.naturalWidth;
-  const H = image.naturalHeight;
+  const W = sourceWidth || image.naturalWidth;
+  const H = sourceHeight || image.naturalHeight;
   const stageAspect = W / H;
   const customWidth = isWholeNumber(customW) ? Number.parseInt(customW, 10) : NaN;
   const customHeight = isWholeNumber(customH) ? Number.parseInt(customH, 10) : NaN;

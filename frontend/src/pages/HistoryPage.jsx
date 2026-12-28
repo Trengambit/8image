@@ -34,6 +34,7 @@ import {
   downloadBlob,
   editorEditFromSaved,
   fetchGenerationBytes,
+  fetchGenerationPreviewBytes,
   loadImageFromBlob,
 } from "@/lib/media";
 import { cn } from "@/lib/utils";
@@ -377,13 +378,17 @@ export default function HistoryPage({ config, user, refreshUser }) {
     setEditorLoadingId(item.id);
     setSavedNotice("");
     try {
-      const bytes = await fetchGenerationBytes(item);
+      const bytes = await fetchGenerationPreviewBytes(item);
       const image = await loadImageFromBlob(bytes);
+      const outW = Number(item.result_width) || image.naturalWidth;
+      const outH = Number(item.result_height) || image.naturalHeight;
       setLightbox(null);
       setEditorTarget({
         item,
         image,
-        edit: defaultEdit(image.naturalWidth, image.naturalHeight),
+        sourceWidth: outW,
+        sourceHeight: outH,
+        edit: defaultEdit(outW, outH),
       });
       setEditorOpen(true);
       setError("");
@@ -923,6 +928,8 @@ export default function HistoryPage({ config, user, refreshUser }) {
         open={editorOpen}
         image={editorTarget?.image || null}
         value={editorTarget?.edit || null}
+        sourceWidth={editorTarget?.sourceWidth}
+        sourceHeight={editorTarget?.sourceHeight}
         onApply={handleHistoryEditorApply}
         onCancel={closeHistoryEditor}
         applying={editorSaving}

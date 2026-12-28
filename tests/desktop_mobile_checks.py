@@ -1234,7 +1234,7 @@ const edit = [...document.querySelectorAll('button')].find(b => (b.innerText || 
 const saved = [...document.querySelectorAll('button[aria-label^="Download "]')].some(b => (b.getAttribute('aria-label') || '').includes('Instagram Post'));
 const del = [...document.querySelectorAll('button[aria-label^="Delete "]')].some(b => (b.getAttribute('aria-label') || '').includes('Instagram Post'));
 const max = document.querySelector('button[aria-label="Maximize image"]');
-const countMatch = text.match(/Saved edits \\((\\d+)\\)/);
+const countMatch = text.match(/Saved edits \\((\\d+)\\)/i);
 return {
   add: !!add,
   dl: !!dl,
@@ -1412,14 +1412,14 @@ return {
                 desc="history editor closed after saving",
             )
             self.wait_until(
-                lambda p: "Saved edits (2)" in (p.get("text") or "") and "Saved " in (p.get("text") or ""),
+                lambda p: "saved edits (2)" in (p.get("text") or "").lower() and "Saved " in (p.get("text") or ""),
                 timeout=20,
                 desc="history saved edit count",
             )
             hist_saved = self.info()["text"]
             self.check(
                 "history: editing saves a new reusable edit and keeps it downloadable",
-                "Saved edits (2)" in hist_saved
+                "saved edits (2)" in hist_saved.lower()
                 and "Saved \"Original\"" in hist_saved
                 and bool(self.eval("return [...document.querySelectorAll('button[aria-label^=\"Download \"]')].some(b => (b.getAttribute('aria-label') || '') === 'Download Original' && b.getBoundingClientRect().height >= 36);")),
                 "",
@@ -1584,7 +1584,9 @@ return {footerBottom: fr ? Math.round(fr.bottom) : null, navTop: nr ? Math.round
             ]
             for tab, expected, shot in tabs:
                 self.set_step(f"Admin · {tab} — {name}", f"Tapping the {tab} tab on the phone-sized admin panel…")
-                self.rc.click_text(tab, tags="button", exact=True)
+                # The Showcase tab can include a pending-count badge in its
+                # innerText, so match that label as a substring.
+                self.rc.click_text(tab, tags="button", exact=(tab != "Showcase"))
                 self.wait_text(expected, timeout=20, desc=f"admin {tab} tab")
                 time.sleep(0.8)
                 self.assert_layout(f"{name} admin {tab}", expect_bottom_nav=True)
