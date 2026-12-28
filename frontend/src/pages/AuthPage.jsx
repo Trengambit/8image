@@ -40,7 +40,7 @@ const FEATURES = [
   {
     icon: InfinityIcon,
     title: "True 8K PNG downloads",
-    body: "Crop for any platform, rotate without black edges and compare before saving. Results stay in your history for 14 days while Kie.ai hosts them — we never keep a copy.",
+    body: "Crop for any platform, rotate without black edges and compare before saving. Paid and admin results keep the full-resolution original and 8K PNG for 14 days; free trial results stay on Kie.ai and are watermarked.",
   },
   {
     icon: Zap,

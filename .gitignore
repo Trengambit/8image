@@ -44,6 +44,7 @@ tools/demo_results/
 tools/seed_staging/
 tools/ui_screenshots/
 tools/.pw-data/
+tools/.e2e-data/
 tools/ab_prompts/inputs/
 tools/ab_prompts/results/
 tools/ab_prompts/*.jpg

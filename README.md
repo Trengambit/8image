@@ -45,10 +45,14 @@ Key product rules:
 - **Volume token pricing:** $1 → 2, $5 → 15, $10 → 40, $20 → 90, $50 → 250,
   $200 → 1,200 tokens. Bigger packs are cheaper per image; every tier is profitable
   (see margin table below).
-- **No full-resolution images are stored by 8image.** 8image persists the Kie task ID, metadata,
-  saved crop/rotation recipes, and a small compressed preview thumbnail (≤1,280 px, in SQLite) so
-  History loads fast. Kie.ai keeps full-resolution media for **14 days**; history, viewing and
-  downloads end after 14 days to match Kie's retention. Nothing is written as image files to disk.
+- **Temporary full-resolution media for paid/admin generations; Kie-only for free trials.**
+  8image stores the uploaded original (EXIF/GPS stripped, orientation applied) and the generated
+  8K PNG for paid/admin generations in `DATA_DIR/media/temp/<generation-id>/` for **14 days**, so
+  History viewing and downloads stay fast and survive a slow Kie CDN. Free-trial uploads are
+  deleted after Kie accepts them and free results stay only at Kie.ai (watermarked on the fly when
+  downloaded). Kie.ai also keeps media for **14 days**; History, viewing and downloads end after
+  14 days. SQLite stores only task IDs, metadata, crop/rotation recipes and small preview
+  thumbnail BLOBs. Approved showcase entries are copied into permanent showcase storage.
 - **Clean results download directly from Kie's Cloudflare CDN** (via a short-lived URL returned only
   to the owner); watermarked results still stream through 8image's on-the-fly watermark proxy.
 - **Free trial = watermark required.** Paid/admin generations default to no watermark.
@@ -254,36 +258,43 @@ Prices and token quantities never come from the browser or from Stripe metadata.
   as content rejections (generic message, full refund, `moderation_status=rejected`, visible to
   admins with a filter). Kie's own safety filter remains the second layer.
 
-### Asynchronous generation pipeline (no local full-res image storage)
+### Asynchronous generation pipeline (temporary local masters for paid/admin; Kie-only for free)
 1. `POST /api/enhance` validates auth, image format/size (JPEG/PNG/WebP/**HEIC/HEIF**, 50 MB
    default) and optional pre-upload moderation, checks CAPTCHA for free-trial use when enabled,
    checks capacity (global + per-user in-flight limits), enforces the device/IP/subnet free-trial
    gates, and atomically reserves quota.
    HEIC/HEIF is converted to PNG server-side (with EXIF orientation applied); the browser also
    converts HEIC via lazily-loaded `heic2any` for preview/upload compatibility.
-2. The source image is uploaded to Kie and a Nano Banana 3 task is created using a paced
-   submission limiter (**18 submissions / 10s**) with jittered retries for Kie `429/500/455`.
-   Only the returned **task ID** is stored (input/output URLs are not persisted).
+2. The upload is stored temporarily as `media/temp/<id>/original.<ext>` with EXIF/GPS metadata
+   stripped and orientation baked in, then uploaded to Kie. A Nano Banana 3 task is created using
+   a paced submission limiter (**18 submissions / 10s**) with jittered retries for Kie
+   `429/500/455`. Only the returned **task ID** and local media paths are stored (Kie input/output
+   URLs are not persisted). Free-trial uploads are deleted immediately after submission succeeds.
 3. A background worker (started with the app) polls `recordInfo` for every processing task. On
-   success it marks the row successful and stores Kie's reported credits/cost. It does **not**
-   download or save the image. Kie policy refusals are classified into a generic content-policy
-   error with a full refund and `moderation_status='rejected'`.
+   success it marks the row successful and stores Kie's reported credits/cost. For paid/admin
+   generations it also streams the full-resolution result into
+   `media/temp/<id>/result.png`; free results remain at Kie only. Kie policy refusals are
+   classified into a generic content-policy error with a full refund and
+   `moderation_status='rejected'`.
 4. When an authenticated owner (or admin) opens or downloads an image, `GET
-   /api/generations/<id>/file` resolves the task ID through Kie `recordInfo` (short in-memory URL
-   cache), streams the result from Kie through our server, and applies the watermark **on the fly**
-   in memory when the generation requires it. Clean results can instead use `GET
+   /api/generations/<id>/file` serves the stored local master when present (applying the watermark
+   **on the fly** in memory if needed) and otherwise resolves the task ID through Kie `recordInfo`
+   and streams the result from Kie. Clean results can instead use `GET
    /api/generations/<id>/source`, which returns the signed Kie CDN URL to the owner; the browser
    then downloads directly from Kie's Cloudflare CDN (with automatic fallback to `/file`). No
-   full-resolution bytes touch disk or the database.
+   full-resolution bytes are stored in SQLite or served from URLs persisted in the database.
 5. Rows orphaned before a task ID was saved are failed and refunded. Tasks exceeding
    `GENERATION_TIMEOUT_SECONDS` (default 480s) are failed and refunded. Restarts resume polling
    rows that already have a task ID.
 
 ### History & retention (14 days = Kie.ai retention)
 - **Kie keeps generated media for 14 days** (task logs/metadata for up to 2 months).
-- 8image stores the Kie task ID, metadata, saved crop/rotation recipes, and a small preview
-  thumbnail (JPEG, ≤`THUMBNAIL_MAX_DIM` = 1,280 px) in SQLite. `HISTORY_RETENTION_DAYS` is fixed
-  at **14**, matching Kie; it is not configurable to a longer period.
+- 8image stores paid/admin full-resolution originals and 8K results in `DATA_DIR/media/temp` for
+  **14 days** (deleted on failure, expiry, or account deletion), plus the Kie task ID, metadata,
+  saved crop/rotation recipes, and a small preview thumbnail (JPEG, ≤`THUMBNAIL_MAX_DIM` = 1,280
+  px) in SQLite. Free-trial media is not kept at full resolution by 8image. Approved showcase
+  entries are copied into permanent showcase storage. `HISTORY_RETENTION_DAYS` is fixed at **14**,
+  matching Kie; it is not configurable to a longer period.
 - **Thumbnails:** after a generation finishes, the browser already has the full result loaded for
   editing, so it generates a 1,280 px JPEG preview and uploads it to `POST /api/generations/<id>/thumb`
   (stored as a BLOB in `generation_thumbnails`, no EXIF, no disk files). History cards and the
@@ -345,8 +356,9 @@ Only `is_admin` accounts can load admin APIs; everyone else sees "Admins only".
   unredeemed-token/free-trial liabilities, **Token economics** with the full per-pack margin table
   (Kie cost, gross margin, estimated Stripe fee, net profit, net margin, savings vs Trial,
   best price/image and margin range), usage mix and the live **Capacity & scaling ceiling**.
-  It also states image storage: no full-res files, task IDs + preview thumbnails, 14-day retention,
-  plus refund totals and moderation-rejected counts.
+  It also states image storage: temporary paid/admin full-resolution media, permanent public
+  showcase storage, task IDs + preview thumbnails, 14-day retention, plus refund totals and
+  moderation-rejected counts.
 - **Users:** search/paginate, auth providers, balance, free credits, usage, spend, last
   generation, status. **Add/remove tokens** (with ledger reason), **Ledger** modal showing the
   user's full token history (with pagination), and **disable/enable**. Disabled users cannot sign
@@ -394,10 +406,11 @@ Only `is_admin` accounts can load admin APIs; everyone else sees "Admins only".
 ### Legal pages & compliance scaffolding
 - Public pages: `/terms`, `/privacy`, `/refunds`, `/acceptable-use`, plus `/contact` and
   `/report-abuse`, linked from the footer and landing page. They reflect the real product behavior:
-  no 8image full-resolution storage, small preview thumbnails and edit recipes in the DB, Kie.ai
-  14-day media retention, Stripe processing + tax + refunds, token packs, Turnstile/moderation
-  providers, 2FA, email verification, first-party cookie-less analytics, and self-service
-  export/delete/report abuse.
+  free-trial results staying Kie-only, temporary 14-day full-resolution storage for paid/admin
+  generations, permanent public showcase copies, small preview thumbnails and edit recipes in the
+  DB, Kie.ai 14-day media retention, Stripe processing + tax + refunds, token packs,
+  Turnstile/moderation providers, 2FA, email verification, first-party cookie-less analytics, and
+  self-service export/delete/report abuse.
 - `/` is a public landing page for logged-out visitors (before/after slider using real sample
   results, how-it-works, features, live pricing from the server pack catalog, FAQ, final CTA);
   logged-in users see the Generator at `/`. `/login` and `/signup` host the auth screens.
@@ -491,10 +504,12 @@ flowchart LR
     MAIL --> SMTP
 ```
 
-No image files are stored on disk by 8image: `DATA_DIR` contains the SQLite database (plus
-WAL/SHM files), which includes small preview thumbnail BLOBs and edit recipes, and the rotating
-application log `8image-log.txt`. Full-resolution images remain at Kie and are fetched by task ID
-(or directly from Kie's CDN for clean results).
+`DATA_DIR` contains the SQLite database (plus WAL/SHM files) with metadata, edit recipes and small
+preview thumbnail BLOBs, the rotating application log `8image-log.txt`, and a `media/` directory.
+`media/temp/<generation-id>/` holds temporary full-resolution originals and 8K results for
+paid/admin generations (14-day retention; free-trial uploads are deleted after Kie accepts them);
+`media/showcase/<entry-id>/` holds permanent public showcase copies (original, 8K master, WebP
+display and thumbnail). Full-resolution files are never stored in SQLite.
 
 ### Code layout
 
@@ -640,7 +655,8 @@ cd frontend && npm run dev  # Vite on :5173, proxies /api, /heartbeat, /bye, /cl
 | `SMTP_FROM` | — | From address (e.g. `8image <no-reply@your-domain.com>`); required to enable email. |
 | `SMTP_STARTTLS` / `SMTP_SSL` | `1` / `0` | STARTTLS on port 587; set `SMTP_SSL=1` for implicit TLS (usually port 465, `SMTP_STARTTLS=0`). |
 | `PASSWORD_RESET_TTL_MINUTES` | `30` | One-time reset link lifetime. |
-| `DATA_DIR` | `./instance` | SQLite DB + app log location. No image files are written here; small preview thumbnails live in SQLite. Use an absolute writable path in production. |
+| `DATA_DIR` | `./instance` | SQLite DB, app log, and default `media/` location (temporary paid/admin full-res media for 14 days plus permanent showcase media). Use an absolute writable path in production and include it in backups. |
+| `MEDIA_DIR` | `DATA_DIR/media` | Override for stored original/8K media and permanent showcase files; must be writable. |
 | `LOG_FILE` | `DATA_DIR/8image-log.txt` | App log path (rotated at 5 MB, 3 backups). |
 | `THUMBNAIL_MAX_DIM` | `1280` | Long-edge limit for stored History preview thumbnails. |
 | `MAX_UPLOAD_MB` | `50` | Upload size limit (Kie accepts up to 50 MB per reference image). |
@@ -862,7 +878,9 @@ SQLite `instance/8image.db` (WAL, foreign keys on, `BEGIN IMMEDIATE` for writes)
 - `oauth_accounts` — `(provider, provider_user_id)` unique → `user_id`; provider email/username.
 - `generations` — id (uuid), user, Kie **`task_id`**, status, mode (`free`/`paid`/`admin`),
   `tokens_charged`, `refunded`, watermark, original filename, error, timestamps/duration,
-  `credits_consumed`, `cost_usd`, `file_expired`, `ip`, `moderation_status`, `moderation_reason`.
+  `credits_consumed`, `cost_usd`, `file_expired`, `ip`, `moderation_status`, `moderation_reason`,
+  local media paths (`original_media_path`, `result_media_path`), media expiry timestamps, and
+  showcase eligibility/credit fields.
   Legacy `input_url`/`output_url`/`file_name`/`file_size` columns are kept for migration but are
   **never populated** by current code.
 - `purchases` — Stripe session id (unique), payment intent, pack, amount cents, tokens, currency,
@@ -883,8 +901,9 @@ SQLite `instance/8image.db` (WAL, foreign keys on, `BEGIN IMMEDIATE` for writes)
 - `admin_recovery_codes` — admin user, SHA-256 hash of each single-use code, used flag/time.
 - `app_meta` — reserved key/value metadata.
 
-Existing databases are migrated automatically (all new columns/tables added, legacy local image
-files purged and legacy rows without a task ID marked expired).
+Existing databases are migrated automatically (all new columns/tables added, legacy
+`DATA_DIR/generations` files purged, and legacy rows without a task ID marked expired). Temporary
+paid/admin media and permanent showcase media live under the media directory instead.
 
 ---
 
@@ -894,19 +913,38 @@ files purged and legacy rows without a task ID marked expired).
 # Backend integration tests (mocked Kie/Stripe/email/OAuth; isolated temp DATA_DIR)
 python tests/test_saas_backend.py
 # Windows: .\venv\Scripts\python.exe tests\test_saas_backend.py
+
+# Automated browser E2E (mocked Kie/email/Stripe/OAuth, isolated server on :5566)
+python tests/e2e_server.py          # terminal 1, leave running
+python tests/ui_e2e.py              # terminal 2 (Chromium; E2E_BROWSER=firefox for Firefox)
+
+# Headed desktop walkthrough in the 2/3 browser + 1/3 panel layout (CURRENT STEP banner)
+python tests/desktop_walkthrough.py # terminal 2, with e2e_server.py running
+
+# Existing quick UI smoke (mocked Kie server on :5555, 80 checks)
+python tools/playwright_server.py   # terminal 1
+python tools/ui_check.py            # terminal 2
+
+# Opt-in real Kie smoke test (spends ~$0.09 on one real 8K generation)
+$env:LIVE_KIE_SMOKE = "1"; python tests/live_kie_smoke.py  # Windows PowerShell
 ```
 
-**28 backend tests** cover: config/pack pricing, CSRF, registration/login/logout, public catalog
+**40 backend tests** cover: config/pack pricing, CSRF, registration/login/logout, public catalog
 without internal economics, admin spoofing (reserved admin email, `@oauth.local`,
 mass-assignment, session flag injection, forged cookie, all admin endpoints, OAuth admin claim)
 and admin guard, per-pack margin math, user management + ledgers, full generation/watermark/
-refund/expiry flow with **no local image files**, HEIC upload conversion, password change +
-session revocation, email password reset (mocked), Google OAuth state + admin-claim block,
+refund/expiry flow (free-trial uploads removed after Kie accepts them; paid/admin full-res
+original + 8K master kept temporarily for 14 days; local `/file` serving and 14-day cleanup),
+HEIC upload conversion, password change + session revocation, password policy and branded emails,
+email password reset (mocked), Google OAuth state + admin-claim block, GitHub OAuth flow +
+verified-email selection/placeholder fallback, Facebook OAuth flow/exchange, Instagram OAuth
+flow/exchange (including Instagram's nested token response), X/TikTok PKCE and placeholders,
 Stripe checkout/confirm/signed webhook idempotency + metadata/amount-mismatch rejection + receipt
 once, disposable-domain/canonical-email/IP/device/subnet abuse controls (lifetime account and
 free-trial caps, device-trial signup blocks, OAuth signup IP limits, device token mismatch),
 failed free-trial counter release + OAuth verified-email auto-link guard + `next` redirect
-sanitization + non-object JSON rejection,
+and non-object JSON rejection, auth login/sign-up/password-reset rate limits, security headers
+and API `Cache-Control: no-store`,
 Cloudflare `CF-Connecting-IP` real-IP extraction behind the proxy,
 Turnstile CAPTCHA on sign-up/free trial (not
 paid), admin 2FA setup/enable/login/replay rejection/recovery codes/regenerate/disable/non-admin
@@ -918,43 +956,52 @@ meta/JSON-LD/robots/sitemap/OG assets, first-party analytics events + admin funn
 aggregation + analytics disable switch, email verification (gate, resend invalidation, single-use
 token, unlock), pending-checkout deletion guard, and tax-inclusive receipt formatting.
 
-**Playwright UI checks** (run during development against an isolated server with mocked
-verification email; not committed as an automated suite — desktop 1440×1000 + mobile 390×844):
-public landing (hero, real before/after images, slider, sample tabs, 5-pack pricing,
-FAQ, footer links); pricing CTA carrying pack intent into sign-up and highlighted on Billing;
-registration → verification banner/notice → captured verification link → `/verify-email`
-success → banner removed; contact and report-abuse pages/mailto; logout back to landing; admin
-**Analytics** funnel with attribution source, daily chart and unique visitors; dynamic
-`robots.txt`/`sitemap.xml`, social/SEO meta/noindex, OG image/sample assets, invalid
-verification link handling, direct `/signup` + auth toggle; mobile landing/pricing/contact no
-horizontal overflow; 0 unexpected console errors and 0 page errors. Earlier E2E also covered
-generate → editor rotation → save edit → History `/thumb` (no full `/file` request) → 1080×1080
-download → delete, account export/delete, and admin 2FA setup/challenge/recovery-code login.
-Earlier editor tests verified 37°/90°/−27° rotations with **0 dark border pixels**, platform
-presets, custom dimensions and Cancel.
+**Automated Playwright E2E (`tests/ui_e2e.py`)** runs against `tests/e2e_server.py`, which uses an
+isolated temp DB, mocked Kie responses, captured email (no real SMTP), fake Stripe checkout/portal
+redirects, and fake OAuth credentials. **175 checks** pass in both Chromium and Firefox covering:
+public/legal/contact/report-abuse pages, copy-email, generic password-reset request messaging,
+invalid verification links, OAuth provider buttons and start redirect, Do Not Track analytics
+suppression, public showcase API/media, sign-up validation, email verification banner + resend +
+single-use verify link + free-trial unlock and watermark enforcement (including unverified
+free-trial blocking and watermarked PNG download), full password reset (weak/mismatch/single-use/
+old-password-rejected/new-password-login), paid generation + watermark toggles, compare lightbox,
+editor rotation (37°), crop presets, custom-size validation, 1080×1080 export with no black corners,
+save-to-History, thumbnail-only History loading, saved-edit re-download/delete, non-admin `/admin`
+denial, Billing pack cards/checkout/portal redirects and cancel notice, landing pack-intent
+highlight on Billing, account export JSON, sign-out-other-devices session revocation, password
+change, account deletion (cancel/wrong-password/success), admin overview/users/add-tokens/ledger/
+generations filter/purchases/analytics/showcase approval + promo watermark/2FA enable, challenge,
+wrong-code rejection, recovery-code login and disable, 390px mobile overflow checks across app
+pages, and basic alt-text/accessible-name checks. `tests/desktop_walkthrough.py` additionally runs
+a headed Firefox walkthrough in the 2/3-screen layout with a `CURRENT STEP` banner in the 1/3 panel.
 
-**Real Kie smoke test** on an isolated server with real API calls: one free watermarked
-generation (93s render; 127,230,340-byte **9984×6656** PNG, downloaded in 92s) and one paid
-unwatermarked generation (96s render; 121,643,288-byte **9984×6656** PNG, streamed in 213s while
-Kie's CDN was slow that run) through the new stream-on-demand path. Downloads returned
-`image/png`, attachment filenames and `Cache-Control: private, max-age=600`; DB rows held only
-task IDs + metadata; the data directory contained only `8image.db` and no image files. Kie-hosted
-8K PNGs can be ~120 MB and CDN download speed varies. Clean downloads can now go directly from
-Kie's Cloudflare CDN; History uses small SQLite preview thumbnails; watermarked downloads still
-hold a Waitress thread while streaming.
+**Existing quick UI smoke (`tools/ui_check.py`)**: **80 checks** passing against
+`tools/playwright_server.py` (public landing/viewer/testimonials, auth sign-up/login controls,
+mobile upload retry + Brave fallback, showcase submission/admin approval/watermark/feature, Firefox
+anchors/no overflow). Earlier editor checks also verified 37°/90°/−27° rotations with zero dark
+border pixels, presets, custom dimensions and Cancel.
 
-Stripe and live OAuth require your provider keys; without them those flows stay disabled, and
-the mocked tests exercise the full request/webhook logic. Live Kie tests cost ~$0.09 per image.
+**Real Kie smoke test** (`tests/live_kie_smoke.py`, opt-in): latest live paid clean generation on
+an isolated temp DATA_DIR completed in **152.9s** with a **76,648,546-byte, 9984×6656 PNG**.
+All 26 checks passed: token reserved before Kie call, paid/unwatermarked result, EXIF-stripped
+original + full-size result stored under `media/temp`, 14-day media expiry, local `/file` serving
+matched Content-Length and PNG dimensions, `/source` returned a signed Kie CDN URL that served
+PNG bytes, `/history` listed it, and no loose image files sat at the data root. Earlier real smoke
+also verified the free watermarked proxy path (93s render; 127 MB 9984×6656 PNG). Live Kie tests
+cost ~$0.09 per image.
 
 ---
 
 ## Privacy & security notes
 
-- **No full-resolution images are stored by 8image.** Source photos and generated results are
-  processed and temporarily hosted by Kie.ai (media 14 days, logs up to 2 months). 8image stores
-  Kie task IDs, metadata, saved crop/rotation recipes, and a small JPEG preview thumbnail BLOB in
-  SQLite; viewing/downloading resolves the task ID and streams bytes through memory (or redirects
-  clean results to Kie's CDN) without touching disk.
+- **Temporary full-resolution media for paid/admin generations; Kie-only for free trials.** Source
+  photos and generated results are processed and hosted by Kie.ai (media 14 days, logs up to 2
+  months). For paid/admin generations, 8image also stores the EXIF/GPS-stripped original and the
+  raw 8K PNG in `DATA_DIR/media/temp` for 14 days, then deletes them automatically; failed
+  generations are deleted immediately and free-trial uploads are deleted once Kie accepts them.
+  8image keeps Kie task IDs, metadata, saved crop/rotation recipes, and a small JPEG preview
+  thumbnail BLOB in SQLite. Approved showcase entries are copied into permanent showcase storage
+  and published under the showcase terms.
 - **History ends after 14 days**, matching Kie. Users are told to download anything they want to
   keep. Thumbnails are deleted on expiry; saved edit recipes become unusable with the source.
 - Passwords are hashed with scrypt; sessions are signed HttpOnly/SameSite=Lax cookies with
@@ -1018,19 +1065,23 @@ Implemented in the latest pass:
 
 **Still needed before/around launch (keep it small — the goal is the first paid customer):**
 
-1. **Real provider credentials & smoke tests (must):** Stripe test then live keys + live webhook
-   (including `charge.refunded`), activate Customer Portal, optionally Stripe Tax; SMTP credentials
-   (verification + password reset + receipts); Turnstile keys (free); real Kie credits with spend
-   cap/low-balance alerts. OAuth apps can wait — email signup is enough to start. Set
-   `PUBLIC_BASE_URL=https://your-domain.com`, HTTPS, `COOKIE_SECURE=1`, `TRUST_PROXY=1` behind
-   Caddy/Nginx. All provider integrations are mocked-tested only.
+1. **Live provider verification (manual/human-input items):** Production already has Stripe,
+   SMTP, Turnstile and Google/GitHub/X/TikTok OAuth configured (Facebook/Instagram are disabled).
+   Verified so far: live Kie generation on an isolated run, live TikTok production login,
+   production read-only health/SEO/asset/security checks, production browser smoke checks
+   (landing, auth screens, OAuth buttons, Turnstile widget, mobile layout), and the mocked
+   Stripe/SMTP/Google/GitHub/X/Facebook/Instagram paths. Still require human input: a real Stripe
+   checkout + webhook + Customer Portal + refund (including `charge.refunded`), real SMTP
+   verification/reset/receipt delivery, and real Google/GitHub/X OAuth logins. Configure
+   Facebook/Instagram OAuth only if wanted, and enable admin TOTP 2FA on the production account.
 2. **Legal/business paperwork (must):** lawyer review of Terms/Privacy/Refunds/Acceptable Use,
    fill in legal entity/address/jurisdiction/contact, confirm refund/tax wording, Stripe account
    business verification, and a monitored support inbox that receives `support@8thfloorhq.com`
    (the contact/abuse pages open mailto drafts to it).
 3. **Deployment basics (must):** a real domain + HTTPS host, a process supervisor (systemd /
-   Windows service / Docker), automated SQLite DB backups (thumbnails live in DB; no image backup
-   needed), uptime/error alerting, and a tested restore. A single process on one VPS is enough.
+   Windows service / Docker), automated SQLite DB + media backups (`deploy/8image-backup` snapshots
+   the DB, `.env`, temporary paid/admin media and permanent showcase media), uptime/error alerting,
+   and a tested restore. A single process on one VPS is enough.
 4. **Search & social launch checks (cheap, 10 minutes):** verify the domain in Google Search
    Console and submit `https://your-domain.com/sitemap.xml`; run the live URL through Facebook
    Sharing Debugger / LinkedIn Post Inspector / X card validator; confirm the canonical/OG URLs
@@ -1069,7 +1120,7 @@ host:
 | --- | --- |
 | `deploy/8image.service` | systemd unit: dedicated `8image` user, loopback-only port, sandbox (`ProtectSystem=strict`, `ProtectHome=yes`, write access only to the data dir, which holds the DB + log, `MemoryMax=6G`, `UMask=0077`) |
 | `deploy/deploy.sh` | pull `main`, install Python deps, `npm ci && npm run build`, restart via `vsudo`/`sudo`, poll `/api/health` |
-| `deploy/8image-backup` | daily root-only SQLite online backup + `.env` copy via the SQLite backup API, keeps the 14 newest |
+| `deploy/8image-backup` | daily root-only SQLite online backup, `.env` copy and incremental hardlinked media snapshot (temporary masters + permanent showcase files); keeps the 14 newest of each |
 | `deploy/logrotate-8image` | daily app-log rotation, 14 compressed copies |
 
 The reference layout is `/srv/8image/app` (checkout), `/srv/8image/venv`
@@ -1115,10 +1166,12 @@ Operational notes:
   directly from Kie's CDN and bypass the proxy.
 - Configure SMTP, Turnstile and Stripe keys to activate email verification,
   CAPTCHA and payments; until Stripe is configured the Billing page shows
-  "Payments aren't live yet". Back up both the SQLite DB and `.env` (the backup
-  script does both). To restore: stop the service, copy the chosen backup over
-  `instance/8image.db`, fix ownership/permissions, start the service and check
-  `/api/health`.
+  "Payments aren't live yet". Back up the SQLite DB, `.env` and the media
+  directory (the backup script snapshots all three; permanent showcase media
+  lives in `instance/media/showcase`). To restore: stop the service, copy the
+  chosen DB backup over `instance/8image.db`, restore the matching media
+  snapshot into `instance/media` if needed, fix ownership/permissions, start the
+  service and check `/api/health`.
 - `deploy/deploy.sh` uses `vsudo` when present and falls back to `sudo`;
   override with `SUDO_CMD` if your host needs something else.
 

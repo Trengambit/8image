@@ -40,6 +40,10 @@ class FakeStream:
         self._data = data
         self.headers = {"Content-Length": str(len(data))}
 
+    @property
+    def content(self):
+        return self._data
+
     def iter_content(self, chunk_size=256 * 1024):
         for i in range(0, len(self._data), chunk_size):
             yield self._data[i : i + chunk_size]

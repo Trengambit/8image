@@ -1,0 +1,1083 @@
+"""Automated Playwright UI E2E checks for 8image.
+
+Runs against tests/e2e_server.py (default http://127.0.0.1:5566), which mocks
+Kie, email delivery, and Stripe redirects. No real image generation, email,
+payment, or external OAuth login happens here.
+
+Usage:
+    .\\venv\\Scripts\\python.exe tests\\e2e_server.py   # separate terminal
+    .\\venv\\Scripts\\python.exe tests\\ui_e2e.py
+
+Environment switches:
+    E2E_BASE=http://127.0.0.1:5566
+    E2E_BROWSER=chromium|firefox (default chromium)
+    E2E_HEADED=1 (show the browser window)
+    E2E_SUFFIX=run1 (emoji-free unique suffix for new test accounts)
+"""
+
+import json
+import os
+import re
+import sys
+import time
+from urllib.parse import parse_qs, urlparse
+
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+
+from PIL import Image
+from playwright.sync_api import Error as PlaywrightError
+from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
+from playwright.sync_api import sync_playwright
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+import config  # noqa: E402
+import two_factor  # noqa: E402
+
+BASE = os.environ.get("E2E_BASE", "http://127.0.0.1:5566").rstrip("/")
+BROWSER = os.environ.get("E2E_BROWSER", "chromium").lower()
+HEADED = os.environ.get("E2E_HEADED", "0") == "1"
+SUFFIX = os.environ.get("E2E_SUFFIX") or str(int(time.time()))[-6:]
+OUTBOX = os.path.join(ROOT, "tools", ".e2e-data", "outbox.json")
+SCREENSHOTS = os.path.join(ROOT, "tools", "ui_screenshots")
+os.makedirs(SCREENSHOTS, exist_ok=True)
+SAMPLE_BEFORE = os.path.join(ROOT, "frontend", "public", "samples", "street-before.webp")
+SAMPLE_BEFORE_2 = os.path.join(ROOT, "frontend", "public", "samples", "architecture-before.webp")
+
+RESULTS = []
+FAILURES = []
+
+
+class CheckFailure(AssertionError):
+    pass
+
+
+def check(name, cond, detail=""):
+    ok = bool(cond)
+    RESULTS.append((name, ok, "" if ok else str(detail)))
+    print(("PASS " if ok else "FAIL ") + name + (f" :: {detail}" if detail and not ok else ""), flush=True)
+    if not ok:
+        raise CheckFailure(f"{name} :: {detail}")
+
+
+def note_detail(cond, detail):
+    if not cond:
+        return detail
+    return ""
+
+
+def read_outbox():
+    for _ in range(20):
+        try:
+            with open(OUTBOX, "r", encoding="utf-8") as fh:
+                data = json.load(fh)
+            if isinstance(data, list):
+                return data
+        except (OSError, ValueError):
+            pass
+        time.sleep(0.1)
+    return []
+
+
+def latest_email(kind, to_email):
+    entries = [
+        e
+        for e in read_outbox()
+        if e.get("kind") == kind and e.get("to") == to_email
+    ]
+    check(f"captured {kind} email for {to_email}", bool(entries), read_outbox()[-3:])
+    return entries[-1]
+
+
+def token_from_url(url):
+    return parse_qs(urlparse(url).query).get("token", [""])[0]
+
+
+class UI:
+    def __init__(self, browser, *, viewport=None, mobile=False, dnt=False, allow_clipboard=False):
+        self.browser = browser
+        self.ctx = browser.new_context(
+            viewport=viewport or ({"width": 1440, "height": 950} if not mobile else {"width": 390, "height": 844}),
+            is_mobile=mobile,
+            has_touch=mobile,
+            accept_downloads=True,
+            locale="en-US",
+        )
+        if dnt:
+            self.ctx.add_init_script(
+                """
+                Object.defineProperty(navigator, 'doNotTrack', { get: () => '1', configurable: true });
+                Object.defineProperty(window, 'doNotTrack', { get: () => '1', configurable: true });
+                """
+            )
+        if allow_clipboard:
+            try:
+                self.ctx.grant_permissions(["clipboard-read", "clipboard-write"])
+            except Exception:
+                pass
+        self.page = self.ctx.new_page()
+        self.page_errors = []
+        self.console_errors = []
+        self.page.on("pageerror", lambda err: self.page_errors.append(str(err)))
+        self.page.on(
+            "console",
+            lambda msg: self.console_errors.append(msg.text) if msg.type == "error" else None,
+        )
+
+    def close(self):
+        self.ctx.close()
+
+    def goto(self, path, **kwargs):
+        self.page.goto(BASE + path, wait_until=kwargs.pop("wait_until", "domcontentloaded"), **kwargs)
+        return self.page
+
+    def login(self, email, password, expect_path="/"):
+        page = self.page
+        self.goto("/login")
+        page.locator("#auth-email").fill(email)
+        page.locator("#auth-password").fill(password)
+        page.locator("form").get_by_role("button", name="Sign in", exact=True).click()
+        page.wait_for_function(
+            "(expect) => window.location.pathname === expect",
+            arg=expect_path,
+            timeout=15000,
+        )
+        return page
+
+    def logout(self):
+        page = self.page
+        page.get_by_role("button", name="Sign out", exact=True).click()
+        page.locator("header").get_by_role("button", name="Sign in", exact=True).wait_for(timeout=10000)
+        return page
+
+    def register(self, email, password, name="E2E User", path="/signup", expect_path="/"):
+        page = self.page
+        self.goto(path)
+        if page.locator("#auth-name").count():
+            page.locator("#auth-name").fill(name)
+        page.locator("#auth-email").fill(email)
+        page.locator("#auth-password").fill(password)
+        page.locator("#auth-confirm-password").fill(password)
+        page.locator("form").get_by_role("button", name="Create account", exact=True).click()
+        page.wait_for_function(
+            "(expect) => window.location.pathname === expect",
+            arg=expect_path,
+            timeout=15000,
+        )
+        if expect_path == "/":
+            page.get_by_role("heading", name="Enhance a photo").wait_for(timeout=10000)
+        return page
+
+    def check_errors(self, label):
+        check(f"{label}: no uncaught page errors", not self.page_errors, self.page_errors)
+
+    def screenshot(self, name):
+        try:
+            self.page.screenshot(path=os.path.join(SCREENSHOTS, f"e2e-{name}.png"), full_page=False)
+        except Exception:
+            pass
+
+
+def section(fn):
+    def wrapper(browser):
+        print(f"\n=== {fn.__name__} ===", flush=True)
+        try:
+            fn(browser)
+        except (CheckFailure, PlaywrightTimeoutError, PlaywrightError, AssertionError) as exc:
+            FAILURES.append((fn.__name__, str(exc).splitlines()[0]))
+            print(f"SECTION FAILED {fn.__name__}: {exc}", flush=True)
+
+    wrapper.__name__ = fn.__name__
+    return wrapper
+
+
+@section
+def test_public_pages(browser):
+    ui = UI(browser, allow_clipboard=True)
+    page = ui.page
+    page.goto(BASE + "/", wait_until="networkidle")
+    check("landing hero heading present", page.locator("h1").count() >= 1)
+    check("landing shows pricing section", page.locator("#pricing").count() == 1)
+    pack_cards = page.locator("#pricing button", has_text=re.compile(r"^Choose "))
+    check("landing shows 6 pricing packs", pack_cards.count() == 6, pack_cards.count())
+    check("landing shows FAQ", page.locator("#faq").count() == 1)
+    check(
+        "landing footer links to legal/contact pages",
+        page.locator('footer a[href="/terms"]').count() >= 1
+        and page.locator('footer a[href="/privacy"]').count() >= 1
+        and page.locator('footer a[href="/contact"]').count() >= 1,
+    )
+    ui.screenshot("01-landing")
+
+    legal_titles = {
+        "/terms": "Terms of Service",
+        "/privacy": "Privacy Policy",
+        "/refunds": "Refund Policy",
+        "/acceptable-use": "Acceptable Use Policy",
+    }
+    for path, title in legal_titles.items():
+        page.goto(BASE + path, wait_until="domcontentloaded")
+        page.get_by_role("heading", name=title, level=1).wait_for(timeout=8000)
+        check(f"legal page {path} renders title", title in page.locator("body").inner_text())
+
+    page.goto(BASE + "/contact", wait_until="domcontentloaded")
+    page.get_by_role("heading", name="Contact 8image").wait_for(timeout=8000)
+    check(
+        "contact page has support mailto link",
+        page.locator('a[href^="mailto:support@8thfloorhq.com"]').count() >= 1,
+    )
+    page.get_by_role("button", name="Copy email", exact=True).click()
+    page.get_by_role("button", name="Copied", exact=True).wait_for(timeout=4000)
+    check("contact copy-email button shows Copied", True)
+
+    page.goto(BASE + "/report-abuse", wait_until="domcontentloaded")
+    page.get_by_role("heading", name="Report abuse").wait_for(timeout=8000)
+    check("report-abuse page has abuse mailto links", page.locator('a[href^="mailto:"]').count() >= 1)
+
+    page.goto(BASE + "/testimonials", wait_until="networkidle")
+    check("testimonials page has h1", page.locator("h1").count() == 1)
+    check("testimonials lists public entries", "customer result" in page.locator("body").inner_text().lower())
+
+    # Logged-out visitor hitting a protected route gets the sign-in form.
+    page.goto(BASE + "/history", wait_until="domcontentloaded")
+    page.get_by_role("heading", name="Welcome back").wait_for(timeout=8000)
+    check("logged-out protected route asks for sign-in", True)
+
+    # Reset-password request form works and accepts unknown emails neutrally.
+    page.goto(BASE + "/reset-password", wait_until="domcontentloaded")
+    page.get_by_role("heading", name="Reset your password").wait_for(timeout=8000)
+    page.locator("#reset-email").fill("not-an-email")
+    page.get_by_role("button", name="Send reset link", exact=True).click()
+    page.get_by_role("alert").filter(has_text="Enter a valid email address.").wait_for(timeout=4000)
+    page.locator("#reset-email").fill("nobody-unknown@example.com")
+    page.get_by_role("button", name="Send reset link", exact=True).click()
+    page.get_by_text("If that address has an 8image account with a password").wait_for(timeout=8000)
+    check("reset request shows generic confirmation", True)
+
+    # Invalid/missing verification links.
+    page.goto(BASE + "/verify-email", wait_until="domcontentloaded")
+    page.get_by_role("heading", name="Verify your email").wait_for(timeout=8000)
+    page.goto(BASE + "/verify-email?token=definitely-invalid", wait_until="domcontentloaded")
+    page.get_by_role("heading", name="Link expired or invalid").wait_for(timeout=8000)
+    check("invalid verification link is rejected in UI", True)
+
+    # OAuth start buttons are rendered and send the browser to the provider start URL.
+    page.goto(BASE + "/login", wait_until="networkidle")
+    check(
+        "auth page storage copy matches temporary paid/admin media policy",
+        page.get_by_text("we never keep a copy", exact=False).count() == 0
+        and page.get_by_text("Paid and admin results keep the full-resolution original", exact=False).count() >= 1,
+    )
+    for provider in ("Google", "GitHub", "X", "TikTok", "Facebook", "Instagram"):
+        check(
+            f"login renders OAuth button for {provider}",
+            page.get_by_title(f"Continue with {provider}").count() == 1,
+        )
+    start_requests = []
+
+    def fake_start(route):
+        start_requests.append(route.request.url)
+        route.fulfill(
+            status=200,
+            content_type="text/html",
+            body="<html><body><h1>OAUTH START</h1></body></html>",
+        )
+
+    page.route("**/api/auth/oauth/google/start*", fake_start)
+    page.get_by_title("Continue with Google").click()
+    page.wait_for_url("**/api/auth/oauth/google/start*", timeout=10000)
+    check(
+        "OAuth Google button navigates to start endpoint",
+        any("/api/auth/oauth/google/start?next=" in url for url in start_requests),
+        start_requests,
+    )
+    page.unroute("**/api/auth/oauth/google/start*", fake_start)
+
+    # Public share/download endpoint works without auth.
+    resp = page.request.get(BASE + "/api/showcase")
+    check("public showcase API responds", resp.ok, resp.status)
+    public_entries = resp.json().get("items", [])
+    check("public showcase has seeded entries", len(public_entries) >= 3, len(public_entries))
+    entry = public_entries[0]
+    media = page.request.get(BASE + entry["before"]["display_url"])
+    check("public showcase image serves without login", media.ok, media.status)
+
+    # Do Not Track browsers must not send analytics events.
+    dnt = UI(browser, dnt=True)
+    dnt_events = []
+    dnt.page.on(
+        "request",
+        lambda req: dnt_events.append(req.url) if "/api/analytics/event" in req.url else None,
+    )
+    dnt.page.goto(BASE + "/", wait_until="networkidle")
+    dnt.page.wait_for_timeout(1200)
+    dnt.page.goto(BASE + "/terms", wait_until="networkidle")
+    dnt.page.wait_for_timeout(700)
+    check("Do Not Track suppresses analytics events", dnt_events == [], dnt_events)
+    dnt.check_errors("DNT public")
+    dnt.close()
+
+    normal = UI(browser)
+    normal_events = []
+    normal.page.on(
+        "request",
+        lambda req: normal_events.append(req.url) if "/api/analytics/event" in req.url else None,
+    )
+    normal.page.goto(BASE + "/", wait_until="networkidle")
+    normal.page.wait_for_timeout(1200)
+    check("normal browser sends analytics event", len(normal_events) >= 1, normal_events)
+    normal.check_errors("normal public")
+    normal.close()
+
+    ui.check_errors("public pages")
+    ui.close()
+
+
+@section
+def test_signup_verification_and_free_trial(browser):
+    ui = UI(browser)
+    page = ui.page
+    email = f"e2e-verify-{SUFFIX}@example.com"
+    password = "StrongPass1!"
+
+    # Client-side validation: weak password and mismatch do not create an account.
+    page.goto(BASE + "/signup", wait_until="networkidle")
+    page.locator("#auth-email").fill(email)
+    page.locator("#auth-password").fill("weak")
+    page.locator("#auth-confirm-password").fill("weak")
+    page.locator("form").get_by_role("button", name="Create account", exact=True).click()
+    page.get_by_text("Password doesn't meet all the requirements below.").wait_for(timeout=4000)
+    check("weak password is rejected client-side", True)
+    page.locator("#auth-password").fill(password)
+    page.locator("#auth-confirm-password").fill("DifferentPass2!")
+    page.locator("form").get_by_role("button", name="Create account", exact=True).click()
+    page.get_by_text("Passwords do not match.").wait_for(timeout=4000)
+    check("mismatched password confirmation is rejected", True)
+    check("invalid signup stays on /signup", page.evaluate("location.pathname") == "/signup")
+
+    # Successful signup with email verification enabled.
+    page.locator("#auth-name").fill("Verify Tester")
+    page.locator("#auth-confirm-password").fill(password)
+    page.locator("form").get_by_role("button", name="Create account", exact=True).click()
+    page.wait_for_function("() => window.location.pathname === '/'", timeout=15000)
+    page.get_by_role("heading", name="Enhance a photo").wait_for(timeout=10000)
+    banner = page.get_by_text(f"Verify {email} to unlock your free trial enhancements.")
+    banner.wait_for(timeout=8000)
+    check("signup shows email verification banner", True)
+    first_email = latest_email("verification", email)
+    check(
+        "verification email has /verify-email token link",
+        "/verify-email?token=" in first_email["url"],
+        first_email["url"],
+    )
+
+    # Unverified user is blocked from spending the free trial.
+    page.locator('input[type="file"]').set_input_files(SAMPLE_BEFORE)
+    page.get_by_text("Photo ready ✓").wait_for(timeout=8000)
+    page.get_by_role("button", name="Enhance to 8K", exact=True).click()
+    alert = page.get_by_role("alert").filter(has_text="Verify your email address")
+    alert.wait_for(timeout=10000)
+    check("unverified free-trial generation is blocked in UI", True)
+    me = page.request.get(BASE + "/api/auth/me").json()
+    check("unverified account keeps both free credits", me["user"]["free_generations_remaining"] == 2)
+
+    # Resend sends a new link and invalidates the old one.
+    page.get_by_role("button", name="Resend email", exact=True).click()
+    page.get_by_text("Verification email sent", exact=False).wait_for(timeout=8000)
+    second_email = latest_email("verification", email)
+    check("resend issues a fresh verification link", second_email["url"] != first_email["url"])
+
+    # Verify via the latest link; banner disappears; free trial unlocks.
+    page.goto(second_email["url"], wait_until="domcontentloaded")
+    page.get_by_role("heading", name="Email verified").wait_for(timeout=10000)
+    check("verification page confirms success", True)
+    page.get_by_role("button", name="Continue to 8image", exact=True).click()
+    page.get_by_role("heading", name="Enhance a photo").wait_for(timeout=10000)
+    check(
+        "verification banner disappears after verifying",
+        page.get_by_text(f"Verify {email}", exact=False).count() == 0,
+    )
+    me = page.request.get(BASE + "/api/auth/me").json()
+    check("email_verified becomes true", me["user"]["email_verified"] is True)
+    check("free credits remain available", me["user"]["free_generations_remaining"] == 2)
+
+    # Free-trial generation: locked watermark, forced watermark, download works.
+    page.locator('input[type="file"]').set_input_files(SAMPLE_BEFORE_2)
+    page.get_by_text("Photo ready ✓").wait_for(timeout=8000)
+    page.get_by_text("Free trial", exact=False).first.wait_for(timeout=5000)
+    wm = page.get_by_role("switch", name="Toggle watermark")
+    check("free trial watermark toggle is checked", wm.get_attribute("aria-checked") == "true")
+    check("free trial watermark toggle is disabled", wm.is_disabled())
+    page.get_by_role("button", name="Enhance to 8K", exact=True).click()
+    page.locator('img[alt="Enhanced"]').first.wait_for(state="visible", timeout=30000)
+    page.get_by_text("Enhanced at 8K", exact=False).first.wait_for(timeout=10000)
+    me = page.request.get(BASE + "/api/auth/me").json()
+    check("free generation consumes one free credit", me["user"]["free_generations_remaining"] == 1)
+    history = page.request.get(BASE + "/api/history").json()
+    latest = history["items"][0]
+    check("free generation recorded as free", latest["mode"] == "free")
+    check("free generation forced watermark", latest["watermark"] is True)
+    with page.expect_download(timeout=30000) as dl_info:
+        page.get_by_role("button", name="Download PNG", exact=True).click()
+    dl = dl_info.value
+    target = os.path.join(ROOT, "tools", "ui_screenshots", f"e2e-free-{SUFFIX}.png")
+    dl.save_as(target)
+    with Image.open(target) as im:
+        check("free watermark proxy download is a PNG", im.format == "PNG", im.format)
+        check("free watermark download has image dimensions", im.width > 0 and im.height > 0)
+    check("free download filename ends with .png", dl.suggested_filename.endswith(".png"), dl.suggested_filename)
+
+    ui.screenshot("02-free-result")
+    ui.check_errors("signup/verification/free trial")
+    ui.logout()
+    ui.close()
+
+
+@section
+def test_password_reset_flow(browser):
+    ui = UI(browser)
+    page = ui.page
+    email = f"e2e-reset-{SUFFIX}@example.com"
+    old_password = "OldPass1!"
+    new_password = "NewPass2!"
+    ui.register(email, old_password, name="Reset Tester")
+    ui.logout()
+
+    page.goto(BASE + "/reset-password", wait_until="networkidle")
+    page.locator("#reset-email").fill(email)
+    page.get_by_role("button", name="Send reset link", exact=True).click()
+    page.get_by_text("If that address has an 8image account with a password").wait_for(timeout=8000)
+    email_entry = latest_email("password_reset", email)
+    reset_url = email_entry["url"]
+    check("password reset email has token link", "/reset-password?token=" in reset_url, reset_url)
+
+    page.goto(reset_url, wait_until="networkidle")
+    page.get_by_role("heading", name="Choose a new password").wait_for(timeout=8000)
+    page.locator("#reset-new-password").fill("weak")
+    page.locator("#reset-confirm-password").fill("weak")
+    page.get_by_role("button", name="Update password", exact=True).click()
+    page.get_by_text("Password doesn't meet all the requirements below.").wait_for(timeout=4000)
+    check("reset page rejects weak password", True)
+    page.locator("#reset-new-password").fill(new_password)
+    page.locator("#reset-confirm-password").fill("Mismatch3!")
+    page.get_by_role("button", name="Update password", exact=True).click()
+    page.get_by_text("The passwords don't match.").wait_for(timeout=4000)
+    check("reset page rejects mismatched confirmation", True)
+    page.locator("#reset-confirm-password").fill(new_password)
+    page.get_by_role("button", name="Update password", exact=True).click()
+    page.get_by_text("Your password has been updated. You can sign in now.").wait_for(timeout=10000)
+    check("reset page confirms password update", True)
+
+    # The same token is single-use.
+    page.goto(reset_url, wait_until="networkidle")
+    page.locator("#reset-new-password").fill("ThirdPass3!")
+    page.locator("#reset-confirm-password").fill("ThirdPass3!")
+    page.get_by_role("button", name="Update password", exact=True).click()
+    page.get_by_role("alert").filter(has_text="invalid or has expired").wait_for(timeout=8000)
+    check("password reset token is single-use", True)
+
+    # Old password fails; new password succeeds.
+    page.goto(BASE + "/login", wait_until="networkidle")
+    page.locator("#auth-email").fill(email)
+    page.locator("#auth-password").fill(old_password)
+    page.locator("form").get_by_role("button", name="Sign in", exact=True).click()
+    page.get_by_role("alert").filter(has_text="Invalid email or password.").wait_for(timeout=8000)
+    check("old password is rejected after reset", True)
+    page.locator("#auth-password").fill(new_password)
+    page.locator("form").get_by_role("button", name="Sign in", exact=True).click()
+    page.wait_for_function("() => window.location.pathname === '/'", timeout=15000)
+    page.get_by_role("heading", name="Enhance a photo").wait_for(timeout=10000)
+    check("new password signs in after reset", True)
+    ui.check_errors("password reset")
+    ui.logout()
+    ui.close()
+
+
+@section
+def test_paid_generator_editor_and_history(browser):
+    ui = UI(browser)
+    page = ui.page
+    ui.login("pwuser@example.com", "TestPass1!")
+    me = page.request.get(BASE + "/api/auth/me").json()
+    before_tokens = me["user"]["token_balance"]
+    check("seeded paid user has tokens", before_tokens > 0, before_tokens)
+
+    page.locator('input[type="file"]').set_input_files(SAMPLE_BEFORE)
+    page.get_by_text("Photo ready ✓").wait_for(timeout=8000)
+    wm = page.get_by_role("switch", name="Toggle watermark")
+    check("paid watermark toggle defaults off", wm.get_attribute("aria-checked") == "false")
+    check("paid watermark toggle is enabled", not wm.is_disabled())
+    wm.click()
+    check("paid watermark toggle can switch on", wm.get_attribute("aria-checked") == "true")
+    wm.click()
+    check("paid watermark toggle can switch off", wm.get_attribute("aria-checked") == "false")
+
+    page.get_by_role("button", name="Enhance to 8K", exact=True).click()
+    page.locator('img[alt="Enhanced"]').first.wait_for(state="visible", timeout=30000)
+    page.get_by_text("Enhanced at 8K", exact=False).first.wait_for(timeout=10000)
+    me2 = page.request.get(BASE + "/api/auth/me").json()
+    check(
+        "paid generation consumes one token",
+        me2["user"]["token_balance"] == before_tokens - 1,
+        (before_tokens, me2["user"]["token_balance"]),
+    )
+    hist = page.request.get(BASE + "/api/history").json()
+    gid = hist["items"][0]["id"]
+    check("paid generation watermark is off", hist["items"][0]["watermark"] is False)
+
+    # Fullscreen compare lightbox works.
+    page.get_by_role("button", name="Maximize Both", exact=True).click()
+    page.get_by_role("button", name="Close maximized image").wait_for(state="visible", timeout=5000)
+    check("Maximize Both opens compare lightbox", True)
+    page.get_by_role("button", name="Close maximized image").click()
+
+    # Editor: arbitrary rotation, preset, custom size validation.
+    page.get_by_test_id("open-editor").click()
+    dialog = page.get_by_role("dialog", name="Edit and crop image")
+    dialog.wait_for(state="visible", timeout=5000)
+    check("editor dialog opens", True)
+    page.get_by_test_id("editor-rotation").evaluate(
+        """(el) => {
+            const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+            setter.call(el, '37');
+            el.dispatchEvent(new Event('input', { bubbles: true }));
+            el.dispatchEvent(new Event('change', { bubbles: true }));
+        }"""
+    )
+    page.get_by_text("37°", exact=True).first.wait_for(timeout=3000)
+    check("editor rotation readout updates to 37°", True)
+
+    page.get_by_test_id("editor-preset").select_option("instagram-post")
+    check(
+        "Instagram preset targets 1080 × 1080",
+        "1080 × 1080 px" in page.get_by_test_id("editor-target-dims").inner_text(),
+        page.get_by_test_id("editor-target-dims").inner_text(),
+    )
+    crop_box = page.get_by_test_id("editor-crop").bounding_box()
+    stage_box = page.get_by_test_id("editor-stage").bounding_box()
+    check(
+        "crop frame stays inside the editor stage",
+        crop_box
+        and stage_box
+        and crop_box["x"] >= stage_box["x"] - 2
+        and crop_box["y"] >= stage_box["y"] - 2
+        and crop_box["x"] + crop_box["width"] <= stage_box["x"] + stage_box["width"] + 2
+        and crop_box["y"] + crop_box["height"] <= stage_box["y"] + stage_box["height"] + 2,
+        (crop_box, stage_box),
+    )
+
+    page.get_by_test_id("editor-preset").select_option("custom")
+    page.get_by_test_id("editor-custom-w").fill("10")
+    page.get_by_test_id("editor-custom-h").fill("10")
+    page.get_by_text("Enter whole numbers between", exact=False).wait_for(timeout=4000)
+    check("custom size rejects out-of-range dimensions", page.get_by_test_id("editor-apply").is_disabled())
+    page.get_by_test_id("editor-custom-w").fill("640")
+    page.get_by_test_id("editor-custom-h").fill("480")
+    check(
+        "custom size shows target dimensions",
+        "640 × 480 px" in page.get_by_test_id("editor-target-dims").inner_text(),
+        page.get_by_test_id("editor-target-dims").inner_text(),
+    )
+    check("custom valid size enables apply", not page.get_by_test_id("editor-apply").is_disabled())
+    page.get_by_test_id("editor-preset").select_option("instagram-post")
+    page.get_by_test_id("editor-apply").click()
+    page.get_by_role("dialog", name="Edit and crop image").wait_for(state="detached", timeout=5000)
+    check("editor apply closes dialog", True)
+    page.get_by_text("Instagram Post · 1080 × 1080 px · 37°", exact=False).wait_for(timeout=5000)
+    check("generator shows edited dimensions and rotation", True)
+
+    # Export the edited full-resolution PNG and verify dimensions/corners.
+    with page.expect_download(timeout=60000) as dl_info:
+        page.get_by_role("button", name="Download PNG", exact=True).click()
+    dl = dl_info.value
+    export_path = os.path.join(ROOT, "tools", "ui_screenshots", f"e2e-editor-{SUFFIX}.png")
+    dl.save_as(export_path)
+    with Image.open(export_path) as im:
+        check("edited export is PNG", im.format == "PNG", im.format)
+        check("edited export is 1080×1080", im.size == (1080, 1080), im.size)
+        rgb = im.convert("RGB")
+        corners = [
+            rgb.getpixel((0, 0)),
+            rgb.getpixel((1079, 0)),
+            rgb.getpixel((0, 1079)),
+            rgb.getpixel((1079, 1079)),
+        ]
+        check(
+            "rotated export has no black border corners",
+            all(sum(c) > 30 for c in corners),
+            corners,
+        )
+    check(
+        "edited export filename includes preset and dimensions",
+        "instagram-post-1080x1080" in dl.suggested_filename,
+        dl.suggested_filename,
+    )
+
+    # Save the edit to History, verify /thumb usage, download and delete it.
+    page.get_by_role("button", name="Save edit to History", exact=True).click()
+    page.get_by_text("Saved “Instagram Post”", exact=False).wait_for(timeout=8000)
+    requests = []
+    page.on(
+        "request",
+        lambda req: requests.append(req.url) if "/api/generations/" in req.url else None,
+    )
+    page.locator("header").get_by_role("button", name="History", exact=True).click()
+    page.get_by_role("heading", name="Your history", exact=True).wait_for(timeout=10000)
+    page.get_by_text("Saved edits (1)", exact=False).wait_for(timeout=10000)
+    check("history lists the saved edit", page.get_by_text("Instagram Post", exact=True).count() >= 1)
+    check(
+        "history loaded preview thumbnails",
+        any("/thumb" in url for url in requests),
+        requests,
+    )
+    check("history did not request full-res /file on load", not any(url.split("?")[0].endswith("/file") for url in requests), requests)
+
+    with page.expect_download(timeout=30000) as edit_dl_info:
+        page.get_by_label("Download Instagram Post", exact=True).click()
+    edit_dl = edit_dl_info.value
+    edit_path = os.path.join(ROOT, "tools", "ui_screenshots", f"e2e-history-edit-{SUFFIX}.png")
+    edit_dl.save_as(edit_path)
+    with Image.open(edit_path) as im:
+        check("re-downloaded saved edit is 1080×1080 PNG", im.format == "PNG" and im.size == (1080, 1080), (im.format, im.size))
+    page.get_by_label("Delete Instagram Post", exact=True).click()
+    page.get_by_text("Saved edits (1)", exact=False).wait_for(state="detached", timeout=8000)
+    check("saved edit can be deleted from history", True)
+
+    # Non-admin users see Admins only at /admin.
+    page.locator("header").get_by_role("button", name="Admin", exact=True).count()
+    page.goto(BASE + "/admin", wait_until="domcontentloaded")
+    page.get_by_role("heading", name="Admins only").wait_for(timeout=8000)
+    check("non-admin sees Admins only on /admin", True)
+
+    # Account page exposes token history.
+    page.goto(BASE + "/account", wait_until="networkidle")
+    page.get_by_role("heading", name="Token history").wait_for(timeout=8000)
+    page.get_by_text("UI test tokens", exact=False).first.wait_for(timeout=8000)
+    check("account token history shows admin credit", True)
+
+    ui.screenshot("03-editor-history-account")
+    ui.check_errors("paid generator/editor/history")
+    ui.logout()
+    ui.close()
+
+
+@section
+def test_billing_ui(browser):
+    ui = UI(browser)
+    page = ui.page
+    ui.login("pwuser@example.com", "TestPass1!")
+    page.goto(BASE + "/billing", wait_until="networkidle")
+    page.get_by_role("heading", name=re.compile("Add tokens|Billing")).first.wait_for(timeout=8000)
+    check("billing shows 6 pack cards", page.get_by_test_id("pack-card").count() == 6)
+    check(
+        "billing does not show payments-unavailable banner",
+        page.get_by_text("Payments are temporarily unavailable").count() == 0,
+    )
+    topup = page.get_by_role("button", name="Top up $5", exact=True)
+    check("billing top-up button is enabled with Stripe configured", not topup.is_disabled())
+
+    checkout_seen = []
+
+    def fake_checkout(route):
+        checkout_seen.append(route.request.url)
+        route.fulfill(
+            status=200,
+            content_type="text/html",
+            body="<html><body><h1>FAKE STRIPE CHECKOUT</h1></body></html>",
+        )
+
+    page.route("**/fake-checkout*", fake_checkout)
+    topup.click()
+    page.wait_for_url("**/fake-checkout*", timeout=10000)
+    check("top-up redirects browser to Stripe checkout URL", page.get_by_text("FAKE STRIPE CHECKOUT").count() == 1)
+    check("checkout endpoint returned a redirect URL", "/fake-checkout" in page.url, page.url)
+    page.unroute("**/fake-checkout*", fake_checkout)
+
+    page.goto(BASE + "/billing", wait_until="networkidle")
+    portal_seen = []
+
+    def fake_portal(route):
+        portal_seen.append(route.request.url)
+        route.fulfill(
+            status=200,
+            content_type="text/html",
+            body="<html><body><h1>FAKE STRIPE PORTAL</h1></body></html>",
+        )
+
+    page.route("**/fake-portal*", fake_portal)
+    page.get_by_role("button", name="Manage billing & invoices", exact=True).click()
+    page.wait_for_url("**/fake-portal*", timeout=10000)
+    check("billing portal button redirects to portal URL", page.get_by_text("FAKE STRIPE PORTAL").count() == 1)
+    page.unroute("**/fake-portal*", fake_portal)
+
+    # Checkout cancelled notice.
+    page.goto(BASE + "/?checkout=cancel", wait_until="networkidle")
+    page.get_by_text("Checkout cancelled", exact=False).wait_for(timeout=8000)
+    check("checkout cancel notice appears", True)
+    ui.check_errors("billing")
+    ui.close()
+
+
+@section
+def test_account_flow_and_pack_intent(browser):
+    ui = UI(browser)
+    page = ui.page
+    email = f"e2e-account-{SUFFIX}@example.com"
+    password = "AccountPass1!"
+    new_password = "FreshPass2!"
+
+    # Pack CTA on landing carries intent into signup and Billing highlight.
+    page.goto(BASE + "/", wait_until="networkidle")
+    page.get_by_role("button", name="Choose Creator", exact=True).click()
+    page.wait_for_url("**/signup?pack=pack_10", timeout=10000)
+    check("landing pack CTA opens signup with pack intent", page.url.endswith("/signup?pack=pack_10"), page.url)
+    ui.register(email, password, name="Account Tester", path="/signup?pack=pack_10", expect_path="/billing")
+    page.get_by_test_id("pack-card").first.wait_for(timeout=8000)
+    pack10 = page.locator("#pack-pack_10")
+    check("Billing highlights intent pack", "ring-orange-500/60" in (pack10.get_attribute("class") or ""), pack10.get_attribute("class"))
+    check("Billing preserved URL pack parameter", "pack=pack_10" in page.url, page.url)
+
+    # Verify the new account from captured email.
+    email_entry = latest_email("verification", email)
+    page.goto(email_entry["url"], wait_until="domcontentloaded")
+    page.get_by_role("heading", name="Email verified").wait_for(timeout=10000)
+    page.goto(BASE + "/account", wait_until="networkidle")
+    page.get_by_role("heading", name="Account & security", exact=True).wait_for(timeout=8000)
+    check("account page loads for signed-in user", True)
+    check("account page displays token balance", page.get_by_text("Token balance", exact=True).count() >= 1)
+
+    # JSON export download.
+    with page.expect_download(timeout=15000) as dl_info:
+        page.get_by_role("button", name="Download my data", exact=True).click()
+    dl = dl_info.value
+    export_path = os.path.join(ROOT, "tools", "ui_screenshots", f"e2e-export-{SUFFIX}.json")
+    dl.save_as(export_path)
+    with open(export_path, "r", encoding="utf-8") as fh:
+        exported = json.load(fh)
+    check("export filename is JSON", dl.suggested_filename.endswith(".json"), dl.suggested_filename)
+    check("export contains user email", exported.get("user", {}).get("email") == email)
+    check("export contains data sections", all(k in exported for k in ("oauth_accounts", "generations", "purchases", "token_transactions")))
+
+    # Second browser session then "Sign out other devices".
+    other = UI(browser)
+    other.login(email, password)
+    other.page.goto(BASE + "/account", wait_until="networkidle")
+    other.page.get_by_role("heading", name="Account & security", exact=True).wait_for(timeout=8000)
+    check("second browser session is signed in", other.page.request.get(BASE + "/api/auth/me").json()["user"]["email"] == email)
+    page.get_by_role("button", name="Sign out other devices", exact=True).click()
+    page.get_by_text("Signed out of every other browser and device.", exact=False).first.wait_for(timeout=8000)
+    check("sign out other devices shows confirmation", True)
+    other.page.goto(BASE + "/account", wait_until="networkidle")
+    other.page.get_by_role("heading", name="Welcome back").wait_for(timeout=10000)
+    check("second session is revoked", other.page.request.get(BASE + "/api/auth/me").json()["user"] is None)
+    other.check_errors("revoked second session")
+    other.close()
+
+    # Change password in UI.
+    page.locator("#account-current-password").fill(password)
+    page.locator("#account-new-password").fill(new_password)
+    page.locator("#account-confirm-password").fill(new_password)
+    page.get_by_role("button", name="Change password", exact=True).click()
+    page.get_by_text("Password changed. All other browsers have been signed out.", exact=False).wait_for(timeout=8000)
+    check("change password succeeds", True)
+    ui.logout()
+
+    page.goto(BASE + "/login", wait_until="networkidle")
+    page.locator("#auth-email").fill(email)
+    page.locator("#auth-password").fill(password)
+    page.locator("form").get_by_role("button", name="Sign in", exact=True).click()
+    page.get_by_role("alert").filter(has_text="Invalid email or password.").wait_for(timeout=8000)
+    check("old password rejected after account password change", True)
+    page.locator("#auth-password").fill(new_password)
+    page.locator("form").get_by_role("button", name="Sign in", exact=True).click()
+    page.wait_for_function("() => window.location.pathname === '/'", timeout=15000)
+    page.get_by_role("heading", name="Enhance a photo").wait_for(timeout=10000)
+    check("new account password logs in", True)
+
+    # Delete account: cancel, wrong password, then correct password.
+    page.goto(BASE + "/account", wait_until="networkidle")
+    page.get_by_role("button", name="Delete account", exact=True).click()
+    dialog = page.get_by_role("dialog")
+    dialog.wait_for(state="visible", timeout=5000)
+    check("delete account modal opens", True)
+    dialog.get_by_role("button", name="Cancel", exact=True).click()
+    dialog.wait_for(state="detached", timeout=4000)
+    check("delete account modal can be cancelled", True)
+    page.get_by_role("button", name="Delete account", exact=True).click()
+    dialog = page.get_by_role("dialog")
+    dialog.wait_for(state="visible", timeout=5000)
+    dialog.locator("#delete-account-password").fill("WrongPassword9!")
+    dialog.get_by_role("button", name="Delete my account permanently").click()
+    dialog.get_by_text("Your password is incorrect. Account was not deleted.").wait_for(timeout=8000)
+    check("delete account rejects wrong password", True)
+    dialog.locator("#delete-account-password").fill(new_password)
+    dialog.get_by_role("button", name="Delete my account permanently").click()
+    page.wait_for_function("() => location.pathname === '/'", timeout=15000)
+    check(
+        "deleted account lands logged out",
+        page.request.get(BASE + "/api/auth/me").json()["user"] is None,
+    )
+    page.goto(BASE + "/login", wait_until="networkidle")
+    page.locator("#auth-email").fill(email)
+    page.locator("#auth-password").fill(new_password)
+    page.locator("form").get_by_role("button", name="Sign in", exact=True).click()
+    page.get_by_role("alert").filter(has_text="Invalid email or password.").wait_for(timeout=8000)
+    check("deleted account cannot sign in", True)
+    ui.check_errors("account flow")
+    ui.close()
+
+
+@section
+def test_admin_ui(browser):
+    ui = UI(browser)
+    page = ui.page
+    admin_email, admin_password = config.admin_credentials()
+    ui.login(admin_email, admin_password)
+    page.goto(BASE + "/admin", wait_until="networkidle")
+    page.get_by_role("button", name="Overview", exact=True).wait_for(timeout=8000)
+    page.get_by_text("Two-factor authentication is not enabled yet.", exact=False).wait_for(timeout=8000)
+    page.get_by_text("Total users", exact=True).wait_for(timeout=8000)
+    check("admin overview loads stats and 2FA warning", True)
+
+    # Users tab: search, add tokens, ledger.
+    page.get_by_role("button", name="Users", exact=True).click()
+    page.get_by_placeholder("Search by email or name…").wait_for(timeout=8000)
+    page.get_by_placeholder("Search by email or name…").fill("pwuser@example.com")
+    page.get_by_role("button", name="Search", exact=True).click()
+    page.get_by_text("pwuser@example.com", exact=True).wait_for(timeout=8000)
+    check("admin user search finds seeded user", True)
+    row = page.locator("tbody tr", has_text="pwuser@example.com")
+    row.get_by_role("button", name="Add", exact=True).click()
+    modal = page.get_by_role("dialog")
+    modal.wait_for(state="visible", timeout=5000)
+    modal.locator("#token-amount").fill("1")
+    modal.locator("#token-reason").fill("UI E2E bonus")
+    modal.get_by_role("button", name="Add 1 token", exact=True).click()
+    modal.wait_for(state="detached", timeout=8000)
+    users = page.request.get(BASE + "/api/admin/users?limit=25&q=pwuser@example.com").json()
+    check("admin add-token modal adjusts balance", users["users"][0]["token_balance"] >= 1, users["users"][0])
+    check("admin add-token modal succeeds", True)
+    row = page.locator("tbody tr", has_text="pwuser@example.com")
+    row.get_by_role("button", name="Ledger", exact=True).click()
+    modal = page.get_by_role("dialog")
+    modal.get_by_text("Token ledger", exact=False).wait_for(timeout=5000)
+    modal.get_by_text("UI E2E bonus", exact=False).wait_for(timeout=8000)
+    check("admin ledger modal shows new adjustment", True)
+    page.keyboard.press("Escape")
+    modal.wait_for(state="detached", timeout=4000)
+
+    # Generations tab with filter.
+    page.get_by_role("button", name="Generations", exact=True).click()
+    page.get_by_label("Filter by source").wait_for(timeout=8000)
+    page.wait_for_timeout(600)
+    check("admin generations table loads", page.locator("tbody tr").count() >= 1, page.locator("tbody tr").count())
+    page.get_by_label("Filter by source").select_option("paid")
+    page.get_by_role("button", name="Apply", exact=True).click()
+    page.wait_for_timeout(700)
+    check("admin generation source filter shows paid rows", page.locator("tbody tr", has_text="Paid").count() >= 1)
+
+    # Purchases tab shows seed paid + pending fake checkout.
+    page.get_by_role("button", name="Purchases", exact=True).click()
+    page.get_by_text("Stripe top-up purchases", exact=False).wait_for(timeout=8000)
+    page.wait_for_timeout(500)
+    check("admin purchases table shows completed seed purchase", page.locator("tbody tr").count() >= 1)
+    check(
+        "admin purchases shows pending checkout from billing UI test",
+        page.locator("tbody tr", has_text="pending").count() >= 1
+        or page.locator("tbody tr", has_text="paid").count() >= 1,
+    )
+
+    # Analytics tab.
+    page.get_by_role("button", name="Analytics", exact=True).click()
+    page.get_by_text("Conversion analytics", exact=False).wait_for(timeout=8000)
+    page.get_by_text("Visitors", exact=True).first.wait_for(timeout=8000)
+    check("admin analytics funnel loads", page.get_by_text("Generated an image", exact=True).count() >= 1)
+
+    # Showcase tab: approve pending seed entry and verify public listing.
+    page.get_by_role("button", name=re.compile("^Showcase")).first.click()
+    page.get_by_text("Showcase moderation", exact=False).wait_for(timeout=8000)
+    page.get_by_text("Jamie", exact=False).first.wait_for(timeout=8000)
+    check("admin showcase shows pending Jamie", page.get_by_text("Pending approval", exact=False).count() >= 1)
+    page.get_by_role("button", name="Approve", exact=True).first.click()
+    page.get_by_text("Approved", exact=False).first.wait_for(timeout=10000)
+    check("admin approve action shows notice", True)
+    page.goto(BASE + "/testimonials", wait_until="networkidle")
+    page.get_by_text("Jamie", exact=False).first.wait_for(timeout=8000)
+    check("approved showcase entry appears publicly", True)
+    page.goto(BASE + "/admin", wait_until="networkidle")
+    page.get_by_role("button", name=re.compile("^Showcase")).first.click()
+    page.get_by_text("Showcase moderation", exact=False).wait_for(timeout=8000)
+    wm_btn = page.get_by_role("button", name="Promo watermark")
+    page.get_by_text("Golden Buddha", exact=False).first.wait_for(timeout=10000)
+    check("admin promo watermark button exists", wm_btn.count() >= 1)
+    if wm_btn.count():
+        wm_btn.first.click()
+        modal = page.get_by_role("dialog")
+        modal.wait_for(state="visible", timeout=5000)
+        modal.get_by_role("button", name="UPPERCASE", exact=True).click()
+        modal.get_by_text("POWERED BY IMAGE.8THFLOORHQ", exact=False).first.wait_for(timeout=4000)
+        check("promo watermark preview supports uppercase", True)
+        modal.get_by_role("button", name=re.compile("Save watermark")).click()
+        page.get_by_text("Promo watermark saved", exact=False).first.wait_for(timeout=10000)
+        check("promo watermark save succeeds", True)
+        page.wait_for_timeout(500)
+
+    # Security tab: enable 2FA, logout, login with recovery code, disable 2FA.
+    page.get_by_role("button", name="Security", exact=True).click()
+    page.get_by_role("button", name="Set up two-factor authentication").click()
+    secret_locator = page.get_by_test_id("totp-secret")
+    secret_locator.wait_for(state="visible", timeout=8000)
+    secret = secret_locator.inner_text().strip()
+    check("2FA setup displays a TOTP secret", len(secret) >= 16, len(secret))
+    code = two_factor.totp_code(secret, two_factor.step_for())
+    page.locator("#enable-2fa-code").fill(code)
+    page.get_by_role("button", name="Enable 2FA", exact=True).click()
+    page.get_by_text("Two-factor authentication is now enabled.", exact=False).wait_for(timeout=10000)
+    recovery_codes = page.locator("code").filter(has_text=re.compile(r"^[A-Z0-9]{4}-[A-Z0-9]{4}$"))
+    recovery_codes.first.wait_for(timeout=8000)
+    codes = [c.strip() for c in recovery_codes.all_inner_texts()]
+    check("2FA enable shows 8 recovery codes", len(codes) == 8, codes)
+    ui.screenshot("04-admin-2fa-enabled")
+
+    # Log out and sign in again: password leads to the 2FA challenge.
+    ui.logout()
+    page.goto(BASE + "/login", wait_until="networkidle")
+    page.locator("#auth-email").fill(admin_email)
+    page.locator("#auth-password").fill(admin_password)
+    page.locator("form").get_by_role("button", name="Sign in", exact=True).click()
+    page.get_by_role("heading", name="Two-factor verification").wait_for(timeout=10000)
+    check("admin login prompts for 2FA", True)
+    page.locator("#auth-2fa-code").fill("000000")
+    page.locator("form").get_by_role("button", name="Verify & sign in", exact=True).click()
+    page.get_by_role("alert").filter(has_text="isn't valid").wait_for(timeout=8000)
+    check("wrong 2FA code is rejected", True)
+    # A recovery code signs in and consumes one code.
+    page.locator("#auth-2fa-code").fill(codes[0])
+    page.locator("form").get_by_role("button", name="Verify & sign in", exact=True).click()
+    page.wait_for_function("() => location.pathname === '/'", timeout=15000)
+    page.get_by_role("heading", name="Enhance a photo").wait_for(timeout=10000)
+    check("recovery code completes admin login", True)
+    page.goto(BASE + "/admin", wait_until="networkidle")
+    page.get_by_role("button", name="Security", exact=True).click()
+    page.get_by_text("Disable 2FA", exact=True).wait_for(timeout=8000)
+    disable_code = codes[1]
+    page.get_by_label("Current admin password").fill(admin_password)
+    page.get_by_label("Authenticator or recovery code to disable 2FA").fill(disable_code)
+    page.get_by_role("button", name="Disable two-factor authentication", exact=True).click()
+    page.get_by_text("Two-factor authentication disabled.", exact=False).wait_for(timeout=10000)
+    check("2FA can be disabled from admin UI", True)
+    page.get_by_text("Not enabled", exact=True).wait_for(timeout=8000)
+
+    ui.check_errors("admin UI")
+    ui.close()
+
+
+@section
+def test_mobile_responsive(browser):
+    ui = UI(browser, mobile=True)
+    page = ui.page
+    ui.login("pwuser@example.com", "TestPass1!")
+    pages = [
+        ("/", "Enhance a photo"),
+        ("/history", "Your history"),
+        ("/billing", "Add tokens"),
+        ("/account", "Account & security"),
+        ("/contact", "Contact 8image"),
+        ("/testimonials", None),
+        ("/terms", "Terms of Service"),
+    ]
+    for path, heading in pages:
+        page.goto(BASE + path, wait_until="networkidle")
+        page.wait_for_timeout(350)
+        if heading:
+            page.get_by_role("heading", name=heading, exact=True).first.wait_for(timeout=8000)
+        overflow = page.evaluate(
+            "() => ({ sw: document.documentElement.scrollWidth, iw: window.innerWidth })"
+        )
+        check(
+            f"mobile {path} has no horizontal overflow",
+            overflow["sw"] <= overflow["iw"] + 1,
+            overflow,
+        )
+        check(f"mobile {path} no page errors", not ui.page_errors, ui.page_errors)
+    ui.screenshot("05-mobile-account")
+    ui.check_errors("mobile responsive")
+    ui.logout()
+    ui.close()
+
+
+@section
+def test_accessibility_basics(browser):
+    ui = UI(browser)
+    page = ui.page
+    for path in ("/", "/login", "/signup", "/contact", "/terms", "/testimonials"):
+        page.goto(BASE + path, wait_until="networkidle")
+        imgs_missing_alt = page.evaluate(
+            "() => Array.from(document.querySelectorAll('img')).filter(i => !i.hasAttribute('alt')).map(i => i.outerHTML.slice(0, 120))"
+        )
+        check(f"accessibility: images have alt text on {path}", not imgs_missing_alt, imgs_missing_alt)
+        unlabeled = page.evaluate(
+            """() => Array.from(document.querySelectorAll('button, a[href], input:not([type=hidden]), select, textarea'))
+                .filter((el) => {
+                    const r = el.getBoundingClientRect();
+                    if (!r.width || !r.height || el.disabled) return false;
+                    if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT') {
+                        if (el.labels && el.labels.length) return false;
+                    }
+                    const name = (el.getAttribute('aria-label') || el.getAttribute('aria-labelledby') ||
+                        el.getAttribute('title') || el.innerText || el.getAttribute('placeholder') || '').trim();
+                    return !name;
+                })
+                .map((el) => el.outerHTML.slice(0, 140))"""
+        )
+        check(f"accessibility: controls have accessible names on {path}", not unlabeled, unlabeled)
+    ui.check_errors("accessibility basics")
+    ui.close()
+
+
+def main():
+    print(f"UI E2E against {BASE} with {BROWSER} (headed={HEADED})", flush=True)
+    launch_args = {"headless": not HEADED}
+    with sync_playwright() as p:
+        browser_type = getattr(p, BROWSER)
+        browser = browser_type.launch(**launch_args)
+        tests = [
+            test_public_pages,
+            test_signup_verification_and_free_trial,
+            test_password_reset_flow,
+            test_paid_generator_editor_and_history,
+            test_billing_ui,
+            test_account_flow_and_pack_intent,
+            test_admin_ui,
+            test_mobile_responsive,
+            test_accessibility_basics,
+        ]
+        only = {
+            item.strip()
+            for item in os.environ.get("E2E_ONLY", "").split(",")
+            if item.strip()
+        }
+        for fn in tests:
+            short = fn.__name__.removeprefix("test_")
+            if only and fn.__name__ not in only and short not in only:
+                continue
+            fn(browser)
+        browser.close()
+
+    passed = sum(1 for _, ok, _ in RESULTS if ok)
+    failed = sum(1 for _, ok, _ in RESULTS if not ok)
+    print(f"\nUI_E2E_CHECKS passed={passed} failed={failed}", flush=True)
+    if FAILURES:
+        print("FAILED_SECTIONS:")
+        for name, error in FAILURES:
+            print(f"  - {name}: {error}")
+    if failed or FAILURES:
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

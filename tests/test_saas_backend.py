@@ -1628,6 +1628,478 @@ class SaasBackendTest(unittest.TestCase):
             auth.requests.post = orig_post
             auth.requests.get = orig_get
 
+    def test_oauth_github_flow_and_exchange(self):
+        class FakeResponse:
+            def __init__(self, payload=None, ok=True):
+                self._payload = payload if payload is not None else {}
+                self.ok = ok
+
+            def json(self):
+                return self._payload
+
+        self.logout()
+        os.environ["GITHUB_CLIENT_ID"] = "gh-client-id"
+        os.environ["GITHUB_CLIENT_SECRET"] = "gh-client-secret"
+        old_disabled = config.OAUTH_DISABLED_PROVIDERS
+        config.OAUTH_DISABLED_PROVIDERS = set()
+        orig = auth._EXCHANGERS["github"]
+        orig_post = auth.requests.post
+        orig_get = auth.requests.get
+        try:
+            me = self.client.get("/api/auth/me").get_json()
+            self.assertTrue(me["oauth"]["github"])
+
+            r = self.client.get("/api/auth/oauth/github/start?next=/billing")
+            self.assertEqual(r.status_code, 302)
+            location = r.headers["Location"]
+            self.assertTrue(location.startswith("https://github.com/login/oauth/authorize?"))
+            query = parse_qs(urlparse(location).query)
+            self.assertEqual(query["client_id"][0], "gh-client-id")
+            self.assertEqual(query["scope"][0], "read:user user:email")
+            self.assertEqual(query["redirect_uri"][0].rsplit("/", 2)[-2:], ["github", "callback"])
+            self.assertTrue(query["state"][0])
+            state = query["state"][0]
+
+            seen = {}
+
+            def fake_exchange(code, uri, cid, secret):
+                seen.update(code=code, uri=uri, cid=cid, secret=secret)
+                return {
+                    "provider": "github",
+                    "provider_user_id": "gh-777",
+                    "email": "octo@example.com",
+                    "email_is_real": True,
+                    "name": "Octo Cat",
+                    "avatar_url": "https://avatars.githubusercontent.com/u/777",
+                    "username": "octocat",
+                }
+
+            auth._EXCHANGERS["github"] = fake_exchange
+            r = self.client.get(f"/api/auth/oauth/github/callback?code=abc&state={state}")
+            self.assertEqual(r.status_code, 302)
+            self.assertEqual(r.headers["Location"], "/billing")
+            self.assertEqual(seen["code"], "abc")
+            self.assertEqual(seen["cid"], "gh-client-id")
+            self.assertEqual(seen["secret"], "gh-client-secret")
+            self.assertTrue(seen["uri"].endswith("/api/auth/oauth/github/callback"))
+            me = self.client.get("/api/auth/me").get_json()["user"]
+            self.assertEqual(me["email"], "octo@example.com")
+            self.assertEqual(me["name"], "Octo Cat")
+            self.assertIn("github", me["oauth_providers"])
+            self.assertFalse(me["has_password"])
+            self.assertFalse(me["is_admin"])
+
+            # Disabled provider is hidden in /api/auth/me and cannot be started.
+            self.logout()
+            config.OAUTH_DISABLED_PROVIDERS = {"github"}
+            me = self.client.get("/api/auth/me").get_json()
+            self.assertFalse(me["oauth"]["github"])
+            r = self.client.get("/api/auth/oauth/github/start")
+            self.assertEqual(r.status_code, 302)
+            self.assertIn("auth_error=", r.headers["Location"])
+            message = unquote(r.headers["Location"].split("auth_error=")[1])
+            self.assertIn("GitHub sign-in is not configured yet", message)
+
+            # Direct exchange: verified primary email wins over unverified and
+            # public profile emails, and the token request carries the code.
+            self.logout()
+            config.OAUTH_DISABLED_PROVIDERS = set()
+            calls = []
+
+            def fake_post(url, headers=None, data=None, timeout=None, **kwargs):
+                calls.append(("post", url, data))
+                return FakeResponse({"access_token": "gh-access-token"})
+
+            def fake_get(url, params=None, headers=None, timeout=None, **kwargs):
+                calls.append(("get", url, headers))
+                if url.endswith("/user/emails"):
+                    return FakeResponse(
+                        [
+                            {"email": "unverified@example.com", "verified": False, "primary": True},
+                            {"email": "public@example.com", "verified": False, "primary": False},
+                            {"email": "Primary@Example.com", "verified": True, "primary": True},
+                        ]
+                    )
+                return FakeResponse(
+                    {
+                        "id": 12345,
+                        "login": "octocat",
+                        "name": "Octo Cat",
+                        "email": "public@example.com",
+                        "avatar_url": "https://avatars.githubusercontent.com/u/12345",
+                    }
+                )
+
+            auth.requests.post = fake_post
+            auth.requests.get = fake_get
+            profile = auth._exchange_github(
+                "auth-code",
+                "https://image.8thfloorhq.com/api/auth/oauth/github/callback",
+                "gh-client-id",
+                "gh-client-secret",
+            )
+            self.assertEqual(calls[0][0], "post")
+            self.assertEqual(calls[0][1], "https://github.com/login/oauth/access_token")
+            self.assertEqual(calls[0][2]["code"], "auth-code")
+            self.assertEqual(calls[0][2]["redirect_uri"], "https://image.8thfloorhq.com/api/auth/oauth/github/callback")
+            self.assertEqual(calls[1][1], "https://api.github.com/user")
+            self.assertEqual(calls[1][2]["Authorization"], "Bearer gh-access-token")
+            self.assertEqual(calls[2][1], "https://api.github.com/user/emails")
+            self.assertEqual(profile["provider"], "github")
+            self.assertEqual(profile["provider_user_id"], "12345")
+            self.assertEqual(profile["email"], "primary@example.com")
+            self.assertTrue(profile["email_is_real"])
+            self.assertEqual(profile["name"], "Octo Cat")
+            self.assertEqual(profile["username"], "octocat")
+            self.assertEqual(
+                profile["avatar_url"], "https://avatars.githubusercontent.com/u/12345"
+            )
+
+            # Without a verified email, use a stable placeholder and never
+            # treat a public profile email as verified.
+            def get_without_verified_email(url, **kwargs):
+                if url.endswith("/user/emails"):
+                    return FakeResponse([{"email": "public@example.com", "verified": False}])
+                return FakeResponse(
+                    {
+                        "id": 12345,
+                        "login": "octocat",
+                        "name": "",
+                        "email": "public@example.com",
+                    }
+                )
+
+            auth.requests.get = get_without_verified_email
+            fallback = auth._exchange_github(
+                "auth-code",
+                "https://image.8thfloorhq.com/api/auth/oauth/github/callback",
+                "gh-client-id",
+                "gh-client-secret",
+            )
+            self.assertEqual(fallback["email"], "github_12345@oauth.local")
+            self.assertFalse(fallback["email_is_real"])
+            self.assertEqual(fallback["name"], "octocat")
+
+            # Provider error and missing account id fail closed.
+            auth.requests.post = lambda *a, **kw: FakeResponse(
+                {"error": "bad_verification_code", "error_description": "Bad code"}
+            )
+            with self.assertRaises(auth.OAuthError) as ctx:
+                auth._exchange_github(
+                    "bad",
+                    "https://image.8thfloorhq.com/api/auth/oauth/github/callback",
+                    "gh-client-id",
+                    "gh-client-secret",
+                )
+            self.assertIn("Bad code", str(ctx.exception))
+
+            auth.requests.post = lambda *a, **kw: FakeResponse({"access_token": "tok"})
+            auth.requests.get = lambda *a, **kw: (
+                FakeResponse([])
+                if a and str(a[0]).endswith("/user/emails")
+                else FakeResponse({"login": "no-id", "email": "x@example.com"})
+            )
+            with self.assertRaises(auth.OAuthError):
+                auth._exchange_github(
+                    "code",
+                    "https://image.8thfloorhq.com/api/auth/oauth/github/callback",
+                    "gh-client-id",
+                    "gh-client-secret",
+                )
+        finally:
+            auth._EXCHANGERS["github"] = orig
+            auth.requests.post = orig_post
+            auth.requests.get = orig_get
+            config.OAUTH_DISABLED_PROVIDERS = old_disabled
+            os.environ.pop("GITHUB_CLIENT_ID", None)
+            os.environ.pop("GITHUB_CLIENT_SECRET", None)
+
+    def test_oauth_facebook_flow_and_exchange(self):
+        class FakeResponse:
+            def __init__(self, payload=None, ok=True):
+                self._payload = payload if payload is not None else {}
+                self.ok = ok
+
+            def json(self):
+                return self._payload
+
+        self.logout()
+        os.environ["FACEBOOK_CLIENT_ID"] = "fb-client-id"
+        os.environ["FACEBOOK_CLIENT_SECRET"] = "fb-client-secret"
+        old_disabled = config.OAUTH_DISABLED_PROVIDERS
+        config.OAUTH_DISABLED_PROVIDERS = set()
+        orig = auth._EXCHANGERS["facebook"]
+        orig_get = auth.requests.get
+        try:
+            me = self.client.get("/api/auth/me").get_json()
+            self.assertTrue(me["oauth"]["facebook"])
+
+            r = self.client.get("/api/auth/oauth/facebook/start?next=/history")
+            self.assertEqual(r.status_code, 302)
+            location = r.headers["Location"]
+            self.assertTrue(location.startswith("https://www.facebook.com/v25.0/dialog/oauth?"))
+            query = parse_qs(urlparse(location).query)
+            self.assertEqual(query["client_id"][0], "fb-client-id")
+            self.assertEqual(query["scope"][0], "email public_profile")
+            self.assertTrue(query["state"][0])
+            self.assertTrue(
+                query["redirect_uri"][0].endswith("/api/auth/oauth/facebook/callback")
+            )
+            state = query["state"][0]
+
+            seen = {}
+
+            def fake_exchange(code, uri, cid, secret):
+                seen.update(code=code, uri=uri, cid=cid, secret=secret)
+                return {
+                    "provider": "facebook",
+                    "provider_user_id": "fb-888",
+                    "email": "fb.user@example.com",
+                    "email_is_real": True,
+                    "name": "FB User",
+                    "avatar_url": "https://graph.facebook.com/888/picture",
+                    "username": "fb.user",
+                }
+
+            auth._EXCHANGERS["facebook"] = fake_exchange
+            r = self.client.get(f"/api/auth/oauth/facebook/callback?code=abc&state={state}")
+            self.assertEqual(r.status_code, 302)
+            self.assertEqual(r.headers["Location"], "/history")
+            self.assertEqual(seen["code"], "abc")
+            self.assertEqual(seen["cid"], "fb-client-id")
+            self.assertEqual(seen["secret"], "fb-client-secret")
+            self.assertTrue(seen["uri"].endswith("/api/auth/oauth/facebook/callback"))
+            me = self.client.get("/api/auth/me").get_json()["user"]
+            self.assertEqual(me["email"], "fb.user@example.com")
+            self.assertEqual(me["name"], "FB User")
+            self.assertIn("facebook", me["oauth_providers"])
+            self.assertFalse(me["has_password"])
+
+            self.logout()
+            config.OAUTH_DISABLED_PROVIDERS = {"facebook"}
+            me = self.client.get("/api/auth/me").get_json()
+            self.assertFalse(me["oauth"]["facebook"])
+            r = self.client.get("/api/auth/oauth/facebook/start")
+            self.assertEqual(r.status_code, 302)
+            message = unquote(r.headers["Location"].split("auth_error=")[1])
+            self.assertIn("Facebook sign-in is not configured yet", message)
+
+            # Direct exchange with an email and nested picture object.
+            calls = []
+
+            def fake_get(url, params=None, timeout=None, **kwargs):
+                calls.append((url, params))
+                if "/oauth/access_token" in url:
+                    return FakeResponse({"access_token": "fb-access-token"})
+                return FakeResponse(
+                    {
+                        "id": "888",
+                        "name": "FB User",
+                        "email": "FB.User@Example.com",
+                        "picture": {"data": {"url": "https://graph.facebook.com/888/picture"}},
+                    }
+                )
+
+            auth.requests.get = fake_get
+            profile = auth._exchange_facebook(
+                "auth-code",
+                "https://image.8thfloorhq.com/api/auth/oauth/facebook/callback",
+                "fb-client-id",
+                "fb-client-secret",
+            )
+            self.assertEqual(calls[0][0], "https://graph.facebook.com/v25.0/oauth/access_token")
+            self.assertEqual(calls[0][1]["code"], "auth-code")
+            self.assertEqual(
+                calls[0][1]["redirect_uri"],
+                "https://image.8thfloorhq.com/api/auth/oauth/facebook/callback",
+            )
+            self.assertEqual(calls[1][0], "https://graph.facebook.com/v25.0/me")
+            self.assertEqual(calls[1][1]["access_token"], "fb-access-token")
+            self.assertIn("email", calls[1][1]["fields"])
+            self.assertEqual(profile["provider"], "facebook")
+            self.assertEqual(profile["provider_user_id"], "888")
+            self.assertEqual(profile["email"], "fb.user@example.com")
+            self.assertTrue(profile["email_is_real"])
+            self.assertEqual(profile["avatar_url"], "https://graph.facebook.com/888/picture")
+
+            # Facebook can omit email (e.g. unverified account); use placeholder.
+            auth.requests.get = lambda url, **kw: (
+                FakeResponse({"access_token": "fb-access-token"})
+                if "/oauth/access_token" in url
+                else FakeResponse({"id": "888", "name": "FB User"})
+            )
+            fallback = auth._exchange_facebook(
+                "auth-code",
+                "https://image.8thfloorhq.com/api/auth/oauth/facebook/callback",
+                "fb-client-id",
+                "fb-client-secret",
+            )
+            self.assertEqual(fallback["email"], "facebook_888@oauth.local")
+            self.assertFalse(fallback["email_is_real"])
+            self.assertIsNone(fallback["avatar_url"])
+
+            auth.requests.get = lambda *a, **kw: FakeResponse({})
+            with self.assertRaises(auth.OAuthError):
+                auth._exchange_facebook(
+                    "auth-code",
+                    "https://image.8thfloorhq.com/api/auth/oauth/facebook/callback",
+                    "fb-client-id",
+                    "fb-client-secret",
+                )
+        finally:
+            auth._EXCHANGERS["facebook"] = orig
+            auth.requests.get = orig_get
+            config.OAUTH_DISABLED_PROVIDERS = old_disabled
+            os.environ.pop("FACEBOOK_CLIENT_ID", None)
+            os.environ.pop("FACEBOOK_CLIENT_SECRET", None)
+
+    def test_oauth_instagram_flow_and_exchange(self):
+        class FakeResponse:
+            def __init__(self, payload=None, ok=True, status_code=200):
+                self._payload = payload if payload is not None else {}
+                self.ok = ok
+                self.status_code = status_code
+
+            def json(self):
+                return self._payload
+
+        self.logout()
+        os.environ["INSTAGRAM_CLIENT_ID"] = "ig-client-id"
+        os.environ["INSTAGRAM_CLIENT_SECRET"] = "ig-client-secret"
+        old_disabled = config.OAUTH_DISABLED_PROVIDERS
+        config.OAUTH_DISABLED_PROVIDERS = set()
+        orig = auth._EXCHANGERS["instagram"]
+        orig_post = auth.requests.post
+        orig_get = auth.requests.get
+        try:
+            me = self.client.get("/api/auth/me").get_json()
+            self.assertTrue(me["oauth"]["instagram"])
+
+            r = self.client.get("/api/auth/oauth/instagram/start?next=/history")
+            self.assertEqual(r.status_code, 302)
+            location = r.headers["Location"]
+            self.assertTrue(location.startswith("https://www.instagram.com/oauth/authorize?"))
+            query = parse_qs(urlparse(location).query)
+            self.assertEqual(query["client_id"][0], "ig-client-id")
+            self.assertEqual(query["scope"][0], "instagram_business_basic")
+            self.assertEqual(query["enable_fb_login"][0], "false")
+            self.assertTrue(query["state"][0])
+            self.assertTrue(
+                query["redirect_uri"][0].endswith("/api/auth/oauth/instagram/callback")
+            )
+            state = query["state"][0]
+
+            seen = {}
+
+            def fake_exchange(code, uri, cid, secret):
+                seen.update(code=code, uri=uri, cid=cid, secret=secret)
+                return {
+                    "provider": "instagram",
+                    "provider_user_id": "ig-999",
+                    "email": "instagram_ig-999@oauth.local",
+                    "email_is_real": False,
+                    "name": "igcreator",
+                    "avatar_url": "https://scontent.cdninstagram.com/avatar.jpg",
+                    "username": "igcreator",
+                }
+
+            auth._EXCHANGERS["instagram"] = fake_exchange
+            r = self.client.get(f"/api/auth/oauth/instagram/callback?code=abc&state={state}")
+            self.assertEqual(r.status_code, 302)
+            self.assertEqual(r.headers["Location"], "/history")
+            self.assertEqual(seen["code"], "abc")
+            self.assertEqual(seen["cid"], "ig-client-id")
+            self.assertEqual(seen["secret"], "ig-client-secret")
+            self.assertTrue(seen["uri"].endswith("/api/auth/oauth/instagram/callback"))
+            me = self.client.get("/api/auth/me").get_json()["user"]
+            self.assertEqual(me["email"], "instagram_ig-999@oauth.local")
+            self.assertEqual(me["name"], "igcreator")
+            self.assertIn("instagram", me["oauth_providers"])
+            self.assertFalse(me["has_password"])
+
+            self.logout()
+            config.OAUTH_DISABLED_PROVIDERS = {"instagram"}
+            me = self.client.get("/api/auth/me").get_json()
+            self.assertFalse(me["oauth"]["instagram"])
+            r = self.client.get("/api/auth/oauth/instagram/start")
+            self.assertEqual(r.status_code, 302)
+            message = unquote(r.headers["Location"].split("auth_error=")[1])
+            self.assertIn("Instagram sign-in is not configured yet", message)
+
+            # Real Instagram token shape wraps the token fields in a data list.
+            calls = []
+
+            def fake_post(url, data=None, timeout=None, **kwargs):
+                calls.append(("post", url, data))
+                return FakeResponse(
+                    {
+                        "data": [
+                            {
+                                "access_token": "ig-access-token",
+                                "user_id": "17841400000000000",
+                                "permissions": "instagram_business_basic",
+                            }
+                        ]
+                    }
+                )
+
+            def fake_get(url, params=None, timeout=None, **kwargs):
+                calls.append(("get", url, params))
+                return FakeResponse(
+                    {
+                        "id": "17841400000000000",
+                        "username": "igcreator",
+                        "account_type": "BUSINESS",
+                        "profile_picture_url": "https://scontent.cdninstagram.com/avatar.jpg",
+                    }
+                )
+
+            auth.requests.post = fake_post
+            auth.requests.get = fake_get
+            profile = auth._exchange_instagram(
+                "auth-code",
+                "https://image.8thfloorhq.com/api/auth/oauth/instagram/callback",
+                "ig-client-id",
+                "ig-client-secret",
+            )
+            self.assertEqual(calls[0][0], "post")
+            self.assertEqual(calls[0][1], "https://api.instagram.com/oauth/access_token")
+            self.assertEqual(calls[0][2]["code"], "auth-code")
+            self.assertEqual(calls[0][2]["grant_type"], "authorization_code")
+            self.assertEqual(calls[1][1], "https://graph.instagram.com/me")
+            self.assertEqual(calls[1][2]["access_token"], "ig-access-token")
+            self.assertEqual(profile["provider"], "instagram")
+            self.assertEqual(profile["provider_user_id"], "17841400000000000")
+            self.assertEqual(
+                profile["email"], "instagram_17841400000000000@oauth.local"
+            )
+            self.assertFalse(profile["email_is_real"])
+            self.assertEqual(profile["name"], "igcreator")
+            self.assertEqual(profile["username"], "igcreator")
+            self.assertEqual(
+                profile["avatar_url"], "https://scontent.cdninstagram.com/avatar.jpg"
+            )
+
+            # Token and profile failures fail closed with OAuthError.
+            auth.requests.post = lambda *a, **kw: FakeResponse(
+                {"error_message": "Invalid authorization code"}, ok=False
+            )
+            with self.assertRaises(auth.OAuthError) as ctx:
+                auth._exchange_instagram(
+                    "bad",
+                    "https://image.8thfloorhq.com/api/auth/oauth/instagram/callback",
+                    "ig-client-id",
+                    "ig-client-secret",
+                )
+            self.assertIn("Invalid authorization code", str(ctx.exception))
+        finally:
+            auth._EXCHANGERS["instagram"] = orig
+            auth.requests.post = orig_post
+            auth.requests.get = orig_get
+            config.OAUTH_DISABLED_PROVIDERS = old_disabled
+            os.environ.pop("INSTAGRAM_CLIENT_ID", None)
+            os.environ.pop("INSTAGRAM_CLIENT_SECRET", None)
+
     # ── Stripe checkout / confirmation / webhook ──────────────────────
     def test_stripe_checkout_and_webhook_idempotency(self):
         self.logout()
@@ -3423,6 +3895,148 @@ class SaasBackendTest(unittest.TestCase):
                 config.FREE_TRIAL_DEVICE_LIMIT,
                 config.FREE_TRIAL_PER_SUBNET_DAILY_LIMIT,
             ) = old_limits
+
+    def test_auth_rate_limits_and_security_headers(self):
+        old = (
+            auth.LOGIN_FAILURE_LIMIT,
+            auth.LOGIN_IP_FAILURE_LIMIT,
+            auth.SIGNUP_LIMIT,
+            auth.RESET_REQUEST_IP_LIMIT,
+            auth.RESET_REQUEST_EMAIL_LIMIT,
+            config.EMAIL_ENABLED,
+        )
+        try:
+            # Login failures are capped per IP+email (and separately per IP).
+            login_client = self.app.test_client()
+            login_client.environ_base["REMOTE_ADDR"] = "203.0.113.201"
+            auth.LOGIN_FAILURE_LIMIT = 2
+            auth.LOGIN_IP_FAILURE_LIMIT = 100
+            for _ in range(2):
+                r = login_client.post(
+                    "/api/auth/login",
+                    json={"email": "ratelimit@example.com", "password": "WrongPass1!"},
+                    headers={"X-CSRF-Token": self.csrf(login_client)},
+                )
+                self.assertEqual(r.status_code, 401, r.get_json())
+            r = login_client.post(
+                "/api/auth/login",
+                json={"email": "ratelimit@example.com", "password": "WrongPass1!"},
+                headers={"X-CSRF-Token": self.csrf(login_client)},
+            )
+            self.assertEqual(r.status_code, 429, r.get_json())
+            self.assertEqual(r.get_json()["code"], "rate_limited")
+            self.assertIn("Too many failed sign-in attempts", r.get_json()["error"])
+
+            # Reset the failed-login buckets so the remaining checks start clean.
+            auth._clear_attempts(auth._login_failures, "203.0.113.201:ratelimit@example.com")
+            auth._clear_attempts(auth._login_ip_failures, "ip:203.0.113.201")
+            self.register("rate-ok@example.com", client=login_client)
+            self.login("rate-ok@example.com", client=login_client)
+
+            # Sign-up attempts are capped per IP before validation.
+            signup_client = self.app.test_client()
+            signup_client.environ_base["REMOTE_ADDR"] = "203.0.113.202"
+            auth.SIGNUP_LIMIT = 2
+            for i in range(2):
+                r = signup_client.post(
+                    "/api/auth/register",
+                    json={"email": f"not-an-email-{i}", "password": "Passw0rd!"},
+                    headers={"X-CSRF-Token": self.csrf(signup_client)},
+                )
+                self.assertEqual(r.status_code, 400, r.get_json())
+            r = signup_client.post(
+                "/api/auth/register",
+                json={"email": "not-an-email-3", "password": "Passw0rd!"},
+                headers={"X-CSRF-Token": self.csrf(signup_client)},
+            )
+            self.assertEqual(r.status_code, 429, r.get_json())
+            self.assertEqual(r.get_json()["code"], "rate_limited")
+
+            # Password-reset requests are capped per email and per IP, even
+            # when SMTP is disabled (to avoid email bombing / enumeration).
+            reset_client = self.app.test_client()
+            reset_client.environ_base["REMOTE_ADDR"] = "203.0.113.203"
+            auth.RESET_REQUEST_EMAIL_LIMIT = 2
+            auth.RESET_REQUEST_IP_LIMIT = 100
+            config.EMAIL_ENABLED = False
+            for _ in range(2):
+                r = reset_client.post(
+                    "/api/auth/password/forgot",
+                    json={"email": "ratelimit@example.com"},
+                    headers={"X-CSRF-Token": self.csrf(reset_client)},
+                )
+                self.assertEqual(r.status_code, 200, r.get_json())
+                self.assertFalse(r.get_json()["email_enabled"])
+            r = reset_client.post(
+                "/api/auth/password/forgot",
+                json={"email": "ratelimit@example.com"},
+                headers={"X-CSRF-Token": self.csrf(reset_client)},
+            )
+            self.assertEqual(r.status_code, 429, r.get_json())
+            self.assertEqual(r.get_json()["code"], "rate_limited")
+
+            auth.RESET_REQUEST_EMAIL_LIMIT = 100
+            auth.RESET_REQUEST_IP_LIMIT = 1
+            reset_client2 = self.app.test_client()
+            reset_client2.environ_base["REMOTE_ADDR"] = "203.0.113.204"
+            r = reset_client2.post(
+                "/api/auth/password/forgot",
+                json={"email": "first-reset@example.com"},
+                headers={"X-CSRF-Token": self.csrf(reset_client2)},
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+            r = reset_client2.post(
+                "/api/auth/password/forgot",
+                json={"email": "second-reset@example.com"},
+                headers={"X-CSRF-Token": self.csrf(reset_client2)},
+            )
+            self.assertEqual(r.status_code, 429, r.get_json())
+
+            # Security headers on API and HTML responses; API responses are
+            # never cached by browsers/proxies.
+            r = self.client.get("/api/auth/me")
+            self.assertEqual(r.status_code, 200)
+            self.assertEqual(r.headers.get("X-Content-Type-Options"), "nosniff")
+            self.assertEqual(r.headers.get("X-Frame-Options"), "DENY")
+            self.assertEqual(
+                r.headers.get("Referrer-Policy"), "strict-origin-when-cross-origin"
+            )
+            self.assertEqual(
+                r.headers.get("Permissions-Policy"),
+                "camera=(), microphone=(), geolocation=()",
+            )
+            self.assertEqual(r.headers.get("Cache-Control"), "no-store")
+
+            r = self.client.get("/api/does-not-exist")
+            self.assertEqual(r.status_code, 404)
+            self.assertEqual(r.headers.get("Cache-Control"), "no-store")
+            self.assertEqual(r.headers.get("X-Content-Type-Options"), "nosniff")
+
+            r = self.client.get("/")
+            self.assertEqual(r.status_code, 200)
+            self.assertIn("text/html", r.headers.get("Content-Type", ""))
+            self.assertEqual(r.headers.get("Cache-Control"), "no-cache")
+            self.assertEqual(r.headers.get("X-Frame-Options"), "DENY")
+        finally:
+            (
+                auth.LOGIN_FAILURE_LIMIT,
+                auth.LOGIN_IP_FAILURE_LIMIT,
+                auth.SIGNUP_LIMIT,
+                auth.RESET_REQUEST_IP_LIMIT,
+                auth.RESET_REQUEST_EMAIL_LIMIT,
+                config.EMAIL_ENABLED,
+            ) = old
+            for bucket, key in (
+                (auth._login_failures, "203.0.113.201:ratelimit@example.com"),
+                (auth._login_ip_failures, "ip:203.0.113.201"),
+                (auth._signup_attempts, "203.0.113.202"),
+                (auth._reset_requests, "ip:203.0.113.203"),
+                (auth._reset_requests, "email:ratelimit@example.com"),
+                (auth._reset_requests, "ip:203.0.113.204"),
+                (auth._reset_requests, "email:first-reset@example.com"),
+                (auth._reset_requests, "email:second-reset@example.com"),
+            ):
+                auth._clear_attempts(bucket, key)
 
     def test_existing_database_migrates_new_columns(self):
         """Old databases must migrate cleanly before new indexes are created."""
