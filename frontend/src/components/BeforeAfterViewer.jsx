@@ -4,6 +4,7 @@ import {
   ChevronRight,
   Columns2,
   Download,
+  Info,
   Infinity as InfinityIcon,
   MoveHorizontal,
   SquareStack,
@@ -111,7 +112,7 @@ export function BeforeAfterSlider({
             Before
           </span>
           <span className="pointer-events-none absolute right-3 top-3 z-20 rounded-full bg-orange-500 px-2.5 py-1 font-display text-[10px] font-semibold uppercase tracking-wider text-black">
-            After 8K
+            After · preview
           </span>
         </>
       )}
@@ -399,7 +400,7 @@ export function BeforeAfterViewer({
           <div className="grid h-full w-full max-w-[1600px] grid-cols-1 gap-2 overflow-auto sm:grid-cols-2 sm:gap-3">
             {[
               { key: "before", src: item.beforeSrc, label: "Before" },
-              { key: "after", src: item.afterSrc, label: "After 8K" },
+              { key: "after", src: item.afterSrc, label: "After · preview" },
             ].map((pane) => (
               <figure
                 key={pane.key}
@@ -437,7 +438,7 @@ export function BeforeAfterViewer({
             >
               <img
                 src={item.afterSrc}
-                alt={`After 8K: ${title}`}
+                alt={`After preview: ${title}`}
                 draggable={false}
                 className="max-h-[58dvh] w-full object-contain sm:max-h-[calc(100dvh-12rem)]"
               />
@@ -466,7 +467,7 @@ export function BeforeAfterViewer({
                 Before
               </span>
               <span className="pointer-events-none absolute right-3 top-3 z-20 rounded-full bg-orange-500 px-2.5 py-1 font-display text-[10px] font-semibold uppercase tracking-wider text-black">
-                After 8K
+                After · preview
               </span>
               <input
                 type="range"
@@ -484,7 +485,7 @@ export function BeforeAfterViewer({
           <div className="relative flex h-full w-full items-center justify-center overflow-hidden rounded-xl border border-white/10 bg-black">
             <img
               src={mode === "before" ? item.beforeSrc : item.afterSrc}
-              alt={`${mode === "before" ? "Before" : "After 8K"}: ${title}`}
+              alt={`${mode === "before" ? "Before" : "After preview"}: ${title}`}
               draggable={false}
               className="max-h-[58dvh] w-full object-contain sm:max-h-[calc(100dvh-12rem)]"
             />
@@ -496,7 +497,7 @@ export function BeforeAfterViewer({
                   : "border border-white/15 bg-black/70 text-white backdrop-blur"
               )}
             >
-              {mode === "before" ? "Before" : "After 8K"}
+              {mode === "before" ? "Before" : "After · preview"}
             </span>
           </div>
         )}
@@ -575,6 +576,10 @@ export function BeforeAfterViewer({
           )}
         </div>
       </div>
+      <p className="flex shrink-0 items-center justify-center gap-1.5 border-t border-white/5 bg-black/60 px-4 py-1.5 text-center font-display text-[10px] text-orange-100/80">
+        <Info className="h-3 w-3 shrink-0 text-orange-400" aria-hidden="true" />
+        Preview images are downscaled for fast loading · full 8K resolution is download-only
+      </p>
       <p className="hidden shrink-0 border-t border-white/5 bg-black/60 px-4 py-1.5 text-center font-display text-[10px] text-muted-foreground/70 sm:block">
         Esc closes · ← → browse · 1 Before · 2 After · 3 Both · S toggles slider / side-by-side
       </p>

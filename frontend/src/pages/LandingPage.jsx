@@ -12,6 +12,7 @@ import {
   Gift,
   Images,
   Infinity as InfinityIcon,
+  Info,
   Layers,
   Lock,
   Maximize2,
@@ -122,6 +123,26 @@ function normalizeDemoItems(raw) {
     }));
 }
 
+function PreviewDownscaleNotice({ className }) {
+  return (
+    <div
+      role="note"
+      className={cn(
+        "flex items-start gap-2 rounded-xl border border-orange-500/30 bg-orange-500/[0.08] px-3.5 py-2.5 text-[11px] leading-relaxed text-orange-50/85",
+        className
+      )}
+    >
+      <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-orange-400" aria-hidden="true" />
+      <span>
+        <span className="font-semibold text-white">
+          Images shown on this website are downscaled previews
+        </span>{" "}
+        for fast loading. Full 8K resolution is available via Download only.
+      </span>
+    </div>
+  );
+}
+
 const FALLBACK_PACKS = [
   { id: "pack_1", label: "Trial", amount_usd: 1, tokens: 2, unit_price_usd: 0.5, savings_pct: 0, badge: null },
   { id: "pack_5", label: "Starter", amount_usd: 5, tokens: 15, unit_price_usd: 0.3333, savings_pct: 33, badge: null },
@@ -145,7 +166,7 @@ const STEPS = [
   {
     icon: Download,
     title: "Crop and download 8K",
-    body: "Rotate and crop for Instagram, YouTube, Shorts or print, then save an 8K PNG (free trial results are watermarked). Paid and admin results keep the full-resolution original and 8K PNG in History for 14 days — and approved showcase entries stay public permanently.",
+    body: "Rotate and crop for Instagram, YouTube, Shorts or print, then save an 8K PNG (free trial results are watermarked). Website previews are downscaled for fast loading — full 8K is download-only. Paid and admin results keep the full-resolution original and 8K PNG in History for 14 days — and approved showcase entries stay public permanently.",
   },
 ];
 
@@ -158,7 +179,7 @@ const FEATURES = [
   {
     icon: InfinityIcon,
     title: "True 8K PNG output",
-    body: "Full-resolution results, not compressed previews. Clean paid downloads carry no watermark.",
+    body: "Downloads are full-resolution 8K PNGs, not compressed previews. Images displayed on the website are downscaled for fast loading. Clean paid downloads carry no watermark.",
   },
   {
     icon: Crop,
@@ -201,7 +222,11 @@ const FAQS = [
   },
   {
     q: "What resolution and file format do I get?",
-    a: "Paid generations are delivered as 8K PNG files, and paid/admin full-resolution files stay downloadable from your History for 14 days. You can crop and rotate them for Instagram, YouTube, Shorts, stories and other formats before downloading.",
+    a: "Paid generations are delivered as 8K PNG files, and paid/admin full-resolution files stay downloadable from your History for 14 days. Images shown on the website (demo images and showcase previews) are downscaled compressed previews so pages load quickly; full 8K resolution is available through Download only. You can crop and rotate downloads for Instagram, YouTube, Shorts, stories and other formats.",
+  },
+  {
+    q: "Are the images displayed on the website full resolution?",
+    a: "No. Demo images and showcase previews are downscaled so the site loads quickly — displaying full 8K files directly would be too heavy for normal browsing. Full 8K resolution is download-only: use the Download buttons in the showcase viewer or in your History to get the original and the 8K PNG. Built-in demo images are illustrative previews; download real 8K results from the public showcase or your own History.",
   },
   {
     q: "Will 8image change my face or the scene?",
@@ -338,7 +363,7 @@ function HeroCompare({ sample, position, onPosition, onOpen }) {
         Before
       </span>
       <span className="pointer-events-none absolute right-3 top-3 z-20 rounded-full bg-orange-500 px-2.5 py-1 font-display text-[10px] font-semibold uppercase tracking-wider text-black">
-        After 8K
+        After · preview
       </span>
       <button
         type="button"
@@ -370,6 +395,8 @@ export default function LandingPage({ auth }) {
   const [resultsStatus, setResultsStatus] = useState("loading");
   const initialAnchorRef = useRef(null);
   const userScrolledRef = useRef(false);
+  const userPickedSampleRef = useRef(false);
+  const thumbStripRef = useRef(null);
 
   const foundSampleIndex = demoItems.findIndex((item) => item.id === sampleId);
   const sampleIndex = foundSampleIndex >= 0 ? foundSampleIndex : 0;
@@ -414,7 +441,16 @@ export default function LandingPage({ auth }) {
     api("/api/landing/demo")
       .then((data) => {
         if (cancelled || !Array.isArray(data?.items)) return;
-        setDemoItems(normalizeDemoItems(data.items));
+        const nextItems = normalizeDemoItems(data.items);
+        if (!nextItems.length) return;
+        setDemoItems(nextItems);
+        // Always start on the first curated demo image on a fresh page load,
+        // even if a built-in sample id such as "street" exists later in the
+        // admin-ordered list. A visitor's own selection still wins.
+        if (!userPickedSampleRef.current) {
+          setSampleId(nextItems[0].id);
+          setPosition(52);
+        }
       })
       .catch(() => {
         // Keep the built-in samples if the demo endpoint is unreachable.
@@ -431,6 +467,35 @@ export default function LandingPage({ auth }) {
       setPosition(52);
     }
   }, [demoItems, sampleId]);
+
+  // Keep the active thumbnail visible: when the visitor reaches a thumbnail
+  // near either edge of the strip, smoothly advance the strip so later images
+  // come into view without having to drag the scrollbar manually.
+  useEffect(() => {
+    const strip = thumbStripRef.current;
+    if (!strip || typeof strip.scrollTo !== "function") return;
+    const active = strip.querySelector('[aria-pressed="true"]');
+    if (!active) return;
+    const stripRect = strip.getBoundingClientRect();
+    const activeRect = active.getBoundingClientRect();
+    if (!stripRect.width || !strip.scrollWidth) return;
+    const edgeZone = Math.min(120, Math.max(44, stripRect.width * 0.18));
+    const nearLeft = activeRect.left < stripRect.left + edgeZone;
+    const nearRight = activeRect.right > stripRect.right - edgeZone;
+    if (!nearLeft && !nearRight) return;
+    const maxScroll = Math.max(0, strip.scrollWidth - strip.clientWidth);
+    const centered =
+      strip.scrollLeft +
+      (activeRect.left - stripRect.left) -
+      (stripRect.width - activeRect.width) / 2;
+    const nextScrollLeft = Math.max(0, Math.min(maxScroll, centered));
+    if (Math.abs(nextScrollLeft - strip.scrollLeft) < 2) return;
+    const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+    strip.scrollTo({
+      left: nextScrollLeft,
+      behavior: reduceMotion ? "auto" : "smooth",
+    });
+  }, [sampleIndex, demoItems]);
 
   // Scroll to a deep link on first load with the sticky-header offset applied.
   useEffect(() => {
@@ -533,6 +598,7 @@ export default function LandingPage({ auth }) {
   };
 
   const selectSample = (id) => {
+    userPickedSampleRef.current = true;
     setSampleId(id);
     setPosition(52);
   };
@@ -546,6 +612,7 @@ export default function LandingPage({ auth }) {
     setHeroViewerIndex(next);
     const nextSample = demoItems[next];
     if (nextSample) {
+      userPickedSampleRef.current = true;
       setSampleId(nextSample.id);
       setPosition(52);
     }
@@ -655,6 +722,7 @@ export default function LandingPage({ auth }) {
                     onPosition={setPosition}
                     onOpen={openHeroViewer}
                   />
+                  <PreviewDownscaleNotice className="mt-3" />
 
                   <div className="mt-4 flex items-start justify-between gap-4">
                     <div className="min-w-0">
@@ -673,6 +741,7 @@ export default function LandingPage({ auth }) {
 
                   {demoItems.length > 1 && (
                     <div
+                      ref={thumbStripRef}
                       className="mt-4 flex gap-2 overflow-x-auto pb-1.5"
                       role="group"
                       aria-label="Choose a demo sample"
@@ -707,8 +776,9 @@ export default function LandingPage({ auth }) {
                     </div>
                   )}
                   <p className="mt-2.5 text-[11px] leading-relaxed text-muted-foreground/80">
-                    Real 8image output, not mockups · click the image for fullscreen with before,
-                    after and side-by-side views
+                    Real 8image output, not mockups · images shown are downscaled previews,
+                    full 8K is download-only · click the image for fullscreen with before, after
+                    and side-by-side views
                   </p>
                 </>
               ) : (
@@ -743,6 +813,7 @@ export default function LandingPage({ auth }) {
                   was approved. Anyone can view the before and after — and download the
                   full-resolution original and 8K result — no account needed.
                 </p>
+                <PreviewDownscaleNotice className="mt-4" />
               </div>
               {results.length > 0 && (
                 <Button
@@ -801,7 +872,7 @@ export default function LandingPage({ auth }) {
                         beforeSrc={beforeThumb}
                         afterSrc={afterThumb}
                         beforeAlt={`Before: ${title}`}
-                        afterAlt={`After 8K: ${title}`}
+                        afterAlt={`After preview: ${title}`}
                         aspectClass="aspect-[4/3]"
                         onOpen={() => setResultViewerIndex(index)}
                         className="rounded-none border-0 shadow-none"
@@ -837,9 +908,9 @@ export default function LandingPage({ auth }) {
                             <Maximize2 className="h-3.5 w-3.5" />
                             Open fullscreen
                           </Button>
-                          <span className="inline-flex items-center gap-1.5 text-[11px] text-muted-foreground/80">
+                        <span className="inline-flex items-center gap-1.5 text-[11px] text-muted-foreground/80">
                             <Download className="h-3.5 w-3.5 text-orange-400/80" />
-                            Full-res downloads in viewer
+                            Preview downscaled · 8K download in viewer
                           </span>
                         </div>
                       </div>

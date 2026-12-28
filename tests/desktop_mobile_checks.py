@@ -1340,7 +1340,7 @@ return {
                         """
 const d = document.querySelector('[role="dialog"][aria-label*="before and after viewer"]');
 const before = d ? d.querySelector('img[alt^="Before:"]') : null;
-const after = d ? d.querySelector('img[alt^="After 8K:"]') : null;
+const after = d ? d.querySelector('img[alt^="After preview:"]') : null;
 return !!(before && after && before.complete && after.complete && before.naturalWidth > 0 && after.naturalWidth > 0);
 """
                     )
@@ -1352,7 +1352,7 @@ return !!(before && after && before.complete && after.complete && before.natural
                 """
 const d = document.querySelector('[role="dialog"][aria-label*="before and after viewer"]');
 const before = d ? d.querySelector('img[alt^="Before:"]') : null;
-const after = d ? d.querySelector('img[alt^="After 8K:"]') : null;
+const after = d ? d.querySelector('img[alt^="After preview:"]') : null;
 const close = d ? d.querySelector('button[aria-label^="Close viewer"]') : null;
 return {
   before: before ? {src: before.getAttribute('src') || '', w: before.naturalWidth, h: before.naturalHeight} : null,

@@ -211,7 +211,95 @@ def test_public_pages(browser):
         and page.locator('footer a[href="/privacy"]').count() >= 1
         and page.locator('footer a[href="/contact"]').count() >= 1,
     )
+    landing_text = page.locator("body").inner_text().lower()
+    check(
+        "landing calls out that website previews are downscaled",
+        "images shown on this website are downscaled previews" in landing_text
+        and "full 8k resolution is available via download only" in landing_text,
+    )
     ui.screenshot("01-landing")
+
+    # Curated demo order with the old default sample ("street") at position 5
+    # must still open on the first image, and the thumbnail strip must advance
+    # automatically when the selected image reaches the strip edge.
+    demo_order = [
+        "mountain",
+        "coffee",
+        "buddha",
+        "valley",
+        "street",
+        "garden",
+        "architecture",
+        "portrait",
+        "car",
+    ]
+    demo_labels = {
+        "street": "City street",
+        "mountain": "Alpine lake",
+        "coffee": "Coffee with friends",
+        "buddha": "Golden Buddha",
+        "valley": "Misty valley",
+        "garden": "Garden overlook",
+        "architecture": "Museum facade",
+        "portrait": "Portrait",
+        "car": "Sport sedan",
+    }
+    mock_demo = {
+        "items": [
+            {
+                "id": sample_id,
+                "kind": "builtin",
+                "sample_id": sample_id,
+                "label": demo_labels[sample_id],
+                "note": "",
+                "before": f"/samples/{sample_id}-before.webp",
+                "after": f"/samples/{sample_id}-after.webp",
+            }
+            for sample_id in demo_order
+        ]
+    }
+    page.route(
+        "**/api/landing/demo",
+        lambda route: route.fulfill(
+            status=200,
+            content_type="application/json",
+            body=json.dumps(mock_demo),
+        ),
+    )
+    page.goto(BASE + "/", wait_until="networkidle")
+    active_demo = page.locator('[aria-label="Choose a demo sample"] [aria-pressed="true"]')
+    check(
+        "landing demo opens on the first curated image, not item 5",
+        active_demo.count() == 1 and active_demo.get_attribute("title") == "Alpine lake",
+        active_demo.get_attribute("title") if active_demo.count() else "none",
+    )
+    strip = page.locator('[aria-label="Choose a demo sample"]')
+    before_scroll = strip.evaluate("el => ({left: el.scrollLeft, scroll: el.scrollWidth, client: el.clientWidth})")
+    check(
+        "landing demo thumbnails overflow horizontally in the test viewport",
+        before_scroll["scroll"] > before_scroll["client"] + 20,
+        before_scroll,
+    )
+    page.locator('[aria-label="Choose a demo sample"] button').nth(5).click()
+    page.wait_for_function(
+        """() => {
+            const strip = document.querySelector('[aria-label="Choose a demo sample"]');
+            return strip && strip.scrollLeft > 40;
+        }""",
+        timeout=4000,
+    )
+    after_scroll = strip.evaluate("el => el.scrollLeft")
+    check(
+        "landing demo thumbnail strip autoscrolls near the edge",
+        after_scroll > 40,
+        after_scroll,
+    )
+    check(
+        "landing demo selects the clicked edge thumbnail",
+        active_demo.get_attribute("title") == "Garden overlook",
+        active_demo.get_attribute("title"),
+    )
+    page.unroute("**/api/landing/demo")
 
     legal_titles = {
         "/terms": "Terms of Service",
@@ -241,6 +329,11 @@ def test_public_pages(browser):
     page.goto(BASE + "/showcase", wait_until="networkidle")
     check("testimonials page has h1", page.locator("h1").count() == 1)
     check("testimonials lists public entries", "customer result" in page.locator("body").inner_text().lower())
+    showcase_text = page.locator("body").inner_text().lower()
+    check(
+        "showcase calls out that on-page previews are downscaled",
+        "downscaled previews" in showcase_text and "download-only" in showcase_text,
+    )
 
     # Logged-out visitor hitting a protected route gets the sign-in form.
     page.goto(BASE + "/history", wait_until="domcontentloaded")

@@ -5,6 +5,7 @@ import {
   BadgeCheck,
   Download,
   Image as ImageIcon,
+  Info,
   Maximize2,
   RefreshCw,
   ShieldCheck,
@@ -78,7 +79,7 @@ function ShowcaseCard({ entry, index, onOpen }) {
           {afterThumb ? (
             <img
               src={afterThumb}
-              alt={`After 8K: ${title}`}
+              alt={`After preview: ${title}`}
               loading="lazy"
               decoding="async"
               draggable={false}
@@ -102,7 +103,7 @@ function ShowcaseCard({ entry, index, onOpen }) {
             />
           )}
           <span className="pointer-events-none absolute left-2.5 top-2.5 rounded-full bg-orange-500 px-2.5 py-1 font-display text-[10px] font-semibold uppercase tracking-wider text-black transition-opacity duration-200 group-hover:opacity-0 group-focus-visible:opacity-0">
-            After 8K
+            After · preview
           </span>
           <span className="pointer-events-none absolute left-2.5 top-2.5 rounded-full border border-white/15 bg-black/70 px-2.5 py-1 font-display text-[10px] font-semibold uppercase tracking-wider text-white opacity-0 backdrop-blur transition-opacity duration-200 group-hover:opacity-100 group-focus-visible:opacity-100">
             Before
@@ -285,6 +286,11 @@ export default function TestimonialsPage({ user, auth } = {}) {
       />
 
       <div className="flex flex-col gap-2.5 rounded-2xl border border-orange-500/25 bg-orange-500/[0.06] px-4 py-3.5 text-xs leading-relaxed text-orange-50/85 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-5 sm:gap-y-2">
+        <span className="inline-flex items-start gap-1.5 font-medium text-orange-100 sm:items-center">
+          <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-orange-400 sm:mt-0" />
+          Images on this page are downscaled previews for fast loading — full 8K resolution is
+          download-only.
+        </span>
         <span className="inline-flex items-start gap-1.5 sm:items-center">
           <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-orange-400 sm:mt-0" />
           Public by design: every showcase entry is visible to everyone.
