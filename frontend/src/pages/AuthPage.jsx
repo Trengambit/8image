@@ -260,7 +260,7 @@ export default function AuthPage({ auth, initialMode = "login", nextPath = "/", 
         />
       </div>
 
-      <div className="mx-auto grid min-h-dvh w-full max-w-6xl items-center gap-6 px-3 py-5 sm:gap-10 sm:px-6 sm:py-8 lg:grid-cols-[1.05fr_0.95fr] lg:gap-14 lg:py-12">
+      <div className="mx-auto grid min-h-dvh w-full max-w-6xl grid-cols-1 items-center gap-6 px-3 py-5 sm:gap-10 sm:px-6 sm:py-8 lg:grid-cols-[1.05fr_0.95fr] lg:gap-14 lg:py-12">
         {/* Desktop hero */}
         <div className="hidden lg:flex lg:flex-col lg:gap-8">
           <button
@@ -291,7 +291,7 @@ export default function AuthPage({ auth, initialMode = "login", nextPath = "/", 
             </div>
           </div>
 
-          <div className="grid gap-4">
+          <div className="grid grid-cols-1 gap-4">
             {features.map((feature) => {
               const Icon = feature.icon;
               return (

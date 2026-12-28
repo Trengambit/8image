@@ -265,8 +265,8 @@ export default function AccountPage({ user, refreshUser }) {
         description="Manage your password, review sign-in methods, sign out other devices, and see every token movement on your account."
       />
 
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
-        <div className="flex flex-col gap-4">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
+        <div className="flex min-w-0 flex-col gap-4">
           <Card className="rounded-2xl p-4 sm:p-5">
             <div className="flex items-start gap-3">
               <span className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-orange-500/30 bg-orange-500/10 font-display text-sm font-semibold text-orange-300">
@@ -499,7 +499,7 @@ export default function AccountPage({ user, refreshUser }) {
           </Card>
         </div>
 
-        <Card className="flex min-h-[320px] flex-col overflow-hidden rounded-2xl">
+        <Card className="flex min-h-[320px] min-w-0 flex-col overflow-hidden rounded-2xl">
           <div className="flex items-center justify-between gap-3 border-b border-border/70 px-4 py-3.5">
             <div className="flex items-center gap-2">
               <ReceiptText className="h-4 w-4 text-orange-400" />

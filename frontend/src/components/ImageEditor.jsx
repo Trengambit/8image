@@ -290,7 +290,7 @@ export function ImageEditor({
           </button>
         </div>
 
-        <div className="grid min-h-0 flex-1 gap-0 overflow-y-auto lg:grid-cols-[minmax(0,1fr)_320px]">
+        <div className="grid min-h-0 flex-1 grid-cols-1 gap-0 overflow-y-auto lg:grid-cols-[minmax(0,1fr)_320px]">
           {/* Stage */}
           <div className="flex min-h-[200px] items-center justify-center bg-black/70 p-3 [--stage-h:36dvh] sm:p-5 sm:[--stage-h:58vh]">
             <div

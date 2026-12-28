@@ -531,7 +531,7 @@ export default function LandingPage({ auth }) {
       <main>
         {/* ── Hero ─────────────────────────────────────────────── */}
         <section id="samples" className="scroll-mt-24">
-          <div className="mx-auto grid w-full max-w-7xl items-center gap-8 px-4 pb-12 pt-7 sm:gap-10 sm:px-6 sm:pb-14 sm:pt-14 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] lg:gap-12 lg:pb-20 lg:pt-16 xl:gap-16">
+        <div className="mx-auto grid w-full max-w-7xl grid-cols-1 items-center gap-8 px-4 pb-12 pt-7 sm:gap-10 sm:px-6 sm:pb-14 sm:pt-14 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] lg:gap-12 lg:pb-20 lg:pt-16 xl:gap-16">
             <div className="min-w-0">
               <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-orange-500/25 bg-orange-500/10 px-3 py-1 font-display text-[10px] uppercase tracking-[0.2em] text-orange-300">
                 <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-orange-500" />
@@ -691,7 +691,7 @@ export default function LandingPage({ auth }) {
 
             {resultsStatus === "loading" ? (
               <div
-                className="mt-8 grid gap-5 sm:grid-cols-2 lg:grid-cols-3"
+                className="mt-8 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3"
                 aria-hidden="true"
               >
                 {[0, 1, 2].map((index) => (
@@ -710,7 +710,7 @@ export default function LandingPage({ auth }) {
                 ))}
               </div>
             ) : results.length > 0 ? (
-              <div className="mt-8 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="mt-8 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
                 {results.map((entry, index) => {
                   const beforeThumb =
                     entry.before?.thumb_url || entry.before?.display_url || "";
@@ -822,7 +822,7 @@ export default function LandingPage({ auth }) {
                 From camera roll to 8K in three steps
               </h2>
             </div>
-            <div className="mt-9 grid gap-4 md:grid-cols-3">
+          <div className="mt-9 grid grid-cols-1 gap-4 md:grid-cols-3">
               {STEPS.map((step, index) => {
                 const Icon = step.icon;
                 return (
@@ -866,7 +866,7 @@ export default function LandingPage({ auth }) {
               for 14 days and a public showcase you opt into.
             </p>
           </div>
-          <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {FEATURES.map((feature) => {
               const Icon = feature.icon;
               return (

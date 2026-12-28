@@ -339,7 +339,7 @@ function EntryCard({
         pending && "border-orange-500/40 bg-orange-500/[0.03]"
       )}
     >
-      <div className="grid gap-4 p-3 sm:p-4 md:grid-cols-[minmax(0,280px)_minmax(0,1fr)]">
+        <div className="grid grid-cols-1 gap-4 p-3 sm:p-4 md:grid-cols-[minmax(0,280px)_minmax(0,1fr)]">
         <div className="min-w-0">
           <BeforeAfterSlider
             beforeSrc={beforeSrc}
@@ -903,7 +903,7 @@ function WatermarkModal({ entry, afterSrc, onClose, onSaved }) {
         </div>
 
         {/* Controls */}
-        <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div className="flex items-center justify-between gap-3 rounded-xl border border-border/70 bg-black/30 px-3 py-2.5 sm:col-span-2">
             <div>
               <p className="text-xs font-medium text-foreground">Watermark enabled</p>
@@ -1002,7 +1002,7 @@ function WatermarkModal({ entry, afterSrc, onClose, onSaved }) {
           </div>
         </div>
 
-        <div className="grid gap-3 rounded-xl border border-border/70 bg-black/30 px-3 py-2.5 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-3 rounded-xl border border-border/70 bg-black/30 px-3 py-2.5 sm:grid-cols-2">
           <div>
             <div className="flex items-center justify-between gap-2">
               <label htmlFor="watermark-x" className="text-xs font-medium text-foreground">

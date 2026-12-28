@@ -849,7 +849,7 @@ function AdminAnalytics() {
             />
           </div>
 
-          <div className="grid gap-4 lg:grid-cols-[1.15fr_0.85fr]">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1.15fr_0.85fr]">
             <Card className="rounded-2xl p-4 sm:p-5">
               <div className="flex items-center justify-between gap-2">
                 <div>
@@ -962,7 +962,7 @@ function AdminAnalytics() {
             </Card>
           </div>
 
-          <div className="grid gap-4 lg:grid-cols-[1.25fr_0.75fr]">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1.25fr_0.75fr]">
             <Card className="overflow-hidden rounded-2xl">
               <div className="flex items-center justify-between gap-2 border-b border-border/70 px-4 py-3.5">
                 <div>
@@ -1306,7 +1306,7 @@ function AdminSecurity({ onStatusChange }) {
       {loading && !status ? (
         <LoadingBlock label="Checking two-factor status…" />
       ) : status?.enabled ? (
-        <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
           <Card className="rounded-2xl p-4 sm:p-5">
             <div className="flex items-center gap-2">
               <RotateCcw className="h-4 w-4 text-orange-400" />
@@ -1379,7 +1379,7 @@ function AdminSecurity({ onStatusChange }) {
           <h2 className="font-display text-sm font-semibold text-white">
             Step 1 — Add 8image to your authenticator
           </h2>
-          <div className="mt-3 grid gap-4 sm:grid-cols-[auto_minmax(0,1fr)] sm:items-start">
+        <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-[auto_minmax(0,1fr)] sm:items-start">
             {setup.qr_data_url ? (
               <img
                 src={setup.qr_data_url}
@@ -1842,7 +1842,7 @@ export default function AdminPage({ user }) {
                 />
               </div>
 
-              <div className="grid gap-4 lg:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
                 <Card className="min-w-0 rounded-2xl p-4 sm:p-5">
                   <div className="flex items-center justify-between gap-3">
                     <div className="flex items-center gap-2">
@@ -2023,7 +2023,7 @@ export default function AdminPage({ user }) {
                     </span>
                   </div>
 
-                  <div className="mt-4 grid gap-2.5 sm:grid-cols-3">
+          <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
                     <div className="rounded-xl border border-border/70 bg-black/30 p-3">
                       <p className="text-[10px] uppercase tracking-wider text-muted-foreground">
                         Active render slots
