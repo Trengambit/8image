@@ -239,7 +239,7 @@ export default function BillingPage({ user, config, refreshUser }) {
                   <p className="mt-2 text-xs text-muted-foreground">
                     {isAdmin
                       ? "Admins generate without using credits."
-                      : "Free trial images include the 8thfloorhq watermark."}
+                      : "Free trial images include the image.8thfloorhq.com watermark."}
                   </p>
                 </div>
                 <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border bg-black/40 text-orange-400 sm:h-10 sm:w-10 sm:rounded-xl">
@@ -424,7 +424,7 @@ export default function BillingPage({ user, config, refreshUser }) {
               {
                 icon: Gift,
                 title: `${freePerAccount} free enhancements`,
-                body: "Try 8image on any photo. Free trial generations include the 8thfloorhq watermark and are limited per account, device and network.",
+                body: "Try 8image on any photo. Free trial generations include the image.8thfloorhq.com watermark and are limited per account, device and network.",
               },
               {
                 icon: Stamp,

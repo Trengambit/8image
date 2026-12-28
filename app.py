@@ -300,7 +300,7 @@ FAQ_ITEMS = [
     ),
     (
         "Do the free trial images have a watermark?",
-        "Yes. Free trial results include an 8thfloorhq watermark. Paid generations "
+        "Yes. Free trial results include an image.8thfloorhq.com watermark. Paid generations "
         "default to clean, unwatermarked 8K PNGs.",
     ),
     (

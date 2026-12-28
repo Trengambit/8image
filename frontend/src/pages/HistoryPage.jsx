@@ -121,7 +121,8 @@ function SavedEditRow({ item, edit, thumbUrl, onDeleted, onError }) {
     img.onload = () => {
       if (cancelled) return;
       try {
-        const canvas = renderEditedCanvas(img, editorEditFromSaved(edit), 240);
+        const savedEdit = editorEditFromSaved(edit);
+        const canvas = renderEditedCanvas(img, savedEdit, 240, savedEdit.watermark);
         setPreview(canvas.toDataURL("image/jpeg", 0.82));
       } catch {
         setPreview(null);
@@ -142,7 +143,8 @@ function SavedEditRow({ item, edit, thumbUrl, onDeleted, onError }) {
     try {
       const bytes = await fetchGenerationBytes(item);
       const img = await loadImageFromBlob(bytes);
-      const canvas = renderEditedCanvas(img, editorEditFromSaved(edit), null);
+      const savedEdit = editorEditFromSaved(edit);
+      const canvas = renderEditedCanvas(img, savedEdit, null, savedEdit.watermark);
       const blob = await canvasToBlob(canvas, "image/png");
       const base = (item.original_filename || "image").replace(/\.[^.]+$/, "");
       downloadBlob(

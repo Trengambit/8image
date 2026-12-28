@@ -213,6 +213,7 @@ CREATE TABLE IF NOT EXISTS generation_edits (
     crop_h REAL NOT NULL DEFAULT 1,
     out_w INTEGER NOT NULL,
     out_h INTEGER NOT NULL,
+    watermark_config TEXT,
     created_at TEXT NOT NULL,
     created_ts REAL NOT NULL
 );
@@ -452,6 +453,7 @@ def _migrate(conn: sqlite3.Connection) -> None:
     _ensure_column(conn, "purchases", "tokens_clawed", "INTEGER NOT NULL DEFAULT 0")
     _ensure_column(conn, "purchases", "refunded_by_user_id", "INTEGER")
     _ensure_column(conn, "abuse_events", "generation_id", "TEXT")
+    _ensure_column(conn, "generation_edits", "watermark_config", "TEXT")
     conn.execute(
         "CREATE INDEX IF NOT EXISTS idx_abuse_events_generation "
         "ON abuse_events (generation_id)"

@@ -31,6 +31,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { ImageEditor } from "@/components/ImageEditor";
+import { PromoWatermarkModal } from "@/components/PromoWatermarkModal";
 import { CaptchaWidget } from "@/components/CaptchaWidget";
 import ShowcaseSubmitModal from "@/components/ShowcaseSubmitModal";
 import { api, formatBytes, navigate, setCsrfToken, sleep } from "@/lib/api";
@@ -49,6 +50,7 @@ import {
   normalizeAngle,
   renderEditedCanvas,
 } from "@/lib/editor";
+import { WATERMARK_DEFAULTS, normalizeWatermarkConfig } from "@/lib/watermark";
 import { cn } from "@/lib/utils";
 
 const XHR_TIMEOUT_MS = 180000;
@@ -236,6 +238,13 @@ export default function GeneratorPage({ user, refreshUser, config }) {
   // Free trial generations always carry a watermark; paid/admin generations
   // default to watermark off (the user can still switch it on).
   const [watermarkOn, setWatermarkOn] = useState(quotaMode === "free");
+  // Admin-only promo watermark applied client-side during preview/export.
+  const [promoWatermark, setPromoWatermark] = useState(() =>
+    normalizeWatermarkConfig({ ...WATERMARK_DEFAULTS, enabled: false })
+  );
+  const [promoModalOpen, setPromoModalOpen] = useState(false);
+  const [promoPreviewSrc, setPromoPreviewSrc] = useState("");
+  const promoActive = isAdmin && !!promoWatermark.enabled;
 
   useEffect(() => {
     aliveRef.current = true;
@@ -511,20 +520,25 @@ export default function GeneratorPage({ user, refreshUser, config }) {
       });
   }, [baseImage, currentGeneration]);
 
-  // Edited preview (rotation auto-zoom + crop) at the exact target aspect.
+  // Edited preview (rotation auto-zoom + crop + optional promo watermark).
   useEffect(() => {
     if (!baseImage || !edit) {
       setEditedPreviewUrl(null);
       setEditedDims(null);
       return;
     }
-    const canvas = renderEditedCanvas(baseImage, edit, 1400);
+    const canvas = renderEditedCanvas(
+      baseImage,
+      edit,
+      1400,
+      promoActive ? promoWatermark : null
+    );
     setEditedPreviewUrl(canvas.toDataURL("image/jpeg", 0.92));
     setEditedDims({
       w: Math.max(1, Math.round(edit.outW)),
       h: Math.max(1, Math.round(edit.outH)),
     });
-  }, [baseImage, edit]);
+  }, [baseImage, edit, promoActive, promoWatermark]);
 
   const resetOutput = () => {
     if (outputUrl) URL.revokeObjectURL(outputUrl);
@@ -1088,9 +1102,33 @@ export default function GeneratorPage({ user, refreshUser, config }) {
 
   const openEditor = () => {
     if (baseImage && edit) {
+      dismissPhotoNotice();
       setEditorOpen(true);
       patchDiag({ stage: "editing" });
     }
+  };
+
+  const openPromoEditor = () => {
+    if (!isAdmin || !baseImage || !edit) return;
+    dismissPhotoNotice();
+    const clean = renderEditedCanvas(baseImage, edit, 1400);
+    setPromoPreviewSrc(clean.toDataURL("image/jpeg", 0.92));
+    setPromoModalOpen(true);
+  };
+
+  const applyPromoWatermark = (nextCfg) => {
+    const normalized = normalizeWatermarkConfig({
+      ...promoWatermark,
+      ...(nextCfg || {}),
+    });
+    setPromoWatermark(normalized);
+    setPromoModalOpen(false);
+    setStatus({
+      type: "success",
+      message: normalized.enabled
+        ? "Promo watermark applied — Download PNG now includes it."
+        : "Promo watermark removed from the preview and export.",
+    });
   };
 
   const applyEditor = (next) => {
@@ -1108,13 +1146,19 @@ export default function GeneratorPage({ user, refreshUser, config }) {
     if (baseImage) {
       setEdit(defaultEdit(baseImage.naturalWidth, baseImage.naturalHeight));
     }
+    setPromoWatermark((prev) => ({ ...prev, enabled: false }));
   };
 
   const handleDownload = async () => {
     if (!baseImage || !edit || !outputBlob || isExporting) return;
     setIsExporting(true);
     try {
-      const canvas = renderEditedCanvas(baseImage, edit, null);
+      const canvas = renderEditedCanvas(
+        baseImage,
+        edit,
+        null,
+        promoActive ? promoWatermark : null
+      );
       const blob = await new Promise((resolve, reject) => {
         canvas.toBlob(
           (b) => (b ? resolve(b) : reject(new Error("Could not build PNG."))),
@@ -1129,7 +1173,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
       const outH = Math.max(1, Math.round(edit.outH));
       const suffix =
         edit.presetId === ORIGINAL_PRESET ? "8k" : `${edit.presetId}-${outW}x${outH}`;
-      a.download = `${base}-8image-${suffix}.png`;
+      a.download = `${base}-8image-${suffix}${promoActive ? "-promo" : ""}.png`;
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -1148,7 +1192,8 @@ export default function GeneratorPage({ user, refreshUser, config }) {
           setStatus({
             type: "success",
             message:
-              "Your browser couldn't render the edit at full resolution (common on mobile), so the full-resolution image was downloaded instead. Save the edit and re-export on desktop if needed.",
+              "Your browser couldn't render the edit at full resolution (common on mobile), so the full-resolution image was downloaded instead. Save the edit and re-export on desktop if needed." +
+              (promoActive ? " The promo watermark was not included in this fallback download." : ""),
           });
           return;
         } catch (fallbackErr) {
@@ -1176,6 +1221,9 @@ export default function GeneratorPage({ user, refreshUser, config }) {
     resetOutput();
     setCurrentGeneration(null);
     setShowcaseOpen(false);
+    setPromoModalOpen(false);
+    setPromoPreviewSrc("");
+    setPromoWatermark((prev) => ({ ...prev, enabled: false }));
     setSelectedFile(null);
     setOriginalUrl(null);
     setPhotoMeta(null);
@@ -1194,12 +1242,13 @@ export default function GeneratorPage({ user, refreshUser, config }) {
       const data = await api(`/api/generations/${currentGeneration.id}/edits`, {
         method: "POST",
         body: {
-          label: edit.label || "Edited",
+          label: `${edit.label || "Edited"}${promoActive ? " + promo" : ""}`,
           preset_id: edit.presetId || "custom",
           rotation: Number(edit.rotation || 0),
           crop: edit.crop,
           out_w: Math.max(1, Math.round(edit.outW)),
           out_h: Math.max(1, Math.round(edit.outH)),
+          watermark: promoActive ? promoWatermark : null,
         },
       });
       setStatus({
@@ -1225,7 +1274,8 @@ export default function GeneratorPage({ user, refreshUser, config }) {
     edit.crop.w !== 1 ||
     edit.crop.h !== 1 ||
     edit.outW !== baseImage.naturalWidth ||
-    edit.outH !== baseImage.naturalHeight
+    edit.outH !== baseImage.naturalHeight ||
+    promoActive
   );
   const isPhotoBusy = isConverting || isOptimizing;
   const showcaseInfo = currentGeneration?.showcase || null;
@@ -1481,7 +1531,9 @@ export default function GeneratorPage({ user, refreshUser, config }) {
             {quotaMode === "admin" && (
               <p>
                 <strong className="font-semibold text-foreground">Admin account</strong> —
-                unlimited tokens. Watermark off by default.
+                unlimited tokens. Use{" "}
+                <span className="text-foreground">Promo watermark</span> after enhancement to
+                brand exports for Instagram and marketing.
               </p>
             )}
             {quotaMode === "none" && (
@@ -1632,7 +1684,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
           </Button>
         )}
 
-        {(selectedFile || baseImage) && (
+        {quotaMode !== "admin" && (selectedFile || baseImage) && (
         <button
           type="button"
           role="switch"
@@ -1646,7 +1698,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
           disabled={isProcessing || quotaMode === "free" || quotaMode === "none"}
           title={
             quotaMode === "free"
-              ? "Free trial images always include the 8thfloorhq watermark. Top up to turn it off."
+              ? "Free trial images always include the image.8thfloorhq.com watermark. Top up to turn it off."
               : quotaMode === "none"
               ? "Top up tokens to generate images without a watermark."
               : "Watermark is off by default on paid generations. Switch it on if you want it."
@@ -2066,6 +2118,21 @@ export default function GeneratorPage({ user, refreshUser, config }) {
                 >
                   <Crop className="h-3.5 w-3.5" /> Crop &amp; Rotate
                 </Button>
+                {isAdmin && (
+                  <Button
+                    type="button"
+                    variant={promoActive ? "default" : "outline"}
+                    size="sm"
+                    onClick={openPromoEditor}
+                    disabled={isExporting}
+                    data-testid="open-promo-watermark"
+                    title="Add the ∞ powered by image.8thfloorhq.com promo watermark to the preview and Download PNG"
+                    className="w-full sm:w-auto"
+                  >
+                    <Stamp className="h-3.5 w-3.5" />
+                    Promo watermark{promoActive ? " · On" : ""}
+                  </Button>
+                )}
                 <Button
                   type="button"
                   variant="ghost"
@@ -2080,6 +2147,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
                   <span className="col-span-2 w-full text-center font-display text-[11px] tabular-nums text-muted-foreground sm:ml-auto sm:w-auto sm:text-left">
                     {edit.label || "Original"} · {editedDims.w} × {editedDims.h} px
                     {edit.rotation ? ` · ${Math.round(edit.rotation)}°` : ""}
+                    {promoActive ? " · promo watermark" : ""}
                   </span>
                 )}
               </div>
@@ -2161,6 +2229,23 @@ export default function GeneratorPage({ user, refreshUser, config }) {
         onApply={applyEditor}
         onCancel={closeEditor}
       />
+
+      {isAdmin && (
+        <PromoWatermarkModal
+          open={promoModalOpen}
+          imageSrc={promoPreviewSrc}
+          title="Promo watermark"
+          subtitle="Admin export watermark — applied to the preview and Download PNG"
+          config={{ ...promoWatermark, enabled: true }}
+          onClose={() => setPromoModalOpen(false)}
+          onApply={applyPromoWatermark}
+          onRemove={(next) => applyPromoWatermark({ ...next, enabled: false })}
+          showRemove={promoActive}
+          applyLabel="Apply to image"
+          removeLabel="Remove watermark"
+          previewNote="The watermark is drawn on top of the current crop/rotation and included in Download PNG. Use “Save edit to History” to keep it with a saved edit."
+        />
+      )}
 
       <ShowcaseSubmitModal
         open={showcaseOpen}

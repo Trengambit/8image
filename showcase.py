@@ -40,7 +40,7 @@ logger = logging.getLogger(__name__)
 showcase_bp = Blueprint("showcase", __name__, url_prefix="/api/showcase")
 
 PUBLIC_LABEL = "Customer result"
-WATERMARK_BASE_TEXT = "powered by image.8thfloorhq"
+WATERMARK_BASE_TEXT = "powered by image.8thfloorhq.com"
 WATERMARK_FONT_PATH = os.path.join(
     config.ASSETS_DIR, "fonts", "SpaceGrotesk-Variable.ttf"
 )
@@ -49,6 +49,7 @@ WATERMARK_COLORS = {
     "orange": (249, 115, 22),
 }
 WATERMARK_CASES = ("lower", "upper", "uppercase")
+WATERMARK_BACKGROUNDS = ("none", "black", "orange")
 
 
 class ShowcaseError(Exception):
@@ -470,6 +471,9 @@ def normalize_watermark_config(raw: dict | None) -> dict:
     color = str(raw.get("color", "orange")).lower()
     if color not in WATERMARK_COLORS:
         color = "orange"
+    background = str(raw.get("background", "none")).lower()
+    if background not in WATERMARK_BACKGROUNDS:
+        background = "none"
 
     def clamp_float(value, default, lo, hi):
         try:
@@ -485,6 +489,7 @@ def normalize_watermark_config(raw: dict | None) -> dict:
         "case": case,
         "mark": bool(raw.get("mark", True)),
         "color": color,
+        "background": background,
         "x": round(clamp_float(raw.get("x"), 0.5, 0.0, 1.0), 4),
         "y": round(clamp_float(raw.get("y"), 0.5, 0.0, 1.0), 4),
         "scale": round(clamp_float(raw.get("scale"), 0.45, 0.05, 0.95), 4),
@@ -525,8 +530,25 @@ def bake_watermark_file(master_abs: str, out_abs: str, raw_config: dict | None) 
         text_h = bbox[3] - bbox[1]
         center_x = float(cfg["x"]) * width
         center_y = float(cfg["y"]) * height
-        x = center_x - text_w / 2 - bbox[0]
-        y = center_y - text_h / 2 - bbox[1]
+        glyph_left = center_x - text_w / 2
+        glyph_top = center_y - text_h / 2
+        x = glyph_left - bbox[0]
+        y = glyph_top - bbox[1]
+        if cfg["background"] != "none":
+            pad_x = max(2, int(round(font_size * 0.28)))
+            pad_y = max(2, int(round(font_size * 0.16)))
+            radius = max(4, int(round(font_size * 0.20)))
+            br, bg, bb = WATERMARK_COLORS[cfg["background"]]
+            draw.rounded_rectangle(
+                (
+                    glyph_left - pad_x,
+                    glyph_top - pad_y,
+                    glyph_left + text_w + pad_x,
+                    glyph_top + text_h + pad_y,
+                ),
+                radius=radius,
+                fill=(br, bg, bb, 235),
+            )
         r, g, b = WATERMARK_COLORS[cfg["color"]]
         draw.text((x, y), text, font=font, fill=(r, g, b, 235))
         result = Image.alpha_composite(base, target) if has_alpha else base
@@ -1395,12 +1417,13 @@ def admin_update_watermark(entry_id: str, raw_config: dict | None) -> dict:
             ),
         )
     logger.info(
-        "Showcase watermark updated: entry=%s enabled=%s case=%s mark=%s color=%s pos=(%s,%s) scale=%s",
+        "Showcase watermark updated: entry=%s enabled=%s case=%s mark=%s color=%s background=%s pos=(%s,%s) scale=%s",
         entry_id,
         cfg["enabled"],
         cfg["case"],
         cfg["mark"],
         cfg["color"],
+        cfg["background"],
         cfg["x"],
         cfg["y"],
         cfg["scale"],

@@ -92,6 +92,7 @@ export function editorEditFromSaved(edit) {
     customW: String(edit?.out_w || ""),
     customH: String(edit?.out_h || ""),
     label: edit?.label || "Edited",
+    watermark: edit?.watermark_config || null,
   };
 }
 

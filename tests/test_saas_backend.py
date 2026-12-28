@@ -3017,6 +3017,8 @@ class SaasBackendTest(unittest.TestCase):
                 self.assertEqual(edit["label"], "Instagram Post")
                 self.assertEqual(edit["out_w"], 1080)
                 self.assertAlmostEqual(edit["rotation"], 37.5)
+                # Non-admins cannot attach a promo watermark to saved edits.
+                self.assertIsNone(edit["watermark_config"])
                 detail = self.client.get(f"/api/generations/{gen['id']}").get_json()["generation"]
                 self.assertEqual([e["id"] for e in detail["edits"]], [edit["id"]])
                 hist = self.client.get("/api/history").get_json()
@@ -5023,6 +5025,7 @@ class SaasBackendTest(unittest.TestCase):
                         "case": "uppercase",
                         "mark": True,
                         "color": "orange",
+                        "background": "orange",
                         "x": 0.3,
                         "y": 0.8,
                         "scale": 0.5,
@@ -5036,6 +5039,7 @@ class SaasBackendTest(unittest.TestCase):
             self.assertEqual(cfg["case"], "uppercase")
             self.assertTrue(cfg["mark"])
             self.assertEqual(cfg["color"], "orange")
+            self.assertEqual(cfg["background"], "orange")
             self.assertAlmostEqual(cfg["x"], 0.3)
             self.assertAlmostEqual(cfg["y"], 0.8)
             self.assertAlmostEqual(cfg["scale"], 0.5)
@@ -5057,15 +5061,15 @@ class SaasBackendTest(unittest.TestCase):
             restored.close()
             self.assertEqual(
                 showcase_mod.watermark_text_for("lower", False),
-                "powered by image.8thfloorhq",
+                "powered by image.8thfloorhq.com",
             )
             self.assertEqual(
                 showcase_mod.watermark_text_for("upper", True),
-                "∞  Powered by image.8thfloorhq",
+                "∞  Powered by image.8thfloorhq.com",
             )
             self.assertEqual(
                 showcase_mod.watermark_text_for("uppercase", False),
-                "POWERED BY IMAGE.8THFLOORHQ",
+                "POWERED BY IMAGE.8THFLOORHQ.COM",
             )
 
             # 10) Rejecting a pending entry deletes its row and files.

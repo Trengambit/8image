@@ -205,6 +205,8 @@ def main():
             page.get_by_test_id("editor-preset").select_option("instagram-post")
             page.wait_for_timeout(1500)
             page.screenshot(path=os.path.join(SHOTS, "desktop-02-editor.png"))
+            page.get_by_test_id("editor-export-platform").click()
+            page.wait_for_timeout(400)
             page.get_by_test_id("editor-apply").click()
             page.get_by_role("dialog", name="Edit and crop image").wait_for(state="detached", timeout=5000)
             page.get_by_text("Instagram Post · 1080 × 1080 px · 37°", exact=False).wait_for(timeout=5000)

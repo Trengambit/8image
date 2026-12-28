@@ -44,6 +44,10 @@ function draftLabel(presetId, customValid, customW, customH) {
   return presetById(presetId)?.label || "Crop";
 }
 
+function formatDims(w, h) {
+  return `${Math.round(w).toLocaleString()} × ${Math.round(h).toLocaleString()} px`;
+}
+
 export function ImageEditor({
   open,
   image,
@@ -56,6 +60,9 @@ export function ImageEditor({
 }) {
   const [rotation, setRotation] = useState(0);
   const [presetId, setPresetId] = useState(ORIGINAL_PRESET);
+  // "max" keeps the full cropped resolution, "platform" downscales to the
+  // selected preset's upload size, and "custom" uses the W × H inputs.
+  const [exportMode, setExportMode] = useState("max");
   const [customW, setCustomW] = useState("1080");
   const [customH, setCustomH] = useState("1080");
   const [outW, setOutW] = useState(1080);
@@ -72,8 +79,16 @@ export function ImageEditor({
     const W = sourceWidth || image.naturalWidth;
     const H = sourceHeight || image.naturalHeight;
     const current = value || {};
+    const initialPreset = current.presetId || ORIGINAL_PRESET;
     setRotation(Number(current.rotation || 0));
-    setPresetId(current.presetId || ORIGINAL_PRESET);
+    setPresetId(initialPreset);
+    setExportMode(
+      initialPreset === CUSTOM_PRESET
+        ? "custom"
+        : current.exportMode === "platform" || current.exportMode === "max"
+        ? current.exportMode
+        : "max"
+    );
     setOutW(current.outW || W);
     setOutH(current.outH || H);
     setCrop(current.crop ? { ...current.crop } : { ...FULL_CROP });
@@ -132,43 +147,59 @@ export function ImageEditor({
     customWidth <= MAX_CUSTOM_DIM &&
     customHeight >= MIN_CUSTOM_DIM &&
     customHeight <= MAX_CUSTOM_DIM;
-  const canApply = presetId !== CUSTOM_PRESET || customValid;
+  const preset = presetById(presetId);
+  const nativeCropW = Math.max(1, Math.round(W * crop.w));
+  const nativeCropH = Math.max(1, Math.round(H * crop.h));
+  const canApply = exportMode !== "custom" || customValid;
   const label = draftLabel(presetId, customValid, customWidth, customHeight);
-  const targetW = presetId === CUSTOM_PRESET && customValid ? customWidth : outW;
-  const targetH = presetId === CUSTOM_PRESET && customValid ? customHeight : outH;
+  let targetW;
+  let targetH;
+  if (exportMode === "platform" && preset) {
+    targetW = preset.w;
+    targetH = preset.h;
+  } else if (exportMode === "custom" && customValid) {
+    targetW = customWidth;
+    targetH = customHeight;
+  } else if (exportMode === "custom") {
+    targetW = outW;
+    targetH = outH;
+  } else {
+    targetW = nativeCropW;
+    targetH = nativeCropH;
+  }
 
   const applyPreset = (nextId) => {
     setPresetId(nextId);
     if (nextId === ORIGINAL_PRESET) {
+      setExportMode("max");
       setOutW(W);
       setOutH(H);
       setCrop(fitCropToAspect(W, H, W / H));
       return;
     }
     if (nextId === CUSTOM_PRESET) {
-      const fallbackW = Number.isFinite(customWidth) ? customWidth : outW || W;
-      const fallbackH = Number.isFinite(customHeight) ? customHeight : outH || H;
       const capped = capCustomDimensions(
-        clamp(fallbackW, MIN_CUSTOM_DIM, MAX_CUSTOM_DIM),
-        clamp(fallbackH, MIN_CUSTOM_DIM, MAX_CUSTOM_DIM)
+        clamp(Math.round(targetW), MIN_CUSTOM_DIM, MAX_CUSTOM_DIM),
+        clamp(Math.round(targetH), MIN_CUSTOM_DIM, MAX_CUSTOM_DIM)
       );
-      // If the previous dims were valid use them as-is; otherwise use capped.
-      const nextW = customValid ? fallbackW : capped.w;
-      const nextH = customValid ? fallbackH : capped.h;
+      const nextW = exportMode === "custom" && customValid ? customWidth : capped.w;
+      const nextH = exportMode === "custom" && customValid ? customHeight : capped.h;
       setCustomW(String(nextW));
       setCustomH(String(nextH));
       setOutW(nextW);
       setOutH(nextH);
+      setExportMode("custom");
       setCrop(fitCropToAspect(W, H, nextW / nextH));
       return;
     }
-    const preset = presetById(nextId);
-    if (!preset) return;
-    setCustomW(String(preset.w));
-    setCustomH(String(preset.h));
-    setOutW(preset.w);
-    setOutH(preset.h);
-    setCrop(fitCropToAspect(W, H, preset.w / preset.h));
+    const nextPreset = presetById(nextId);
+    if (!nextPreset) return;
+    setCustomW(String(nextPreset.w));
+    setCustomH(String(nextPreset.h));
+    setOutW(nextPreset.w);
+    setOutH(nextPreset.h);
+    setExportMode(exportMode === "platform" ? "platform" : "max");
+    setCrop(fitCropToAspect(W, H, nextPreset.w / nextPreset.h));
   };
 
   const updateCustom = (which, raw) => {
@@ -190,6 +221,34 @@ export function ImageEditor({
     setOutW(w);
     setOutH(h);
     setCrop(fitCropToAspect(W, H, w / h));
+  };
+
+  const chooseExportMode = (mode) => {
+    if (mode === "platform") {
+      if (!preset) return;
+      setExportMode("platform");
+      setOutW(preset.w);
+      setOutH(preset.h);
+      return;
+    }
+    if (mode === "custom") {
+      const baseW = Number.isFinite(targetW) ? targetW : outW || W;
+      const baseH = Number.isFinite(targetH) ? targetH : outH || H;
+      const capped = capCustomDimensions(
+        clamp(Math.round(baseW), MIN_CUSTOM_DIM, MAX_CUSTOM_DIM),
+        clamp(Math.round(baseH), MIN_CUSTOM_DIM, MAX_CUSTOM_DIM)
+      );
+      setPresetId(CUSTOM_PRESET);
+      setCustomW(String(capped.w));
+      setCustomH(String(capped.h));
+      setOutW(capped.w);
+      setOutH(capped.h);
+      setExportMode("custom");
+      setCrop(fitCropToAspect(W, H, capped.w / capped.h));
+      return;
+    }
+    // Max quality keeps the full native resolution of the current crop.
+    setExportMode("max");
   };
 
   const rotateBy = (delta) => setRotation((r) => normalizeAngle(r + delta));
@@ -236,8 +295,11 @@ export function ImageEditor({
   const handleReset = () => {
     setRotation(0);
     setPresetId(ORIGINAL_PRESET);
+    setExportMode("max");
     setOutW(W);
     setOutH(H);
+    setCustomW(String(Math.min(W, MAX_CUSTOM_DIM)));
+    setCustomH(String(Math.min(H, MAX_CUSTOM_DIM)));
     setCrop({ ...FULL_CROP });
   };
 
@@ -361,7 +423,7 @@ export function ImageEditor({
                 htmlFor="editor-preset"
                 className="mb-1.5 block font-display text-[10px] font-medium uppercase tracking-[0.18em] text-muted-foreground"
               >
-                Platform / crop size
+                Platform / crop ratio
               </label>
               <select
                 id="editor-preset"
@@ -371,18 +433,18 @@ export function ImageEditor({
                 className="h-10 w-full rounded-xl border border-border bg-black/50 px-3 text-sm text-foreground outline-none transition-colors focus:border-orange-500/60"
               >
                 <option value={ORIGINAL_PRESET}>
-                  Original — {W} × {H}
+                  Original — {formatDims(W, H)}
                 </option>
                 {CROP_GROUPS.map((group) => (
                   <optgroup key={group.label} label={group.label}>
-                    {group.presets.map((preset) => (
-                      <option key={preset.id} value={preset.id}>
-                        {preset.label} — {preset.w} × {preset.h}
+                    {group.presets.map((presetOption) => (
+                      <option key={presetOption.id} value={presetOption.id}>
+                        {presetOption.label} — {presetOption.ratio}
                       </option>
                     ))}
                   </optgroup>
                 ))}
-                <option value={CUSTOM_PRESET}>Custom size…</option>
+                <option value={CUSTOM_PRESET}>Custom crop size…</option>
               </select>
 
               {presetId === CUSTOM_PRESET ? (
@@ -437,7 +499,61 @@ export function ImageEditor({
                 </div>
               ) : null}
 
-              <div className="mt-2.5 flex items-center justify-between gap-2 text-[11px]">
+              <div className="mt-4">
+                <p className="mb-1.5 font-display text-[10px] font-medium uppercase tracking-[0.18em] text-muted-foreground">
+                  Export size
+                </p>
+                <div
+                  role="group"
+                  aria-label="Export size"
+                  className="grid grid-cols-3 gap-1.5"
+                >
+                  {[
+                    { id: "max", label: "Max quality" },
+                    { id: "platform", label: "Platform upload" },
+                    { id: "custom", label: "Custom size" },
+                  ].map((option) => {
+                    const active = exportMode === option.id;
+                    const disabled = option.id === "platform" && !preset;
+                    return (
+                      <button
+                        key={option.id}
+                        type="button"
+                        data-testid={`editor-export-${option.id}`}
+                        aria-pressed={active}
+                        disabled={disabled}
+                        title={
+                          disabled
+                            ? "Pick a platform preset to use its upload size."
+                            : option.id === "max"
+                            ? "Keep the full native resolution of the crop (no downscaling)."
+                            : option.id === "platform"
+                            ? `Downscale to ${preset?.label || "platform"} upload size (${preset?.w || ""} × ${preset?.h || ""} px).`
+                            : "Set your own output width and height."
+                        }
+                        onClick={() => chooseExportMode(option.id)}
+                        className={cn(
+                          "min-h-10 rounded-lg border px-2 py-1.5 text-[11px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40",
+                          active
+                            ? "border-orange-500/60 bg-orange-500/15 text-orange-300"
+                            : "border-border bg-black/40 text-muted-foreground hover:border-orange-500/40 hover:text-foreground"
+                        )}
+                      >
+                        {option.label}
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="mt-1.5 text-[10px] leading-relaxed text-muted-foreground">
+                  {exportMode === "max"
+                    ? "Keeps the full cropped resolution — no downscaling."
+                    : exportMode === "platform"
+                    ? `Downscales to ${preset?.label || "platform"} upload size (${preset?.w} × ${preset?.h} px).`
+                    : "Uses the custom width and height above."}
+                </p>
+              </div>
+
+              <div className="mt-3 flex items-center justify-between gap-2 border-t border-border/50 pt-2.5 text-[11px]">
                 <span className="truncate text-muted-foreground">{label}</span>
                 <span
                   data-testid="editor-target-dims"

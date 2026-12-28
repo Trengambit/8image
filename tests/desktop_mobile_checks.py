@@ -1100,7 +1100,20 @@ return {dims: el ? el.innerText : '', stage: document.querySelector('[data-testi
 """
             )
             self.check(
-                "editor: rotation + Instagram Post preset target 1080 × 1080",
+                "editor: Instagram Post preset defaults to max-quality crop (no downscale)",
+                "1080 × 1080" not in (dims.get("dims") or ""),
+                f"{dims.get('dims')}",
+            )
+            self.rc.click_selector('[data-testid="editor-export-platform"]')
+            time.sleep(0.5)
+            dims = self.eval(
+                """
+const el = document.querySelector('[data-testid="editor-target-dims"]');
+return {dims: el ? el.innerText : ''};
+"""
+            )
+            self.check(
+                "editor: Platform upload mode targets 1080 × 1080",
                 "1080 × 1080" in (dims.get("dims") or ""),
                 f"{dims.get('dims')}",
             )

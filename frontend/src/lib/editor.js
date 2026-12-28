@@ -8,6 +8,8 @@
  * corners/edges to hide.
  */
 
+import { drawPromoWatermark } from "@/lib/watermark";
+
 export const FULL_CROP = { x: 0, y: 0, w: 1, h: 1 };
 export const ORIGINAL_PRESET = "original";
 export const CUSTOM_PRESET = "custom";
@@ -18,34 +20,34 @@ export const CROP_GROUPS = [
   {
     label: "Social",
     presets: [
-      { id: "instagram-post", label: "Instagram Post", w: 1080, h: 1080 },
-      { id: "instagram-portrait", label: "Instagram Portrait", w: 1080, h: 1350 },
-      { id: "instagram-landscape", label: "Instagram Landscape", w: 1080, h: 566 },
-      { id: "instagram-story", label: "Instagram Story / Reels", w: 1080, h: 1920 },
-      { id: "facebook-post", label: "Facebook Post", w: 1200, h: 630 },
-      { id: "facebook-cover", label: "Facebook Cover", w: 851, h: 315 },
-      { id: "x-post", label: "X (Twitter) Post", w: 1600, h: 900 },
-      { id: "x-header", label: "X (Twitter) Header", w: 1500, h: 500 },
-      { id: "linkedin-post", label: "LinkedIn Post", w: 1200, h: 627 },
-      { id: "linkedin-banner", label: "LinkedIn Banner", w: 1584, h: 396 },
-      { id: "pinterest-pin", label: "Pinterest Pin", w: 1000, h: 1500 },
+      { id: "instagram-post", label: "Instagram Post", ratio: "1:1", w: 1080, h: 1080 },
+      { id: "instagram-portrait", label: "Instagram Portrait", ratio: "4:5", w: 1080, h: 1350 },
+      { id: "instagram-landscape", label: "Instagram Landscape", ratio: "1.91:1", w: 1080, h: 566 },
+      { id: "instagram-story", label: "Instagram Story / Reels", ratio: "9:16", w: 1080, h: 1920 },
+      { id: "facebook-post", label: "Facebook Post", ratio: "1.91:1", w: 1200, h: 630 },
+      { id: "facebook-cover", label: "Facebook Cover", ratio: "2.7:1", w: 851, h: 315 },
+      { id: "x-post", label: "X (Twitter) Post", ratio: "16:9", w: 1600, h: 900 },
+      { id: "x-header", label: "X (Twitter) Header", ratio: "3:1", w: 1500, h: 500 },
+      { id: "linkedin-post", label: "LinkedIn Post", ratio: "1.91:1", w: 1200, h: 627 },
+      { id: "linkedin-banner", label: "LinkedIn Banner", ratio: "4:1", w: 1584, h: 396 },
+      { id: "pinterest-pin", label: "Pinterest Pin", ratio: "2:3", w: 1000, h: 1500 },
     ],
   },
   {
     label: "Video",
     presets: [
-      { id: "youtube-thumbnail", label: "YouTube Thumbnail", w: 1280, h: 720 },
-      { id: "youtube-banner", label: "YouTube Banner", w: 2560, h: 1440 },
-      { id: "youtube-shorts", label: "YouTube Shorts", w: 1080, h: 1920 },
-      { id: "tiktok", label: "TikTok", w: 1080, h: 1920 },
+      { id: "youtube-thumbnail", label: "YouTube Thumbnail", ratio: "16:9", w: 1280, h: 720 },
+      { id: "youtube-banner", label: "YouTube Banner", ratio: "16:9", w: 2560, h: 1440 },
+      { id: "youtube-shorts", label: "YouTube Shorts", ratio: "9:16", w: 1080, h: 1920 },
+      { id: "tiktok", label: "TikTok", ratio: "9:16", w: 1080, h: 1920 },
     ],
   },
   {
     label: "Screens & Wallpapers",
     presets: [
-      { id: "hd-wallpaper", label: "HD Wallpaper", w: 1920, h: 1080 },
-      { id: "4k-wallpaper", label: "4K Wallpaper", w: 3840, h: 2160 },
-      { id: "phone-wallpaper", label: "Phone Wallpaper", w: 1170, h: 2532 },
+      { id: "hd-wallpaper", label: "HD Wallpaper", ratio: "16:9", w: 1920, h: 1080 },
+      { id: "4k-wallpaper", label: "4K Wallpaper", ratio: "16:9", w: 3840, h: 2160 },
+      { id: "phone-wallpaper", label: "Phone Wallpaper", ratio: "9:19.5", w: 1170, h: 2532 },
     ],
   },
 ];
@@ -176,7 +178,7 @@ export function capCustomDimensions(width, height) {
  * `edit`: { rotation, crop, outW, outH }
  * `maxDimension`: optional preview cap; export passes null for full resolution.
  */
-export function renderEditedCanvas(image, edit, maxDimension = null) {
+export function renderEditedCanvas(image, edit, maxDimension = null, watermark = null) {
   const W = image.naturalWidth;
   const H = image.naturalHeight;
   const targetW = Math.max(1, Math.round(edit?.outW || W));
@@ -220,6 +222,13 @@ export function renderEditedCanvas(image, edit, maxDimension = null) {
   ctx.setTransform(a, b, c, d, e, f);
   ctx.drawImage(image, 0, 0);
   ctx.setTransform(1, 0, 0, 1, 0, 0);
+  if (watermark) {
+    try {
+      drawPromoWatermark(ctx, outW, outH, watermark);
+    } catch {
+      // A watermark drawing failure must not lose the edited image export.
+    }
+  }
   return canvas;
 }
 

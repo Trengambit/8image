@@ -552,8 +552,18 @@ def test_paid_generator_editor_and_history(browser):
     check("editor rotation readout updates to 37°", True)
 
     page.get_by_test_id("editor-preset").select_option("instagram-post")
+    max_dims_text = page.get_by_test_id("editor-target-dims").inner_text()
+    max_nums = [int(n) for n in re.findall(r"\d+", max_dims_text)]
     check(
-        "Instagram preset targets 1080 × 1080",
+        "Instagram preset defaults to full-quality max crop (no downscale)",
+        page.get_by_test_id("editor-export-max").get_attribute("aria-pressed") == "true"
+        and len(max_nums) >= 2
+        and max_nums[:2] != [1080, 1080],
+        max_dims_text,
+    )
+    page.get_by_test_id("editor-export-platform").click()
+    check(
+        "Platform upload mode targets 1080 × 1080",
         "1080 × 1080 px" in page.get_by_test_id("editor-target-dims").inner_text(),
         page.get_by_test_id("editor-target-dims").inner_text(),
     )
@@ -584,6 +594,7 @@ def test_paid_generator_editor_and_history(browser):
     )
     check("custom valid size enables apply", not page.get_by_test_id("editor-apply").is_disabled())
     page.get_by_test_id("editor-preset").select_option("instagram-post")
+    page.get_by_test_id("editor-export-platform").click()
     page.get_by_test_id("editor-apply").click()
     page.get_by_role("dialog", name="Edit and crop image").wait_for(state="detached", timeout=5000)
     check("editor apply closes dialog", True)
@@ -898,7 +909,7 @@ def test_admin_ui(browser):
     check("admin analytics funnel loads", page.get_by_text("Generated an image", exact=True).count() >= 1)
 
     # Showcase tab: approve pending seed entry and verify public listing.
-    page.get_by_role("button", name=re.compile("^Showcase")).first.click()
+    page.locator("main").get_by_role("button", name=re.compile("^Showcase")).first.click()
     page.get_by_text("Showcase moderation", exact=False).wait_for(timeout=8000)
     page.get_by_text("Jamie", exact=False).first.wait_for(timeout=8000)
     check("admin showcase shows pending Jamie", page.get_by_text("Pending approval", exact=False).count() >= 1)
@@ -909,7 +920,7 @@ def test_admin_ui(browser):
     page.get_by_text("Jamie", exact=False).first.wait_for(timeout=8000)
     check("approved showcase entry appears publicly", True)
     page.goto(BASE + "/admin", wait_until="networkidle")
-    page.get_by_role("button", name=re.compile("^Showcase")).first.click()
+    page.locator("main").get_by_role("button", name=re.compile("^Showcase")).first.click()
     page.get_by_text("Showcase moderation", exact=False).wait_for(timeout=8000)
     wm_btn = page.get_by_role("button", name="Promo watermark")
     page.get_by_text("Golden Buddha", exact=False).first.wait_for(timeout=10000)
@@ -919,7 +930,7 @@ def test_admin_ui(browser):
         modal = page.get_by_role("dialog")
         modal.wait_for(state="visible", timeout=5000)
         modal.get_by_role("button", name="UPPERCASE", exact=True).click()
-        modal.get_by_text("POWERED BY IMAGE.8THFLOORHQ", exact=False).first.wait_for(timeout=4000)
+        modal.get_by_text("POWERED BY IMAGE.8THFLOORHQ.COM", exact=False).first.wait_for(timeout=4000)
         check("promo watermark preview supports uppercase", True)
         modal.get_by_role("button", name=re.compile("Save watermark")).click()
         page.get_by_text("Promo watermark saved", exact=False).first.wait_for(timeout=10000)

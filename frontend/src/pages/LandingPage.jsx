@@ -193,7 +193,7 @@ const FAQS = [
   },
   {
     q: "Do the free trial images have a watermark?",
-    a: "Yes. Free trial results include an 8thfloorhq watermark. Paid generations default to clean, unwatermarked 8K PNGs.",
+    a: "Yes. Free trial results include an image.8thfloorhq.com watermark. Paid generations default to clean, unwatermarked 8K PNGs.",
   },
   {
     q: "Is the free trial limited?",

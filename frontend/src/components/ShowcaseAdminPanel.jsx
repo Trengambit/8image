@@ -22,6 +22,7 @@ import { PageHeading } from "@/components/Shell";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Modal } from "@/components/Modal";
+import { PromoWatermarkModal } from "@/components/PromoWatermarkModal";
 import {
   BeforeAfterSlider,
   BeforeAfterViewer,
@@ -29,29 +30,6 @@ import {
 } from "@/components/BeforeAfterViewer";
 import { api, formatDateTime } from "@/lib/api";
 import { cn } from "@/lib/utils";
-
-const WATERMARK_BASE_TEXT = "powered by image.8thfloorhq";
-const WATERMARK_ORANGE = "#f97316";
-const WATERMARK_DEFAULTS = {
-  enabled: true,
-  case: "lower",
-  mark: true,
-  color: "orange",
-  x: 0.5,
-  y: 0.86,
-  scale: 0.42,
-};
-
-const CASE_OPTIONS = [
-  { value: "lower", label: "lower" },
-  { value: "upper", label: "Upper" },
-  { value: "uppercase", label: "UPPERCASE" },
-];
-
-const COLOR_OPTIONS = [
-  { value: "black", label: "Black", dotClass: "bg-black" },
-  { value: "orange", label: "Orange", dotClass: "bg-orange-500" },
-];
 
 const STATUS_META = {
   pending: {
@@ -145,52 +123,10 @@ function ChoiceButton({ active, onClick, children, disabled = false }) {
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────
-function round4(value) {
-  return Math.round(value * 10000) / 10000;
-}
-
-function clampValue(value, lo, hi) {
-  if (!Number.isFinite(value)) return lo;
-  return Math.min(hi, Math.max(lo, value));
-}
-
 function withVersion(url, version) {
   if (!url) return "";
   if (!version) return url;
   return `${url}${url.includes("?") ? "&" : "?"}v=${version}`;
-}
-
-function watermarkTextFor(cfg) {
-  let text = WATERMARK_BASE_TEXT;
-  const caseValue = String(cfg?.case || "lower").toLowerCase();
-  if (caseValue === "uppercase") {
-    text = WATERMARK_BASE_TEXT.toUpperCase();
-  } else if (caseValue === "upper") {
-    text = WATERMARK_BASE_TEXT[0].toUpperCase() + WATERMARK_BASE_TEXT.slice(1);
-  }
-  return cfg?.mark ? `∞  ${text}` : text;
-}
-
-function normalizeWatermarkConfig(raw) {
-  const src = raw && typeof raw === "object" ? raw : {};
-  const readNumber = (value, fallback) => {
-    if (value === null || value === undefined || value === "") return fallback;
-    const n = Number(value);
-    return Number.isFinite(n) ? n : fallback;
-  };
-  const caseValue = String(src.case || "").toLowerCase();
-  const colorValue = String(src.color || "").toLowerCase();
-  return {
-    enabled: typeof src.enabled === "boolean" ? src.enabled : WATERMARK_DEFAULTS.enabled,
-    case: ["lower", "upper", "uppercase"].includes(caseValue)
-      ? caseValue
-      : WATERMARK_DEFAULTS.case,
-    mark: typeof src.mark === "boolean" ? src.mark : WATERMARK_DEFAULTS.mark,
-    color: colorValue === "black" || colorValue === "orange" ? colorValue : WATERMARK_DEFAULTS.color,
-    x: clampValue(readNumber(src.x, WATERMARK_DEFAULTS.x), 0, 1),
-    y: clampValue(readNumber(src.y, WATERMARK_DEFAULTS.y), 0, 1),
-    scale: clampValue(readNumber(src.scale, WATERMARK_DEFAULTS.scale), 0.05, 0.95),
-  };
 }
 
 function buildAwardMessage(award, action) {
@@ -564,546 +500,44 @@ function EntryCard({
 
 // ── Promo watermark editor ────────────────────────────────────────────
 function WatermarkModal({ entry, afterSrc, onClose, onSaved }) {
-  const [cfg, setCfg] = useState(() => normalizeWatermarkConfig(entry.watermark_config));
-  const [submitting, setSubmitting] = useState(null); // null | "save" | "remove"
-  const [error, setError] = useState("");
-  const [box, setBox] = useState({ width: 0, height: 0 });
-  const [natural, setNatural] = useState(() => ({
-    w: Number(entry.after?.width) || 0,
-    h: Number(entry.after?.height) || 0,
-  }));
-  const [imgError, setImgError] = useState(false);
-  const [dragMode, setDragMode] = useState(null);
-  const wrapRef = useRef(null);
-  const previewRef = useRef(null);
-  const dragRef = useRef(null);
-
-  const busy = submitting !== null;
   const savedEnabled = !!entry.watermark_config?.enabled;
-  const text = watermarkTextFor(cfg);
 
-  // Measure the available preview area and fit the image box to its aspect ratio.
-  useEffect(() => {
-    const el = wrapRef.current;
-    if (!el) return undefined;
-    const measure = () => {
-      const availableWidth = el.clientWidth || 0;
-      const maxHeight = Math.max(
-        160,
-        Math.min(460, Math.round((window.innerHeight || 800) * 0.42))
-      );
-      const imageWidth = natural.w > 0 ? natural.w : 4;
-      const imageHeight = natural.h > 0 ? natural.h : 3;
-      const ratio = imageWidth / imageHeight;
-      let width = availableWidth;
-      let height = width / ratio;
-      if (height > maxHeight) {
-        height = maxHeight;
-        width = height * ratio;
-      }
-      const next = { width: Math.round(width), height: Math.round(height) };
-      setBox((prev) => (prev.width === next.width && prev.height === next.height ? prev : next));
-    };
-    measure();
-    let observer = null;
-    if (typeof ResizeObserver !== "undefined") {
-      observer = new ResizeObserver(measure);
-      observer.observe(el);
-    }
-    window.addEventListener("resize", measure);
-    return () => {
-      if (observer) observer.disconnect();
-      window.removeEventListener("resize", measure);
-    };
-  }, [natural.w, natural.h]);
-
-  // Approximate the server's font scaling: overlay text width = image width * scale.
-  const fontSize = useMemo(() => {
-    if (!box.width) return 0;
-    const targetWidth = Math.max(8, box.width * cfg.scale);
-    const fallback = targetWidth / Math.max(1, text.length * 0.52);
-    try {
-      const canvas = document.createElement("canvas");
-      const ctx = canvas.getContext("2d");
-      if (!ctx) return fallback;
-      const base = 100;
-      ctx.font = `700 ${base}px "Space Grotesk", Inter, ui-sans-serif, sans-serif`;
-      let measured = ctx.measureText(text).width;
-      if (!(measured > 0)) measured = text.length * base * 0.52;
-      return Math.max(6, Math.min(box.width, (targetWidth / measured) * base));
-    } catch {
-      return fallback;
-    }
-  }, [box.width, cfg.scale, text]);
-
-  const beginDrag = (event, mode) => {
-    if (!cfg.enabled || busy) return;
-    if (event.pointerType === "mouse" && event.button !== 0) return;
-    event.preventDefault();
-    event.stopPropagation();
-    try {
-      event.currentTarget.setPointerCapture?.(event.pointerId);
-    } catch {
-      /* pointer capture is best-effort */
-    }
-    dragRef.current = {
-      pointerId: event.pointerId,
-      mode,
-      startX: event.clientX,
-      startY: event.clientY,
-      origX: cfg.x,
-      origY: cfg.y,
-    };
-    setDragMode(mode);
-  };
-
-  const moveDrag = (event) => {
-    const drag = dragRef.current;
-    if (!drag || drag.pointerId !== event.pointerId) return;
-    const rect = previewRef.current?.getBoundingClientRect();
-    if (!rect || !rect.width || !rect.height) return;
-    event.preventDefault();
-    if (drag.mode === "move") {
-      const x = clampValue(round4(drag.origX + (event.clientX - drag.startX) / rect.width), 0, 1);
-      const y = clampValue(round4(drag.origY + (event.clientY - drag.startY) / rect.height), 0, 1);
-      setCfg((prev) => ({ ...prev, x, y }));
-    } else if (drag.mode === "resize") {
-      const centerX = rect.left + drag.origX * rect.width;
-      const width = Math.max(0, (event.clientX - centerX) * 2);
-      const scale = clampValue(round4(width / rect.width), 0.05, 0.95);
-      setCfg((prev) => ({ ...prev, scale }));
-    }
-  };
-
-  const endDrag = (event) => {
-    const drag = dragRef.current;
-    if (!drag) return;
-    if (event?.pointerId !== undefined && drag.pointerId !== event.pointerId) return;
-    dragRef.current = null;
-    setDragMode(null);
-    try {
-      event?.currentTarget?.releasePointerCapture?.(event.pointerId);
-    } catch {
-      /* ignore */
-    }
-  };
-
-  const handleOverlayKeyDown = (event) => {
-    if (!cfg.enabled || busy) return;
-    const step = event.shiftKey ? 0.05 : 0.01;
-    let dx = 0;
-    let dy = 0;
-    if (event.key === "ArrowLeft") dx = -step;
-    else if (event.key === "ArrowRight") dx = step;
-    else if (event.key === "ArrowUp") dy = -step;
-    else if (event.key === "ArrowDown") dy = step;
-    else return;
-    event.preventDefault();
-    setCfg((prev) => ({
-      ...prev,
-      x: clampValue(round4(prev.x + dx), 0, 1),
-      y: clampValue(round4(prev.y + dy), 0, 1),
-    }));
-  };
-
-  const handleResizeKeyDown = (event) => {
-    event.stopPropagation();
-    if (busy) return;
-    const step = event.shiftKey ? 0.05 : 0.01;
-    if (event.key === "Home") {
-      event.preventDefault();
-      setCfg((prev) => ({ ...prev, scale: 0.05 }));
-      return;
-    }
-    if (event.key === "End") {
-      event.preventDefault();
-      setCfg((prev) => ({ ...prev, scale: 0.95 }));
-      return;
-    }
-    let delta = 0;
-    if (event.key === "ArrowLeft" || event.key === "ArrowDown") delta = -step;
-    else if (event.key === "ArrowRight" || event.key === "ArrowUp") delta = step;
-    else return;
-    event.preventDefault();
-    setCfg((prev) => ({
-      ...prev,
-      scale: clampValue(round4(prev.scale + delta), 0.05, 0.95),
-    }));
-  };
-
-  const saveConfig = async (config, kind) => {
-    if (busy) return;
-    setError("");
-    setSubmitting(kind);
-    try {
-      const data = await api(`/api/admin/showcase/${entry.id}/watermark`, {
-        method: "POST",
-        body: {
-          config: {
-            enabled: !!config.enabled,
-            case: config.case,
-            mark: !!config.mark,
-            color: config.color,
-            x: round4(config.x),
-            y: round4(config.y),
-            scale: round4(config.scale),
-          },
+  const persist = async (config) => {
+    const data = await api(`/api/admin/showcase/${entry.id}/watermark`, {
+      method: "POST",
+      body: {
+        config: {
+          enabled: !!config.enabled,
+          case: config.case,
+          mark: !!config.mark,
+          color: config.color,
+          background: config.background,
+          x: Math.round(config.x * 10000) / 10000,
+          y: Math.round(config.y * 10000) / 10000,
+          scale: Math.round(config.scale * 10000) / 10000,
         },
-      });
-      if (!data?.entry) throw new Error("The server did not return the updated entry.");
-      onSaved(data.entry, !!config.enabled);
-    } catch (err) {
-      setError(err.message || "Could not save the promo watermark.");
-      setSubmitting(null);
-    }
-  };
-
-  const handleSubmit = (event) => {
-    event.preventDefault();
-    if (busy) return;
-    saveConfig(cfg, "save");
-  };
-
-  const handleRemove = () => {
-    if (busy) return;
-    saveConfig({ ...cfg, enabled: false }, "remove");
+      },
+    });
+    if (!data?.entry) throw new Error("The server did not return the updated entry.");
+    onSaved(data.entry, !!config.enabled);
   };
 
   return (
-    <Modal
+    <PromoWatermarkModal
       open
-      onClose={busy ? undefined : onClose}
+      imageSrc={afterSrc}
       title="Promo watermark"
       subtitle={`${entry.display_name || entry.label || "Customer result"} — admin-generated image`}
-      className="flex max-h-[calc(100dvh-2rem)] max-w-3xl flex-col"
-      bodyClassName="min-h-0 overflow-y-auto p-4 sm:p-5"
-    >
-      <form onSubmit={handleSubmit} className="space-y-4">
-        {error && (
-          <div className="flex items-start gap-2 rounded-xl border border-red-500/30 bg-red-500/5 px-3 py-2.5 text-xs text-red-300">
-            <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-            <span className="flex-1">{error}</span>
-          </div>
-        )}
-
-        {/* Live preview */}
-        <div className="rounded-xl border border-border/70 bg-black/50 p-2 sm:p-3">
-          <div ref={wrapRef} className="flex w-full justify-center">
-            {box.width > 0 && (
-              <div
-                ref={previewRef}
-                className="relative select-none overflow-hidden rounded-lg bg-black"
-                style={{ width: `${box.width}px`, height: `${box.height}px` }}
-              >
-                {!imgError && (
-                  <img
-                    src={afterSrc}
-                    alt={`After preview: ${entry.display_name || "Customer result"}`}
-                    draggable={false}
-                    onLoad={(event) => {
-                      const img = event.currentTarget;
-                      if (img.naturalWidth && img.naturalHeight) {
-                        setNatural((prev) =>
-                          prev.w === img.naturalWidth && prev.h === img.naturalHeight
-                            ? prev
-                            : { w: img.naturalWidth, h: img.naturalHeight }
-                        );
-                      }
-                    }}
-                    onError={() => setImgError(true)}
-                    className="pointer-events-none h-full w-full object-contain"
-                  />
-                )}
-                {imgError && (
-                  <div className="flex h-full w-full items-center justify-center px-4 text-center text-xs text-red-300">
-                    Could not load the after image preview.
-                  </div>
-                )}
-
-                {cfg.enabled && fontSize > 0 && (
-                  <div
-                    role="group"
-                    tabIndex={0}
-                    aria-label="Watermark overlay. Drag to move, or use the arrow keys."
-                    onPointerDown={(event) => beginDrag(event, "move")}
-                    onPointerMove={moveDrag}
-                    onPointerUp={endDrag}
-                    onPointerCancel={endDrag}
-                    onLostPointerCapture={endDrag}
-                    onKeyDown={handleOverlayKeyDown}
-                    className={cn(
-                      "absolute z-10 flex cursor-grab touch-none select-none items-center rounded-sm outline-none ring-1 transition-shadow focus-visible:ring-orange-400",
-                      dragMode === "move"
-                        ? "cursor-grabbing ring-orange-400/80"
-                        : "ring-white/25 hover:ring-orange-400/70"
-                    )}
-                    style={{
-                      left: `${cfg.x * 100}%`,
-                      top: `${cfg.y * 100}%`,
-                      transform: "translate(-50%, -50%)",
-                    }}
-                  >
-                    <span
-                      className="pointer-events-none font-display"
-                      style={{
-                        fontSize: `${fontSize}px`,
-                        fontWeight: 700,
-                        lineHeight: 1,
-                        color: cfg.color === "orange" ? WATERMARK_ORANGE : "#000000",
-                        opacity: 0.92,
-                        whiteSpace: "pre",
-                      }}
-                    >
-                      {text}
-                    </span>
-                    <span
-                      role="slider"
-                      tabIndex={0}
-                      aria-label="Resize watermark overlay"
-                      aria-valuemin={5}
-                      aria-valuemax={95}
-                      aria-valuenow={Math.round(cfg.scale * 100)}
-                      onPointerDown={(event) => beginDrag(event, "resize")}
-                      onPointerMove={moveDrag}
-                      onPointerUp={endDrag}
-                      onPointerCancel={endDrag}
-                      onLostPointerCapture={endDrag}
-                      onKeyDown={handleResizeKeyDown}
-                      className={cn(
-                        "absolute -bottom-2 -right-2 h-4 w-4 cursor-nwse-resize touch-none rounded-full border-2 border-white bg-orange-500 shadow-[0_2px_8px_rgba(0,0,0,0.65)] outline-none focus-visible:ring-2 focus-visible:ring-orange-300",
-                        dragMode === "resize" && "scale-125"
-                      )}
-                    />
-                  </div>
-                )}
-
-                {!cfg.enabled && (
-                  <span className="pointer-events-none absolute left-1/2 top-3 z-10 -translate-x-1/2 whitespace-nowrap rounded-full border border-white/15 bg-black/70 px-2.5 py-1 font-display text-[10px] font-semibold uppercase tracking-wider text-white backdrop-blur">
-                    Watermark off
-                  </span>
-                )}
-              </div>
-            )}
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 text-[11px] text-muted-foreground">
-          <span className="inline-flex items-center gap-1.5">
-            <Move className="h-3.5 w-3.5 text-orange-400" />
-            Drag the text to position it
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <Maximize2 className="h-3.5 w-3.5 text-orange-400" />
-            Drag the corner handle to resize
-          </span>
-          <span className="font-display tabular-nums text-foreground/80">
-            x {(cfg.x * 100).toFixed(0)}% · y {(cfg.y * 100).toFixed(0)}% · width{" "}
-            {(cfg.scale * 100).toFixed(0)}%
-          </span>
-        </div>
-
-        {/* Controls */}
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div className="flex items-center justify-between gap-3 rounded-xl border border-border/70 bg-black/30 px-3 py-2.5 sm:col-span-2">
-            <div>
-              <p className="text-xs font-medium text-foreground">Watermark enabled</p>
-              <p className="mt-0.5 text-[11px] text-muted-foreground">
-                Turn off to restore the clean after image with no overlay baked in.
-              </p>
-            </div>
-            <Toggle
-              checked={cfg.enabled}
-              onChange={(value) => setCfg((prev) => ({ ...prev, enabled: value }))}
-              label="Enable watermark"
-              disabled={busy}
-            />
-          </div>
-
-          <div className="rounded-xl border border-border/70 bg-black/30 px-3 py-2.5">
-            <p className="text-xs font-medium text-foreground">Letter case</p>
-            <div className="mt-2 flex flex-wrap gap-1.5">
-              {CASE_OPTIONS.map((option) => (
-                <ChoiceButton
-                  key={option.value}
-                  active={cfg.case === option.value}
-                  onClick={() => setCfg((prev) => ({ ...prev, case: option.value }))}
-                  disabled={busy}
-                >
-                  {option.label}
-                </ChoiceButton>
-              ))}
-            </div>
-          </div>
-
-          <div className="rounded-xl border border-border/70 bg-black/30 px-3 py-2.5">
-            <p className="text-xs font-medium text-foreground">Color</p>
-            <div className="mt-2 flex flex-wrap gap-1.5">
-              {COLOR_OPTIONS.map((option) => (
-                <ChoiceButton
-                  key={option.value}
-                  active={cfg.color === option.value}
-                  onClick={() => setCfg((prev) => ({ ...prev, color: option.value }))}
-                  disabled={busy}
-                >
-                  <span className="inline-flex items-center gap-1.5">
-                    <span
-                      className={cn(
-                        "h-2.5 w-2.5 rounded-full border border-white/30",
-                        option.dotClass
-                      )}
-                    />
-                    {option.label}
-                  </span>
-                </ChoiceButton>
-              ))}
-            </div>
-          </div>
-
-          <div className="flex items-center justify-between gap-3 rounded-xl border border-border/70 bg-black/30 px-3 py-2.5">
-            <div>
-              <p className="text-xs font-medium text-foreground">∞ mark</p>
-              <p className="mt-0.5 text-[11px] text-muted-foreground">
-                Prefixes the text with ∞.
-              </p>
-            </div>
-            <Toggle
-              checked={cfg.mark}
-              onChange={(value) => setCfg((prev) => ({ ...prev, mark: value }))}
-              label="Show infinity mark"
-              disabled={busy}
-            />
-          </div>
-
-          <div className="rounded-xl border border-border/70 bg-black/30 px-3 py-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <label htmlFor="watermark-scale" className="text-xs font-medium text-foreground">
-                Overlay width
-              </label>
-              <span className="font-display text-[11px] tabular-nums text-orange-300">
-                {Math.round(cfg.scale * 100)}%
-              </span>
-            </div>
-            <input
-              id="watermark-scale"
-              type="range"
-              min="0.05"
-              max="0.95"
-              step="0.01"
-              value={cfg.scale}
-              onChange={(event) =>
-                setCfg((prev) => ({
-                  ...prev,
-                  scale: round4(clampValue(Number(event.target.value), 0.05, 0.95)),
-                }))
-              }
-              disabled={busy}
-              className="mt-2 w-full accent-orange-500"
-            />
-          </div>
-        </div>
-
-            <div className="grid grid-cols-1 gap-3 rounded-xl border border-border/70 bg-black/30 px-3 py-2.5 sm:grid-cols-2">
-          <div>
-            <div className="flex items-center justify-between gap-2">
-              <label htmlFor="watermark-x" className="text-xs font-medium text-foreground">
-                Horizontal position
-              </label>
-              <span className="font-display text-[11px] tabular-nums text-orange-300">
-                {Math.round(cfg.x * 100)}%
-              </span>
-            </div>
-            <input
-              id="watermark-x"
-              type="range"
-              min="0"
-              max="1"
-              step="0.01"
-              value={cfg.x}
-              onChange={(event) =>
-                setCfg((prev) => ({
-                  ...prev,
-                  x: round4(clampValue(Number(event.target.value), 0, 1)),
-                }))
-              }
-              disabled={busy}
-              className="mt-2 w-full accent-orange-500"
-            />
-          </div>
-          <div>
-            <div className="flex items-center justify-between gap-2">
-              <label htmlFor="watermark-y" className="text-xs font-medium text-foreground">
-                Vertical position
-              </label>
-              <span className="font-display text-[11px] tabular-nums text-orange-300">
-                {Math.round(cfg.y * 100)}%
-              </span>
-            </div>
-            <input
-              id="watermark-y"
-              type="range"
-              min="0"
-              max="1"
-              step="0.01"
-              value={cfg.y}
-              onChange={(event) =>
-                setCfg((prev) => ({
-                  ...prev,
-                  y: round4(clampValue(Number(event.target.value), 0, 1)),
-                }))
-              }
-              disabled={busy}
-              className="mt-2 w-full accent-orange-500"
-            />
-          </div>
-        </div>
-
-        <div className="rounded-xl border border-border/70 bg-black/30 p-3 text-[11px] leading-relaxed text-muted-foreground">
-          <p className="font-medium text-foreground/90">Preview text</p>
-          <p className="mt-1 whitespace-pre-wrap break-words font-display text-xs text-orange-200">
-            {text}
-          </p>
-          <p className="mt-2">
-            The live preview overlays your new watermark on the current after image. Saving re-bakes
-            from the clean master with Space Grotesk, so the final image contains only the new
-            watermark (or none when disabled).
-          </p>
-          {savedEnabled && (
-            <p className="mt-1 text-amber-300/90">
-              This entry already has a saved promo watermark baked into the after image behind the
-              preview.
-            </p>
-          )}
-        </div>
-
-        <div className="flex flex-col-reverse gap-2 pt-1 sm:flex-row sm:items-center sm:justify-end">
-          <Button type="button" variant="ghost" onClick={onClose} disabled={busy}>
-            Cancel
-          </Button>
-          {savedEnabled && (
-            <Button type="button" variant="destructive" onClick={handleRemove} disabled={busy}>
-              {submitting === "remove" ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <Trash2 className="h-4 w-4" />
-              )}
-              {submitting === "remove" ? "Removing…" : "Remove watermark"}
-            </Button>
-          )}
-          <Button type="submit" disabled={busy}>
-            {submitting === "save" ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
-              <Stamp className="h-4 w-4" />
-            )}
-            {submitting === "save"
-              ? "Saving…"
-              : cfg.enabled
-              ? "Save watermark"
-              : "Save without watermark"}
-          </Button>
-        </div>
-      </form>
-    </Modal>
+      config={entry.watermark_config || {}}
+      onClose={onClose}
+      onApply={persist}
+      onRemove={savedEnabled ? (config) => persist({ ...config, enabled: false }) : null}
+      showRemove={savedEnabled}
+      applyLabel="Save watermark"
+      removeLabel="Remove watermark"
+      savedEnabled={savedEnabled}
+      previewNote="The live preview overlays your new watermark on the current after image. Saving re-bakes from the clean master with Space Grotesk, so the final image contains only the new watermark (or none when disabled)."
+    />
   );
 }
 

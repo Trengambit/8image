@@ -17,6 +17,7 @@ Flow:
 import base64
 import io
 import hashlib
+import json
 import logging
 import math
 import os
@@ -47,7 +48,7 @@ logger = logging.getLogger(__name__)
 generation_bp = Blueprint("generation", __name__, url_prefix="/api")
 
 # ── Watermark configuration ───────────────────────────────────────────
-WATERMARK_TEXT = "8thfloorhq"
+WATERMARK_TEXT = "image.8thfloorhq.com"
 WATERMARK_FONT_PATH = os.path.join(
     config.ASSETS_DIR, "fonts", "SpaceGrotesk-Variable.ttf"
 )
@@ -128,7 +129,7 @@ def _load_watermark_font(size: int):
 
 
 def _watermarked(base):
-    """Return a copy of a PIL image with the centered 8thfloorhq watermark."""
+    """Return a copy of a PIL image with the centered image.8thfloorhq.com watermark."""
     has_alpha = base.mode in ("RGBA", "LA", "PA") or (
         base.mode == "P" and "transparency" in base.info
     )
@@ -163,7 +164,7 @@ def _watermarked(base):
 
 
 def apply_watermark(image_bytes: bytes) -> bytes:
-    """Return a PNG with a large, centered, orange 8thfloorhq watermark.
+    """Return a PNG with a large, centered, orange image.8thfloorhq.com watermark.
 
     Drawn on demand in memory (never saved). RGB images are watermarked
     directly with an alpha-blended text layer to avoid allocating two extra
@@ -742,6 +743,15 @@ def serialize_generation(row, *, include_admin: bool = False, user=None, conn=No
 
 
 def serialize_edit(row) -> dict:
+    watermark_cfg = None
+    keys = row.keys()
+    if "watermark_config" in keys and row["watermark_config"]:
+        try:
+            watermark_cfg = showcase.normalize_watermark_config(
+                json.loads(row["watermark_config"])
+            )
+        except Exception:
+            watermark_cfg = None
     return {
         "id": row["id"],
         "generation_id": row["generation_id"],
@@ -756,6 +766,7 @@ def serialize_edit(row) -> dict:
         },
         "out_w": int(row["out_w"]),
         "out_h": int(row["out_h"]),
+        "watermark_config": watermark_cfg,
         "created_at": row["created_at"],
     }
 
@@ -1787,7 +1798,7 @@ def generation_source_url(gen_id: str):
 MAX_EDITS_PER_GENERATION = 20
 
 
-def _parse_edit_payload(data: dict) -> dict:
+def _parse_edit_payload(data: dict, *, allow_watermark: bool = False) -> dict:
     if not isinstance(data, dict):
         raise ValueError("Invalid edit payload.")
     crop = data.get("crop")
@@ -1828,6 +1839,11 @@ def _parse_edit_payload(data: dict) -> dict:
         raise ValueError("Output dimensions must be between 1 and 16384 px.")
     label = " ".join(str(data.get("label", "")).split())[:80] or "Edited"
     preset_id = str(data.get("preset_id", "custom")).strip()[:40] or "custom"
+    watermark_json = None
+    if allow_watermark and isinstance(data.get("watermark"), dict):
+        cfg = showcase.normalize_watermark_config(data.get("watermark"))
+        if cfg.get("enabled"):
+            watermark_json = json.dumps(cfg, separators=(",", ":"))
     return {
         "label": label,
         "preset_id": preset_id,
@@ -1838,6 +1854,7 @@ def _parse_edit_payload(data: dict) -> dict:
         "crop_h": h,
         "out_w": out_w,
         "out_h": out_h,
+        "watermark_config": watermark_json,
     }
 
 
@@ -1855,7 +1872,10 @@ def save_generation_edit(gen_id: str):
     if unavailable:
         return unavailable
     try:
-        parsed = _parse_edit_payload(request.get_json(silent=True) or {})
+        parsed = _parse_edit_payload(
+            request.get_json(silent=True) or {},
+            allow_watermark=bool(user["is_admin"]),
+        )
     except ValueError as exc:
         return jsonify({"error": str(exc), "code": "invalid_edit"}), 400
     existing = conn.execute(
@@ -1873,8 +1893,9 @@ def save_generation_edit(gen_id: str):
             """
             INSERT INTO generation_edits
                 (id, generation_id, user_id, label, preset_id, rotation,
-                 crop_x, crop_y, crop_w, crop_h, out_w, out_h, created_at, created_ts)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 crop_x, crop_y, crop_w, crop_h, out_w, out_h,
+                 watermark_config, created_at, created_ts)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 edit_id,
@@ -1889,6 +1910,7 @@ def save_generation_edit(gen_id: str):
                 parsed["crop_h"],
                 parsed["out_w"],
                 parsed["out_h"],
+                parsed["watermark_config"],
                 db.now_iso(ts),
                 ts,
             ),
