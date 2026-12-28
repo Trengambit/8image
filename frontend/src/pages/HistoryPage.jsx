@@ -185,7 +185,7 @@ function SavedEditRow({ item, edit, thumbUrl, onDeleted, onError }) {
         disabled={downloading || deleting}
         title={`Download ${edit.label}`}
         aria-label={`Download ${edit.label}`}
-        className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border bg-black/40 text-muted-foreground transition-colors hover:border-orange-500/50 hover:text-orange-400 disabled:opacity-50"
+        className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-border bg-black/40 text-muted-foreground transition-colors hover:border-orange-500/50 hover:text-orange-400 disabled:opacity-50"
       >
         {downloading ? (
           <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -199,7 +199,7 @@ function SavedEditRow({ item, edit, thumbUrl, onDeleted, onError }) {
         disabled={downloading || deleting}
         title={`Delete ${edit.label}`}
         aria-label={`Delete ${edit.label}`}
-        className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border bg-black/40 text-muted-foreground transition-colors hover:border-red-500/50 hover:text-red-400 disabled:opacity-50"
+        className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-border bg-black/40 text-muted-foreground transition-colors hover:border-red-500/50 hover:text-red-400 disabled:opacity-50"
       >
         {deleting ? (
           <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -403,12 +403,8 @@ export default function HistoryPage({ config, user, refreshUser }) {
             {total > 0
               ? `${total} generation${total === 1 ? "" : "s"} in your library.`
               : "Every enhancement you create lands here."}{" "}
-            Paid and admin results keep the full-resolution original and 8K PNG on 8image for{" "}
-            {retentionDays} days (free trial results are not stored at full resolution).
-            Submit an eligible paid result to the public showcase while its files are still
-            available — approved entries are kept permanently. Saved edits store crop/rotation
-            settings so you can export them again. Download anything you want to keep within{" "}
-            {retentionDays} days.
+            Paid and admin files stay downloadable for {retentionDays} days — save anything you
+            want to keep. Free trial results are not stored at full resolution.
           </>
         }
         actions={
@@ -503,7 +499,7 @@ export default function HistoryPage({ config, user, refreshUser }) {
                           onClick={() => setLightbox(item)}
                           aria-label="Maximize image"
                           title="Maximize"
-                          className="absolute right-2 top-2 inline-flex h-8 w-8 items-center justify-center rounded-full border border-white/15 bg-black/65 text-white backdrop-blur-sm transition-colors hover:border-orange-500/60 hover:text-orange-400"
+                          className="absolute right-2 top-2 inline-flex h-11 w-11 items-center justify-center rounded-full border border-white/15 bg-black/65 text-white backdrop-blur-sm transition-colors hover:border-orange-500/60 hover:text-orange-400"
                         >
                           <Maximize2 className="h-3.5 w-3.5" />
                         </button>

@@ -114,14 +114,14 @@ export function BeforeAfterSlider({
         onChange={(e) => setPosition(Number(e.target.value))}
         onClick={(e) => e.stopPropagation()}
         aria-label="Reveal before and after"
-        className="absolute inset-0 z-30 h-full w-full cursor-ew-resize opacity-0"
+        className="absolute inset-0 z-30 h-full w-full cursor-ew-resize touch-pan-y opacity-0"
       />
       {onOpen && (
         <button
           type="button"
           onClick={onOpen}
           aria-label="Open fullscreen before and after viewer"
-          className="absolute bottom-3 right-3 z-40 inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-black/75 px-3 py-1.5 font-display text-[10px] font-semibold uppercase tracking-wider text-white backdrop-blur transition-colors hover:border-orange-500/70 hover:text-orange-300"
+          className="absolute bottom-2.5 right-2.5 z-40 inline-flex min-h-10 items-center gap-1.5 rounded-full border border-white/20 bg-black/75 px-3 py-2 font-display text-[10px] font-semibold uppercase tracking-wider text-white backdrop-blur transition-colors hover:border-orange-500/70 hover:text-orange-300 sm:bottom-3 sm:right-3"
         >
           <SquareStack className="h-3 w-3" />
           Fullscreen
@@ -292,7 +292,7 @@ export function BeforeAfterViewer({
   return (
     <div
       className={cn(
-        "fixed inset-0 z-[90] flex flex-col bg-black/95 text-white backdrop-blur-md",
+        "fixed inset-0 z-[90] flex flex-col bg-black/95 pt-[env(safe-area-inset-top)] text-white backdrop-blur-md",
         className
       )}
       role="dialog"
@@ -336,7 +336,7 @@ export function BeforeAfterViewer({
                 aria-selected={mode === m.id}
                 onClick={() => setMode(m.id)}
                 className={cn(
-                  "rounded-full px-3 py-1.5 font-display text-[11px] font-semibold transition-colors",
+                  "inline-flex min-h-10 items-center rounded-full px-3.5 py-2 font-display text-[11px] font-semibold transition-colors",
                   mode === m.id
                     ? "bg-orange-500 text-black"
                     : "text-muted-foreground hover:text-white"
@@ -352,7 +352,7 @@ export function BeforeAfterViewer({
           type="button"
           onClick={onClose}
           aria-label="Close viewer (Esc)"
-          className="absolute right-3 top-2.5 inline-flex h-9 w-9 items-center justify-center rounded-full border border-border bg-card/70 text-muted-foreground transition-colors hover:border-orange-500/60 hover:text-white sm:static sm:ml-1"
+          className="absolute right-3 top-2.5 inline-flex h-10 w-10 items-center justify-center rounded-full border border-border bg-card/70 text-muted-foreground transition-colors hover:border-orange-500/60 hover:text-white sm:static sm:ml-1"
         >
           <X className="h-4 w-4" />
         </button>
@@ -399,7 +399,7 @@ export function BeforeAfterViewer({
                   src={pane.src}
                   alt={`${pane.label}: ${title}`}
                   draggable={false}
-                  className="max-h-[70vh] w-full object-contain sm:max-h-[calc(100vh-12rem)]"
+                  className="max-h-[58dvh] w-full object-contain sm:max-h-[calc(100dvh-12rem)]"
                 />
                 <figcaption
                   className={cn(
@@ -429,7 +429,7 @@ export function BeforeAfterViewer({
                 src={item.afterSrc}
                 alt={`After 8K: ${title}`}
                 draggable={false}
-                className="max-h-[70vh] w-full object-contain sm:max-h-[calc(100vh-12rem)]"
+                className="max-h-[58dvh] w-full object-contain sm:max-h-[calc(100dvh-12rem)]"
               />
               <div
                 className="absolute inset-0 flex items-center justify-center"
@@ -439,7 +439,7 @@ export function BeforeAfterViewer({
                   src={item.beforeSrc}
                   alt={`Before: ${title}`}
                   draggable={false}
-                  className="max-h-[70vh] w-full object-contain sm:max-h-[calc(100vh-12rem)]"
+                  className="max-h-[58dvh] w-full object-contain sm:max-h-[calc(100dvh-12rem)]"
                 />
               </div>
               <div
@@ -476,7 +476,7 @@ export function BeforeAfterViewer({
               src={mode === "before" ? item.beforeSrc : item.afterSrc}
               alt={`${mode === "before" ? "Before" : "After 8K"}: ${title}`}
               draggable={false}
-              className="max-h-[70vh] w-full object-contain sm:max-h-[calc(100vh-12rem)]"
+              className="max-h-[58dvh] w-full object-contain sm:max-h-[calc(100dvh-12rem)]"
             />
             <span
               className={cn(
@@ -493,7 +493,7 @@ export function BeforeAfterViewer({
       </div>
 
       {/* Bottom bar */}
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-white/10 bg-black/70 px-3 py-2.5 sm:px-5">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-white/10 bg-black/70 px-3 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] sm:px-5">
         <div className="flex flex-wrap items-center gap-2">
           {mode === "both" && (
             <div
@@ -506,7 +506,7 @@ export function BeforeAfterViewer({
                 onClick={() => setBothLayout("slider")}
                 aria-pressed={bothLayout === "slider"}
                 className={cn(
-                  "inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 font-display text-[11px] font-semibold transition-colors",
+                  "inline-flex min-h-10 items-center gap-1.5 rounded-full px-3.5 py-2 font-display text-[11px] font-semibold transition-colors",
                   bothLayout === "slider"
                     ? "bg-white/10 text-white"
                     : "text-muted-foreground hover:text-white"
@@ -520,7 +520,7 @@ export function BeforeAfterViewer({
                 onClick={() => setBothLayout("side")}
                 aria-pressed={bothLayout === "side"}
                 className={cn(
-                  "inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 font-display text-[11px] font-semibold transition-colors",
+                  "inline-flex min-h-10 items-center gap-1.5 rounded-full px-3.5 py-2 font-display text-[11px] font-semibold transition-colors",
                   bothLayout === "side"
                     ? "bg-white/10 text-white"
                     : "text-muted-foreground hover:text-white"
@@ -545,7 +545,7 @@ export function BeforeAfterViewer({
                 <a
                   href={item.beforeDownload}
                   download
-                  className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card/70 px-3 py-1.5 font-display text-[11px] font-semibold text-white transition-colors hover:border-orange-500/60 hover:text-orange-300"
+                  className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-border bg-card/70 px-3.5 py-2 font-display text-[11px] font-semibold text-white transition-colors hover:border-orange-500/60 hover:text-orange-300"
                 >
                   <Download className="h-3.5 w-3.5" />
                   Download Original
@@ -555,7 +555,7 @@ export function BeforeAfterViewer({
                 <a
                   href={item.afterDownload}
                   download
-                  className="inline-flex items-center gap-1.5 rounded-full bg-orange-500 px-3 py-1.5 font-display text-[11px] font-semibold text-black transition-colors hover:bg-orange-400"
+                  className="inline-flex min-h-10 items-center gap-1.5 rounded-full bg-orange-500 px-3.5 py-2 font-display text-[11px] font-semibold text-black transition-colors hover:bg-orange-400"
                 >
                   <Download className="h-3.5 w-3.5" />
                   Download 8K

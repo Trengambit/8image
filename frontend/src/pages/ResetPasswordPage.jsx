@@ -117,21 +117,21 @@ export default function ResetPasswordPage({ auth }) {
   };
 
   return (
-    <div className="relative flex min-h-screen flex-col items-center justify-center px-4 py-10">
+    <div className="relative flex min-h-dvh flex-col items-center justify-center px-4 py-6 sm:py-10">
       <div className="pointer-events-none absolute inset-0 -z-10 overflow-hidden">
         <div className="absolute left-1/2 top-[-18rem] h-[30rem] w-[30rem] -translate-x-1/2 rounded-full bg-orange-500/15 blur-[120px]" />
       </div>
-      <div className="mb-6 flex flex-col items-center">
+      <div className="mb-4 flex flex-col items-center sm:mb-6">
         <BrandLockup size={44} />
       </div>
-      <div className="w-full max-w-md rounded-3xl border border-border/80 bg-card/85 p-5 shadow-[0_30px_90px_rgba(0,0,0,0.55)] backdrop-blur-xl sm:p-7">
+      <div className="w-full max-w-md rounded-2xl border border-border/80 bg-card/85 p-4 shadow-[0_30px_90px_rgba(0,0,0,0.55)] backdrop-blur-xl sm:rounded-3xl sm:p-7">
         <div className="flex items-center gap-2.5">
           <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-orange-500/30 bg-orange-500/10 text-orange-400">
             {token ? <KeyRound className="h-4 w-4" /> : <Mail className="h-4 w-4" />}
           </span>
           <div>
             <h1 className="font-display text-xl font-bold tracking-tight text-white">{title}</h1>
-            <p className="text-xs text-muted-foreground">
+            <p className="text-xs leading-relaxed text-muted-foreground">
               {token
                 ? "Your reset link is single-use and expires after 30 minutes."
                 : "Enter your account email and we'll send you a one-time reset link."}
@@ -270,7 +270,7 @@ export default function ResetPasswordPage({ auth }) {
           <button
             type="button"
             onClick={goToSignIn}
-            className="inline-flex items-center gap-1.5 text-xs text-muted-foreground transition-colors hover:text-foreground"
+            className="inline-flex min-h-10 items-center gap-1.5 px-1 text-xs text-muted-foreground transition-colors hover:text-foreground"
           >
             <ArrowLeft className="h-3.5 w-3.5" /> Back to sign in
           </button>
@@ -278,7 +278,7 @@ export default function ResetPasswordPage({ auth }) {
             <button
               type="button"
               onClick={requestNewLink}
-              className="text-xs text-orange-400 underline-offset-4 transition-colors hover:underline"
+              className="inline-flex min-h-10 items-center px-1 text-xs text-orange-400 underline-offset-4 transition-colors hover:underline"
             >
               Request a new link
             </button>

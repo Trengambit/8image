@@ -1736,7 +1736,7 @@ export default function AdminPage({ user }) {
               type="button"
               onClick={() => setTab(item.id)}
               className={cn(
-                "inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-medium transition-colors",
+                "inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-lg px-3.5 py-2.5 text-xs font-medium transition-colors",
                 tab === item.id
                   ? "bg-orange-500/15 text-orange-400"
                   : "text-muted-foreground hover:bg-white/5 hover:text-foreground"

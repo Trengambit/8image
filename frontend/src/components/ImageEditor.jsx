@@ -257,7 +257,7 @@ export function ImageEditor({ open, image, value, onApply, onCancel }) {
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="flex max-h-[96vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-border bg-[#0b0b0c] shadow-[0_30px_80px_rgba(0,0,0,0.7)]"
+        className="flex max-h-[calc(100dvh-0.5rem)] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-border bg-[#0b0b0c] shadow-[0_30px_80px_rgba(0,0,0,0.7)] sm:max-h-[96dvh]"
       >
         <div className="flex items-start justify-between gap-3 border-b border-border/70 px-4 py-3.5 sm:px-5">
           <div>
@@ -274,7 +274,7 @@ export function ImageEditor({ open, image, value, onApply, onCancel }) {
             type="button"
             onClick={onCancel}
             aria-label="Close editor"
-            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-border text-muted-foreground transition-colors hover:border-orange-500/50 hover:text-foreground"
+            className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-border text-muted-foreground transition-colors hover:border-orange-500/50 hover:text-foreground"
           >
             <X className="h-4 w-4" />
           </button>
@@ -282,7 +282,7 @@ export function ImageEditor({ open, image, value, onApply, onCancel }) {
 
         <div className="grid min-h-0 flex-1 gap-0 overflow-y-auto lg:grid-cols-[minmax(0,1fr)_320px]">
           {/* Stage */}
-          <div className="flex min-h-[240px] items-center justify-center bg-black/70 p-3 [--stage-h:42vh] sm:p-5 sm:[--stage-h:58vh]">
+          <div className="flex min-h-[200px] items-center justify-center bg-black/70 p-3 [--stage-h:36dvh] sm:p-5 sm:[--stage-h:58vh]">
             <div
               className="w-full"
               style={{ maxWidth: `calc(var(--stage-h) * ${stageAspect})` }}
@@ -329,11 +329,11 @@ export function ImageEditor({ open, image, value, onApply, onCancel }) {
                       onPointerDown={(e) => startDrag(e, pos)}
                       aria-label={`Resize crop from ${pos} corner`}
                       className={cn(
-                        "absolute flex h-9 w-9 touch-none items-center justify-center",
-                        pos === "nw" && "-left-4 -top-4 cursor-nwse-resize",
-                        pos === "ne" && "-right-4 -top-4 cursor-nesw-resize",
-                        pos === "sw" && "-bottom-4 -left-4 cursor-nesw-resize",
-                        pos === "se" && "-bottom-4 -right-4 cursor-nwse-resize"
+                        "absolute flex h-10 w-10 touch-none items-center justify-center",
+                        pos === "nw" && "left-0 top-0 cursor-nwse-resize",
+                        pos === "ne" && "right-0 top-0 cursor-nesw-resize",
+                        pos === "sw" && "bottom-0 left-0 cursor-nesw-resize",
+                        pos === "se" && "bottom-0 right-0 cursor-nwse-resize"
                       )}
                     >
                       <span className="h-4 w-4 rounded-full border-2 border-orange-500 bg-black shadow-[0_0_0_2px_rgba(0,0,0,0.45)]" />

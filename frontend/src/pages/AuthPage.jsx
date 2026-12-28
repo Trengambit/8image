@@ -244,7 +244,7 @@ export default function AuthPage({ auth, initialMode = "login", nextPath = "/", 
   };
 
   return (
-    <div className="relative min-h-screen overflow-hidden">
+    <div className="relative min-h-dvh overflow-hidden">
       <div className="pointer-events-none absolute inset-0 -z-10">
         <div className="absolute left-1/2 top-[-18rem] h-[34rem] w-[34rem] -translate-x-1/2 rounded-full bg-orange-500/15 blur-[120px]" />
         <div className="absolute bottom-[-16rem] right-[-10rem] h-[30rem] w-[30rem] rounded-full bg-orange-600/10 blur-[130px]" />
@@ -260,7 +260,7 @@ export default function AuthPage({ auth, initialMode = "login", nextPath = "/", 
         />
       </div>
 
-      <div className="mx-auto grid min-h-screen w-full max-w-6xl items-center gap-10 px-4 py-8 sm:px-6 lg:grid-cols-[1.05fr_0.95fr] lg:gap-14 lg:py-12">
+      <div className="mx-auto grid min-h-dvh w-full max-w-6xl items-center gap-6 px-4 py-5 sm:gap-10 sm:px-6 sm:py-8 lg:grid-cols-[1.05fr_0.95fr] lg:gap-14 lg:py-12">
         {/* Desktop hero */}
         <div className="hidden lg:flex lg:flex-col lg:gap-8">
           <button
@@ -333,7 +333,7 @@ export default function AuthPage({ auth, initialMode = "login", nextPath = "/", 
 
         {/* Mobile / tablet top + auth card */}
         <div className="mx-auto flex w-full max-w-md flex-col lg:mx-0 lg:max-w-none lg:justify-self-end">
-          <div className="mb-6 flex flex-col items-center text-center lg:hidden">
+          <div className="mb-4 flex flex-col items-center text-center sm:mb-6 lg:hidden">
             <button
               type="button"
               onClick={() => navigate("/")}
@@ -341,20 +341,20 @@ export default function AuthPage({ auth, initialMode = "login", nextPath = "/", 
               className="cursor-pointer select-none rounded-xl outline-none focus:outline-none focus-visible:outline-none"
               aria-label="Back to 8image home"
             >
-              <BrandLockup size={42} />
+              <BrandLockup size={36} />
             </button>
-            <h1 className="mt-5 font-display text-2xl font-bold tracking-tight text-white sm:text-3xl">
+            <h1 className="mt-3.5 font-display text-[22px] font-bold leading-tight tracking-tight text-white sm:mt-5 sm:text-2xl lg:text-3xl">
               Your phone photos, rebuilt at{" "}
               <span className="text-orange-500">8K.</span>
             </h1>
-            <p className="mt-2 max-w-sm text-sm text-muted-foreground">
+            <p className="mt-1.5 max-w-sm text-xs text-muted-foreground sm:mt-2 sm:text-sm">
               {freeCount} free enhancements. No credit card required.
             </p>
           </div>
 
-          <div className="w-full rounded-3xl border border-border/80 bg-card/85 p-5 shadow-[0_30px_90px_rgba(0,0,0,0.55)] backdrop-blur-xl sm:p-7">
+          <div className="w-full rounded-2xl border border-border/80 bg-card/85 p-4 shadow-[0_30px_90px_rgba(0,0,0,0.55)] backdrop-blur-xl sm:rounded-3xl sm:p-7">
             {mode !== "2fa" && (
-              <div className="mb-6 flex rounded-xl border border-border/70 bg-black/50 p-1">
+              <div className="mb-5 flex rounded-xl border border-border/70 bg-black/50 p-1 sm:mb-6">
                 {[
                   ["login", "Sign in"],
                   ["register", "Create account"],
@@ -364,7 +364,7 @@ export default function AuthPage({ auth, initialMode = "login", nextPath = "/", 
                     type="button"
                     onClick={() => switchMode(value)}
                     className={cn(
-                      "flex-1 rounded-lg px-3 py-2 text-xs font-medium transition-all",
+                      "min-h-10 flex-1 rounded-lg px-3 py-2.5 text-sm font-medium transition-all sm:min-h-0 sm:text-xs",
                       mode === value
                         ? "bg-orange-500 text-black shadow-[0_0_20px_rgba(249,115,22,0.25)]"
                         : "text-muted-foreground hover:text-foreground"
@@ -403,7 +403,7 @@ export default function AuthPage({ auth, initialMode = "login", nextPath = "/", 
               </div>
             )}
 
-            <form onSubmit={handleSubmit} className="mt-5 space-y-3.5" noValidate>
+            <form onSubmit={handleSubmit} className="mt-4 space-y-3.5 sm:mt-5" noValidate>
               {mode === "2fa" ? (
                 <div>
                   <label
@@ -507,7 +507,7 @@ export default function AuthPage({ auth, initialMode = "login", nextPath = "/", 
                     <button
                       type="button"
                       onClick={() => navigate("/reset-password")}
-                      className="text-[11px] text-orange-400/90 underline-offset-4 transition-colors hover:text-orange-300 hover:underline"
+                      className="inline-flex min-h-9 items-center px-1 text-xs text-orange-400/90 underline-offset-4 transition-colors hover:text-orange-300 hover:underline"
                     >
                       Forgot password?
                     </button>
@@ -582,7 +582,7 @@ export default function AuthPage({ auth, initialMode = "login", nextPath = "/", 
 
             {mode !== "2fa" && anyOAuth && (
               <>
-                <div className="my-5 flex items-center gap-3">
+                <div className="my-4 flex items-center gap-3 sm:my-5">
                   <div className="h-px flex-1 bg-border" />
                   <span className="font-display text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
                     or continue with
@@ -601,7 +601,7 @@ export default function AuthPage({ auth, initialMode = "login", nextPath = "/", 
                         onClick={() => startOAuth(provider)}
                         title={`Continue with ${label}`}
                         className={cn(
-                          "inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-border bg-black/40 px-3 text-xs font-medium text-foreground transition-colors",
+                          "inline-flex h-11 items-center justify-center gap-2 rounded-xl border border-border bg-black/40 px-3 text-xs font-medium text-foreground transition-colors",
                           "hover:border-orange-500/50 hover:bg-card"
                         )}
                       >
@@ -614,19 +614,19 @@ export default function AuthPage({ auth, initialMode = "login", nextPath = "/", 
               </>
             )}
 
-            <p className="mt-5 flex items-center justify-center gap-1.5 text-center font-display text-[11px] text-muted-foreground">
+            <p className="mt-4 flex items-center justify-center gap-1.5 text-center font-display text-xs text-muted-foreground sm:mt-5">
               <Gift className="h-3.5 w-3.5 text-orange-400" />
               {freeCount} free enhancements · then 1 token per image · top-up packs from $
               {entryAmount}
             </p>
           </div>
 
-          <p className="mt-4 text-center text-[11px] leading-relaxed text-muted-foreground/70">
+          <p className="mt-4 text-center text-xs leading-relaxed text-muted-foreground/70">
             By continuing you agree to our{" "}
             <button
               type="button"
               onClick={() => navigate("/terms")}
-              className="text-orange-400/80 underline-offset-4 hover:text-orange-400 hover:underline"
+              className="inline-block py-1 text-orange-400/80 underline-offset-4 hover:text-orange-400 hover:underline"
             >
               Terms
             </button>
@@ -634,7 +634,7 @@ export default function AuthPage({ auth, initialMode = "login", nextPath = "/", 
             <button
               type="button"
               onClick={() => navigate("/privacy")}
-              className="text-orange-400/80 underline-offset-4 hover:text-orange-400 hover:underline"
+              className="inline-block py-1 text-orange-400/80 underline-offset-4 hover:text-orange-400 hover:underline"
             >
               Privacy Policy
             </button>{" "}
@@ -642,20 +642,20 @@ export default function AuthPage({ auth, initialMode = "login", nextPath = "/", 
             <button
               type="button"
               onClick={() => navigate("/refunds")}
-              className="text-orange-400/80 underline-offset-4 hover:text-orange-400 hover:underline"
+              className="inline-block py-1 text-orange-400/80 underline-offset-4 hover:text-orange-400 hover:underline"
             >
               Refund Policy
             </button>
             .
           </p>
 
-          <p className="mt-3 text-center font-display text-[11px] text-muted-foreground/70">
+          <p className="mt-2 text-center font-display text-xs text-muted-foreground/70 sm:mt-3">
             Powered by{" "}
             <a
               href="https://8thfloorhq.com"
               target="_blank"
               rel="noopener noreferrer"
-              className="text-orange-400/80 underline-offset-4 transition-colors hover:text-orange-400 hover:underline"
+              className="inline-flex min-h-8 items-center px-1 text-orange-400/80 underline-offset-4 transition-colors hover:text-orange-400 hover:underline"
             >
               8thfloorhq.com
             </a>

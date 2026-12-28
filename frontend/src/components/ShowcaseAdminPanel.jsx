@@ -775,7 +775,7 @@ function WatermarkModal({ entry, afterSrc, onClose, onSaved }) {
       onClose={busy ? undefined : onClose}
       title="Promo watermark"
       subtitle={`${entry.display_name || entry.label || "Customer result"} — admin-generated image`}
-      className="flex max-h-[calc(100vh-2rem)] max-w-3xl flex-col"
+      className="flex max-h-[calc(100dvh-2rem)] max-w-3xl flex-col"
       bodyClassName="min-h-0 overflow-y-auto p-4 sm:p-5"
     >
       <form onSubmit={handleSubmit} className="space-y-4">

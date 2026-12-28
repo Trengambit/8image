@@ -23,7 +23,7 @@ export function Logo({ size = 40, animated = false, className }) {
   );
 }
 
-export function BrandLockup({ size = 40, subtitle = true, className }) {
+export function BrandLockup({ size = 40, subtitle = true, className, subtitleClassName }) {
   return (
     <span
       className={cn(
@@ -37,7 +37,12 @@ export function BrandLockup({ size = 40, subtitle = true, className }) {
           8<span className="text-orange-500">image</span>
         </span>
         {subtitle && (
-          <span className="mt-1 whitespace-nowrap font-display text-[9px] font-medium uppercase leading-none tracking-[0.2em] text-white/55 sm:text-[10px]">
+          <span
+            className={cn(
+              "mt-1 whitespace-nowrap font-display text-[9px] font-medium uppercase leading-none tracking-[0.2em] text-white/55 sm:text-[10px]",
+              subtitleClassName
+            )}
+          >
             Infinite Camera Quality
           </span>
         )}

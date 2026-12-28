@@ -29,7 +29,7 @@ function InlineLink({ href, children }) {
         e.preventDefault();
         navigate(href);
       }}
-      className="font-medium text-orange-300 underline underline-offset-4 transition-colors hover:text-orange-200"
+      className="inline-block py-1 font-medium text-orange-300 underline underline-offset-4 transition-colors hover:text-orange-200"
     >
       {children}
     </a>
@@ -147,7 +147,7 @@ function ShowcaseCard({ entry, index, onOpen }) {
               ? `Download the original photo · ${originalMeta}`
               : "Download the original photo"
           }
-          className="inline-flex h-8 flex-1 items-center justify-center gap-1.5 rounded-lg border border-border bg-black/40 px-2.5 text-[11px] font-medium text-foreground transition-colors hover:border-orange-500/50 hover:text-orange-300"
+          className="inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-lg border border-border bg-black/40 px-2.5 text-[11px] font-medium text-foreground transition-colors hover:border-orange-500/50 hover:text-orange-300 sm:h-9"
         >
           <Download className="h-3.5 w-3.5" />
           Download Original
@@ -161,7 +161,7 @@ function ShowcaseCard({ entry, index, onOpen }) {
               ? `Download the full-resolution 8K PNG · ${afterMeta}`
               : "Download the full-resolution 8K PNG"
           }
-          className="inline-flex h-8 flex-1 items-center justify-center gap-1.5 rounded-lg bg-orange-500 px-2.5 text-[11px] font-semibold text-black transition-colors hover:bg-orange-400"
+          className="inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-lg bg-orange-500 px-2.5 text-[11px] font-semibold text-black transition-colors hover:bg-orange-400 sm:h-9"
         >
           <Download className="h-3.5 w-3.5" />
           Download 8K

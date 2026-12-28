@@ -37,16 +37,16 @@ export function Header({ user, path, onLogout }) {
   const balance = user?.is_admin ? "∞" : user?.token_balance ?? 0;
 
   return (
-    <header className="sticky top-0 z-40 border-b border-border/60 bg-black/85 backdrop-blur-xl">
-      <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
+    <header className="sticky top-0 z-40 border-b border-border/60 bg-black/85 pt-[env(safe-area-inset-top)] backdrop-blur-xl">
+      <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-2 px-3 sm:h-16 sm:gap-3 sm:px-6">
         <button
           type="button"
           onClick={() => navigate("/")}
           onMouseDown={(e) => e.preventDefault()}
-          className="cursor-pointer select-none rounded-xl text-left outline-none focus:outline-none focus-visible:outline-none"
+          className="inline-flex min-h-10 cursor-pointer select-none items-center rounded-xl text-left outline-none focus:outline-none focus-visible:outline-none"
           aria-label="8image home"
         >
-          <BrandLockup size={38} />
+          <BrandLockup size={32} subtitleClassName="hidden sm:block" />
         </button>
 
         <nav className="hidden items-center gap-1 rounded-full border border-border/70 bg-card/50 p-1 md:flex">
@@ -72,7 +72,7 @@ export function Header({ user, path, onLogout }) {
           })}
         </nav>
 
-        <div className="flex items-center gap-1.5 sm:gap-2">
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
           <button
             type="button"
             onClick={() => navigate("/billing")}
@@ -82,7 +82,7 @@ export function Header({ user, path, onLogout }) {
                 : `${user?.token_balance ?? 0} tokens · ${user?.free_generations_remaining ?? 0} free trial generations left`
             }
             className={cn(
-              "inline-flex h-9 items-center gap-1.5 rounded-full border px-2.5 sm:px-3 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60",
+              "inline-flex h-10 items-center gap-1.5 rounded-full border px-2.5 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60 sm:h-9 sm:px-3",
               hasPaidCredit
                 ? "border-border bg-card/70 text-foreground hover:border-orange-500/50"
                 : "border-orange-500/50 bg-orange-500/10 text-orange-300 hover:bg-orange-500/15"
@@ -115,34 +115,41 @@ export function Header({ user, path, onLogout }) {
             onClick={onLogout}
             title="Sign out"
             aria-label="Sign out"
-            className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-border bg-card/60 text-muted-foreground transition-colors hover:border-red-500/40 hover:text-red-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60"
+            className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-border bg-card/60 text-muted-foreground transition-colors hover:border-red-500/40 hover:text-red-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60 sm:h-9 sm:w-9"
           >
             <LogOut className="h-4 w-4" />
           </button>
         </div>
       </div>
 
-      <nav className="no-scrollbar flex items-center gap-1.5 overflow-x-auto border-t border-border/50 px-3 py-2 md:hidden">
-        {items.map((item) => {
-          const Icon = item.icon;
-          const active = isActive(item.href);
-          return (
-            <button
-              key={item.href}
-              type="button"
-              onClick={() => navigate(item.href)}
-              className={cn(
-                "inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium transition-colors",
-                active
-                  ? "bg-orange-500/15 text-orange-400"
-                  : "text-muted-foreground hover:bg-white/5 hover:text-foreground"
-              )}
-            >
-              <Icon className="h-3.5 w-3.5" />
-              {item.label}
-            </button>
-          );
-        })}
+      {/* Mobile bottom navigation: stable, reachable tabs instead of a clipped horizontal strip. */}
+      <nav
+        aria-label="Main navigation"
+        className="fixed inset-x-0 bottom-0 z-50 border-t border-border/70 bg-black/95 pb-[env(safe-area-inset-bottom)] shadow-[0_-12px_40px_rgba(0,0,0,0.55)] backdrop-blur-xl md:hidden"
+      >
+        <div className="mx-auto flex max-w-lg items-stretch gap-0.5 px-1.5 pt-1">
+          {items.map((item) => {
+            const Icon = item.icon;
+            const active = isActive(item.href);
+            return (
+              <button
+                key={item.href}
+                type="button"
+                onClick={() => navigate(item.href)}
+                aria-current={active ? "page" : undefined}
+                className={cn(
+                  "flex min-h-[52px] min-w-0 flex-1 basis-0 flex-col items-center justify-center gap-1 rounded-xl px-0.5 py-1.5 text-[10px] font-medium leading-none transition-colors",
+                  active
+                    ? "bg-orange-500/10 text-orange-400"
+                    : "text-muted-foreground active:bg-white/5"
+                )}
+              >
+                <Icon className="h-[18px] w-[18px] shrink-0" strokeWidth={active ? 2.4 : 2} />
+                <span className="max-w-full truncate">{item.label}</span>
+              </button>
+            );
+          })}
+        </div>
       </nav>
     </header>
   );
@@ -163,16 +170,16 @@ export function PublicHeader({ showAnchors = false }) {
     window.history.replaceState(null, "", `#${id}`);
   };
   return (
-    <header className="sticky top-0 z-40 border-b border-border/60 bg-black/80 backdrop-blur-xl">
-      <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-2 px-3 sm:gap-3 sm:px-6">
+    <header className="sticky top-0 z-40 border-b border-border/60 bg-black/80 pt-[env(safe-area-inset-top)] backdrop-blur-xl">
+      <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-2 px-3 sm:h-16 sm:gap-3 sm:px-6">
         <button
           type="button"
           onClick={() => navigate("/")}
           onMouseDown={(e) => e.preventDefault()}
-          className="cursor-pointer select-none rounded-xl text-left outline-none focus:outline-none focus-visible:outline-none"
+          className="inline-flex min-h-10 cursor-pointer select-none items-center rounded-xl text-left outline-none focus:outline-none focus-visible:outline-none"
           aria-label="8image home"
         >
-          <BrandLockup size={38} />
+          <BrandLockup size={32} subtitleClassName="hidden sm:block" />
         </button>
         {showAnchors && (
           <nav className="hidden items-center gap-6 font-display text-xs font-medium text-muted-foreground md:flex">
@@ -210,7 +217,7 @@ export function PublicHeader({ showAnchors = false }) {
           <button
             type="button"
             onClick={() => navigate("/login")}
-            className="inline-flex h-9 items-center rounded-full px-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-white/5 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60 sm:px-3"
+            className="inline-flex h-10 items-center rounded-full px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-white/5 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60 sm:h-9 sm:px-3"
           >
             Sign in
           </button>
@@ -218,7 +225,7 @@ export function PublicHeader({ showAnchors = false }) {
             type="button"
             size="sm"
             onClick={() => navigate("/signup")}
-            className="h-9 rounded-full px-3 text-xs sm:px-4"
+            className="h-10 rounded-full px-3.5 text-xs sm:h-9 sm:px-4"
           >
             Start free
             <ArrowRight className="h-3.5 w-3.5" />
@@ -231,9 +238,9 @@ export function PublicHeader({ showAnchors = false }) {
 
 export function Footer() {
   return (
-    <footer className="mx-auto mt-auto w-full max-w-6xl px-4 sm:px-6 pb-8 pt-10 text-center font-display text-[11px] text-muted-foreground/70 space-y-1">
+    <footer className="mx-auto mt-auto w-full max-w-6xl space-y-1 px-4 pb-8 pt-10 text-center font-display text-[11px] text-muted-foreground/70 sm:px-6">
       <p>8image · ∞ quality · non-destructive photography enhancement</p>
-      <nav className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5 py-1 text-[11px]">
+      <nav className="flex flex-wrap items-center justify-center gap-x-1 gap-y-0 py-1 text-[11px]">
         {[
           ["/testimonials", "Results"],
           ["/terms", "Terms"],
@@ -250,7 +257,7 @@ export function Footer() {
               e.preventDefault();
               navigate(href);
             }}
-            className="text-muted-foreground/80 underline-offset-4 transition-colors hover:text-orange-400 hover:underline"
+            className="inline-flex min-h-9 items-center px-1.5 text-muted-foreground/80 underline-offset-4 transition-colors hover:text-orange-400 hover:underline"
           >
             {label}
           </a>
@@ -262,7 +269,7 @@ export function Footer() {
           href="https://8thfloorhq.com"
           target="_blank"
           rel="noopener noreferrer"
-          className="text-orange-400/80 underline-offset-4 transition-colors hover:text-orange-400 hover:underline"
+          className="inline-flex min-h-9 items-center px-1 text-orange-400/80 underline-offset-4 transition-colors hover:text-orange-400 hover:underline"
         >
           8thfloorhq.com
         </a>
@@ -299,7 +306,7 @@ export function Notice({ notice, onDismiss }) {
       <div
         role={notice.type === "error" ? "alert" : "status"}
         className={cn(
-          "pointer-events-auto flex max-w-xl items-start gap-2.5 rounded-xl border px-3.5 py-2.5 text-sm shadow-2xl backdrop-blur-xl",
+          "pointer-events-auto flex max-w-[calc(100vw-1.5rem)] items-start gap-2.5 rounded-xl border px-3.5 py-2.5 text-sm shadow-2xl backdrop-blur-xl sm:max-w-xl",
           style.className
         )}
       >
@@ -315,7 +322,7 @@ export function Notice({ notice, onDismiss }) {
             type="button"
             onClick={onDismiss}
             aria-label="Dismiss notification"
-            className="ml-1 rounded-md p-0.5 opacity-70 transition-opacity hover:opacity-100"
+            className="-my-1 -mr-1.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg opacity-70 transition-opacity hover:opacity-100"
           >
             <X className="h-3.5 w-3.5" />
           </button>

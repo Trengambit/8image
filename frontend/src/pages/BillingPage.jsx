@@ -162,6 +162,7 @@ export default function BillingPage({ user, config, refreshUser }) {
               size="sm"
               onClick={openPortal}
               disabled={portalBusy}
+              className="w-full sm:w-auto"
             >
               {portalBusy ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -199,14 +200,14 @@ export default function BillingPage({ user, config, refreshUser }) {
         </div>
       ) : (
         <>
-          <div className="grid gap-3.5 sm:grid-cols-3">
-            <Card className="rounded-2xl p-4 sm:p-5">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-3.5">
+            <Card className="rounded-2xl p-3.5 sm:p-5">
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <p className="font-display text-[10px] font-medium uppercase tracking-[0.2em] text-muted-foreground">
                     Token balance
                   </p>
-                  <p className="mt-2 font-display text-4xl font-bold leading-none text-white">
+                  <p className="mt-2 font-display text-3xl font-bold leading-none text-white sm:text-4xl">
                     {isAdmin ? "∞" : balance}
                   </p>
                   <p className="mt-2 text-xs text-muted-foreground">
@@ -215,19 +216,19 @@ export default function BillingPage({ user, config, refreshUser }) {
                       : `${balance} image${balance === 1 ? "" : "s"} ready to generate`}
                   </p>
                 </div>
-                <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-orange-500/30 bg-orange-500/10 text-orange-400">
+                <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-orange-500/30 bg-orange-500/10 text-orange-400 sm:h-10 sm:w-10 sm:rounded-xl">
                   {isAdmin ? <ShieldCheck className="h-5 w-5" /> : <Coins className="h-5 w-5" />}
                 </span>
               </div>
             </Card>
 
-            <Card className="rounded-2xl p-4 sm:p-5">
+            <Card className="rounded-2xl p-3.5 sm:p-5">
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <p className="font-display text-[10px] font-medium uppercase tracking-[0.2em] text-muted-foreground">
                     Free trial
                   </p>
-                  <p className="mt-2 font-display text-4xl font-bold leading-none text-white">
+                  <p className="mt-2 font-display text-3xl font-bold leading-none text-white sm:text-4xl">
                     {isAdmin ? "—" : `${freeLeft}`}
                     {!isAdmin && (
                       <span className="ml-1.5 font-display text-base font-medium text-muted-foreground">
@@ -241,19 +242,19 @@ export default function BillingPage({ user, config, refreshUser }) {
                       : "Free trial images include the 8thfloorhq watermark."}
                   </p>
                 </div>
-                <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-border bg-black/40 text-orange-400">
+                <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border bg-black/40 text-orange-400 sm:h-10 sm:w-10 sm:rounded-xl">
                   <Gift className="h-5 w-5" />
                 </span>
               </div>
             </Card>
 
-            <Card className="rounded-2xl p-4 sm:p-5">
+            <Card className="col-span-2 rounded-2xl p-3.5 sm:col-span-1 sm:p-5">
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <p className="font-display text-[10px] font-medium uppercase tracking-[0.2em] text-muted-foreground">
                     Best price per image
                   </p>
-                  <p className="mt-2 font-display text-4xl font-bold leading-none text-white">
+                  <p className="mt-2 font-display text-3xl font-bold leading-none text-white sm:text-4xl">
                     {bestPrice}
                   </p>
                   <p className="mt-2 text-xs text-muted-foreground">
@@ -262,7 +263,7 @@ export default function BillingPage({ user, config, refreshUser }) {
                       : "volume pricing in bulk packs"}
                   </p>
                 </div>
-                <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-border bg-black/40 text-orange-400">
+                <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border bg-black/40 text-orange-400 sm:h-10 sm:w-10 sm:rounded-xl">
                   <Sparkles className="h-5 w-5" />
                 </span>
               </div>
@@ -322,7 +323,7 @@ export default function BillingPage({ user, config, refreshUser }) {
               </div>
             )}
 
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
               {packs.map((pack) => {
                 const featured = pack.amount_usd === 50;
                 const lowest = pack.amount_usd === 200;
@@ -334,7 +335,7 @@ export default function BillingPage({ user, config, refreshUser }) {
                     id={`pack-${pack.id}`}
                     data-testid="pack-card"
                     className={cn(
-                      "relative flex flex-col rounded-2xl border bg-card/80 p-4 transition-colors",
+                      "relative flex flex-col rounded-2xl border bg-card/80 p-3.5 transition-colors sm:p-4",
                       intentPack === pack.id && "ring-2 ring-orange-500/60 ring-offset-2 ring-offset-black",
                       featured
                         ? "border-orange-500/60 shadow-[0_0_35px_rgba(249,115,22,0.12)]"
@@ -356,7 +357,7 @@ export default function BillingPage({ user, config, refreshUser }) {
                         <Sparkles className="h-3.5 w-3.5 text-orange-400" />
                       )}
                     </div>
-                    <p className="mt-2 font-display text-3xl font-bold leading-none text-white">
+                    <p className="mt-2 font-display text-2xl font-bold leading-none text-white sm:text-3xl">
                       ${pack.amount_usd}
                     </p>
                     <p className="mt-2.5 font-display text-sm font-semibold text-orange-400">
@@ -382,7 +383,7 @@ export default function BillingPage({ user, config, refreshUser }) {
                         type="button"
                         variant={featured ? "default" : "outline"}
                         size="sm"
-                        className="w-full"
+                        className="w-full px-2.5 sm:px-3.5"
                         disabled={isAdmin || !stripeEnabled || !!buyingPack}
                         onClick={() => handleBuy(pack)}
                         title={
@@ -418,7 +419,7 @@ export default function BillingPage({ user, config, refreshUser }) {
             </p>
           </section>
 
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {[
               {
                 icon: Gift,
@@ -483,6 +484,10 @@ export default function BillingPage({ user, config, refreshUser }) {
                 </p>
               </div>
             ) : (
+              <>
+              <p className="border-b border-border/60 px-4 py-2 text-[11px] text-muted-foreground md:hidden">
+                Swipe the table sideways to see all columns.
+              </p>
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[580px] text-left text-xs">
                   <thead className="border-b border-border/60 text-[10px] uppercase tracking-wider text-muted-foreground">
@@ -527,6 +532,7 @@ export default function BillingPage({ user, config, refreshUser }) {
                   </tbody>
                 </table>
               </div>
+              </>
             )}
           </section>
         </>

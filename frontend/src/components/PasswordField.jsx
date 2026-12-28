@@ -20,7 +20,7 @@ export function PasswordChecklist({ password, id, className }) {
     <ul
       id={id}
       aria-label="Password requirements"
-      className={cn("mt-2 grid gap-1.5 sm:grid-cols-2", className)}
+      className={cn("mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5", className)}
     >
       {CHECKLIST_ITEMS.map(([key, text]) => {
         const met = checks[key];
@@ -28,7 +28,7 @@ export function PasswordChecklist({ password, id, className }) {
           <li
             key={key}
             className={cn(
-              "flex items-center gap-1.5 text-[11px] leading-tight transition-colors",
+              "flex items-center gap-1.5 text-xs leading-tight transition-colors",
               met ? "text-emerald-400" : "text-muted-foreground/70"
             )}
           >
@@ -106,7 +106,7 @@ export default function PasswordField({
           className={cn(
             PASSWORD_INPUT_CLASS,
             inputClassName,
-            "pr-11",
+            "pr-12",
             error && "border-red-500/60 focus:border-red-500/70 focus:ring-red-500/20"
           )}
         />
@@ -116,7 +116,7 @@ export default function PasswordField({
           aria-label={`${visible ? "Hide" : "Show"} ${labelText}`}
           aria-pressed={visible}
           disabled={disabled}
-          className="absolute right-3 top-1/2 -translate-y-1/2 rounded-md p-1 text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60 disabled:opacity-50"
+          className="absolute right-1.5 top-1/2 inline-flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60 disabled:opacity-50"
         >
           {visible ? (
             <EyeOff className="h-4 w-4" aria-hidden="true" />
@@ -129,7 +129,7 @@ export default function PasswordField({
         <p
           id={`${id}-error`}
           role="alert"
-          className="mt-1.5 flex items-start gap-1.5 text-[11px] leading-relaxed text-red-300"
+          className="mt-1.5 flex items-start gap-1.5 text-xs leading-relaxed text-red-300"
         >
           <AlertCircle className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
           <span>{error}</span>
@@ -139,7 +139,7 @@ export default function PasswordField({
       {helper && (
         <p
           id={`${id}-helper`}
-          className="mt-1.5 text-[11px] leading-relaxed text-muted-foreground/80"
+          className="mt-1.5 text-xs leading-relaxed text-muted-foreground/80"
         >
           {helper}
         </p>

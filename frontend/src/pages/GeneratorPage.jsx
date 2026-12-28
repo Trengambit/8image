@@ -1380,13 +1380,14 @@ export default function GeneratorPage({ user, refreshUser, config }) {
               >
                 <Upload className="h-5 w-5" />
               </motion.div>
-              <p className="text-sm text-foreground font-medium">
-                Click to upload{" "}
-                <span className="text-muted-foreground font-normal">
-                  or drag & drop a phone photo
+              <p className="text-sm font-medium text-foreground">
+                <span className="sm:hidden">Tap to upload a photo</span>
+                <span className="hidden sm:inline">Click to upload </span>
+                <span className="hidden font-normal text-muted-foreground sm:inline">
+                  or drag &amp; drop a phone photo
                 </span>
               </p>
-              <p className="text-xs text-muted-foreground mt-1.5">
+              <p className="mt-1.5 text-xs text-muted-foreground">
                 JPEG, PNG, WebP, or HEIC · up to {maxUploadMb} MB
               </p>
             </>
@@ -1508,13 +1509,30 @@ export default function GeneratorPage({ user, refreshUser, config }) {
         </div>
       )}
 
-      <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2.5 sm:gap-3">
+      <div className="grid grid-cols-1 gap-2.5 sm:flex sm:flex-wrap sm:items-center sm:gap-3">
+        {baseImage && (
+          <Button
+            onClick={handleDownload}
+            disabled={!baseImage || isProcessing || isExporting}
+            size="lg"
+            className="w-full sm:w-auto"
+          >
+            {isExporting ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <Download className="h-4 w-4" />
+            )}
+            {isExporting ? "Exporting…" : "Download PNG"}
+          </Button>
+        )}
+
         <Button
           onClick={() => runEnhance()}
           disabled={
             !selectedFile || isProcessing || isPhotoBusy || quotaMode === "none" || freeUnavailable
           }
           size="lg"
+          variant={baseImage ? "outline" : "default"}
           className="w-full sm:w-auto"
           title={
             freeUnavailable
@@ -1537,6 +1555,8 @@ export default function GeneratorPage({ user, refreshUser, config }) {
             ? uploadProgress !== null && uploadProgress > 0 && uploadProgress < 100
               ? `Enhancing ${uploadProgress}%…`
               : "Enhancing…"
+            : baseImage
+            ? "Enhance again"
             : "Enhance to 8K"}
         </Button>
 
@@ -1546,62 +1566,49 @@ export default function GeneratorPage({ user, refreshUser, config }) {
           disabled={
             !selectedFile || isProcessing || isPhotoBusy || quotaMode === "none" || freeUnavailable
           }
-          className="w-full sm:w-auto"
+          className="hidden w-full sm:inline-flex sm:w-auto"
         >
           <RefreshCw className={cn("h-4 w-4", isProcessing && "animate-spin")} />
           Retry Same Image
         </Button>
 
-        <Button
-          variant="outline"
-          onClick={handleDownload}
-          disabled={!baseImage || isProcessing || isExporting}
-          className="w-full sm:w-auto"
-        >
-          {isExporting ? (
-            <Loader2 className="h-4 w-4 animate-spin" />
-          ) : (
-            <Download className="h-4 w-4" />
-          )}
-          {isExporting ? "Exporting…" : "Download PNG"}
-        </Button>
+        {baseImage && (hasEdits || savingEdit) && (
+          <Button
+            variant="outline"
+            onClick={saveEdit}
+            disabled={
+              !baseImage ||
+              !currentGeneration ||
+              !hasEdits ||
+              isProcessing ||
+              isExporting ||
+              savingEdit
+            }
+            className="w-full sm:w-auto"
+            title="Save this crop/rotation so you can download it again from History"
+          >
+            {savingEdit ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <Save className="h-4 w-4" />
+            )}
+            {savingEdit ? "Saving…" : "Save edit to History"}
+          </Button>
+        )}
 
-        <Button
-          variant="outline"
-          onClick={saveEdit}
-          disabled={
-            !baseImage ||
-            !currentGeneration ||
-            !hasEdits ||
-            isProcessing ||
-            isExporting ||
-            savingEdit
-          }
-          className="w-full sm:w-auto"
-          title={
-            hasEdits
-              ? "Save this crop/rotation so you can download it again from History"
-              : "Crop or rotate the image first"
-          }
-        >
-          {savingEdit ? (
-            <Loader2 className="h-4 w-4 animate-spin" />
-          ) : (
-            <Save className="h-4 w-4" />
-          )}
-          {savingEdit ? "Saving…" : "Save edit to History"}
-        </Button>
+        {(selectedFile || baseImage) && (
+          <Button
+            variant="destructive"
+            onClick={handleReset}
+            disabled={isProcessing || isExporting}
+            className="w-full sm:w-auto"
+          >
+            <RotateCcw className="h-4 w-4" />
+            Reset
+          </Button>
+        )}
 
-        <Button
-          variant="destructive"
-          onClick={handleReset}
-          disabled={isProcessing || isExporting}
-          className="w-full sm:w-auto"
-        >
-          <RotateCcw className="h-4 w-4" />
-          Reset
-        </Button>
-
+        {(selectedFile || baseImage) && (
         <button
           type="button"
           role="switch"
@@ -1621,7 +1628,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
               : "Watermark is off by default on paid generations. Switch it on if you want it."
           }
           className={cn(
-            "inline-flex h-10 w-full sm:w-auto items-center justify-between sm:justify-center gap-2 rounded-xl border px-4 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60",
+            "inline-flex h-11 w-full items-center justify-between gap-2 rounded-xl border px-4 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60 sm:h-10 sm:w-auto sm:justify-center",
             watermarkOn
               ? "border-orange-500/50 bg-orange-500/10 text-orange-400"
               : "border-border bg-card/60 text-muted-foreground hover:border-orange-500/40 hover:text-foreground"
@@ -1650,6 +1657,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
             />
           </span>
         </button>
+        )}
       </div>
 
       <AnimatePresence mode="wait">
@@ -1805,7 +1813,8 @@ export default function GeneratorPage({ user, refreshUser, config }) {
         </div>
       )}
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5">
+      {selectedFile && (
+      <div className="grid grid-cols-1 gap-4 sm:gap-5 md:grid-cols-2">
         <Card
           ref={previewCardRef}
           tabIndex={-1}
@@ -1839,13 +1848,13 @@ export default function GeneratorPage({ user, refreshUser, config }) {
                 disabled={!originalUrl}
                 aria-label="Maximize original image"
                 title="Maximize"
-                className="h-7 w-7 p-0"
+                className="h-10 w-10 p-0 sm:h-9 sm:w-9"
               >
                 <Maximize2 className="h-3.5 w-3.5" />
               </Button>
             </div>
           </CardHeader>
-          <CardContent className="min-h-[260px] flex items-center justify-center bg-black/40 rounded-b-2xl">
+          <CardContent className="flex min-h-[200px] items-center justify-center rounded-b-2xl bg-black/40 sm:min-h-[260px]">
             {originalUrl ? (
               <motion.img
                 key={originalUrl}
@@ -1868,7 +1877,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
                     label: "Original",
                   })
                 }
-                className="max-h-[420px] max-w-full w-auto rounded-lg object-contain cursor-zoom-in"
+                className="max-h-[320px] w-auto max-w-full cursor-zoom-in rounded-lg object-contain sm:max-h-[420px]"
               />
             ) : (
               <p className="text-sm text-muted-foreground">
@@ -1907,14 +1916,14 @@ export default function GeneratorPage({ user, refreshUser, config }) {
                 disabled={!enhancedSrc || isProcessing}
                 aria-label="Maximize enhanced image"
                 title="Maximize"
-                className="h-7 w-7 p-0"
+                className="h-10 w-10 p-0 sm:h-9 sm:w-9"
               >
                 <Maximize2 className="h-3.5 w-3.5" />
               </Button>
             </div>
           </CardHeader>
           <CardContent className="flex flex-col gap-3 rounded-b-2xl">
-            <div className="min-h-[260px] flex items-center justify-center bg-black/40 rounded-xl overflow-hidden">
+            <div className="flex min-h-[200px] items-center justify-center overflow-hidden rounded-xl bg-black/40 sm:min-h-[260px]">
               <AnimatePresence mode="wait">
                 {isProcessing ? (
                   <motion.div
@@ -1969,7 +1978,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
                         label: "Enhanced",
                       })
                     }
-                    className="max-h-[420px] max-w-full w-auto rounded-lg object-contain cursor-zoom-in"
+                    className="max-h-[320px] w-auto max-w-full cursor-zoom-in rounded-lg object-contain sm:max-h-[420px]"
                   />
                 ) : (
                   <motion.p
@@ -1985,13 +1994,14 @@ export default function GeneratorPage({ user, refreshUser, config }) {
             </div>
 
             {!isProcessing && baseImage && edit && (
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
                 <Button
                   type="button"
                   variant="outline"
                   size="sm"
                   onClick={() => rotateBy(-90)}
                   disabled={isExporting}
+                  className="w-full sm:w-auto"
                 >
                   <RotateCcw className="h-3.5 w-3.5" /> Rotate Left
                 </Button>
@@ -2001,6 +2011,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
                   size="sm"
                   onClick={() => rotateBy(90)}
                   disabled={isExporting}
+                  className="w-full sm:w-auto"
                 >
                   <RotateCw className="h-3.5 w-3.5" /> Rotate Right
                 </Button>
@@ -2011,6 +2022,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
                   onClick={openEditor}
                   disabled={isExporting}
                   data-testid="open-editor"
+                  className="w-full sm:w-auto"
                 >
                   <Crop className="h-3.5 w-3.5" /> Crop &amp; Rotate
                 </Button>
@@ -2020,11 +2032,12 @@ export default function GeneratorPage({ user, refreshUser, config }) {
                   size="sm"
                   onClick={resetEdits}
                   disabled={isExporting || !hasEdits}
+                  className="w-full sm:w-auto"
                 >
                   <Undo2 className="h-3.5 w-3.5" /> Reset Edits
                 </Button>
                 {editedDims && (
-                  <span className="ml-auto text-[11px] font-display text-muted-foreground tabular-nums">
+                  <span className="col-span-2 w-full text-center font-display text-[11px] tabular-nums text-muted-foreground sm:ml-auto sm:w-auto sm:text-left">
                     {edit.label || "Original"} · {editedDims.w} × {editedDims.h} px
                     {edit.rotation ? ` · ${Math.round(edit.rotation)}°` : ""}
                   </span>
@@ -2034,6 +2047,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
           </CardContent>
         </Card>
       </div>
+      )}
 
       <AnimatePresence>
         {lightbox && (
@@ -2144,7 +2158,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
             initial={{ opacity: 0, y: 16 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 12 }}
-            className="pointer-events-none fixed inset-x-0 bottom-4 z-[90] flex justify-center px-4"
+            className="pointer-events-none fixed inset-x-0 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-[90] flex justify-center px-4 md:bottom-4"
           >
             <div
               role="status"

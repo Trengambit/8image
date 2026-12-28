@@ -341,7 +341,7 @@ function HeroCompare({ sample, position, onPosition, onOpen }) {
           onOpen?.();
         }}
         aria-label={`Open fullscreen before and after viewer for ${sample.label}`}
-        className="absolute bottom-3 right-3 z-30 inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-black/75 px-3.5 py-2 font-display text-[10px] font-semibold uppercase tracking-wider text-white backdrop-blur transition-colors hover:border-orange-500/70 hover:text-orange-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/70"
+        className="absolute bottom-2.5 right-2.5 z-30 inline-flex min-h-10 items-center gap-1.5 rounded-full border border-white/20 bg-black/75 px-3.5 py-2 font-display text-[10px] font-semibold uppercase tracking-wider text-white backdrop-blur transition-colors hover:border-orange-500/70 hover:text-orange-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/70 sm:bottom-3 sm:right-3"
       >
         <Maximize2 className="h-3.5 w-3.5" />
         Open fullscreen
@@ -505,7 +505,7 @@ export default function LandingPage({ auth }) {
   const closeResultViewer = useCallback(() => setResultViewerIndex(null), []);
 
   return (
-    <div className="relative min-h-screen">
+    <div className="relative min-h-dvh">
       {/* Decorative background lives in its own clipped layer so the page root stays free of overflow-hidden. */}
       <div
         aria-hidden="true"
@@ -530,13 +530,13 @@ export default function LandingPage({ auth }) {
       <main>
         {/* ── Hero ─────────────────────────────────────────────── */}
         <section id="samples" className="scroll-mt-24">
-          <div className="mx-auto grid w-full max-w-7xl items-center gap-10 px-4 pb-14 pt-10 sm:px-6 sm:pt-14 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] lg:gap-12 lg:pb-20 lg:pt-16 xl:gap-16">
+          <div className="mx-auto grid w-full max-w-7xl items-center gap-8 px-4 pb-12 pt-7 sm:gap-10 sm:px-6 sm:pb-14 sm:pt-14 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] lg:gap-12 lg:pb-20 lg:pt-16 xl:gap-16">
             <div className="min-w-0">
               <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-orange-500/25 bg-orange-500/10 px-3 py-1 font-display text-[10px] uppercase tracking-[0.2em] text-orange-300">
                 <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-orange-500" />
                 Nano Banana 3 · True 8K PNG
               </div>
-              <h1 className="font-display text-[2.6rem] font-bold leading-[1.05] tracking-tight text-white sm:text-5xl lg:text-[3.05rem] xl:text-[3.65rem]">
+              <h1 className="font-display text-[2.35rem] font-bold leading-[1.05] tracking-tight text-white sm:text-5xl lg:text-[3.05rem] xl:text-[3.65rem]">
                 Your phone photos, rebuilt at <span className="text-orange-500">8K.</span>
               </h1>
               <p className="mt-5 max-w-xl text-[15px] leading-relaxed text-muted-foreground sm:text-base">
@@ -576,7 +576,7 @@ export default function LandingPage({ auth }) {
               <button
                 type="button"
                 onClick={scrollToResults}
-                className="group mt-4 inline-flex items-center gap-1.5 rounded text-xs font-medium text-orange-300 underline-offset-4 transition-colors hover:text-orange-200 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60"
+                className="group mt-3 inline-flex min-h-10 items-center gap-1.5 rounded py-1 text-xs font-medium text-orange-300 underline-offset-4 transition-colors hover:text-orange-200 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60"
               >
                 See real results from the public showcase
                 <ArrowDown className="h-3.5 w-3.5 transition-transform group-hover:translate-y-0.5" />
@@ -908,7 +908,7 @@ export default function LandingPage({ auth }) {
               </p>
             </div>
 
-            <div className="mt-9 grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+            <div className="mt-8 grid grid-cols-2 gap-3 sm:mt-9 sm:gap-3.5 lg:grid-cols-3 xl:grid-cols-6">
               {packs.map((pack) => {
                 const isPopular = pack.id === popularPack?.id;
                 const isBest = pack.unit_price_usd <= bestNumeric + 0.0001 && packs.length > 2;
@@ -918,7 +918,7 @@ export default function LandingPage({ auth }) {
                   <div
                     key={pack.id}
                     className={cn(
-                      "relative flex flex-col rounded-2xl border bg-black/40 p-4",
+                      "relative flex flex-col rounded-2xl border bg-black/40 p-3.5 sm:p-4",
                       isPopular
                         ? "border-orange-500/60 shadow-[0_0_38px_rgba(249,115,22,0.12)]"
                         : isBest
@@ -944,7 +944,7 @@ export default function LandingPage({ auth }) {
                       </span>
                       {isPopular && <Sparkles className="h-3.5 w-3.5 text-orange-400" />}
                     </div>
-                    <p className="mt-2 font-display text-3xl font-bold leading-none text-white">
+                    <p className="mt-2 font-display text-2xl font-bold leading-none text-white sm:text-3xl">
                       ${pack.amount_usd}
                     </p>
                     <p className="mt-2.5 font-display text-sm font-semibold text-orange-400">
@@ -962,7 +962,7 @@ export default function LandingPage({ auth }) {
                         type="button"
                         variant={isPopular ? "default" : "outline"}
                         size="sm"
-                        className="w-full"
+                        className="w-full px-2.5 sm:px-3.5"
                         onClick={() => goPricing(pack)}
                       >
                         Choose {pack.label}
@@ -998,7 +998,7 @@ export default function LandingPage({ auth }) {
               <button
                 type="button"
                 onClick={() => navigate("/refunds")}
-                className="text-orange-400/80 underline-offset-4 hover:text-orange-400 hover:underline"
+                className="inline-block py-1 text-orange-400/80 underline-offset-4 hover:text-orange-400 hover:underline"
               >
                 Refund policy
               </button>
@@ -1066,7 +1066,7 @@ export default function LandingPage({ auth }) {
                   track("contact_click", { path: "/", meta: { location: "faq" } });
                   navigate("/contact");
                 }}
-                className="text-orange-400 underline-offset-4 hover:underline"
+                className="inline-block py-1 text-orange-400 underline-offset-4 hover:underline"
               >
                 Contact support
               </button>

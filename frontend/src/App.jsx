@@ -409,7 +409,7 @@ export default function App() {
 
   if (auth.loading) {
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center gap-4">
+      <div className="flex min-h-dvh flex-col items-center justify-center gap-4">
         <Logo size={68} />
         <div className="flex items-center gap-2 font-display text-xs text-muted-foreground">
           <Loader2 className="h-3.5 w-3.5 animate-spin text-orange-500" />
@@ -419,11 +419,11 @@ export default function App() {
     );
   }
 
-  if (path === "/testimonials") {
+  if (path === "/testimonials" && !auth.user) {
     return (
       <>
         <Notice notice={notice} onDismiss={() => setNotice(null)} />
-        <div className="flex min-h-screen flex-col">
+        <div className="flex min-h-dvh flex-col">
           <PublicHeader />
           <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:px-6 sm:py-10">
             <TestimonialsPage auth={auth} />
@@ -467,7 +467,7 @@ export default function App() {
       return (
         <>
           <Notice notice={notice} onDismiss={() => setNotice(null)} />
-          <div className="flex min-h-screen flex-col">
+          <div className="flex min-h-dvh flex-col">
             <PublicHeader />
             <main className="mx-auto w-full max-w-4xl flex-1 px-4 py-8 sm:px-6 sm:py-10">
               <ContactPage
@@ -539,14 +539,14 @@ export default function App() {
 
   if (AUTH_PATHS.has(path)) {
     return (
-      <div className="flex min-h-screen items-center justify-center">
+      <div className="flex min-h-dvh items-center justify-center">
         <Loader2 className="h-5 w-5 animate-spin text-orange-500" />
       </div>
     );
   }
 
   return (
-    <div className="flex min-h-screen flex-col">
+    <div className="flex min-h-dvh flex-col pb-[calc(4.5rem+env(safe-area-inset-bottom))] md:pb-0">
       <Notice notice={notice} onDismiss={() => setNotice(null)} />
       <Header user={auth.user} path={path} onLogout={handleLogout} />
       {auth.emailVerificationRequired &&
@@ -554,7 +554,7 @@ export default function App() {
         !auth.user.is_admin && (
           <EmailVerifyBanner user={auth.user} refreshAuth={refreshAuth} />
         )}
-      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6 sm:py-8">
+      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-5 sm:px-6 sm:py-8">
         {path === "/" && (
           <GeneratorPage user={auth.user} refreshUser={refreshUser} config={config} />
         )}
@@ -570,6 +570,9 @@ export default function App() {
         )}
         {path === "/account" && (
           <AccountPage user={auth.user} config={config} refreshUser={refreshUser} />
+        )}
+        {path === "/testimonials" && (
+          <TestimonialsPage user={auth.user} auth={auth} />
         )}
         {path === "/admin" &&
           (auth.user.is_admin ? <AdminPage user={auth.user} /> : <AdminDenied />)}

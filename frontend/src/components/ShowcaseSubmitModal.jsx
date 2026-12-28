@@ -320,7 +320,7 @@ function SubmitForm({ generation, onClose, onSubmitted, busyRef, onCloseRef }) {
                   ? "Submit this result to the public showcase"
                   : "Tick the consent checkbox to enable submission"
               }
-              className="h-9 px-4"
+              className="h-11 px-4 sm:h-9"
             >
               {submitting ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />

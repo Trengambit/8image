@@ -58,14 +58,14 @@ export default function EmailVerifyBanner({ user, refreshAuth }) {
             {error && <p className="mt-1 text-[11px] text-red-300">{error}</p>}
           </div>
         </div>
-        <div className="flex shrink-0 items-center gap-2 pl-6 sm:pl-0">
+        <div className="flex w-full items-center gap-2 sm:w-auto sm:shrink-0">
           <Button
             type="button"
             variant="outline"
             size="sm"
             onClick={resend}
             disabled={busy}
-            className="h-8 border-amber-500/30 bg-black/30 text-xs"
+            className="h-10 flex-1 border-amber-500/30 bg-black/30 text-xs sm:h-9 sm:flex-none"
           >
             {busy ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -80,7 +80,7 @@ export default function EmailVerifyBanner({ user, refreshAuth }) {
             size="sm"
             onClick={check}
             disabled={checking}
-            className="h-8 text-xs text-amber-200 hover:bg-amber-500/10 hover:text-amber-100"
+            className="h-10 px-3 text-xs text-amber-200 hover:bg-amber-500/10 hover:text-amber-100 sm:h-9"
           >
             {checking && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
             I&apos;ve verified

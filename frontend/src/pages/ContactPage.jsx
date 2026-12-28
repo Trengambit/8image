@@ -111,7 +111,7 @@ export default function ContactPage({ forcedTopic = "general" }) {
               <a
                 href={`mailto:${SUPPORT_EMAIL}`}
                 onClick={() => track("contact_click", { path: window.location.pathname, meta: { topic: topicId } })}
-                className="text-sm text-orange-400 underline-offset-4 hover:underline"
+                className="inline-flex min-h-9 items-center text-sm text-orange-400 underline-offset-4 hover:underline"
               >
                 {SUPPORT_EMAIL}
               </a>
@@ -190,7 +190,7 @@ export default function ContactPage({ forcedTopic = "general" }) {
                 meta: { topic: topicId, action: "mailto" },
               })
             }
-            className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-xl bg-white px-4 font-display text-xs font-semibold text-black transition-colors hover:bg-white/90"
+            className="inline-flex h-11 w-full shrink-0 items-center justify-center gap-2 rounded-xl bg-white px-4 font-display text-xs font-semibold text-black transition-colors hover:bg-white/90 sm:w-auto"
           >
             <Mail className="h-3.5 w-3.5" />
             Open email draft
@@ -204,7 +204,7 @@ export default function ContactPage({ forcedTopic = "general" }) {
             <button
               type="button"
               onClick={() => navigate("/acceptable-use")}
-              className="underline underline-offset-2 hover:text-white"
+              className="inline-block py-1 underline underline-offset-2 hover:text-white"
             >
               Acceptable Use Policy
             </button>
