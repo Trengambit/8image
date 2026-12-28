@@ -331,7 +331,9 @@ export default function HistoryPage({ config, user, refreshUser }) {
       note: formatDateTime(item.created_at),
       label: "Your history",
       beforeSrc: item.original_url,
-      afterSrc: item.file_url || previewSrc(item),
+      // Use the compact preview for display; full-resolution downloads stay
+      // on the viewer's Download buttons.
+      afterSrc: item.thumb_url || item.file_url || previewSrc(item),
       beforeThumb: item.original_url,
       afterThumb: previewSrc(item),
       beforeDownload: item.original_download_url || item.original_url,

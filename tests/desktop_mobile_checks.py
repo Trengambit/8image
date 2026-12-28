@@ -456,8 +456,18 @@ cur = conn.execute(
        VALUES (?, ?, ?, 0, 1, 3, 0, 1, ?, ?, 1, ?, ?)''',
     (email, generate_password_hash({json.dumps(self.test_password)}), name, iso, email.lower(), iso, now)
 )
-conn.commit()
 uid = cur.lastrowid
+# A paid purchase makes paid results eligible for the public showcase (the
+# same eligibility rule real paying customers satisfy).
+conn.execute(
+    '''INSERT INTO purchases
+       (user_id, stripe_session_id, stripe_payment_intent, pack_id, amount_cents,
+        tokens, currency, status, tax_cents, refunded_cents, tokens_clawed,
+        created_at, created_ts, paid_at, paid_ts)
+       VALUES (?, ?, ?, 'pack_1', 100, 2, 'usd', 'paid', 0, 0, 0, ?, ?, ?, ?)''',
+    (uid, f"cs_test_mobile_{self.run_id}_{suffix}", f"pi_test_mobile_{self.run_id}_{suffix}", iso, now, iso, now)
+)
+conn.commit()
 # Capture pre-existing non-customer generations so cleanup leaves the DB spotless.
 extra = []
 try:
@@ -996,8 +1006,6 @@ return {
         assert self.rc is not None
         name = device["name"]
         self.set_step(f"Auditing enhanced-result state — {name}", "Checking auto-focus, result card, download/crop controls, editor modal and showcase modal.")
-        self.eval("window.scrollTo(0,0); return {y:0};")
-        time.sleep(0.4)
         # Auto scroll position after generation was on device 1; for later devices page keeps position.
         info = self.eval(
             """
@@ -1347,7 +1355,7 @@ return {
                     cmp["before"]
                     and "/original" in cmp["before"]["src"]
                     and cmp["after"]
-                    and "/file" in cmp["after"]["src"]
+                    and ("/thumb" in cmp["after"]["src"] or "/file" in cmp["after"]["src"])
                     and cmp["modes"] == ["Before", "After", "Both"]
                     and cmp["close"]
                     and cmp["close"]["width"] >= 40
