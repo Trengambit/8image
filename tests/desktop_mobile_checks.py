@@ -581,7 +581,9 @@ print(json.dumps({{"deleted_generations": sorted(gen_ids), "removed_media_dirs":
         self.rc.click_text("Enhance to 8K", tags="button", exact=True)
         start = time.time()
         last_update = 0.0
-        while time.time() - start < 260:
+        # Kie can occasionally take over 4 minutes; the server worker timeout
+        # is 480s, so keep polling a little beyond that before giving up.
+        while time.time() - start < 500:
             self.panel.pump()
             elapsed = int(time.time() - start)
             if elapsed - last_update >= 5:
