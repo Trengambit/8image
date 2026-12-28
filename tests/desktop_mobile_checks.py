@@ -915,6 +915,7 @@ return {
   retryVisible: [...document.querySelectorAll('button')].some(b => (b.innerText || '').trim() === 'Retry Same Image' && b.getBoundingClientRect().width > 0),
   downloadPresent: [...document.querySelectorAll('button')].some(b => (b.innerText || '').trim() === 'Download PNG'),
   watermark: (() => { const w=document.querySelector('[role="switch"][aria-label="Toggle watermark"]'); return w ? {checked:w.getAttribute('aria-checked'), disabled:w.disabled} : null; })(),
+  vh: innerHeight,
 };
 """
         )
