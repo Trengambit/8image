@@ -1736,6 +1736,12 @@ return {scrollWidth: wrap.scrollWidth, clientWidth: wrap.clientWidth, scrollable
             self.rc.set_device("galaxy_a55")
             self.rc.navigate(BASE + "/")
             time.sleep(1.0)
+            if self.info().get("signedIn"):
+                # Chrome can briefly restore the previous page state after a
+                # same-URL reload; make sure the browser is left signed out.
+                self.logout()
+                self.rc.navigate(BASE + "/")
+                time.sleep(1.0)
             self.state["status"] = "completed"
         except StopRequested:
             stopped = True
