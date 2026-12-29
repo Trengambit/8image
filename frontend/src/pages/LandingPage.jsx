@@ -36,6 +36,7 @@ import { cn } from "@/lib/utils";
 
 const HEADER_OFFSET = 84;
 const ANCHOR_IDS = ["samples", "showcase", "pricing", "faq"];
+const LANDING_SHOWCASE_LIMIT = 12;
 
 function scrollToId(id, { smooth = true } = {}) {
   const element = document.getElementById(id);
@@ -383,7 +384,7 @@ function normalizeResultEntries(items) {
       const after = entry.after?.thumb_url || entry.after?.display_url;
       return Boolean(before && after);
     })
-    .slice(0, 6);
+    .slice(0, LANDING_SHOWCASE_LIMIT);
 }
 
 function HeroCompare({ sample, position, onPosition, onOpen }) {
@@ -716,7 +717,7 @@ export default function LandingPage({ auth }) {
     const loadResults = async () => {
       let items = [];
       try {
-        const showcase = await api("/api/showcase?limit=6");
+        const showcase = await api(`/api/showcase?limit=${LANDING_SHOWCASE_LIMIT}`);
         items = normalizeResultEntries(showcase?.items);
       } catch {
         items = [];

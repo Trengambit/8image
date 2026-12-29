@@ -589,8 +589,8 @@ Only `is_admin` accounts can load admin APIs; everyone else sees "Admins only".
   from the clean master. Public showcase display/download URLs always point to the clean generated
   master; versioned media URLs still refresh caches when metadata, publication state or the
   marketing copy config changes.
-- The landing page showcase grid requests `limit=6` from the public showcase API, so it shows up to
-  six published entries in a large two-column grid — featured entries first, then the admin order —
+- The landing page showcase grid requests `limit=12` from the public showcase API, so it shows up to
+  twelve published entries in a large two-column grid — featured entries first, then the admin order —
   rather than only the featured ones. The hero demo is curated separately in **Admin → Landing
   demo** (see above) and is inlined into the SPA shell so the first curated image paints
   synchronously.
@@ -1078,7 +1078,7 @@ valid session return `401 auth_required`; non-admin admin calls return `403 forb
 | GET | `/api/landing/how-it-works` | Public current “How it works” pipeline image pair: `{before, after, custom}` with `src`, dimensions, `source` (`showcase`/`upload`/`default`) and URL versioning; showcase sources point at the published entry’s display media and fall back to the built-in sample if the entry is unpublished/deleted (`showcase_unavailable: true`). `Cache-Control: no-store`. |
 | GET | `/api/landing/how-it-works/media/<before\|after>` | Serves the uploaded optimized WebP pipeline image (public, long-lived cache with `?v=`, 404 when not custom). |
 | GET | `/api/landing/details` | Public admin-curated detail spotlights: `{items, total}` with title, description, `crop_mode` (`tracking`/`free`), normalized `crop`/`before_crop` and `after_crop` rectangles `{x,y,w,h}`, source dimensions and display URLs for the original/enhanced pair. `Cache-Control: no-store`; items whose showcase source is unpublished/deleted or whose title is blank are omitted. |
-| GET | `/api/showcase?featured=&limit=&offset=` | Published entries paginated (default limit 100, max 200), featured first then admin order/publish time; returns `items`, `total`, `offset`, `limit`, `has_more` and `published_count`. Multiple entries may be featured. Media/download URLs are versioned with the entry's `updated_ts`. The landing page requests `limit=6` (featured entries still sort first). |
+| GET | `/api/showcase?featured=&limit=&offset=` | Published entries paginated (default limit 100, max 200), featured first then admin order/publish time; returns `items`, `total`, `offset`, `limit`, `has_more` and `published_count`. Multiple entries may be featured. Media/download URLs are versioned with the entry's `updated_ts`. The landing page requests `limit=12` (featured entries still sort first). |
 | GET | `/api/showcase/<id>/media/<side>/<display\|thumb>` | Public derivative media; does not touch the session so shared caches/CDNs can cache it (30 days with `?v=`, 1 hour without; unpublished entries admin-only). |
 | GET | `/api/showcase/<id>/download/<side>` | Public full-resolution showcase original/8K download. |
 | POST | `/api/showcase/<id>/marketing-copy` | Public `{config:{...}}` bake a cropped/watermarked marketing copy PNG from any published entry’s clean master (same config shape as the editor: watermark + optional normalized `crop:{x,y,w,h}`, default text “powered by image.8thfloorhq.com”); returns `image/png` attachment, `Cache-Control: no-store`, never changes stored files; rate-limited (40/hour/IP). |
@@ -1299,7 +1299,7 @@ public/legal/contact/report-abuse pages, copy-email, generic password-reset requ
 invalid verification links, OAuth provider buttons and start redirect, Do Not Track analytics
 suppression, landing hero demo ordering/thumbnails and delayed-demo API no-flash behavior, landing
 detail spotlight section + admin crop editor (Tracking/Free modes, blank-copy drafts, position
-numbers), signed-in `/landing` logo navigation, multi-entry landing showcase grid, three-step
+numbers), signed-in `/landing` logo navigation, 12-slot landing showcase grid (`limit=12`), three-step
 visual pipeline and 8K/proof stats band, How it works showcase-picker/upload/reset, position-number
 reordering, public
 showcase gallery/API/media/viewer downloads and credits, public Marketing copy editor/crop/watermark

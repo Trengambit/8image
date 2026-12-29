@@ -310,6 +310,58 @@ def test_public_pages(browser):
     )
     page.unroute("**/api/landing/demo")
 
+    # Landing public showcase: 12 slots, requested with limit=12 and rendered in order.
+    showcase_seed = (
+        page.request.get(BASE + "/api/showcase?limit=100").json().get("items") or []
+    )
+    check(
+        "showcase seed has entries for landing grid",
+        len(showcase_seed) >= 1,
+        len(showcase_seed),
+    )
+    mock_landing_results = []
+    for idx in range(12):
+        item = json.loads(json.dumps(showcase_seed[idx % len(showcase_seed)]))
+        item["id"] = f"landing-showcase-{idx}"
+        item["display_name"] = f"Landing result {idx + 1}"
+        item["caption"] = f"Order check {idx + 1}"
+        mock_landing_results.append(item)
+    landing_showcase_requests = []
+
+    def fake_landing_showcase(route):
+        landing_showcase_requests.append(route.request.url)
+        route.fulfill(
+            status=200,
+            content_type="application/json",
+            body=json.dumps(
+                {
+                    "items": mock_landing_results,
+                    "total": len(mock_landing_results),
+                    "limit": 12,
+                    "offset": 0,
+                    "has_more": False,
+                }
+            ),
+        )
+
+    page.route("**/api/showcase?limit=12*", fake_landing_showcase)
+    page.goto(BASE + "/", wait_until="networkidle")
+    page.get_by_text("Landing result 12", exact=True).wait_for(state="visible", timeout=8000)
+    landing_showcase_titles = page.locator("#showcase article h3").all_inner_texts()
+    check(
+        "landing public showcase requests and renders 12 entries",
+        any("limit=12" in url for url in landing_showcase_requests)
+        and len(landing_showcase_titles) == 12,
+        (landing_showcase_requests, len(landing_showcase_titles)),
+    )
+    check(
+        "landing public showcase keeps server order",
+        landing_showcase_titles[:3]
+        == ["Landing result 1", "Landing result 2", "Landing result 3"],
+        landing_showcase_titles[:5],
+    )
+    page.unroute("**/api/showcase?limit=12*", fake_landing_showcase)
+
     # Landing section order and raised spotlight cap (all items render).
     spotlights_pub = (
         page.request.get(BASE + "/api/landing/details").json().get("items") or []
