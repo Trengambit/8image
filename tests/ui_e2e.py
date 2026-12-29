@@ -1103,6 +1103,43 @@ def test_admin_ui(browser):
             [i["label"] for i in demo_restored[:2]] == ["City street", "Alpine lake"],
             [i["label"] for i in demo_restored[:2]],
         )
+    check(
+        "How it works has per-slot showcase pickers",
+        page.get_by_role("button", name="From showcase", exact=True).count() == 2,
+    )
+    page.get_by_role("button", name="Choose from showcase", exact=True).click()
+    pipeline_picker = page.get_by_role("dialog")
+    pipeline_picker.wait_for(state="visible", timeout=8000)
+    pair_buttons = pipeline_picker.get_by_role("button", name="Use pair", exact=True)
+    check(
+        "How it works showcase picker lists published entries",
+        pair_buttons.count() >= 1,
+        pipeline_picker.inner_text()[:300],
+    )
+    if pair_buttons.count():
+        pair_buttons.first.click()
+        page.get_by_text("How it works images now use", exact=False).first.wait_for(timeout=10000)
+        showcase_pipeline = page.request.get(BASE + "/api/landing/how-it-works").json()
+        check(
+            "How it works images can be chosen from showcase",
+            showcase_pipeline["custom"] is True
+            and showcase_pipeline["before"]["source"] == "showcase"
+            and showcase_pipeline["after"]["source"] == "showcase"
+            and "/api/showcase/" in showcase_pipeline["before"]["src"]
+            and "/api/showcase/" in showcase_pipeline["after"]["src"],
+            showcase_pipeline,
+        )
+        page.goto(BASE + "/landing", wait_until="networkidle")
+        showcase_pipeline_img = page.locator('img[alt="Original photo before enhancement"]').first
+        showcase_pipeline_img.wait_for(state="visible", timeout=8000)
+        check(
+            "public landing pipeline uses showcase image without upload",
+            "/api/showcase/" in (showcase_pipeline_img.get_attribute("src") or ""),
+            showcase_pipeline_img.get_attribute("src"),
+        )
+        page.goto(BASE + "/admin", wait_until="networkidle")
+        page.locator("main").get_by_role("button", name=re.compile("^Landing demo")).first.click()
+        page.locator("#pipeline-before-input").wait_for(state="visible", timeout=8000)
     page.locator("#pipeline-before-input").set_input_files(SAMPLE_BEFORE)
     page.locator("#pipeline-after-input").set_input_files(SAMPLE_BEFORE_2)
     page.get_by_role("button", name="Save How it works images", exact=True).click()

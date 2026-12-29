@@ -4919,6 +4919,226 @@ class SaasBackendTest(unittest.TestCase):
                 pass
             self.logout()
 
+    def test_landing_how_it_works_from_showcase(self):
+        self.logout()
+        anon = self.app.test_client()
+        anon.environ_base["REMOTE_ADDR"] = "203.0.113.214"
+        entry_ids = []
+        entry_dirs = []
+
+        def make_entry(label, color, size, status="published"):
+            entry_id = f"pipeline{int(time.time() * 1000000)}{len(entry_ids)}"
+            entry_dir = os.path.join(config.MEDIA_DIR, "showcase", entry_id)
+            os.makedirs(entry_dir, exist_ok=True)
+            entry_ids.append(entry_id)
+            entry_dirs.append(entry_dir)
+            before_rel = f"showcase/{entry_id}/before.png"
+            after_rel = f"showcase/{entry_id}/after.png"
+            with open(os.path.join(config.MEDIA_DIR, before_rel), "wb") as fh:
+                fh.write(make_png(color=color, size=size))
+            with open(os.path.join(config.MEDIA_DIR, after_rel), "wb") as fh:
+                fh.write(make_png(color=(200, 180, 160), size=(size[0] * 2, size[1] * 2)))
+            ts = time.time()
+            with db.db_connection() as conn:
+                with db.transaction(conn):
+                    conn.execute(
+                        """
+                        INSERT INTO showcase_entries
+                            (id, user_id, generation_id, status, display_name, caption,
+                             featured, sort_order, is_admin,
+                             before_full_path, after_full_path, after_master_path,
+                             before_width, before_height, after_width, after_height,
+                             created_at, created_ts, published_at, published_ts,
+                             updated_at, updated_ts)
+                        VALUES (?, NULL, ?, ?, ?, 'Pipeline caption', 0, 0, 1,
+                                ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        (
+                            entry_id,
+                            f"pipeline-gen-{entry_id}",
+                            status,
+                            label,
+                            before_rel,
+                            after_rel,
+                            after_rel,
+                            size[0],
+                            size[1],
+                            size[0] * 2,
+                            size[1] * 2,
+                            db.now_iso(ts),
+                            ts,
+                            db.now_iso(ts),
+                            ts,
+                            db.now_iso(ts),
+                            ts,
+                        ),
+                    )
+            return entry_id
+
+        entry_a = make_entry("Pipeline Pair A", (20, 40, 60), (320, 240))
+        entry_b = make_entry("Pipeline Pair B", (90, 70, 50), (400, 300))
+        self.login_admin()
+        try:
+            # A pair selection applies the same published showcase entry to both sides.
+            r = self.client.post(
+                "/api/admin/landing-pipeline",
+                json={"showcase_entry_id": entry_a},
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+            payload = r.get_json()
+            self.assertTrue(payload["custom"])
+            self.assertEqual(payload["before"]["source"], "showcase")
+            self.assertEqual(payload["after"]["source"], "showcase")
+            self.assertEqual(payload["before"]["showcase_entry_id"], entry_a)
+            self.assertEqual(payload["before"]["label"], "Pipeline Pair A")
+            self.assertEqual(payload["before"]["width"], 320)
+            self.assertEqual(payload["after"]["width"], 640)
+            self.assertIn(f"/api/showcase/{entry_a}/media/before/display?v=", payload["before"]["src"])
+            self.assertIn(f"/api/showcase/{entry_a}/media/after/display?v=", payload["after"]["src"])
+
+            # Per-side selection can mix or override one side.
+            r = self.client.post(
+                "/api/admin/landing-pipeline",
+                json={"before_showcase_entry_id": entry_b},
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+            mixed = r.get_json()
+            self.assertEqual(mixed["before"]["showcase_entry_id"], entry_b)
+            self.assertEqual(mixed["after"]["showcase_entry_id"], entry_a)
+            r = self.client.post(
+                "/api/admin/landing-pipeline",
+                json={"after_showcase_entry_id": entry_b},
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+            self.assertEqual(r.get_json()["after"]["showcase_entry_id"], entry_b)
+
+            public = anon.get("/api/landing/how-it-works").get_json()
+            self.assertTrue(public["custom"])
+            self.assertEqual(public["before"]["source"], "showcase")
+            self.assertIn(f"/api/showcase/{entry_b}/media/before/display?v=", public["before"]["src"])
+            media_before = anon.get(public["before"]["src"])
+            self.assertEqual(media_before.status_code, 200)
+            with Image.open(io.BytesIO(media_before.data)) as img:
+                self.assertEqual(img.size, (400, 300))
+            media_before.close()
+            media_after = anon.get(public["after"]["src"])
+            self.assertEqual(media_after.status_code, 200)
+            with Image.open(io.BytesIO(media_after.data)) as img:
+                self.assertEqual(img.size, (800, 600))
+            media_after.close()
+
+            demo = anon.get("/api/landing/demo").get_json()
+            self.assertEqual(demo["how_it_works"]["before"]["src"], public["before"]["src"])
+            page = anon.get("/")
+            match = re.search(
+                r'<script[^>]*id="landing-demo-bootstrap"[^>]*>(.*?)</script>',
+                page.get_data(as_text=True),
+                re.S,
+            )
+            self.assertIsNotNone(match)
+            bootstrap = json.loads(match.group(1))
+            self.assertEqual(
+                bootstrap["how_it_works"]["before"]["src"], public["before"]["src"]
+            )
+
+            # An unpublished showcase source falls back to the default sample.
+            with db.db_connection() as conn:
+                with db.transaction(conn):
+                    conn.execute(
+                        "UPDATE showcase_entries SET status = 'unpublished' WHERE id = ?",
+                        (entry_b,),
+                    )
+            hidden = anon.get("/api/landing/how-it-works").get_json()
+            self.assertFalse(hidden["custom"])
+            self.assertEqual(hidden["before"]["src"], "/samples/display/street-before.webp")
+            self.assertTrue(hidden["before"]["showcase_unavailable"])
+            admin_hidden = self.client.get("/api/admin/landing-pipeline").get_json()
+            self.assertTrue(admin_hidden["custom"])
+            with db.db_connection() as conn:
+                with db.transaction(conn):
+                    conn.execute(
+                        "UPDATE showcase_entries SET status = 'published' WHERE id = ?",
+                        (entry_b,),
+                    )
+            self.assertTrue(anon.get("/api/landing/how-it-works").get_json()["custom"])
+
+            # Uploading one side replaces its showcase source and keeps the other.
+            uploaded = make_png(color=(7, 8, 9), size=(300, 200))
+            r = self.client.post(
+                "/api/admin/landing-pipeline",
+                data={"before": (io.BytesIO(uploaded), "custom.png")},
+                content_type="multipart/form-data",
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+            upload_payload = r.get_json()
+            self.assertEqual(upload_payload["before"]["source"], "upload")
+            self.assertIn("/api/landing/how-it-works/media/before?v=", upload_payload["before"]["src"])
+            self.assertEqual(upload_payload["after"]["source"], "showcase")
+            self.assertEqual(upload_payload["after"]["showcase_entry_id"], entry_b)
+
+            # Validation errors are explicit.
+            r = self.client.post(
+                "/api/admin/landing-pipeline", json={}, headers=self.headers()
+            )
+            self.assertEqual(r.status_code, 400, r.get_json())
+            self.assertEqual(r.get_json()["code"], "missing_showcase")
+            r = self.client.post(
+                "/api/admin/landing-pipeline",
+                json={"showcase_entry_id": "missing-entry"},
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 404, r.get_json())
+            self.assertEqual(r.get_json()["code"], "not_found")
+            with db.db_connection() as conn:
+                with db.transaction(conn):
+                    conn.execute(
+                        "UPDATE showcase_entries SET status = 'unpublished' WHERE id = ?",
+                        (entry_a,),
+                    )
+            r = self.client.post(
+                "/api/admin/landing-pipeline",
+                json={"showcase_entry_id": entry_a},
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 409, r.get_json())
+            self.assertEqual(r.get_json()["code"], "not_published")
+            with db.db_connection() as conn:
+                with db.transaction(conn):
+                    conn.execute(
+                        "UPDATE showcase_entries SET status = 'published' WHERE id = ?",
+                        (entry_a,),
+                    )
+
+            # Reset clears showcase selections and uploaded files.
+            r = self.client.delete("/api/admin/landing-pipeline", headers=self.headers())
+            self.assertEqual(r.status_code, 200, r.get_json())
+            self.assertFalse(r.get_json()["custom"])
+            self.assertEqual(
+                r.get_json()["before"]["src"], "/samples/display/street-before.webp"
+            )
+            self.assertFalse(anon.get("/api/landing/how-it-works").get_json()["custom"])
+        finally:
+            try:
+                self.client.delete("/api/admin/landing-pipeline", headers=self.headers())
+            except Exception:
+                pass
+            try:
+                with db.db_connection() as conn:
+                    with db.transaction(conn):
+                        for entry_id in entry_ids:
+                            conn.execute(
+                                "DELETE FROM showcase_entries WHERE id = ?", (entry_id,)
+                            )
+            except Exception:
+                pass
+            for entry_dir in entry_dirs:
+                shutil.rmtree(entry_dir, ignore_errors=True)
+            self.logout()
+
     # ── showcase end-to-end: eligibility, moderation, public downloads,
     #    quarter credits, watermark, temp cleanup, account deletion ─────
     def test_showcase_full_flow_credits_watermark_downloads_and_deletion(self):

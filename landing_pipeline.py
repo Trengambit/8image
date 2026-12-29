@@ -1,9 +1,11 @@
 """Admin-customizable images for the landing page "How it works" pipeline.
 
 The public landing page shows an original → enhanced visual pair in its
-three-step pipeline. Admins can upload their own photo pair; files are stored
-under ``MEDIA_DIR/landing/how-it-works`` as optimized WebP display images and
-the metadata lives in ``app_meta``. Without a custom upload the built-in demo
+three-step pipeline. Admins can pick any published showcase entry as the source
+pair (its original and enhanced display images are referenced directly) or
+upload their own photo pair; uploads are stored under
+``MEDIA_DIR/landing/how-it-works`` as optimized WebP display images and the
+metadata lives in ``app_meta``. Without a custom selection the built-in demo
 pair is returned.
 """
 
@@ -87,7 +89,48 @@ def _save_meta(conn, meta: dict) -> None:
     db.set_meta(conn, META_KEY, json.dumps(meta, separators=(",", ":")))
 
 
-def _side_payload(side: str, meta: dict) -> dict:
+def _showcase_version(row) -> str:
+    """Cache-busting version matching showcase.entry_media_version."""
+    for col in ("updated_ts", "published_ts", "created_ts"):
+        try:
+            value = row[col]
+        except (IndexError, KeyError):
+            value = None
+        if value is not None:
+            try:
+                return str(int(round(float(value) * 1000)))
+            except (TypeError, ValueError):
+                return str(value)
+    return ""
+
+
+def _showcase_side_payload(conn, side: str, entry_id: str) -> dict | None:
+    row = conn.execute(
+        "SELECT * FROM showcase_entries WHERE id = ?", (entry_id,)
+    ).fetchone()
+    if row is None or row["status"] != "published":
+        return None
+    version = _showcase_version(row)
+    src = f"/api/showcase/{entry_id}/media/{side}/display"
+    if version:
+        src = f"{src}?v={version}"
+    return {
+        "src": src,
+        "width": int(row[f"{side}_width"] or 0),
+        "height": int(row[f"{side}_height"] or 0),
+        "custom": True,
+        "source": "showcase",
+        "showcase_entry_id": entry_id,
+        "label": row["display_name"] or "Showcase result",
+    }
+
+
+def _side_payload(side: str, meta: dict, conn) -> dict:
+    entry_id = str(meta.get(f"{side}_showcase_id") or "").strip()
+    if entry_id:
+        resolved = _showcase_side_payload(conn, side, entry_id)
+        if resolved is not None:
+            return resolved
     ts = meta.get(f"{side}_ts")
     path = _file_path(side)
     if ts and os.path.isfile(path):
@@ -106,17 +149,29 @@ def _side_payload(side: str, meta: dict) -> dict:
             "width": width,
             "height": height,
             "custom": True,
+            "source": "upload",
+        }
+    if entry_id:
+        # The chosen showcase entry was unpublished or deleted; keep the
+        # public page working with the default sample until the admin picks
+        # another source.
+        return {
+            **DEFAULTS[side],
+            "custom": False,
+            "source": "default",
+            "showcase_entry_id": entry_id,
+            "showcase_unavailable": True,
         }
     default = DEFAULTS[side]
-    return {**default, "custom": False}
+    return {**default, "custom": False, "source": "default"}
 
 
 def public_payload(conn=None) -> dict:
     if conn is None:
         conn = db.get_db()
     meta = _load_meta(conn)
-    before = _side_payload("before", meta)
-    after = _side_payload("after", meta)
+    before = _side_payload("before", meta, conn)
+    after = _side_payload("after", meta, conn)
     return {
         "before": before,
         "after": after,
@@ -125,7 +180,15 @@ def public_payload(conn=None) -> dict:
 
 
 def admin_payload(conn=None) -> dict:
+    if conn is None:
+        conn = db.get_db()
     payload = public_payload(conn)
+    if payload["before"].get("showcase_unavailable") or payload["after"].get(
+        "showcase_unavailable"
+    ):
+        # Keep the admin reset action available even when a chosen showcase
+        # entry is no longer published and the public page fell back to default.
+        payload["custom"] = True
     payload["defaults"] = DEFAULTS
     return payload
 
@@ -193,6 +256,7 @@ def update_images(before_file=None, after_file=None) -> dict:
     conn = db.get_db()
     meta = _load_meta(conn)
     for side, (_data, width, height) in processed.items():
+        meta.pop(f"{side}_showcase_id", None)
         meta[f"{side}_ts"] = ts
         meta[side] = {"width": width, "height": height}
     with db.transaction(conn):
@@ -201,6 +265,63 @@ def update_images(before_file=None, after_file=None) -> dict:
         "Landing pipeline images updated: before=%s after=%s",
         has_before,
         has_after,
+    )
+    return admin_payload(conn)
+
+
+def update_from_showcase(data) -> dict:
+    """Use a published showcase entry's before/after pair for the pipeline.
+
+    Accepts ``showcase_entry_id`` (applies to both sides) and/or the per-side
+    keys ``before_showcase_entry_id`` / ``after_showcase_entry_id``.
+    """
+    if not isinstance(data, dict):
+        raise LandingPipelineError("Choose a showcase entry.", "invalid_body", 400)
+    pair_id = str(data.get("showcase_entry_id") or "").strip()
+    before_id = str(data.get("before_showcase_entry_id") or pair_id or "").strip()
+    after_id = str(data.get("after_showcase_entry_id") or pair_id or "").strip()
+    if not before_id and not after_id:
+        raise LandingPipelineError(
+            "Choose a published showcase entry to use for the pipeline.",
+            "missing_showcase",
+            400,
+        )
+    conn = db.get_db()
+    selected = {}
+    for side, entry_id in (("before", before_id), ("after", after_id)):
+        if not entry_id:
+            continue
+        entry = conn.execute(
+            "SELECT id, status FROM showcase_entries WHERE id = ?", (entry_id,)
+        ).fetchone()
+        if entry is None:
+            raise LandingPipelineError("Showcase entry not found.", "not_found", 404)
+        if entry["status"] != "published":
+            raise LandingPipelineError(
+                "Only published showcase entries can be used for How it works images.",
+                "not_published",
+                409,
+            )
+        selected[side] = entry_id
+
+    meta = _load_meta(conn)
+    for side, entry_id in selected.items():
+        meta[f"{side}_showcase_id"] = entry_id
+        # Showcase sources replace any uploaded file for that side.
+        meta.pop(f"{side}_ts", None)
+        meta.pop(side, None)
+        path = _file_path(side)
+        if os.path.isfile(path):
+            try:
+                os.remove(path)
+            except OSError:
+                logger.warning("Could not remove pipeline image %s", path, exc_info=True)
+    with db.transaction(conn):
+        _save_meta(conn, meta)
+    logger.info(
+        "Landing pipeline images selected from showcase: before=%s after=%s",
+        before_id or "-",
+        after_id or "-",
     )
     return admin_payload(conn)
 

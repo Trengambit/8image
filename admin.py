@@ -834,7 +834,10 @@ def admin_landing_pipeline_update():
     before_file = request.files.get("before")
     after_file = request.files.get("after")
     try:
-        payload = landing_pipeline.update_images(before_file, after_file)
+        if request.is_json:
+            payload = landing_pipeline.update_from_showcase(request.get_json(silent=True))
+        else:
+            payload = landing_pipeline.update_images(before_file, after_file)
     except landing_pipeline.LandingPipelineError as exc:
         return _landing_pipeline_error(exc)
     return jsonify({"ok": True, **payload})

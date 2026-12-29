@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertCircle,
+  ArrowRight,
   CheckCircle2,
   Clock,
   EyeOff,
@@ -430,12 +431,181 @@ function EditTextModal({ item, onClose, onSave }) {
   );
 }
 
-function HowItWorksImagesCard({ data, busy, onUpload, onReset }) {
+function ChoosePipelineShowcaseModal({
+  open,
+  target,
+  catalog,
+  busy,
+  current,
+  onClose,
+  onSelect,
+}) {
+  const [pendingId, setPendingId] = useState("");
+
+  useEffect(() => {
+    if (open) setPendingId("");
+  }, [open, target]);
+
+  const side = target === "before" || target === "after" ? target : null;
+  const isPair = !side;
+  const title = isPair
+    ? "Choose a showcase image pair"
+    : side === "before"
+      ? "Choose an original from showcase"
+      : "Choose an enhanced image from showcase";
+  const subtitle = isPair
+    ? "Use the clean original → enhanced pair from a published showcase entry for the How it works pipeline."
+    : side === "before"
+      ? "Use the original photo from a published showcase entry as step 1."
+      : "Use the enhanced photo from a published showcase entry for steps 2 and 3.";
+  const currentId = side
+    ? current?.[side]?.source === "showcase"
+      ? current?.[side]?.showcase_entry_id || ""
+      : ""
+    : current?.before?.source === "showcase" &&
+        current?.after?.source === "showcase" &&
+        current?.before?.showcase_entry_id &&
+        current.before.showcase_entry_id === current?.after?.showcase_entry_id
+      ? current.before.showcase_entry_id
+      : "";
+
+  const choose = async (entry) => {
+    if (pendingId || busy) return;
+    setPendingId(entry.id);
+    try {
+      await onSelect(
+        isPair
+          ? { showcase_entry_id: entry.id }
+          : { [`${side}_showcase_entry_id`]: entry.id }
+      );
+      onClose();
+    } catch {
+      setPendingId("");
+    }
+  };
+
+  return (
+    <Modal
+      open={open}
+      onClose={pendingId ? undefined : onClose}
+      title={title}
+      subtitle={subtitle}
+      className="flex max-h-[calc(100dvh-2rem)] max-w-3xl flex-col"
+      bodyClassName="min-h-0 overflow-y-auto p-4 sm:p-5"
+    >
+      {catalog.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-border px-4 py-10 text-center">
+          <Images className="mx-auto h-6 w-6 text-muted-foreground/50" />
+          <p className="mt-2 text-sm text-muted-foreground">
+            No published showcase entries yet.
+          </p>
+          <p className="mx-auto mt-1 max-w-md text-xs leading-relaxed text-muted-foreground/70">
+            Approve or publish an entry in the Showcase tab, then come back here to choose it for
+            the How it works images.
+          </p>
+        </div>
+      ) : (
+        <div className="flex flex-col gap-2">
+          {isPair && (
+            <p className="text-[11px] leading-relaxed text-muted-foreground">
+              Only published showcase entries appear here. Choosing one uses its original and
+              enhanced images directly — no upload needed.
+            </p>
+          )}
+          {catalog.map((entry) => {
+            const selected = currentId === entry.id;
+            const pending = pendingId === entry.id;
+            const name = entry.display_name || entry.label || "Customer result";
+            return (
+              <div
+                key={entry.id}
+                className={cn(
+                  "flex flex-col gap-3 rounded-xl border p-2.5 sm:flex-row sm:items-center",
+                  selected
+                    ? "border-orange-500/40 bg-orange-500/[0.04]"
+                    : "border-border/70 bg-black/25"
+                )}
+              >
+                <div className="flex min-w-0 shrink-0 items-center gap-2">
+                  {isPair ? (
+                    <>
+                      <Thumb
+                        src={entry.before?.thumb_url || entry.before?.display_url}
+                        alt={`${name} original`}
+                      />
+                      <ArrowRight className="h-3.5 w-3.5 shrink-0 text-orange-400" />
+                      <Thumb
+                        src={entry.after?.thumb_url || entry.after?.display_url}
+                        alt={`${name} enhanced`}
+                      />
+                    </>
+                  ) : (
+                    <Thumb
+                      src={
+                        side === "before"
+                          ? entry.before?.thumb_url || entry.before?.display_url
+                          : entry.after?.thumb_url || entry.after?.display_url
+                      }
+                      alt={`${name} ${side === "before" ? "original" : "enhanced"}`}
+                    />
+                  )}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate font-display text-sm font-semibold text-white">
+                    {name}
+                  </p>
+                  <p className="mt-0.5 line-clamp-2 text-[11px] leading-relaxed text-muted-foreground">
+                    {entry.caption || "No caption"}
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={selected ? "outline" : "default"}
+                  disabled={selected || Boolean(pendingId) || busy}
+                  onClick={() => choose(entry)}
+                  className="min-h-10 shrink-0"
+                >
+                  {pending ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : selected ? (
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                  ) : (
+                    <Images className="h-3.5 w-3.5" />
+                  )}
+                  {selected
+                    ? "Selected"
+                    : pending
+                      ? "Saving…"
+                      : isPair
+                        ? "Use pair"
+                        : side === "before"
+                          ? "Use original"
+                          : "Use enhanced"}
+                </Button>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </Modal>
+  );
+}
+
+function HowItWorksImagesCard({
+  data,
+  catalog,
+  busy,
+  onUpload,
+  onSelectShowcase,
+  onReset,
+}) {
   const [beforeFile, setBeforeFile] = useState(null);
   const [afterFile, setAfterFile] = useState(null);
   const [beforePreview, setBeforePreview] = useState("");
   const [afterPreview, setAfterPreview] = useState("");
   const [error, setError] = useState("");
+  const [picker, setPicker] = useState(null);
 
   useEffect(() => {
     if (!beforeFile) {
@@ -500,17 +670,30 @@ function HowItWorksImagesCard({ data, busy, onUpload, onReset }) {
               How it works images
             </h2>
             <p className="mt-1 max-w-2xl text-[11px] leading-relaxed text-muted-foreground">
-              Choose your own original and enhanced photo for the landing page
-              &ldquo;Three taps to 8K&rdquo; pipeline. Step 1 uses the original; steps 2 and 3 use
-              the enhanced image. Use your own or client photos — not stock images.
+              Pick a published showcase pair or upload your own original and enhanced photo for the
+              landing page &ldquo;Three taps to 8K&rdquo; pipeline. Step 1 uses the original; steps
+              2 and 3 use the enhanced image. Use your own or client photos — not stock images.
             </p>
           </div>
-          {data.custom && (
-            <span className="inline-flex items-center gap-1 rounded-full border border-orange-500/35 bg-orange-500/10 px-2 py-0.5 text-[10px] font-medium text-orange-300">
-              <CheckCircle2 className="h-3 w-3" />
-              Custom images live
-            </span>
-          )}
+          <div className="flex flex-wrap items-center gap-2">
+            {data.custom && (
+              <span className="inline-flex items-center gap-1 rounded-full border border-orange-500/35 bg-orange-500/10 px-2 py-0.5 text-[10px] font-medium text-orange-300">
+                <CheckCircle2 className="h-3 w-3" />
+                Custom images live
+              </span>
+            )}
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => setPicker({ target: "pair" })}
+              disabled={busy}
+              className="min-h-9"
+            >
+              <Images className="h-3.5 w-3.5" />
+              Choose from showcase
+            </Button>
+          </div>
         </div>
 
         {error && (
@@ -531,6 +714,9 @@ function HowItWorksImagesCard({ data, busy, onUpload, onReset }) {
               inputId: "pipeline-before-input",
               src: beforeSrc,
               custom: data.before?.custom,
+              source: data.before?.source,
+              showcaseLabel: data.before?.label,
+              showcaseUnavailable: data.before?.showcase_unavailable,
               file: beforeFile,
               setFile: setBeforeFile,
             },
@@ -540,6 +726,9 @@ function HowItWorksImagesCard({ data, busy, onUpload, onReset }) {
               inputId: "pipeline-after-input",
               src: afterSrc,
               custom: data.after?.custom,
+              source: data.after?.source,
+              showcaseLabel: data.after?.label,
+              showcaseUnavailable: data.after?.showcase_unavailable,
               file: afterFile,
               setFile: setAfterFile,
             },
@@ -567,16 +756,27 @@ function HowItWorksImagesCard({ data, busy, onUpload, onReset }) {
                 )}
                 {!slot.file && slot.custom && (
                   <span className="absolute left-2 top-2 rounded-full border border-white/15 bg-black/70 px-2 py-0.5 font-display text-[9px] font-semibold uppercase tracking-wider text-white backdrop-blur">
-                    Custom
+                    {slot.source === "showcase" ? "Showcase" : "Custom"}
                   </span>
                 )}
               </div>
-              <label
-                htmlFor={slot.inputId}
-                className="text-[11px] font-medium text-muted-foreground"
-              >
-                {slot.label}
-              </label>
+              <div className="flex items-center justify-between gap-2">
+                <label
+                  htmlFor={slot.inputId}
+                  className="text-[11px] font-medium text-muted-foreground"
+                >
+                  {slot.label}
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setPicker({ target: slot.side })}
+                  disabled={busy}
+                  className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-medium text-orange-300 transition-colors hover:bg-orange-500/10 hover:text-orange-200 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <Images className="h-3 w-3" />
+                  From showcase
+                </button>
+              </div>
               <input
                 id={slot.inputId}
                 type="file"
@@ -591,6 +791,16 @@ function HowItWorksImagesCard({ data, busy, onUpload, onReset }) {
               {slot.file && (
                 <p className="truncate text-[10px] text-muted-foreground/80">
                   Selected: {slot.file.name}
+                </p>
+              )}
+              {!slot.file && slot.source === "showcase" && slot.showcaseLabel && (
+                <p className="truncate text-[10px] text-muted-foreground/80">
+                  From showcase: {slot.showcaseLabel}
+                </p>
+              )}
+              {!slot.file && slot.showcaseUnavailable && (
+                <p className="rounded-lg border border-amber-500/30 bg-amber-500/5 px-2 py-1.5 text-[10px] leading-relaxed text-amber-300">
+                  That showcase entry is no longer published — showing the default sample instead.
                 </p>
               )}
             </div>
@@ -628,10 +838,20 @@ function HowItWorksImagesCard({ data, busy, onUpload, onReset }) {
           </Button>
         </div>
         <p className="text-[10px] leading-relaxed text-muted-foreground/70">
-          Images are optimized to 1600 px WebP for fast loading. Leaving one slot unchanged keeps
-          its current image; select files in both slots to replace both.
+          Showcase images are applied as soon as you choose them. Uploaded files are optimized to
+          1600 px WebP for fast loading; leaving one slot unchanged keeps its current image and
+          selecting files in both slots replaces both.
         </p>
       </form>
+      <ChoosePipelineShowcaseModal
+        open={Boolean(picker)}
+        target={picker?.target || "pair"}
+        catalog={catalog}
+        busy={busy}
+        current={data}
+        onClose={() => setPicker(null)}
+        onSelect={onSelectShowcase}
+      />
     </Card>
   );
 }
@@ -795,12 +1015,43 @@ export function LandingDemoAdminPanel() {
     }
   };
 
+  const selectHowItWorksShowcase = async (payload) => {
+    if (pipelineBusy) return;
+    setPipelineBusy(true);
+    try {
+      const result = await api("/api/admin/landing-pipeline", {
+        method: "POST",
+        body: payload,
+      });
+      setData((prev) => (prev ? { ...prev, how_it_works: result } : prev));
+      const sideKey = payload.before_showcase_entry_id
+        ? "before_showcase_entry_id"
+        : payload.after_showcase_entry_id
+          ? "after_showcase_entry_id"
+          : null;
+      const entryId = payload.showcase_entry_id || (sideKey ? payload[sideKey] : "");
+      const entry = (data?.showcase_catalog || []).find((item) => item.id === entryId);
+      const name = entry?.display_name || entry?.label || "showcase result";
+      showToast(
+        "success",
+        sideKey
+          ? `How it works ${sideKey === "before_showcase_entry_id" ? "original" : "enhanced"} image updated from "${name}".`
+          : `How it works images now use "${name}" from showcase.`
+      );
+    } catch (err) {
+      showToast("error", err.message || "Could not use that showcase image.");
+      throw err;
+    } finally {
+      setPipelineBusy(false);
+    }
+  };
+
   return (
     <div className="flex flex-col gap-4">
       <PageHeading
         eyebrow="Landing page"
         title="Hero demo images"
-        description="Control the landing page visuals: manage the hero before/after demo (set a position number, remove, edit captions, add published showcase results or built-in samples) and upload your own How it works images. Changes go live immediately."
+        description="Control the landing page visuals: manage the hero before/after demo (set a position number, remove, edit captions, add published showcase results or built-in samples) and choose showcase images or upload your own for How it works. Changes go live immediately."
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <Button
@@ -834,8 +1085,10 @@ export function LandingDemoAdminPanel() {
       {data && (
         <HowItWorksImagesCard
           data={data.how_it_works}
+          catalog={data.showcase_catalog || []}
           busy={pipelineBusy}
           onUpload={uploadHowItWorks}
+          onSelectShowcase={selectHowItWorksShowcase}
           onReset={resetHowItWorks}
         />
       )}
