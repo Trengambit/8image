@@ -383,6 +383,25 @@ def test_public_pages(browser):
     page.get_by_role("heading", name="Report abuse").wait_for(timeout=8000)
     check("report-abuse page has abuse mailto links", page.locator('a[href^="mailto:"]').count() >= 1)
 
+    # Report larger full-resolution dimensions (same aspect ratio) for the first
+    # entry while the page still receives the lightweight display preview used
+    # for fast interactive crop.
+    real_first_after = page.request.get(BASE + "/api/showcase?limit=1").json()["items"][0]["after"]
+    mock_full_w = int(real_first_after["width"]) * 4
+    mock_full_h = int(real_first_after["height"]) * 4
+
+    def fake_showcase_list(route):
+        data = page.request.get(route.request.url).json()
+        if data.get("items"):
+            data["items"][0]["after"]["width"] = mock_full_w
+            data["items"][0]["after"]["height"] = mock_full_h
+        route.fulfill(
+            status=200,
+            content_type="application/json",
+            body=json.dumps(data),
+        )
+
+    page.route("**/api/showcase?limit=24*", fake_showcase_list)
     page.goto(BASE + "/showcase", wait_until="networkidle")
     check("testimonials page has h1", page.locator("h1").count() == 1)
     check("testimonials lists public entries", "customer result" in page.locator("body").inner_text().lower())
@@ -467,7 +486,6 @@ def test_public_pages(browser):
     page.route("**/api/watermark/fonts?*", fake_font_catalog)
     page.route(font_meta_re, fake_font_meta)
     page.route(font_ttf_re, fake_font_ttf)
-    first_showcase_entry = page.request.get(BASE + "/api/showcase?limit=1").json()["items"][0]
     marketing_requests = []
 
     def track_marketing_requests(req):
@@ -483,13 +501,9 @@ def test_public_pages(browser):
     page.wait_for_timeout(300)
     editor_dims_text = marketing_editor.inner_text().replace(",", "")
     check(
-        "public marketing copy editor loads the full-resolution 8K source",
-        any(
-            f"/api/showcase/{first_showcase_entry['id']}/download/after" in url
-            for url in marketing_requests
-        )
-        and f"{first_showcase_entry['after']['width']} × {first_showcase_entry['after']['height']}"
-        in editor_dims_text,
+        "public marketing copy editor shows full 8K dimensions from the fast preview",
+        not any("/download/after" in url for url in marketing_requests)
+        and f"{mock_full_w} × {mock_full_h}" in editor_dims_text,
         (marketing_requests, editor_dims_text[:300]),
     )
     check(
@@ -569,6 +583,7 @@ def test_public_pages(browser):
     page.unroute("**/api/watermark/fonts?*", fake_font_catalog)
     page.unroute(font_meta_re, fake_font_meta)
     page.unroute(font_ttf_re, fake_font_ttf)
+    page.unroute("**/api/showcase?limit=24*", fake_showcase_list)
     page.remove_listener("request", track_marketing_requests)
 
     # Logged-out visitor hitting a protected route gets the sign-in form.

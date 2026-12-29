@@ -417,30 +417,38 @@ export default function TestimonialsPage({ user, auth } = {}) {
     setMarketingOpeningId(entry.id);
     setMarketingOpenError("");
     try {
-      // Crop from the full-resolution 8K enhanced master, not the downscaled
-      // display preview used on cards. The server bake always applies the
-      // normalized crop to the clean master.
-      const src = entry.after?.download_url || entry.after?.display_url || "";
+      // Use the fast display derivative for interactive cropping, but report
+      // the true full-resolution 8K dimensions in the editor. The server bake
+      // always applies the normalized crop to the clean 8K master.
+      const src = entry.after?.display_url || entry.after?.download_url || "";
       if (!src) throw new Error("This showcase image is unavailable.");
       const response = await fetch(src, {
         credentials: "same-origin",
         headers: { Accept: "image/*" },
       });
-      if (!response.ok) throw new Error("Could not load the full-resolution 8K showcase image.");
+      if (!response.ok) throw new Error("Could not load this showcase image.");
       const blob = await response.blob();
       const image = await loadImageFromBlob(blob);
       const wm = normalizeWatermarkConfig(WATERMARK_DEFAULTS);
+      const fullWidth = Math.max(
+        1,
+        Math.round(Number(entry.after?.width) || image.naturalWidth)
+      );
+      const fullHeight = Math.max(
+        1,
+        Math.round(Number(entry.after?.height) || image.naturalHeight)
+      );
       setMarketingTarget({
         entry,
         image,
-        sourceWidth: image.naturalWidth,
-        sourceHeight: image.naturalHeight,
+        sourceWidth: fullWidth,
+        sourceHeight: fullHeight,
         value: {
           rotation: 0,
           crop: { ...FULL_CROP },
           presetId: "original",
-          outW: image.naturalWidth,
-          outH: image.naturalHeight,
+          outW: fullWidth,
+          outH: fullHeight,
           label: "Full image",
           watermark: wm,
         },
@@ -753,13 +761,13 @@ export default function TestimonialsPage({ user, auth } = {}) {
           allowWatermark
           promoConfig={marketingTarget.promoConfig}
           title="Marketing copy"
-          subtitle={`Crop and watermark the full-resolution 8K result ${
-            marketingTarget.entry.display_name || "of this showcase entry"
-          }, then download a ready-to-post PNG. The watermark text defaults to powered by image.8thfloorhq.com and can be changed.`}
+          subtitle={`Crop and watermark ${
+            marketingTarget.entry.display_name || "this showcase result"
+          } — full-resolution 8K (${marketingTarget.sourceWidth} × ${marketingTarget.sourceHeight} px). The preview is downscaled for fast editing; the downloaded PNG is cut from the full-resolution 8K result. The watermark text defaults to powered by image.8thfloorhq.com and can be changed.`}
           applyLabel="Download marketing copy"
           applyingLabel="Preparing PNG…"
           watermarkTitle="Watermark"
-          cropHint="Crop this image for your marketing copy — drag the orange frame or a corner to choose the framing."
+          cropHint="Crop this image for your marketing copy — drag the orange frame or a corner to choose the framing. Download cuts the full-resolution 8K result."
           onApply={downloadMarketingCopy}
           onCancel={() => {
             if (marketingSaving) return;

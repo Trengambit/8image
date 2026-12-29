@@ -97,8 +97,8 @@ Key product rules:
   original and 8K PNG (public permanently, commercial use allowed, no attribution). Every entry
   also has a **Marketing copy** button that opens a free crop + watermark editor for anyone (no
   login), prefilled with “powered by image.8thfloorhq.com” and editable text, then downloads a PNG
-  baked server-side from the clean master. The editor loads the full-resolution 8K enhanced image
-  (not the downscaled display preview) for cropping. Eligible
+  baked server-side from the clean 8K master. The editor uses the fast display preview for
+  interactive cropping while showing the true full-resolution 8K dimensions. Eligible
   paid/admin results can be submitted from the Generator or History; free-trial results are not
   eligible. Each approved non-admin customer entry earns **0.25 showcase credit** (four credits add
   1 token; ledgered as `showcase_reward`); admin-generated entries publish immediately and earn no
@@ -555,8 +555,9 @@ Only `is_admin` accounts can load admin APIs; everyone else sees "Admins only".
   **Watermark** panel prefilled with “powered by image.8thfloorhq.com” (text, logo mark, font,
   style, position, size and crop all editable) and downloads a PNG baked server-side from the
   clean generated master (`POST /api/showcase/<id>/marketing-copy`, rate-limited, no stored
-  changes). The crop editor loads the full-resolution 8K enhanced master for accurate framing (not
-  the downscaled preview shown on cards). It is
+  changes). The crop editor uses the fast display preview for interactive framing but displays the
+  true full-resolution 8K dimensions; the downloaded PNG is always cropped from the clean 8K
+  master server-side. It is
   public with no login; page
   previews are downscaled and the complete files are download-only (use them for any purpose
   including commercially, no attribution). Media URLs include a version (`?v=updated_ts`) so
@@ -1297,7 +1298,7 @@ numbers), signed-in `/landing` logo navigation, multi-entry landing showcase gri
 visual pipeline and 8K/proof stats band, How it works showcase-picker/upload/reset, position-number
 reordering, public
 showcase gallery/API/media/viewer downloads and credits, public Marketing copy editor/crop/watermark
-download (loading the full-resolution 8K source), typeface previews + paged font catalog, landing
+download (full 8K dimensions from the fast preview), typeface previews + paged font catalog, landing
 section order + raised spotlight cap (all 8 rendered), sign-up validation, email verification
 banner + resend + single-use verify link + free-trial unlock and watermark enforcement (including unverified
 free-trial blocking and watermarked PNG download), full password reset (weak/mismatch/single-use/
