@@ -12,7 +12,14 @@ from decimal import Decimal, ROUND_HALF_UP
 from dotenv import load_dotenv
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-load_dotenv(os.path.join(BASE_DIR, ".env"), override=False)
+try:
+    load_dotenv(os.environ.get("ENV_FILE") or os.path.join(BASE_DIR, ".env"), override=False)
+except OSError:
+    # The .env file can be unreadable to an unprivileged user (for example a
+    # CI/deploy test gate running outside the service group). Values already
+    # present in the process environment apply; production validation still
+    # fails closed when required secrets are missing.
+    pass
 
 
 def env_str(name: str, default: str = "") -> str:

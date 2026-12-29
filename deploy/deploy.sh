@@ -78,9 +78,18 @@ else
   echo "==> Running backend test suite (isolated temp DATA_DIR)"
   # tests/test_saas_backend.py sets DATA_DIR to its own tempfile before
   # importing the app, and config.py loads .env with override=False, so these
-  # tests cannot touch the production data directory from this checkout.
+  # tests cannot touch the production data directory from this checkout. The
+  # test gate runs as the checkout owner, who may not be able to read the
+  # root:8image .env; supply test-only admin credentials explicitly so the
+  # suite never depends on the deployed secrets.
   TEST_LOG="$(mktemp)"
-  if ! "$VENV/bin/python" tests/test_saas_backend.py >"$TEST_LOG" 2>&1; then
+  if ! env \
+    SAAS_MODE=1 \
+    DISABLE_WORKER=1 \
+    KIE_API_KEY="test-kie-key" \
+    ADMIN_EMAIL="admin@8image.app" \
+    ADMIN_PASSWORD="DeployTestAdmin1!" \
+    "$VENV/bin/python" tests/test_saas_backend.py >"$TEST_LOG" 2>&1; then
     echo "ERROR: backend tests failed; deployment aborted before frontend build/restart." >&2
     echo "--- last 80 lines of test output ---" >&2
     tail -n 80 "$TEST_LOG" >&2 || true
