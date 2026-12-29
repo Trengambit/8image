@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
-  ArrowDown,
-  ArrowUp,
   CheckCircle2,
   Image as ImageIcon,
   Images,
@@ -22,6 +20,7 @@ import { Card } from "@/components/ui/card";
 import { Modal } from "@/components/Modal";
 import { DetailCropImage } from "@/components/DetailCrop";
 import { LoadingImage } from "@/components/LoadingImage";
+import { PositionSelect } from "@/components/PositionSelect";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
@@ -45,10 +44,36 @@ function round4(value) {
   return Math.round(value * 10000) / 10000;
 }
 
-function fallbackSourceDims(source) {
-  const w = Number(source?.before_width) || Number(source?.after_width) || 1280;
-  const h = Number(source?.before_height) || Number(source?.after_height) || 853;
-  return { w, h };
+function sourceDimsForSide(source, side) {
+  if (side === "before") {
+    return {
+      w:
+        Number(source?.before_width) ||
+        Number(source?.after_width) ||
+        1280,
+      h:
+        Number(source?.before_height) ||
+        Number(source?.after_height) ||
+        853,
+    };
+  }
+  return {
+    w:
+      Number(source?.after_width) ||
+      Number(source?.before_width) ||
+      1280,
+    h:
+      Number(source?.after_height) ||
+      Number(source?.before_height) ||
+      853,
+  };
+}
+
+function cropAspectFor(crop, dims) {
+  const imgW = dims?.w || 4;
+  const imgH = dims?.h || 3;
+  if (!crop?.w || !crop?.h) return 1;
+  return (crop.w * imgW) / (crop.h * imgH);
 }
 
 function cropForAspect(aspect, dims, size = 0.32) {
@@ -236,6 +261,7 @@ function CropOverlay({
   side,
   onSideChange,
   source,
+  cropMode = "tracking",
 }) {
   const frameRef = useRef(null);
   const dragRef = useRef(null);
@@ -470,8 +496,10 @@ function CropOverlay({
         </div>
       </div>
       <p className="text-[11px] leading-relaxed text-muted-foreground">
-        Same normalized region on the original and enhanced image · box{" "}
-        {Math.round(crop.x * 100)}% / {Math.round(crop.y * 100)}% · size{" "}
+        {cropMode === "tracking"
+          ? "Tracking mode · same normalized box on the original and enhanced image"
+          : `Free mode · editing the ${side === "before" ? "original" : "enhanced"} box independently`}
+        {" · "}box {Math.round(crop.x * 100)}% / {Math.round(crop.y * 100)}% · size{" "}
         {Math.round(crop.w * 100)}% × {Math.round(crop.h * 100)}%
       </p>
     </div>
@@ -483,11 +511,23 @@ function SpotlightEditorModal({ open, item, sources, onClose, onSave }) {
   const [pickerOpen, setPickerOpen] = useState(false);
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
-  const [crop, setCrop] = useState({ x: 0.34, y: 0.34, w: 0.32, h: 0.32 });
-  const [aspect, setAspect] = useState(1);
+  const [cropMode, setCropMode] = useState("tracking");
+  const [beforeCrop, setBeforeCrop] = useState({ x: 0.34, y: 0.34, w: 0.32, h: 0.32 });
+  const [afterCrop, setAfterCrop] = useState({ x: 0.34, y: 0.34, w: 0.32, h: 0.32 });
+  const [aspects, setAspects] = useState({ before: 1, after: 1 });
   const [previewSide, setPreviewSide] = useState("after");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+
+  const normalizeCropValue = (raw, dims) => {
+    if (!raw) return cropForAspect(1, dims);
+    return {
+      x: clamp(Number(raw.x) || 0, 0, 1),
+      y: clamp(Number(raw.y) || 0, 0, 1),
+      w: clamp(Number(raw.w) || 0.32, MIN_CROP, 1),
+      h: clamp(Number(raw.h) || 0.32, MIN_CROP, 1),
+    };
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -509,7 +549,7 @@ function SpotlightEditorModal({ open, item, sources, onClose, onSave }) {
         kind: item.kind,
         sample_id: item.sample_id,
         showcase_entry_id: item.showcase_entry_id,
-        label: item.source_label || item.title,
+        label: item.source_label || item.title || "Selected image",
         before: item.before,
         after: item.after,
         before_width: item.before_width,
@@ -521,38 +561,88 @@ function SpotlightEditorModal({ open, item, sources, onClose, onSave }) {
       setSource(nextSource);
       setTitle(item.title || "");
       setDescription(item.description || "");
-      const dims = fallbackSourceDims(nextSource);
-      const nextCrop = item.crop
-        ? {
-            x: clamp(Number(item.crop.x) || 0, 0, 1),
-            y: clamp(Number(item.crop.y) || 0, 0, 1),
-            w: clamp(Number(item.crop.w) || 0.32, MIN_CROP, 1),
-            h: clamp(Number(item.crop.h) || 0.32, MIN_CROP, 1),
-          }
-        : cropForAspect(1, dims);
-      setCrop(nextCrop);
-      setAspect(closestAspect(nextCrop, dims));
+      const beforeDims = sourceDimsForSide(nextSource, "before");
+      const afterDims = sourceDimsForSide(nextSource, "after");
+      const nextMode = item.crop_mode === "free" ? "free" : "tracking";
+      const nextBefore = normalizeCropValue(item.before_crop || item.crop, beforeDims);
+      const nextAfter =
+        nextMode === "tracking"
+          ? nextBefore
+          : normalizeCropValue(
+              item.after_crop || item.before_crop || item.crop,
+              afterDims
+            );
+      setCropMode(nextMode);
+      setBeforeCrop(nextBefore);
+      setAfterCrop(nextAfter);
+      setAspects({
+        before: closestAspect(nextBefore, beforeDims),
+        after: closestAspect(nextAfter, afterDims),
+      });
       setPickerOpen(false);
     } else {
       setSource(null);
       setTitle("");
       setDescription("");
-      setCrop({ x: 0.34, y: 0.34, w: 0.32, h: 0.32 });
-      setAspect(1);
+      setCropMode("tracking");
+      setBeforeCrop({ x: 0.34, y: 0.34, w: 0.32, h: 0.32 });
+      setAfterCrop({ x: 0.34, y: 0.34, w: 0.32, h: 0.32 });
+      setAspects({ before: 1, after: 1 });
       setPickerOpen(true);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, item]);
 
-  const dims = useMemo(() => fallbackSourceDims(source), [source]);
+  const activeDims = useMemo(
+    () => sourceDimsForSide(source, previewSide),
+    [source, previewSide]
+  );
+  const afterDims = useMemo(() => sourceDimsForSide(source, "after"), [source]);
+  const activeCrop =
+    cropMode === "tracking" || previewSide === "before" ? beforeCrop : afterCrop;
+  const activeAspect = aspects[previewSide] || 1;
+  const previewTargetAspect = cropAspectFor(afterCrop, afterDims);
 
   const pickSource = (picked) => {
-    const nextDims = fallbackSourceDims(picked);
+    const nextBeforeDims = sourceDimsForSide(picked, "before");
+    const nextAfterDims = sourceDimsForSide(picked, "after");
+    const nextBefore = cropForAspect(1, nextBeforeDims);
+    const nextAfter =
+      cropMode === "free" ? cropForAspect(1, nextAfterDims) : nextBefore;
     setSource(picked);
-    setCrop(cropForAspect(1, nextDims));
-    setAspect(1);
+    setBeforeCrop(nextBefore);
+    setAfterCrop(nextAfter);
+    setAspects({ before: 1, after: 1 });
     setPreviewSide("after");
     setPickerOpen(false);
+    setError("");
+  };
+
+  const handleCropChange = (next) => {
+    if (cropMode === "tracking") {
+      setBeforeCrop(next);
+      setAfterCrop(next);
+      return;
+    }
+    if (previewSide === "before") setBeforeCrop(next);
+    else setAfterCrop(next);
+  };
+
+  const handleAspectChange = (nextAspect) => {
+    if (cropMode === "tracking") {
+      setAspects({ before: nextAspect, after: nextAspect });
+    } else {
+      setAspects((prev) => ({ ...prev, [previewSide]: nextAspect }));
+    }
+  };
+
+  const changeMode = (nextMode) => {
+    if (nextMode === cropMode) return;
+    if (nextMode === "tracking") {
+      setAfterCrop({ ...beforeCrop });
+      setAspects((prev) => ({ ...prev, after: prev.before }));
+    }
+    setCropMode(nextMode);
     setError("");
   };
 
@@ -561,10 +651,6 @@ function SpotlightEditorModal({ open, item, sources, onClose, onSave }) {
     if (saving) return;
     if (!source) {
       setError("Choose a source image for this spotlight.");
-      return;
-    }
-    if (!title.trim()) {
-      setError("Enter a title for this detail spotlight.");
       return;
     }
     setSaving(true);
@@ -577,7 +663,9 @@ function SpotlightEditorModal({ open, item, sources, onClose, onSave }) {
           showcase_entry_id: source.showcase_entry_id,
           title: title.trim(),
           description: description.trim(),
-          crop,
+          crop_mode: cropMode,
+          crop: beforeCrop,
+          after_crop: cropMode === "tracking" ? beforeCrop : afterCrop,
         },
         item?.id || null
       );
@@ -593,7 +681,7 @@ function SpotlightEditorModal({ open, item, sources, onClose, onSave }) {
       open={open}
       onClose={saving ? undefined : onClose}
       title={item ? "Edit detail spotlight" : "Add detail spotlight"}
-      subtitle="Choose an original/enhanced pair, zoom into the detail, and write what changed."
+      subtitle="Choose an original/enhanced pair, set the detail crop (tracked or free), and add copy now or later."
       className="flex max-h-[calc(100dvh-1.5rem)] max-w-6xl flex-col sm:max-h-[calc(100dvh-2rem)]"
       bodyClassName="min-h-0 overflow-y-auto p-4 sm:p-5"
     >
@@ -629,17 +717,54 @@ function SpotlightEditorModal({ open, item, sources, onClose, onSave }) {
             </Button>
           </div>
 
+          <div className="flex flex-col gap-3 rounded-xl border border-border/70 bg-black/30 px-3 py-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="min-w-0">
+              <p className="text-xs font-medium text-foreground">Crop mode</p>
+              <p className="mt-0.5 text-[11px] leading-relaxed text-muted-foreground">
+                {cropMode === "tracking"
+                  ? "Tracking: one box tracks the original and enhanced images 1:1."
+                  : "Free: set separate boxes for the original and enhanced images when framing changed."}
+              </p>
+            </div>
+            <div
+              role="group"
+              aria-label="Crop mode"
+              className="inline-flex w-fit shrink-0 items-center rounded-full border border-border/80 bg-card/70 p-1"
+            >
+              {[
+                { id: "tracking", label: "Tracking" },
+                { id: "free", label: "Free" },
+              ].map((option) => (
+                <button
+                  key={option.id}
+                  type="button"
+                  onClick={() => changeMode(option.id)}
+                  aria-pressed={cropMode === option.id}
+                  className={cn(
+                    "inline-flex min-h-9 items-center rounded-full px-3 py-1.5 text-[11px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400",
+                    cropMode === option.id
+                      ? "bg-orange-500 text-black"
+                      : "text-muted-foreground hover:text-white"
+                  )}
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,380px)]">
             <div className="min-w-0">
               <CropOverlay
-                crop={crop}
-                dims={dims}
-                aspect={aspect}
-                onChange={setCrop}
-                onAspectChange={setAspect}
+                crop={activeCrop}
+                dims={activeDims}
+                aspect={activeAspect}
+                onChange={handleCropChange}
+                onAspectChange={handleAspectChange}
                 side={previewSide}
                 onSideChange={setPreviewSide}
                 source={source}
+                cropMode={cropMode}
               />
             </div>
 
@@ -648,7 +773,7 @@ function SpotlightEditorModal({ open, item, sources, onClose, onSave }) {
                 <p className="mb-2 font-display text-[10px] font-semibold uppercase tracking-[0.18em] text-orange-400">
                   Live side-by-side crop
                 </p>
-                <div className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-border/70 bg-border/60">
+                <div className="grid grid-cols-2 items-start gap-px overflow-hidden rounded-xl border border-border/70 bg-border/60">
                   {[
                     {
                       key: "before",
@@ -669,9 +794,10 @@ function SpotlightEditorModal({ open, item, sources, onClose, onSave }) {
                       <DetailCropImage
                         src={pane.src}
                         alt={`${pane.label} crop preview`}
-                        crop={crop}
-                        width={pane.w || dims.w}
-                        height={pane.h || dims.h}
+                        crop={pane.key === "before" ? beforeCrop : afterCrop}
+                        width={pane.w || activeDims.w}
+                        height={pane.h || activeDims.h}
+                        targetAspect={previewTargetAspect}
                         showLoader={false}
                       />
                       <figcaption
@@ -694,7 +820,7 @@ function SpotlightEditorModal({ open, item, sources, onClose, onSave }) {
                   htmlFor="detail-spotlight-title"
                   className="mb-1.5 block text-xs font-medium text-muted-foreground"
                 >
-                  Title
+                  Title <span className="opacity-60">(optional — can be written later)</span>
                 </label>
                 <input
                   id="detail-spotlight-title"
@@ -703,9 +829,8 @@ function SpotlightEditorModal({ open, item, sources, onClose, onSave }) {
                   value={title}
                   disabled={saving}
                   onChange={(event) => setTitle(event.target.value)}
-                  placeholder="e.g. Small lettering becomes readable"
+                  placeholder="Leave blank to add copy later"
                   className={INPUT}
-                  required
                 />
               </div>
               <div>
@@ -714,7 +839,7 @@ function SpotlightEditorModal({ open, item, sources, onClose, onSave }) {
                   className="mb-1.5 block text-xs font-medium text-muted-foreground"
                 >
                   What changed in this detail?{" "}
-                  <span className="opacity-60">(optional)</span>
+                  <span className="opacity-60">(optional — can be written later)</span>
                 </label>
                 <textarea
                   id="detail-spotlight-description"
@@ -723,11 +848,15 @@ function SpotlightEditorModal({ open, item, sources, onClose, onSave }) {
                   value={description}
                   disabled={saving}
                   onChange={(event) => setDescription(event.target.value)}
-                  placeholder="Describe what the zoomed comparison shows — e.g. the sign text was unreadable in the original and is crisp after enhancement."
+                  placeholder="Leave blank to add copy later, or describe what the zoomed comparison shows."
                   className={cn(INPUT, "resize-y")}
                 />
                 <p className="mt-1 text-right text-[10px] tabular-nums text-muted-foreground/70">
                   {description.length}/300
+                </p>
+                <p className="mt-1.5 rounded-lg border border-border/60 bg-card/30 px-2.5 py-2 text-[11px] leading-relaxed text-muted-foreground">
+                  Blank-title spotlights are saved as drafts and stay hidden on the landing page
+                  until a title is added.
                 </p>
               </div>
             </div>
@@ -737,7 +866,7 @@ function SpotlightEditorModal({ open, item, sources, onClose, onSave }) {
             <Button type="button" variant="ghost" onClick={onClose} disabled={saving}>
               Cancel
             </Button>
-            <Button type="submit" disabled={saving || !title.trim()}>
+            <Button type="submit" disabled={saving}>
               {saving ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
               ) : (
@@ -758,12 +887,17 @@ function SpotlightCard({
   total,
   busyAction,
   anyBusy,
-  onMoveUp,
-  onMoveDown,
+  onMoveTo,
   onEdit,
   onRemove,
 }) {
   const busy = Boolean(busyAction);
+  const beforeCrop = item.before_crop || item.crop;
+  const afterCrop = item.after_crop || beforeCrop;
+  const targetAspect = cropAspectFor(afterCrop, {
+    w: item.after_width || item.before_width || 1280,
+    h: item.after_height || item.before_height || 853,
+  });
   const renderIcon = (action, Icon) =>
     busyAction === action ? (
       <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -786,27 +920,29 @@ function SpotlightCard({
             <DetailCropImage
               src={item.before}
               alt="Original detail crop"
-              crop={item.crop}
+              crop={beforeCrop}
               width={item.before_width}
               height={item.before_height}
+              targetAspect={targetAspect}
               showLoader={false}
             />
             <DetailCropImage
               src={item.after}
               alt="Enhanced detail crop"
-              crop={item.crop}
+              crop={afterCrop}
               width={item.after_width || item.before_width}
               height={item.after_height || item.before_height}
+              targetAspect={targetAspect}
               showLoader={false}
             />
           </div>
         </div>
         <div className="min-w-0 flex-1">
           <p className="break-words font-display text-sm font-semibold text-white">
-            {item.title || "Untitled spotlight"}
+            {item.title || "Untitled spotlight — needs copy"}
           </p>
           <p className="mt-0.5 line-clamp-2 text-[11px] leading-relaxed text-muted-foreground">
-            {item.description || "No description"}
+            {item.description || "No description yet — copy pending."}
           </p>
           <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
             <span
@@ -824,6 +960,15 @@ function SpotlightCard({
               )}
               {item.kind === "showcase" ? "Showcase" : "Built-in"} · {item.source_label}
             </span>
+            <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-border bg-black/40 px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
+              {item.crop_mode === "free" ? "Free crop" : "Tracking crop"}
+            </span>
+            {item.needs_copy && (
+              <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-amber-500/35 bg-amber-500/10 px-2 py-0.5 text-[10px] font-medium text-amber-300">
+                <AlertCircle className="h-3 w-3" />
+                Needs copy
+              </span>
+            )}
             {!item.available && (
               <span className="inline-flex items-center gap-1 text-[10px] text-amber-300">
                 <AlertCircle className="h-3 w-3" />
@@ -833,28 +978,14 @@ function SpotlightCard({
           </div>
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-1.5 sm:justify-end">
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            onClick={onMoveUp}
-            disabled={busy || anyBusy || index === 0}
-            aria-label={`Move ${item.title} up`}
-            className="min-h-10 min-w-10"
-          >
-            {renderIcon("up", ArrowUp)}
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            onClick={onMoveDown}
-            disabled={busy || anyBusy || index === total - 1}
-            aria-label={`Move ${item.title} down`}
-            className="min-h-10 min-w-10"
-          >
-            {renderIcon("down", ArrowDown)}
-          </Button>
+          <PositionSelect
+            value={index + 1}
+            total={total}
+            onChange={onMoveTo}
+            disabled={busy || anyBusy}
+            busy={busyAction === "move"}
+            label={`Move ${item.title || "spotlight"} to position`}
+          />
           <Button
             type="button"
             size="sm"
@@ -922,21 +1053,23 @@ export function DetailSpotlightAdminPanel() {
   const sources = useMemo(() => data?.sources || [], [data]);
   const showToast = (tone, text) => setNotice({ tone, text });
 
-  const reorder = async (fromIndex, direction) => {
+  const reorder = async (fromIndex, toIndex) => {
     if (busy) return;
-    const toIndex = fromIndex + direction;
-    if (toIndex < 0 || toIndex >= items.length) return;
+    if (toIndex < 0 || toIndex >= items.length || toIndex === fromIndex) return;
     const next = [...items];
-    [next[fromIndex], next[toIndex]] = [next[toIndex], next[fromIndex]];
-    const moved = next[toIndex];
-    setBusy({ id: moved.id, action: direction < 0 ? "up" : "down" });
+    const [moved] = next.splice(fromIndex, 1);
+    next.splice(toIndex, 0, moved);
+    setBusy({ id: moved.id, action: "move" });
     try {
       const result = await api("/api/admin/landing-details/reorder", {
         method: "POST",
         body: { ids: next.map((item) => item.id) },
       });
       setData((prev) => ({ ...(prev || {}), ...result }));
-      showToast("success", `Moved "${moved.title}" to position ${toIndex + 1}.`);
+      showToast(
+        "success",
+        `Moved "${moved.title || "Untitled spotlight"}" to position ${toIndex + 1}.`
+      );
     } catch (err) {
       showToast("error", err.message || "Could not save the new spotlight order.");
     } finally {
@@ -980,7 +1113,7 @@ export function DetailSpotlightAdminPanel() {
       <PageHeading
         eyebrow="Landing page"
         title="Detail spotlights"
-        description="Curate zoomed side-by-side detail crops for the landing page. Pick an original/enhanced pair, choose the detail region, and describe what changed."
+        description="Curate zoomed side-by-side detail crops for the landing page. Pick an original/enhanced pair, use Tracking or Free crop mode, and add copy now or leave it blank to write later."
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <Button
@@ -1019,7 +1152,8 @@ export function DetailSpotlightAdminPanel() {
       <p className="rounded-xl border border-border/60 bg-card/30 px-3.5 py-2.5 text-[11px] leading-relaxed text-muted-foreground">
         <ZoomIn className="mr-1 inline h-3.5 w-3.5 align-[-3px] text-orange-400" />
         Spotlights appear on the public landing page in this order (up to the first six) and are
-        hidden automatically if their showcase entry is unpublished or deleted.
+        hidden automatically if their showcase entry is unpublished or deleted. Blank-title
+        spotlights stay hidden until copy is added; use the position number to move one directly.
       </p>
 
       {loading && !data ? (
@@ -1049,8 +1183,7 @@ export function DetailSpotlightAdminPanel() {
               total={items.length}
               busyAction={busy?.id === item.id ? busy.action : ""}
               anyBusy={Boolean(busy)}
-              onMoveUp={() => reorder(index, -1)}
-              onMoveDown={() => reorder(index, 1)}
+              onMoveTo={(position) => reorder(index, position - 1)}
               onEdit={() => setEditor({ item })}
               onRemove={() => removeItem(item)}
             />

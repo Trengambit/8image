@@ -445,7 +445,7 @@ def main():
         check("admin approve notice shown", approved_any)
         # watermark editor on an admin-generated entry
         promo_btns = page.get_by_test_id("showcase-image-editor")
-        check("admin crop & watermark button present", promo_btns.count() >= 1, str(promo_btns.count()))
+        check("admin marketing copy button present", promo_btns.count() >= 1, str(promo_btns.count()))
         promo_btns.first.click()
         editor = page.locator('[role="dialog"][aria-label="Edit and crop image"]')
         editor.wait_for(state="visible")
@@ -460,8 +460,8 @@ def main():
         wm_modal.get_by_role("button", name=re.compile("Save watermark")).click()
         editor.wait_for(state="visible")
         editor.get_by_test_id("editor-apply").click()
-        page.get_by_text("Promo watermark saved", exact=False).first.wait_for(state="visible", timeout=10000)
-        check("admin watermark save notice shown", True)
+        page.get_by_text("Marketing copy saved", exact=False).first.wait_for(state="visible", timeout=10000)
+        check("admin marketing copy save notice shown", True)
         page.wait_for_timeout(700)
         # feature toggle works
         feature_btn = page.get_by_role("button", name=re.compile("^(Unfeature|Feature)$")).first

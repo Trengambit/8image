@@ -5,7 +5,7 @@ Storage layout (under config.MEDIA_DIR, default <DATA_DIR>/media):
   temp/<generation_id>/result.png       raw 8K PNG returned by Kie (paid/admin)
   showcase/<entry_id>/before.<ext>      permanent copy of the original
   showcase/<entry_id>/after-master.png  clean 8K master (admin re-editing)
-  showcase/<entry_id>/after.png         watermarked copy (admin promo watermark only)
+  showcase/<entry_id>/marketing.png     optional cropped/watermarked marketing copy (admin only)
   showcase/<entry_id>/*-display.webp    ~2560px public display image
   showcase/<entry_id>/*-thumb.webp      ~800px grid thumbnail
 
@@ -149,6 +149,10 @@ def _showcase_dir(entry_id: str) -> str:
     if not safe_id or safe_id != str(entry_id):
         raise ValueError("Invalid showcase id.")
     return os.path.join(media_root(), config.SHOWCASE_DIR_NAME, safe_id)
+
+
+def marketing_path(entry_id: str) -> str:
+    return os.path.join(_showcase_dir(entry_id), "marketing.png")
 
 
 def delete_generation_temp(gen_id: str) -> None:
@@ -1396,12 +1400,38 @@ def serialize_admin_entry(row, conn=None) -> dict:
     payload = serialize_public_entry(row)
     entry_id = row["id"]
     version = entry_media_version(row)
+    watermark_config = (
+        json.loads(row["watermark_config"]) if row["watermark_config"] else None
+    )
+    after_master_path = row["after_master_path"] if "after_master_path" in keys else None
+    after_is_modified = bool(
+        after_master_path
+        and row["after_full_path"]
+        and row["after_full_path"] != after_master_path
+    )
+    marketing_available = os.path.isfile(marketing_path(entry_id))
     # The clean master is admin-only (preview before baking the watermark).
     payload["after"] = {
         **payload["after"],
         "clean_url": with_media_version(
             f"/api/admin/showcase/{entry_id}/media/clean", version
         ),
+        "is_modified": after_is_modified,
+    }
+    payload["marketing"] = {
+        "available": marketing_available,
+        "url": with_media_version(
+            f"/api/admin/showcase/{entry_id}/marketing", version
+        ),
+        "download_url": with_media_version(
+            f"/api/admin/showcase/{entry_id}/marketing?download=1", version
+        ),
+        "width": int(watermark_config.get("width") or 0)
+        if isinstance(watermark_config, dict)
+        else 0,
+        "height": int(watermark_config.get("height") or 0)
+        if isinstance(watermark_config, dict)
+        else 0,
     }
     payload.update(
         {
@@ -1419,9 +1449,7 @@ def serialize_admin_entry(row, conn=None) -> dict:
             "updated_at": row["updated_at"],
             "submitted_name": row["display_name"] or "",
             "submitted_caption": row["caption"] or "",
-            "watermark_config": json.loads(row["watermark_config"])
-            if row["watermark_config"]
-            else None,
+            "watermark_config": watermark_config,
             "generation_mode": row["generation_mode"] if "generation_mode" in keys else None,
             "is_admin_generated": bool(
                 row["is_admin"]
@@ -1712,6 +1740,27 @@ def showcase_admin_clean_master(entry_id: str):
         return jsonify({"error": "Showcase entry not found.", "code": "not_found"}), 404
     abs_path = safe_media_path(entry["after_master_path"])
     return _serve_file(abs_path, download_name=None, public=False)
+
+
+@showcase_bp.get("/admin/<entry_id>/marketing")
+def showcase_admin_marketing_copy(entry_id: str):
+    """Serve the admin-only cropped/watermarked marketing copy, not the showcase."""
+    _admin, error = _require_admin_api()
+    if error:
+        return error
+    conn = db.get_db()
+    entry = _get_entry(conn, entry_id)
+    if entry is None:
+        return jsonify({"error": "Showcase entry not found.", "code": "not_found"}), 404
+    abs_path = marketing_path(entry_id)
+    if not os.path.isfile(abs_path):
+        return jsonify({"error": "Marketing copy not found.", "code": "not_found"}), 404
+    download_name = (
+        f"8image-marketing-{str(entry_id)[:8]}.png"
+        if request.args.get("download")
+        else None
+    )
+    return _serve_file(abs_path, download_name=download_name, public=False)
 
 
 @showcase_bp.post("/admin/<entry_id>/meta")
@@ -2183,6 +2232,12 @@ def admin_delete(entry_id: str, admin_user) -> None:
 
 
 def admin_update_watermark(entry_id: str, raw_config: dict | None) -> dict:
+    """Bake a separate cropped/watermarked marketing copy from the clean master.
+
+    The public showcase always displays the clean original -> generated pair, so
+    this never changes ``after_full_path`` or the public derivatives; it only
+    updates the admin-only ``marketing.png`` file and its saved config.
+    """
     conn = db.get_db()
     entry = admin_get(conn, entry_id)
     if entry is None:
@@ -2191,7 +2246,7 @@ def admin_update_watermark(entry_id: str, raw_config: dict | None) -> dict:
     # Admin promo watermark is only for images generated by an admin on-site.
     if gen_mode != "admin":
         raise ShowcaseError(
-            "The promo watermark can only be used on admin-generated images.",
+            "Marketing copies can only be made for admin-generated images.",
             "admin_generated_only",
             403,
         )
@@ -2200,33 +2255,23 @@ def admin_update_watermark(entry_id: str, raw_config: dict | None) -> dict:
         raise ShowcaseError("The clean master file is missing.", "master_missing", 410)
     cfg = normalize_watermark_config(raw_config)
     has_crop = bool(cfg.get("crop"))
-    dir_path = _showcase_dir(entry_id)
-    after_abs = os.path.join(dir_path, "after.png")
+    marketing_abs = marketing_path(entry_id)
     try:
         if cfg["enabled"] or has_crop:
-            baked = bake_watermark_file(master_abs, after_abs, cfg)
+            baked = bake_watermark_file(master_abs, marketing_abs, cfg)
             cfg["weight"] = baked.get("weight", cfg["weight"])
-            after_full_abs = after_abs
-            after_full_rel = to_rel_path(after_abs)
             cfg["width"] = baked["width"]
             cfg["height"] = baked["height"]
+            cfg["bytes"] = os.path.getsize(marketing_abs)
         else:
-            after_full_abs = master_abs
-            after_full_rel = entry["after_master_path"]
             cfg["width"], cfg["height"] = image_dimensions(master_abs)
             cfg["bytes"] = os.path.getsize(master_abs)
-            # Remove a stale baked copy when the watermark is disabled.
-            if os.path.isfile(after_abs) and os.path.abspath(after_abs) != os.path.abspath(master_abs):
+            # Remove a stale marketing file when it is disabled and uncropped.
+            if os.path.isfile(marketing_abs):
                 try:
-                    os.remove(after_abs)
+                    os.remove(marketing_abs)
                 except OSError:
                     pass
-        after_display = os.path.join(dir_path, "after-display.webp")
-        after_thumb = os.path.join(dir_path, "after-thumb.webp")
-        make_webp(after_full_abs, after_display, max(256, int(config.SHOWCASE_DISPLAY_MAX_DIM)))
-        make_webp(after_full_abs, after_thumb, max(128, int(config.SHOWCASE_THUMB_MAX_DIM)))
-        width, height = image_dimensions(after_full_abs)
-        size_bytes = os.path.getsize(after_full_abs)
     except watermark_fonts.FontError as exc:
         logger.warning("Could not load watermark font for %s: %s", entry_id, exc)
         raise ShowcaseError(
@@ -2242,18 +2287,10 @@ def admin_update_watermark(entry_id: str, raw_config: dict | None) -> dict:
         conn.execute(
             """
             UPDATE showcase_entries SET
-                after_full_path = ?, after_display_path = ?, after_thumb_path = ?,
-                after_width = ?, after_height = ?, after_bytes = ?,
                 watermark_config = ?, updated_at = ?, updated_ts = ?
             WHERE id = ?
             """,
             (
-                after_full_rel,
-                to_rel_path(after_display),
-                to_rel_path(after_thumb),
-                width,
-                height,
-                size_bytes,
                 json.dumps(cfg, separators=(",", ":")),
                 db.now_iso(ts),
                 ts,
@@ -2261,7 +2298,7 @@ def admin_update_watermark(entry_id: str, raw_config: dict | None) -> dict:
             ),
         )
     logger.info(
-        "Showcase watermark updated: entry=%s enabled=%s crop=%s case=%s mark=%s color=%s background=%s pos=(%s,%s) scale=%s",
+        "Showcase marketing copy updated: entry=%s enabled=%s crop=%s case=%s mark=%s color=%s background=%s pos=(%s,%s) scale=%s",
         entry_id,
         cfg["enabled"],
         cfg.get("crop"),
@@ -2274,6 +2311,110 @@ def admin_update_watermark(entry_id: str, raw_config: dict | None) -> dict:
         cfg["scale"],
     )
     return serialize_admin_entry(admin_get(conn, entry_id))
+
+
+def admin_restore_clean(entry_id: str, conn=None) -> dict:
+    """Restore a legacy modified showcase entry to the clean generated master.
+
+    If an old baked ``after`` file exists, it is preserved as the admin-only
+    ``marketing.png`` copy (so marketing work is not lost), while the public
+    showcase derivatives and downloads are rebuilt from ``after_master_path``.
+    """
+    conn = conn or db.get_db()
+    entry = admin_get(conn, entry_id)
+    if entry is None:
+        raise ShowcaseError("Showcase entry not found.", "not_found", 404)
+    master_abs = safe_media_path(entry["after_master_path"])
+    if not master_abs or not os.path.isfile(master_abs):
+        raise ShowcaseError("The clean master file is missing.", "master_missing", 410)
+    dirty_abs = safe_media_path(entry["after_full_path"])
+    if (
+        dirty_abs
+        and os.path.isfile(dirty_abs)
+        and os.path.abspath(dirty_abs) != os.path.abspath(master_abs)
+    ):
+        marketing_abs = marketing_path(entry_id)
+        os.makedirs(os.path.dirname(marketing_abs), exist_ok=True)
+        try:
+            os.replace(dirty_abs, marketing_abs)
+        except OSError:
+            shutil.copy2(dirty_abs, marketing_abs)
+            try:
+                os.remove(dirty_abs)
+            except OSError:
+                pass
+    dir_path = _showcase_dir(entry_id)
+    after_display = os.path.join(dir_path, "after-display.webp")
+    after_thumb = os.path.join(dir_path, "after-thumb.webp")
+    make_webp(master_abs, after_display, max(256, int(config.SHOWCASE_DISPLAY_MAX_DIM)))
+    make_webp(master_abs, after_thumb, max(128, int(config.SHOWCASE_THUMB_MAX_DIM)))
+    width, height = image_dimensions(master_abs)
+    size_bytes = os.path.getsize(master_abs)
+    ts = time.time()
+    with db.transaction(conn):
+        conn.execute(
+            """
+            UPDATE showcase_entries SET
+                after_full_path = ?, after_display_path = ?, after_thumb_path = ?,
+                after_width = ?, after_height = ?, after_bytes = ?,
+                updated_at = ?, updated_ts = ?
+            WHERE id = ?
+            """,
+            (
+                entry["after_master_path"],
+                to_rel_path(after_display),
+                to_rel_path(after_thumb),
+                width,
+                height,
+                size_bytes,
+                db.now_iso(ts),
+                ts,
+                entry_id,
+            ),
+        )
+    logger.info("Showcase restored to clean generated master: entry=%s", entry_id)
+    return serialize_admin_entry(admin_get(conn, entry_id))
+
+
+def restore_legacy_modified_entries() -> int:
+    """One-time startup repair for entries baked before the clean-showcase rule.
+
+    Older admin promo-watermark saves could replace ``after_full_path`` with a
+    cropped/watermarked file. This preserves that file as the admin-only
+    ``marketing.png`` copy and rebuilds the public showcase media from the clean
+    generated master. Guarded by app_meta so it only runs once per database.
+    """
+    try:
+        with db.db_connection() as conn:
+            if db.get_meta(conn, "showcase_clean_invariant_v1") is not None:
+                return 0
+            rows = conn.execute(
+                "SELECT id FROM showcase_entries "
+                "WHERE after_full_path IS NOT NULL AND after_master_path IS NOT NULL "
+                "AND after_full_path != after_master_path"
+            ).fetchall()
+            restored = 0
+            for row in rows:
+                try:
+                    admin_restore_clean(row["id"], conn=conn)
+                    restored += 1
+                except Exception:
+                    logger.exception(
+                        "Could not restore legacy showcase entry %s to clean master",
+                        row["id"],
+                    )
+            with db.transaction(conn):
+                db.set_meta(conn, "showcase_clean_invariant_v1", "1")
+            if restored:
+                logger.info(
+                    "Restored %s legacy showcase entr%s to clean generated masters",
+                    restored,
+                    "y" if restored == 1 else "ies",
+                )
+            return restored
+    except Exception:
+        logger.exception("Could not run legacy showcase clean restoration")
+        return 0
 
 
 # ── Temporary generation cleanup ──────────────────────────────────────
@@ -2439,6 +2580,12 @@ def _register_admin_showcase_aliases(state) -> None:
         "/api/admin/showcase/<entry_id>/media/clean",
         "showcase_alias_clean_master",
         showcase_admin_clean_master,
+        methods=["GET"],
+    )
+    state.app.add_url_rule(
+        "/api/admin/showcase/<entry_id>/marketing",
+        "showcase_alias_marketing_copy",
+        showcase_admin_marketing_copy,
         methods=["GET"],
     )
     state.app.add_url_rule(

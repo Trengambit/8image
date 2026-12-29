@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertCircle,
-  ArrowDown,
-  ArrowUp,
   CheckCircle2,
   Clock,
   EyeOff,
@@ -13,7 +11,9 @@ import {
   Pencil,
   Plus,
   RefreshCw,
+  RotateCcw,
   Trash2,
+  Upload,
   X,
 } from "lucide-react";
 import { PageHeading } from "@/components/Shell";
@@ -22,6 +22,7 @@ import { Card } from "@/components/ui/card";
 import { Modal } from "@/components/Modal";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
+import { PositionSelect } from "@/components/PositionSelect";
 
 const INPUT =
   "w-full rounded-xl border border-border bg-black/50 px-3 py-2 text-sm text-white placeholder:text-muted-foreground/60 outline-none transition-colors focus:border-orange-500/60 focus:ring-2 focus:ring-orange-500/20";
@@ -80,8 +81,7 @@ function DemoItemCard({
   total,
   busyAction,
   anyBusy,
-  onMoveUp,
-  onMoveDown,
+  onMoveTo,
   onEdit,
   onRemove,
 }) {
@@ -144,32 +144,14 @@ function DemoItemCard({
         </div>
 
         <div className="flex shrink-0 flex-wrap items-center gap-1.5 sm:justify-end">
-          <div className="flex items-center gap-1">
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={onMoveUp}
-              disabled={busy || anyBusy || index === 0}
-              aria-label={`Move ${item.label} up`}
-              title={index === 0 ? "Already first" : "Move up"}
-              className="min-h-10 min-w-10"
-            >
-              {renderIcon("up", ArrowUp)}
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={onMoveDown}
-              disabled={busy || anyBusy || index === total - 1}
-              aria-label={`Move ${item.label} down`}
-              title={index === total - 1 ? "Already last" : "Move down"}
-              className="min-h-10 min-w-10"
-            >
-              {renderIcon("down", ArrowDown)}
-            </Button>
-          </div>
+          <PositionSelect
+            value={index + 1}
+            total={total}
+            onChange={onMoveTo}
+            disabled={busy || anyBusy}
+            busy={busyAction === "move"}
+            label={`Move ${item.label} to position`}
+          />
           <Button
             type="button"
             size="sm"
@@ -448,6 +430,212 @@ function EditTextModal({ item, onClose, onSave }) {
   );
 }
 
+function HowItWorksImagesCard({ data, busy, onUpload, onReset }) {
+  const [beforeFile, setBeforeFile] = useState(null);
+  const [afterFile, setAfterFile] = useState(null);
+  const [beforePreview, setBeforePreview] = useState("");
+  const [afterPreview, setAfterPreview] = useState("");
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (!beforeFile) {
+      setBeforePreview("");
+      return undefined;
+    }
+    const url = URL.createObjectURL(beforeFile);
+    setBeforePreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [beforeFile]);
+
+  useEffect(() => {
+    if (!afterFile) {
+      setAfterPreview("");
+      return undefined;
+    }
+    const url = URL.createObjectURL(afterFile);
+    setAfterPreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [afterFile]);
+
+  if (!data) return null;
+  const hasSelection = Boolean(beforeFile || afterFile);
+  const beforeSrc = beforePreview || data.before?.src || "";
+  const afterSrc = afterPreview || data.after?.src || "";
+
+  const submit = async (event) => {
+    event.preventDefault();
+    if (busy) return;
+    if (!hasSelection) {
+      setError("Choose an original image, an enhanced image, or both.");
+      return;
+    }
+    setError("");
+    try {
+      await onUpload({ before: beforeFile, after: afterFile });
+      setBeforeFile(null);
+      setAfterFile(null);
+    } catch (err) {
+      setError(err?.message || "Could not save the How it works images.");
+    }
+  };
+
+  const reset = async () => {
+    if (busy) return;
+    setError("");
+    try {
+      await onReset();
+      setBeforeFile(null);
+      setAfterFile(null);
+    } catch (err) {
+      setError(err?.message || "Could not reset the How it works images.");
+    }
+  };
+
+  return (
+    <Card className="rounded-2xl">
+      <form onSubmit={submit} className="flex flex-col gap-4 p-4">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <h2 className="font-display text-sm font-semibold text-white">
+              How it works images
+            </h2>
+            <p className="mt-1 max-w-2xl text-[11px] leading-relaxed text-muted-foreground">
+              Choose your own original and enhanced photo for the landing page
+              &ldquo;Three taps to 8K&rdquo; pipeline. Step 1 uses the original; steps 2 and 3 use
+              the enhanced image. Use your own or client photos — not stock images.
+            </p>
+          </div>
+          {data.custom && (
+            <span className="inline-flex items-center gap-1 rounded-full border border-orange-500/35 bg-orange-500/10 px-2 py-0.5 text-[10px] font-medium text-orange-300">
+              <CheckCircle2 className="h-3 w-3" />
+              Custom images live
+            </span>
+          )}
+        </div>
+
+        {error && (
+          <div
+            role="alert"
+            className="flex items-start gap-2 rounded-xl border border-red-500/30 bg-red-500/5 px-3 py-2.5 text-xs text-red-300"
+          >
+            <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+            <span className="flex-1">{error}</span>
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          {[
+            {
+              side: "before",
+              label: "Original photo (step 1)",
+              inputId: "pipeline-before-input",
+              src: beforeSrc,
+              custom: data.before?.custom,
+              file: beforeFile,
+              setFile: setBeforeFile,
+            },
+            {
+              side: "after",
+              label: "Enhanced photo (steps 2 & 3)",
+              inputId: "pipeline-after-input",
+              src: afterSrc,
+              custom: data.after?.custom,
+              file: afterFile,
+              setFile: setAfterFile,
+            },
+          ].map((slot) => (
+            <div
+              key={slot.side}
+              className="flex min-w-0 flex-col gap-2 rounded-xl border border-border/70 bg-black/30 p-2.5"
+            >
+              <div className="relative aspect-[16/10] overflow-hidden rounded-lg border border-border/60 bg-black">
+                {slot.src ? (
+                  <img
+                    src={slot.src}
+                    alt={slot.label}
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  <div className="flex h-full w-full items-center justify-center text-muted-foreground/50">
+                    <ImageIcon className="h-5 w-5" />
+                  </div>
+                )}
+                {slot.file && (
+                  <span className="absolute left-2 top-2 rounded-full bg-orange-500 px-2 py-0.5 font-display text-[9px] font-bold uppercase tracking-wider text-black">
+                    New upload
+                  </span>
+                )}
+                {!slot.file && slot.custom && (
+                  <span className="absolute left-2 top-2 rounded-full border border-white/15 bg-black/70 px-2 py-0.5 font-display text-[9px] font-semibold uppercase tracking-wider text-white backdrop-blur">
+                    Custom
+                  </span>
+                )}
+              </div>
+              <label
+                htmlFor={slot.inputId}
+                className="text-[11px] font-medium text-muted-foreground"
+              >
+                {slot.label}
+              </label>
+              <input
+                id={slot.inputId}
+                type="file"
+                accept="image/jpeg,image/png,image/webp,image/heic,.heic"
+                disabled={busy}
+                onChange={(event) => {
+                  setError("");
+                  slot.setFile(event.target.files?.[0] || null);
+                }}
+                className="block w-full cursor-pointer rounded-lg border border-border/70 bg-black/40 px-2 py-1.5 text-[11px] text-muted-foreground file:mr-2 file:rounded-md file:border-0 file:bg-orange-500/15 file:px-2 file:py-1 file:font-display file:text-[10px] file:font-semibold file:text-orange-300 hover:border-orange-500/40 disabled:cursor-not-allowed disabled:opacity-60"
+              />
+              {slot.file && (
+                <p className="truncate text-[10px] text-muted-foreground/80">
+                  Selected: {slot.file.name}
+                </p>
+              )}
+            </div>
+          ))}
+        </div>
+
+        <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-end">
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={reset}
+            disabled={busy || !data.custom}
+            className="min-h-10"
+          >
+            {busy ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <RotateCcw className="h-3.5 w-3.5" />
+            )}
+            Reset to default sample
+          </Button>
+          <Button
+            type="submit"
+            size="sm"
+            disabled={busy || !hasSelection}
+            className="min-h-10"
+          >
+            {busy ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Upload className="h-3.5 w-3.5" />
+            )}
+            {busy ? "Saving…" : "Save How it works images"}
+          </Button>
+        </div>
+        <p className="text-[10px] leading-relaxed text-muted-foreground/70">
+          Images are optimized to 1600 px WebP for fast loading. Leaving one slot unchanged keeps
+          its current image; select files in both slots to replace both.
+        </p>
+      </form>
+    </Card>
+  );
+}
+
 export function LandingDemoAdminPanel() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -458,6 +646,7 @@ export function LandingDemoAdminPanel() {
   const [addOpen, setAddOpen] = useState(false);
   const [addBusyId, setAddBusyId] = useState(null);
   const [editItem, setEditItem] = useState(null);
+  const [pipelineBusy, setPipelineBusy] = useState(false);
 
   const load = useCallback(async ({ silent = false } = {}) => {
     if (silent) setRefreshing(true);
@@ -489,14 +678,13 @@ export function LandingDemoAdminPanel() {
 
   const showToast = (tone, text) => setNotice({ tone, text });
 
-  const reorder = async (fromIndex, direction) => {
+  const reorder = async (fromIndex, toIndex) => {
     if (busy) return;
-    const toIndex = fromIndex + direction;
-    if (toIndex < 0 || toIndex >= items.length) return;
+    if (toIndex < 0 || toIndex >= items.length || toIndex === fromIndex) return;
     const next = [...items];
-    [next[fromIndex], next[toIndex]] = [next[toIndex], next[fromIndex]];
-    const moved = next[toIndex];
-    setBusy({ id: moved.id, action: direction < 0 ? "up" : "down" });
+    const [moved] = next.splice(fromIndex, 1);
+    next.splice(toIndex, 0, moved);
+    setBusy({ id: moved.id, action: "move" });
     try {
       const result = await api("/api/admin/landing-demo/reorder", {
         method: "POST",
@@ -571,12 +759,48 @@ export function LandingDemoAdminPanel() {
     showToast("success", "Demo caption updated.");
   };
 
+  const uploadHowItWorks = async ({ before, after }) => {
+    if (pipelineBusy) return;
+    setPipelineBusy(true);
+    try {
+      const form = new FormData();
+      if (before) form.append("before", before);
+      if (after) form.append("after", after);
+      const result = await api("/api/admin/landing-pipeline", {
+        method: "POST",
+        body: form,
+      });
+      setData((prev) => (prev ? { ...prev, how_it_works: result } : prev));
+      showToast("success", "How it works images updated on the landing page.");
+    } catch (err) {
+      showToast("error", err.message || "Could not save the How it works images.");
+      throw err;
+    } finally {
+      setPipelineBusy(false);
+    }
+  };
+
+  const resetHowItWorks = async () => {
+    if (pipelineBusy) return;
+    setPipelineBusy(true);
+    try {
+      const result = await api("/api/admin/landing-pipeline", { method: "DELETE" });
+      setData((prev) => (prev ? { ...prev, how_it_works: result } : prev));
+      showToast("success", "How it works images reset to the default sample.");
+    } catch (err) {
+      showToast("error", err.message || "Could not reset the How it works images.");
+      throw err;
+    } finally {
+      setPipelineBusy(false);
+    }
+  };
+
   return (
     <div className="flex flex-col gap-4">
       <PageHeading
         eyebrow="Landing page"
         title="Hero demo images"
-        description="Control the before/after demo on the landing page: reorder, remove, edit captions, add published showcase results, or restore built-in samples. Changes go live immediately."
+        description="Control the landing page visuals: manage the hero before/after demo (set a position number, remove, edit captions, add published showcase results or built-in samples) and upload your own How it works images. Changes go live immediately."
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <Button
@@ -605,6 +829,15 @@ export function LandingDemoAdminPanel() {
             Retry
           </Button>
         </div>
+      )}
+
+      {data && (
+        <HowItWorksImagesCard
+          data={data.how_it_works}
+          busy={pipelineBusy}
+          onUpload={uploadHowItWorks}
+          onReset={resetHowItWorks}
+        />
       )}
 
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-muted-foreground">
@@ -647,8 +880,7 @@ export function LandingDemoAdminPanel() {
               total={items.length}
               busyAction={busy?.id === item.id ? busy.action : ""}
               anyBusy={Boolean(busy) || Boolean(addBusyId)}
-              onMoveUp={() => reorder(index, -1)}
-              onMoveDown={() => reorder(index, 1)}
+              onMoveTo={(position) => reorder(index, position - 1)}
               onEdit={() => setEditItem(item)}
               onRemove={() => removeItem(item)}
             />

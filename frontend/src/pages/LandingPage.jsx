@@ -112,10 +112,17 @@ const SAMPLES = [
   ),
 ];
 
+const DEFAULT_PIPELINE = {
+  before: { src: "/samples/display/street-before.webp", width: 1280, height: 854 },
+  after: { src: "/samples/display/street-after.webp", width: 1280, height: 853 },
+  custom: false,
+};
+
 // The server inlines the curated demo order into the HTML shell. Reading it
 // synchronously avoids rendering the built-in fallback first (which briefly
 // showed "City street" on refresh before /api/landing/demo resolved).
 let cachedDemoItems = null;
+let cachedBootstrapPipeline = null;
 
 function readBootstrapDemoItems() {
   if (cachedDemoItems !== null) return cachedDemoItems;
@@ -127,6 +134,7 @@ function readBootstrapDemoItems() {
       if (raw) {
         const parsed = JSON.parse(raw);
         items = normalizeDemoItems(parsed?.items || parsed);
+        if (parsed?.how_it_works) cachedBootstrapPipeline = parsed.how_it_works;
       }
     }
   } catch {
@@ -134,6 +142,26 @@ function readBootstrapDemoItems() {
   }
   cachedDemoItems = items;
   return items;
+}
+
+function readBootstrapPipeline() {
+  if (cachedBootstrapPipeline !== null) return cachedBootstrapPipeline;
+  let pipeline = null;
+  try {
+    if (typeof document !== "undefined") {
+      const raw = document
+        .getElementById("landing-demo-bootstrap")
+        ?.textContent?.trim();
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed?.how_it_works) pipeline = parsed.how_it_works;
+      }
+    }
+  } catch {
+    pipeline = null;
+  }
+  cachedBootstrapPipeline = pipeline;
+  return pipeline;
 }
 
 function rememberDemoItems(items) {
@@ -212,15 +240,17 @@ function formatUsdAmount(value) {
   return Number.isInteger(amount) ? `$${amount}` : `$${amount.toFixed(2)}`;
 }
 
-function buildSteps({ maxUploadMb }) {
+function buildSteps({ maxUploadMb, pipeline }) {
+  const beforeSrc = pipeline?.before?.src || DEFAULT_PIPELINE.before.src;
+  const afterSrc = pipeline?.after?.src || DEFAULT_PIPELINE.after.src;
   return [
     {
       icon: Upload,
       tag: "Before",
       title: "Drop in a photo",
       body: `Phone snap, screenshot or camera file — JPEG, PNG, WebP or HEIC up to ${maxUploadMb} MB.`,
-      image: "/samples/display/street-before.webp",
-      imageAlt: "Original phone photo before enhancement",
+      image: beforeSrc,
+      imageAlt: "Original photo before enhancement",
       imageClass: "saturate-[0.85]",
     },
     {
@@ -228,7 +258,7 @@ function buildSteps({ maxUploadMb }) {
       tag: "Relit",
       title: "Nano Banana 3 relights it",
       body: "Full-frame light, color and detail. Same face, same scene.",
-      image: "/samples/display/street-after.webp",
+      image: afterSrc,
       imageAlt: "Enhanced photo with richer light and detail",
       scan: true,
     },
@@ -237,7 +267,7 @@ function buildSteps({ maxUploadMb }) {
       tag: "8K ready",
       title: "Crop and take the 8K",
       body: "Frame it for any platform, then save a true 8K PNG. Free trials are watermarked.",
-      image: "/samples/display/street-after.webp",
+      image: afterSrc,
       imageAlt: "Enhanced photo ready to crop and download at 8K",
       crop: true,
       zoom: true,
@@ -494,6 +524,9 @@ export default function LandingPage({ auth }) {
   // Seed with the server-inlined curated demo (or the original built-in samples
   // if the shell had no bootstrap data); the API revalidates once loaded.
   const [demoItems, setDemoItems] = useState(initialDemoItems);
+  const [pipeline, setPipeline] = useState(
+    () => readBootstrapPipeline() || DEFAULT_PIPELINE
+  );
   const [openFaq, setOpenFaq] = useState(0);
   const [heroViewerIndex, setHeroViewerIndex] = useState(null);
   const [resultViewerIndex, setResultViewerIndex] = useState(null);
@@ -537,7 +570,10 @@ export default function LandingPage({ auth }) {
         freeCount === 1 ? "image" : "images"
       }${verifyPhrase} · then 1 token per image · free trial images are watermarked and limited per account, device and network (free trial isn't guaranteed). Free trial credits stay with your account across browsers and devices.`
     : `No credit card required · 1 token per image · prepaid packs from ${entryPrice} with no subscription.`;
-  const steps = useMemo(() => buildSteps({ maxUploadMb }), [maxUploadMb]);
+  const steps = useMemo(
+    () => buildSteps({ maxUploadMb, pipeline }),
+    [maxUploadMb, pipeline]
+  );
   const proofStats = useMemo(() => buildProofStats({ retentionDays }), [retentionDays]);
   const faqs = useMemo(
     () =>
@@ -588,6 +624,9 @@ export default function LandingPage({ auth }) {
     api("/api/landing/demo")
       .then((data) => {
         if (cancelled || !Array.isArray(data?.items)) return;
+        if (data?.how_it_works?.before?.src && data?.how_it_works?.after?.src) {
+          setPipeline(data.how_it_works);
+        }
         const nextItems = normalizeDemoItems(data.items);
         if (!nextItems.length) return;
         rememberDemoItems(nextItems);

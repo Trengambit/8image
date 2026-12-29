@@ -18,6 +18,7 @@ import uuid
 from flask import Blueprint, jsonify
 
 import db
+import landing_pipeline
 
 logger = logging.getLogger(__name__)
 
@@ -325,6 +326,7 @@ def admin_payload(conn) -> dict:
         "items": items,
         "builtin_catalog": builtin_catalog,
         "showcase_catalog": showcase_catalog,
+        "how_it_works": landing_pipeline.admin_payload(conn),
         "counts": {
             "demo": len(items),
             "showcase_in_demo": sum(1 for item in items if item["kind"] == "showcase"),
@@ -557,6 +559,7 @@ def public_landing_demo():
         {
             "items": items,
             "total": len(items),
+            "how_it_works": landing_pipeline.public_payload(conn),
         }
     )
     response.headers["Cache-Control"] = "no-store"

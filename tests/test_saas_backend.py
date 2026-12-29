@@ -4796,6 +4796,129 @@ class SaasBackendTest(unittest.TestCase):
                     landing_demo.seed_defaults(conn)
             shutil.rmtree(entry_dir, ignore_errors=True)
 
+    def test_landing_how_it_works_custom_images(self):
+        self.logout()
+        anon = self.app.test_client()
+        anon.environ_base["REMOTE_ADDR"] = "203.0.113.213"
+        r = anon.get("/api/landing/how-it-works")
+        self.assertEqual(r.status_code, 200, r.get_json())
+        self.assertEqual(r.headers.get("Cache-Control"), "no-store")
+        initial = r.get_json()
+        self.assertFalse(initial["custom"])
+        self.assertEqual(initial["before"]["src"], "/samples/display/street-before.webp")
+        self.assertEqual(initial["after"]["src"], "/samples/display/street-after.webp")
+        demo = anon.get("/api/landing/demo").get_json()
+        self.assertFalse(demo["how_it_works"]["custom"])
+
+        self.assertEqual(anon.get("/api/admin/landing-pipeline").status_code, 401)
+        self.login_admin()
+        admin_default = self.client.get("/api/admin/landing-pipeline").get_json()
+        self.assertIn("defaults", admin_default)
+        try:
+            before_png = make_png(color=(12, 34, 56), size=(640, 480))
+            after_png = make_png(color=(210, 120, 40), size=(800, 600))
+            r = self.client.post(
+                "/api/admin/landing-pipeline",
+                data={
+                    "before": (io.BytesIO(before_png), "before.png"),
+                    "after": (io.BytesIO(after_png), "after.png"),
+                },
+                content_type="multipart/form-data",
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+            payload = r.get_json()
+            self.assertTrue(payload["custom"])
+            self.assertTrue(payload["before"]["custom"])
+            self.assertTrue(payload["after"]["custom"])
+            self.assertEqual(payload["before"]["width"], 640)
+            self.assertEqual(payload["before"]["height"], 480)
+            self.assertEqual(payload["after"]["width"], 800)
+            self.assertEqual(payload["after"]["height"], 600)
+            self.assertIn("/api/landing/how-it-works/media/before?v=", payload["before"]["src"])
+
+            public = anon.get("/api/landing/how-it-works").get_json()
+            self.assertTrue(public["custom"])
+            media_before = anon.get(public["before"]["src"])
+            self.assertEqual(media_before.status_code, 200)
+            self.assertEqual(media_before.mimetype, "image/webp")
+            with Image.open(io.BytesIO(media_before.data)) as img:
+                self.assertEqual(img.size, (640, 480))
+            media_before.close()
+            media_after = anon.get(public["after"]["src"])
+            self.assertEqual(media_after.status_code, 200)
+            with Image.open(io.BytesIO(media_after.data)) as img:
+                self.assertEqual(img.size, (800, 600))
+            media_after.close()
+
+            # The server-inlined bootstrap includes the custom pipeline too.
+            page = anon.get("/")
+            match = re.search(
+                r'<script[^>]*id="landing-demo-bootstrap"[^>]*>(.*?)</script>',
+                page.get_data(as_text=True),
+                re.S,
+            )
+            self.assertIsNotNone(match)
+            bootstrap = json.loads(match.group(1))
+            self.assertTrue(bootstrap["how_it_works"]["custom"])
+            self.assertEqual(
+                bootstrap["how_it_works"]["before"]["src"], public["before"]["src"]
+            )
+
+            # Replacing just one side keeps the other custom image.
+            replacement = make_png(color=(70, 90, 110), size=(400, 300))
+            r = self.client.post(
+                "/api/admin/landing-pipeline",
+                data={"before": (io.BytesIO(replacement), "replacement.png")},
+                content_type="multipart/form-data",
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+            one_side = r.get_json()
+            self.assertIn("v=", one_side["before"]["src"])
+            self.assertEqual(one_side["after"]["src"], public["after"]["src"])
+            self.assertEqual(one_side["before"]["width"], 400)
+
+            # Invalid files are rejected with a helpful admin error.
+            r = self.client.post(
+                "/api/admin/landing-pipeline",
+                data={"after": (io.BytesIO(b"not an image"), "bad.txt")},
+                content_type="multipart/form-data",
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 400, r.get_json())
+            self.assertEqual(r.get_json()["code"], "invalid_image")
+            r = self.client.post(
+                "/api/admin/landing-pipeline",
+                data={},
+                content_type="multipart/form-data",
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 400, r.get_json())
+            self.assertEqual(r.get_json()["code"], "missing_image")
+
+            # Reset restores the default demo pair and removes custom files.
+            r = self.client.delete(
+                "/api/admin/landing-pipeline", headers=self.headers()
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+            self.assertFalse(r.get_json()["custom"])
+            self.assertEqual(
+                r.get_json()["before"]["src"], "/samples/display/street-before.webp"
+            )
+            old_media = anon.get(public["before"]["src"])
+            self.assertEqual(old_media.status_code, 404)
+            old_media.close()
+            self.assertFalse(anon.get("/api/landing/how-it-works").get_json()["custom"])
+        finally:
+            try:
+                self.client.delete(
+                    "/api/admin/landing-pipeline", headers=self.headers()
+                )
+            except Exception:
+                pass
+            self.logout()
+
     # ── showcase end-to-end: eligibility, moderation, public downloads,
     #    quarter credits, watermark, temp cleanup, account deletion ─────
     def test_showcase_full_flow_credits_watermark_downloads_and_deletion(self):
@@ -5172,12 +5295,20 @@ class SaasBackendTest(unittest.TestCase):
             self.assertAlmostEqual(cfg["radius"], 0.5)
             self.assertEqual(cfg["align"], "right")
             self.assertEqual(cfg["rotation"], 12)
-            baked = anon.get(f"/api/showcase/{admin_entry_id}/download/after")
+            # The public showcase must always stay the clean generated result.
+            public_after = anon.get(f"/api/showcase/{admin_entry_id}/download/after")
+            self.assertEqual(public_after.data, result_png)
+            public_after.close()
+            self.assertTrue(r.get_json()["entry"]["marketing"]["available"])
+            self.assertFalse(r.get_json()["entry"]["after"]["is_modified"])
+            baked = self.client.get(
+                f"/api/admin/showcase/{admin_entry_id}/marketing?download=1"
+            )
             self.assertEqual(baked.status_code, 200)
             self.assertTrue(baked.data.startswith(b"\x89PNG\r\n\x1a\n"))
             self.assertNotEqual(baked.data, result_png)
             baked.close()
-            # Disabling restores the clean master as the downloaded image.
+            # Disabling removes the marketing copy; the showcase stays unchanged.
             r = self.client.post(
                 f"/api/admin/showcase/{admin_entry_id}/watermark",
                 json={"config": {"enabled": False}},
@@ -5185,10 +5316,16 @@ class SaasBackendTest(unittest.TestCase):
             )
             self.assertEqual(r.status_code, 200, r.get_json())
             self.assertFalse(r.get_json()["entry"]["watermark_config"]["enabled"])
+            self.assertFalse(r.get_json()["entry"]["marketing"]["available"])
+            missing_marketing = self.client.get(
+                f"/api/admin/showcase/{admin_entry_id}/marketing"
+            )
+            self.assertEqual(missing_marketing.status_code, 404)
+            missing_marketing.close()
             restored = anon.get(f"/api/showcase/{admin_entry_id}/download/after")
             self.assertEqual(restored.data, result_png)
             restored.close()
-            # Crop can be saved together with the promo watermark in one bake.
+            # Crop can be saved together with the watermark on the marketing copy.
             r = self.client.post(
                 f"/api/admin/showcase/{admin_entry_id}/watermark",
                 json={
@@ -5204,14 +5341,60 @@ class SaasBackendTest(unittest.TestCase):
             self.assertTrue(crop_cfg["enabled"])
             self.assertAlmostEqual(crop_cfg["crop"]["w"], 0.5)
             self.assertAlmostEqual(crop_cfg["crop"]["h"], 0.5)
-            self.assertEqual(r.get_json()["entry"]["after"]["width"], 200)
-            self.assertEqual(r.get_json()["entry"]["after"]["height"], 150)
-            cropped_after = anon.get(f"/api/showcase/{admin_entry_id}/download/after")
-            self.assertEqual(cropped_after.status_code, 200)
-            with Image.open(io.BytesIO(cropped_after.data)) as cropped_img:
+            self.assertEqual(r.get_json()["entry"]["after"]["width"], 400)
+            self.assertEqual(r.get_json()["entry"]["after"]["height"], 300)
+            public_cropped = anon.get(f"/api/showcase/{admin_entry_id}/download/after")
+            self.assertEqual(public_cropped.data, result_png)
+            public_cropped.close()
+            cropped_marketing = self.client.get(
+                f"/api/admin/showcase/{admin_entry_id}/marketing"
+            )
+            self.assertEqual(cropped_marketing.status_code, 200)
+            with Image.open(io.BytesIO(cropped_marketing.data)) as cropped_img:
                 self.assertEqual(cropped_img.size, (200, 150))
-            cropped_after.close()
-            # Turning the watermark off keeps the crop as a clean cropped PNG.
+            cropped_marketing.close()
+
+            # Restoring a legacy modified entry moves its baked after.png to the
+            # marketing copy and rebuilds the public showcase from the clean master.
+            entry_dir = os.path.join(config.MEDIA_DIR, "showcase", admin_entry_id)
+            legacy_after = os.path.join(entry_dir, "after.png")
+            shutil.copy2(os.path.join(entry_dir, "marketing.png"), legacy_after)
+            conn = db.connect()
+            try:
+                with db.transaction(conn):
+                    conn.execute(
+                        "UPDATE showcase_entries SET after_full_path = ? WHERE id = ?",
+                        (f"showcase/{admin_entry_id}/after.png", admin_entry_id),
+                    )
+            finally:
+                conn.close()
+            legacy_admin = next(
+                e
+                for e in self.client.get("/api/admin/showcase").get_json()["entries"]
+                if e["id"] == admin_entry_id
+            )
+            self.assertTrue(legacy_admin["after"]["is_modified"])
+            r = self.client.post(
+                f"/api/admin/showcase/{admin_entry_id}/restore-clean",
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+            self.assertFalse(r.get_json()["entry"]["after"]["is_modified"])
+            self.assertTrue(r.get_json()["entry"]["marketing"]["available"])
+            self.assertFalse(os.path.exists(legacy_after))
+            restored_public = anon.get(
+                f"/api/showcase/{admin_entry_id}/download/after"
+            )
+            self.assertEqual(restored_public.data, result_png)
+            restored_public.close()
+            restored_marketing = self.client.get(
+                f"/api/admin/showcase/{admin_entry_id}/marketing"
+            )
+            with Image.open(io.BytesIO(restored_marketing.data)) as restored_img:
+                self.assertEqual(restored_img.size, (200, 150))
+            restored_marketing.close()
+
+            # Turning the watermark off keeps the crop as a clean marketing PNG.
             r = self.client.post(
                 f"/api/admin/showcase/{admin_entry_id}/watermark",
                 json={
@@ -5224,11 +5407,13 @@ class SaasBackendTest(unittest.TestCase):
             )
             self.assertEqual(r.status_code, 200, r.get_json())
             self.assertFalse(r.get_json()["entry"]["watermark_config"]["enabled"])
-            clean_crop = anon.get(f"/api/showcase/{admin_entry_id}/download/after")
+            clean_crop = self.client.get(
+                f"/api/admin/showcase/{admin_entry_id}/marketing"
+            )
             with Image.open(io.BytesIO(clean_crop.data)) as clean_crop_img:
                 self.assertEqual(clean_crop_img.size, (200, 150))
             clean_crop.close()
-            # Clearing the crop and watermark restores the exact clean master.
+            # Clearing the crop and watermark removes the marketing file.
             r = self.client.post(
                 f"/api/admin/showcase/{admin_entry_id}/watermark",
                 json={
@@ -5241,6 +5426,12 @@ class SaasBackendTest(unittest.TestCase):
             )
             self.assertEqual(r.status_code, 200, r.get_json())
             self.assertIsNone(r.get_json()["entry"]["watermark_config"]["crop"])
+            self.assertFalse(r.get_json()["entry"]["marketing"]["available"])
+            cleared_marketing = self.client.get(
+                f"/api/admin/showcase/{admin_entry_id}/marketing"
+            )
+            self.assertEqual(cleared_marketing.status_code, 404)
+            cleared_marketing.close()
             restored_again = anon.get(f"/api/showcase/{admin_entry_id}/download/after")
             self.assertEqual(restored_again.data, result_png)
             restored_again.close()
@@ -6104,27 +6295,96 @@ class SaasBackendTest(unittest.TestCase):
             self.assertEqual(created["title"], "Crema detail")
             self.assertEqual(created["kind"], "builtin")
             self.assertAlmostEqual(created["crop"]["w"], 0.4)
+            self.assertEqual(created["crop_mode"], "tracking")
+            self.assertEqual(created["after_crop"], created["crop"])
 
             pub = anon.get("/api/landing/details").get_json()["items"]
             pub_item = next(item for item in pub if item["id"] == created_item_id)
             self.assertEqual(pub_item["title"], "Crema detail")
+            self.assertEqual(pub_item["crop_mode"], "tracking")
+            self.assertEqual(pub_item["after_crop"], pub_item["before_crop"])
             self.assertTrue(
                 pub_item["before"]["src"].startswith("/samples/display/coffee-before")
             )
 
             # Validation errors.
+            # Blank title/description is allowed as a draft and hidden publicly.
             r = self.client.post(
                 "/api/admin/landing-details",
                 json={
                     "kind": "builtin",
                     "sample_id": "coffee",
                     "title": " ",
+                    "description": "",
+                    "crop_mode": "free",
                     "crop": {"x": 0.1, "y": 0.1, "w": 0.2, "h": 0.2},
+                    "after_crop": {"x": 0.4, "y": 0.3, "w": 0.3, "h": 0.25},
                 },
                 headers=self.headers(),
             )
-            self.assertEqual(r.status_code, 400, r.get_json())
-            self.assertEqual(r.get_json()["code"], "invalid_title")
+            self.assertEqual(r.status_code, 200, r.get_json())
+            draft = r.get_json()["items"][-1]
+            draft_id = draft["id"]
+            self.assertEqual(draft["title"], "")
+            self.assertTrue(draft["needs_copy"])
+            self.assertEqual(draft["crop_mode"], "free")
+            self.assertAlmostEqual(draft["before_crop"]["w"], 0.2)
+            self.assertAlmostEqual(draft["after_crop"]["x"], 0.4)
+            self.assertAlmostEqual(draft["after_crop"]["w"], 0.3)
+            pub = anon.get("/api/landing/details").get_json()["items"]
+            self.assertNotIn(draft_id, [item["id"] for item in pub])
+            # Adding copy later publishes it with both free-mode crops preserved.
+            r = self.client.post(
+                f"/api/admin/landing-details/{draft_id}",
+                json={"title": "Free crop detail", "description": "Copy added later"},
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+            draft_updated = next(
+                item for item in r.get_json()["items"] if item["id"] == draft_id
+            )
+            self.assertFalse(draft_updated["needs_copy"])
+            self.assertEqual(draft_updated["crop_mode"], "free")
+            self.assertAlmostEqual(draft_updated["before_crop"]["w"], 0.2)
+            self.assertAlmostEqual(draft_updated["after_crop"]["w"], 0.3)
+            pub = anon.get("/api/landing/details").get_json()["items"]
+            pub_draft = next(item for item in pub if item["id"] == draft_id)
+            self.assertEqual(pub_draft["crop_mode"], "free")
+            self.assertAlmostEqual(pub_draft["before_crop"]["w"], 0.2)
+            self.assertAlmostEqual(pub_draft["after_crop"]["x"], 0.4)
+            r = self.client.delete(
+                f"/api/admin/landing-details/{draft_id}", headers=self.headers()
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+            # Free mode can also be switched back to tracking (after_crop syncs).
+            r = self.client.post(
+                "/api/admin/landing-details",
+                json={
+                    "kind": "builtin",
+                    "sample_id": "coffee",
+                    "title": "Mode switch draft",
+                    "crop_mode": "free",
+                    "crop": {"x": 0.1, "y": 0.1, "w": 0.2, "h": 0.2},
+                    "after_crop": {"x": 0.4, "y": 0.3, "w": 0.3, "h": 0.25},
+                },
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+            switch_id = r.get_json()["items"][-1]["id"]
+            r = self.client.post(
+                f"/api/admin/landing-details/{switch_id}",
+                json={"crop_mode": "tracking"},
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+            switched = next(
+                item for item in r.get_json()["items"] if item["id"] == switch_id
+            )
+            self.assertEqual(switched["crop_mode"], "tracking")
+            self.assertEqual(switched["after_crop"], switched["before_crop"])
+            self.client.delete(
+                f"/api/admin/landing-details/{switch_id}", headers=self.headers()
+            )
             r = self.client.post(
                 "/api/admin/landing-details",
                 json={

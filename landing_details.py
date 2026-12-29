@@ -28,6 +28,7 @@ landing_details_bp = Blueprint("landing_details", __name__, url_prefix="/api/lan
 MIN_CROP = 0.04
 MAX_TITLE = 80
 MAX_DESCRIPTION = 300
+CROP_MODES = ("tracking", "free")
 
 _builtin_media_cache: dict[str, dict] = {}
 
@@ -189,6 +190,30 @@ def _crop_dict(row) -> dict:
     }
 
 
+def _after_crop_dict(row) -> dict:
+    keys = row.keys() if hasattr(row, "keys") else ()
+    if (
+        "after_crop_x" in keys
+        and row["after_crop_x"] is not None
+        and row["after_crop_y"] is not None
+        and row["after_crop_w"] is not None
+        and row["after_crop_h"] is not None
+    ):
+        return {
+            "x": round(float(row["after_crop_x"] or 0.0), 4),
+            "y": round(float(row["after_crop_y"] or 0.0), 4),
+            "w": round(float(row["after_crop_w"] or 0.35), 4),
+            "h": round(float(row["after_crop_h"] or 0.35), 4),
+        }
+    return _crop_dict(row)
+
+
+def _row_crop_mode(row) -> str:
+    keys = row.keys() if hasattr(row, "keys") else ()
+    mode = str(row["crop_mode"] or "tracking").lower() if "crop_mode" in keys else "tracking"
+    return mode if mode in CROP_MODES else "tracking"
+
+
 def _source_for_row(row) -> tuple[dict | None, bool, str | None]:
     """Return (media/source payload, available, unavailable_reason)."""
     if row["kind"] == "builtin":
@@ -235,13 +260,24 @@ def public_items(conn) -> list[dict]:
         source, available, _reason = _source_for_row(row)
         if not source or not available:
             continue
+        title = (row["title"] or "").strip()
+        # Blank-title spotlights are drafts waiting for copy; keep them admin-only
+        # until a title is added so the public landing page never shows a
+        # nameless card.
+        if not title:
+            continue
+        before_crop = _crop_dict(row)
+        after_crop = _after_crop_dict(row)
         items.append(
             {
                 "id": row["id"],
                 "kind": row["kind"],
-                "title": row["title"] or "Detail spotlight",
+                "title": title,
                 "description": row["description"] or "",
-                "crop": _crop_dict(row),
+                "crop_mode": _row_crop_mode(row),
+                "crop": before_crop,
+                "before_crop": before_crop,
+                "after_crop": after_crop,
                 "before": {
                     "src": source["before"],
                     "width": source["before_width"],
@@ -313,18 +349,25 @@ def admin_payload(conn) -> dict:
     for row in _joined_rows(conn):
         source, available, reason = _source_for_row(row)
         crop = _crop_dict(row)
+        after_crop = _after_crop_dict(row)
+        title = row["title"] or ""
+        description = row["description"] or ""
         payload = {
             "id": row["id"],
             "kind": row["kind"],
             "sample_id": row["sample_id"],
             "showcase_entry_id": row["showcase_entry_id"],
-            "title": row["title"] or "",
-            "description": row["description"] or "",
+            "title": title,
+            "description": description,
+            "crop_mode": _row_crop_mode(row),
             "crop_x": crop["x"],
             "crop_y": crop["y"],
             "crop_w": crop["w"],
             "crop_h": crop["h"],
             "crop": crop,
+            "before_crop": crop,
+            "after_crop": after_crop,
+            "needs_copy": not title.strip() or not description.strip(),
             "sort_order": int(row["sort_order"] or 0),
             "position": len(items) + 1,
             "available": available,
@@ -382,6 +425,31 @@ def _normalize_crop(raw, *, existing: dict | None = None) -> dict:
     x = round(min(max(x, 0.0), max(0.0, 1.0 - w)), 4)
     y = round(min(max(y, 0.0), max(0.0, 1.0 - h)), 4)
     return {"x": x, "y": y, "w": w, "h": h}
+
+
+def _normalize_mode(value, default: str = "tracking") -> str:
+    mode = str(value or default).strip().lower()
+    if mode not in CROP_MODES:
+        raise LandingDetailError(
+            "Choose a valid crop mode (tracking or free).", "invalid_crop_mode", 400
+        )
+    return mode
+
+
+def _raw_after_crop(data: dict):
+    if "after_crop" in data:
+        return data.get("after_crop")
+    if any(
+        key in data
+        for key in ("after_crop_x", "after_crop_y", "after_crop_w", "after_crop_h")
+    ):
+        return {
+            "x": data.get("after_crop_x"),
+            "y": data.get("after_crop_y"),
+            "w": data.get("after_crop_w"),
+            "h": data.get("after_crop_h"),
+        }
+    return None
 
 
 def _resolve_source(data: dict, conn, existing_row=None) -> tuple[str, str | None, str | None]:
@@ -448,10 +516,15 @@ def create_item(data: dict) -> dict:
         raise LandingDetailError("Invalid request body.", "invalid_body", 400)
     conn = db.get_db()
     title = _clean_text(data.get("title"), MAX_TITLE)
-    if not title:
-        raise LandingDetailError("Enter a title for this detail spotlight.", "invalid_title", 400)
     description = _clean_text(data.get("description"), MAX_DESCRIPTION)
-    crop = _normalize_crop(data.get("crop"))
+    mode = _normalize_mode(data.get("crop_mode"))
+    before_raw = data.get("before_crop") if "before_crop" in data else data.get("crop")
+    crop = _normalize_crop(before_raw)
+    if mode == "tracking":
+        after_crop = dict(crop)
+    else:
+        raw_after = _raw_after_crop(data)
+        after_crop = _normalize_crop(raw_after) if raw_after is not None else dict(crop)
     with db.transaction(conn):
         kind, sample_id, showcase_entry_id = _resolve_source(data, conn)
         ts = time.time()
@@ -459,10 +532,11 @@ def create_item(data: dict) -> dict:
         conn.execute(
             """
             INSERT INTO landing_detail_items
-                (id, kind, sample_id, showcase_entry_id, title, description,
-                 crop_x, crop_y, crop_w, crop_h, sort_order,
+                (id, kind, sample_id, showcase_entry_id, title, description, crop_mode,
+                 crop_x, crop_y, crop_w, crop_h,
+                 after_crop_x, after_crop_y, after_crop_w, after_crop_h, sort_order,
                  created_at, created_ts, updated_at, updated_ts)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 item_id,
@@ -471,10 +545,15 @@ def create_item(data: dict) -> dict:
                 showcase_entry_id,
                 title,
                 description,
+                mode,
                 crop["x"],
                 crop["y"],
                 crop["w"],
                 crop["h"],
+                after_crop["x"],
+                after_crop["y"],
+                after_crop["w"],
+                after_crop["h"],
                 _next_sort_order(conn),
                 db.now_iso(ts),
                 ts,
@@ -496,15 +575,17 @@ def update_item(item_id: str, data: dict) -> dict:
     ).fetchone()
     if existing is None:
         raise LandingDetailError("Detail spotlight not found.", "not_found", 404)
-    title = _clean_text(
-        data.get("title", existing["title"]), MAX_TITLE
-    )
-    if not title:
-        raise LandingDetailError("Enter a title for this detail spotlight.", "invalid_title", 400)
+    title = _clean_text(data.get("title", existing["title"]), MAX_TITLE)
     description = _clean_text(
         data.get("description", existing["description"]), MAX_DESCRIPTION
     )
-    crop_raw = data.get("crop")
+    existing_mode = _row_crop_mode(existing)
+    mode = (
+        _normalize_mode(data.get("crop_mode"), existing_mode)
+        if "crop_mode" in data
+        else existing_mode
+    )
+    crop_raw = data.get("before_crop") if "before_crop" in data else data.get("crop")
     if crop_raw is None and any(key in data for key in ("crop_x", "crop_y", "crop_w", "crop_h")):
         crop_raw = {
             "x": data.get("crop_x", existing["crop_x"]),
@@ -519,6 +600,16 @@ def update_item(item_id: str, data: dict) -> dict:
         "h": float(existing["crop_h"] or 0.35),
     }
     crop = _normalize_crop(crop_raw, existing=existing_crop) if crop_raw is not None else existing_crop
+    existing_after = _after_crop_dict(existing)
+    if mode == "tracking":
+        after_crop = dict(crop)
+    else:
+        raw_after = _raw_after_crop(data)
+        after_crop = (
+            _normalize_crop(raw_after, existing=existing_after)
+            if raw_after is not None
+            else existing_after
+        )
     with db.transaction(conn):
         kind, sample_id, showcase_entry_id = _resolve_source(data, conn, existing)
         ts = time.time()
@@ -526,8 +617,9 @@ def update_item(item_id: str, data: dict) -> dict:
             """
             UPDATE landing_detail_items SET
                 kind = ?, sample_id = ?, showcase_entry_id = ?,
-                title = ?, description = ?,
+                title = ?, description = ?, crop_mode = ?,
                 crop_x = ?, crop_y = ?, crop_w = ?, crop_h = ?,
+                after_crop_x = ?, after_crop_y = ?, after_crop_w = ?, after_crop_h = ?,
                 updated_at = ?, updated_ts = ?
             WHERE id = ?
             """,
@@ -537,10 +629,15 @@ def update_item(item_id: str, data: dict) -> dict:
                 showcase_entry_id,
                 title,
                 description,
+                mode,
                 crop["x"],
                 crop["y"],
                 crop["w"],
                 crop["h"],
+                after_crop["x"],
+                after_crop["y"],
+                after_crop["w"],
+                after_crop["h"],
                 db.now_iso(ts),
                 ts,
                 item_id,

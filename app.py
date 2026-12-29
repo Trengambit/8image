@@ -38,6 +38,7 @@ import email_service
 import font_api
 import landing_demo
 import landing_details
+import landing_pipeline
 import showcase
 
 BASE_DIR = config.BASE_DIR
@@ -240,6 +241,7 @@ app.config.update(
 
 # Database, admin seed and background worker start for any WSGI server.
 db.init_db()
+showcase.restore_legacy_modified_entries()
 auth.seed_admin()
 if config.SAAS_MODE and os.environ.get("DISABLE_WORKER", "").strip() != "1":
     validate_production_config()
@@ -260,6 +262,7 @@ app.register_blueprint(analytics.analytics_bp)
 app.register_blueprint(showcase.showcase_bp)
 app.register_blueprint(landing_demo.landing_demo_bp)
 app.register_blueprint(landing_details.landing_details_bp)
+app.register_blueprint(landing_pipeline.landing_pipeline_bp)
 app.register_blueprint(font_api.font_api_bp)
 
 
@@ -1074,13 +1077,16 @@ def _landing_demo_bootstrap() -> str:
     try:
         with db.db_connection() as conn:
             items = landing_demo.public_items(conn)
+            pipeline = landing_pipeline.public_payload(conn)
     except Exception:
         logger.debug("Could not build landing demo bootstrap payload", exc_info=True)
         return ""
     if not items:
         return ""
     payload = json.dumps(
-        {"items": items}, ensure_ascii=True, separators=(",", ":")
+        {"items": items, "how_it_works": pipeline},
+        ensure_ascii=True,
+        separators=(",", ":"),
     )
     return payload.replace("</", "<\\/")
 

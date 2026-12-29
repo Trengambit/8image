@@ -1028,7 +1028,11 @@ def test_admin_ui(browser):
     page.get_by_text("Showcase moderation", exact=False).wait_for(timeout=8000)
     wm_btn = page.get_by_test_id("showcase-image-editor")
     page.get_by_text("Golden Buddha", exact=False).first.wait_for(timeout=10000)
-    check("admin crop & watermark button exists", wm_btn.count() >= 1)
+    check("admin marketing copy button exists", wm_btn.count() >= 1)
+    check(
+        "showcase uses position numbers instead of move arrows",
+        page.locator('select[aria-label^="Move "][aria-label$="to position"]').count() >= 1,
+    )
     if wm_btn.count():
         wm_btn.first.click()
         editor = page.locator('[role="dialog"][aria-label="Edit and crop image"]')
@@ -1058,9 +1062,141 @@ def test_admin_ui(browser):
         modal.get_by_role("button", name=re.compile("Save watermark")).click()
         editor.wait_for(state="visible", timeout=5000)
         editor.get_by_test_id("editor-apply").click()
-        page.get_by_text("Promo watermark saved", exact=False).first.wait_for(timeout=10000)
-        check("promo watermark save succeeds", True)
+        page.get_by_text("Marketing copy saved", exact=False).first.wait_for(timeout=10000)
+        check("marketing copy save succeeds without changing showcase", True)
+        check(
+            "marketing copy download button appears",
+            page.get_by_role("button", name="Download copy", exact=True).count() >= 1,
+        )
+        admin_entries = page.request.get(BASE + "/api/admin/showcase").json()["entries"]
+        golden = next(e for e in admin_entries if e["display_name"] == "Golden Buddha")
+        check(
+            "showcase entry stays clean while marketing copy exists",
+            golden["after"]["is_modified"] is False
+            and golden["marketing"]["available"] is True,
+            golden,
+        )
         page.wait_for_timeout(500)
+
+    # Landing demo tab: How it works uploads + position numbers.
+    page.locator("main").get_by_role("button", name=re.compile("^Landing demo")).first.click()
+    page.locator("#pipeline-before-input").wait_for(state="visible", timeout=8000)
+    check(
+        "landing demo uses position numbers",
+        page.locator('select[aria-label^="Move "][aria-label$="to position"]').count() >= 1,
+    )
+    mountain_select = page.locator('select[aria-label="Move Alpine lake to position"]')
+    if mountain_select.count():
+        mountain_select.select_option("1")
+        page.get_by_text('Moved "Alpine lake" to position 1.', exact=False).wait_for(timeout=8000)
+        demo_after_move = page.request.get(BASE + "/api/admin/landing-demo").json()["items"]
+        check(
+            "landing demo position change moves item to position 1",
+            demo_after_move[0]["label"] == "Alpine lake",
+            [i["label"] for i in demo_after_move[:3]],
+        )
+        page.locator('select[aria-label="Move Alpine lake to position"]').select_option("2")
+        page.get_by_text('Moved "Alpine lake" to position 2.', exact=False).wait_for(timeout=8000)
+        demo_restored = page.request.get(BASE + "/api/admin/landing-demo").json()["items"]
+        check(
+            "landing demo position change restores original order",
+            [i["label"] for i in demo_restored[:2]] == ["City street", "Alpine lake"],
+            [i["label"] for i in demo_restored[:2]],
+        )
+    page.locator("#pipeline-before-input").set_input_files(SAMPLE_BEFORE)
+    page.locator("#pipeline-after-input").set_input_files(SAMPLE_BEFORE_2)
+    page.get_by_role("button", name="Save How it works images", exact=True).click()
+    page.get_by_text("How it works images updated", exact=False).first.wait_for(timeout=10000)
+    pipeline_api = page.request.get(BASE + "/api/landing/how-it-works").json()
+    check(
+        "admin can upload custom How it works images",
+        pipeline_api["custom"] is True
+        and "/api/landing/how-it-works/media/before" in pipeline_api["before"]["src"]
+        and "/api/landing/how-it-works/media/after" in pipeline_api["after"]["src"],
+        pipeline_api,
+    )
+    page.goto(BASE + "/landing", wait_until="networkidle")
+    pipeline_img = page.locator('img[alt="Original photo before enhancement"]').first
+    pipeline_img.wait_for(state="visible", timeout=8000)
+    check(
+        "public landing pipeline uses uploaded image",
+        "/api/landing/how-it-works/media/before" in (pipeline_img.get_attribute("src") or ""),
+        pipeline_img.get_attribute("src"),
+    )
+    page.goto(BASE + "/admin", wait_until="networkidle")
+    page.locator("main").get_by_role("button", name=re.compile("^Landing demo")).first.click()
+    page.locator("#pipeline-before-input").wait_for(state="visible", timeout=8000)
+    page.get_by_role("button", name="Reset to default sample", exact=True).click()
+    page.get_by_text("How it works images reset", exact=False).first.wait_for(timeout=10000)
+    check(
+        "How it works images can be reset to default",
+        page.request.get(BASE + "/api/landing/how-it-works").json()["custom"] is False,
+    )
+
+    # Detail spotlights tab: free crop mode + blank copy draft + position numbers.
+    page.locator("main").get_by_role("button", name=re.compile("^Detail spotlights")).first.click()
+    page.get_by_text("Detail spotlights", exact=False).first.wait_for(timeout=8000)
+    page.get_by_role("button", name="Add spotlight", exact=True).first.click()
+    spotlight_picker = page.get_by_role("dialog")
+    spotlight_picker.wait_for(state="visible", timeout=8000)
+    source_btn = spotlight_picker.get_by_role("button", name=re.compile("Golden Buddha"))
+    source_btn.first.click()
+    spotlight_form = page.get_by_role("dialog")
+    spotlight_form.get_by_role("group", name="Crop mode").get_by_role("button", name="Free", exact=True).click()
+    check(
+        "spotlight editor has Tracking and Free crop modes",
+        spotlight_form.get_by_role("button", name="Free", exact=True).get_attribute("aria-pressed") == "true"
+        and spotlight_form.get_by_role("button", name="Tracking", exact=True).count() == 1,
+    )
+    spotlight_form.get_by_role("button", name="Original image", exact=True).click()
+    check(
+        "spotlight free mode edits original and enhanced boxes separately",
+        "Free mode" in spotlight_form.inner_text() and "editing the original box" in spotlight_form.inner_text(),
+    )
+    # Shrink the original box so free mode saves two different crop rectangles.
+    zoom_range = spotlight_form.locator("#detail-crop-size")
+    zoom_range.focus()
+    for _ in range(6):
+        zoom_range.press("ArrowLeft")
+    spotlight_form.get_by_role("button", name="Add spotlight", exact=True).click()
+    page.get_by_text("Detail spotlight added.", exact=False).first.wait_for(timeout=10000)
+    spotlights_admin = page.request.get(BASE + "/api/admin/landing-details").json()["items"]
+    draft_item = next(item for item in spotlights_admin if item["title"] == "")
+    check(
+        "spotlight can be saved blank as a Free crop draft",
+        draft_item["crop_mode"] == "free"
+        and draft_item["needs_copy"] is True
+        and draft_item["after_crop"] != draft_item["before_crop"],
+        draft_item,
+    )
+    spotlights_public = page.request.get(BASE + "/api/landing/details").json()["items"]
+    check(
+        "blank-copy spotlight stays hidden on the public landing page",
+        draft_item["id"] not in [item["id"] for item in spotlights_public],
+    )
+    draft_card = page.locator("div").filter(
+        has=page.get_by_text("Untitled spotlight — needs copy", exact=True)
+    ).filter(has=page.get_by_role("button", name="Edit", exact=True)).last
+    draft_select = draft_card.locator('select[aria-label="Move spotlight to position"]')
+    if draft_select.count():
+        draft_select.select_option("1")
+        page.get_by_text('Moved "Untitled spotlight" to position 1.', exact=False).wait_for(timeout=8000)
+        reordered = page.request.get(BASE + "/api/admin/landing-details").json()["items"]
+        check(
+            "spotlight position number moves draft to position 1",
+            reordered[0]["id"] == draft_item["id"],
+            [item["title"] for item in reordered],
+        )
+    draft_card = page.locator("div").filter(
+        has=page.get_by_text("Untitled spotlight — needs copy", exact=True)
+    ).filter(has=page.get_by_role("button", name="Edit", exact=True)).last
+    draft_card.get_by_role("button", name="Remove", exact=True).click()
+    page.get_by_text("Removed", exact=False).first.wait_for(timeout=8000)
+    check(
+        "spotlight draft removed cleanly",
+        draft_item["id"]
+        not in [item["id"] for item in page.request.get(BASE + "/api/admin/landing-details").json()["items"]],
+    )
 
     # Security tab: enable 2FA, logout, login with recovery code, disable 2FA.
     page.get_by_role("button", name="Security", exact=True).click()

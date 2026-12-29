@@ -322,10 +322,15 @@ CREATE TABLE IF NOT EXISTS landing_detail_items (
     showcase_entry_id TEXT,
     title TEXT NOT NULL,
     description TEXT,
+    crop_mode TEXT NOT NULL DEFAULT 'tracking',
     crop_x REAL NOT NULL DEFAULT 0,
     crop_y REAL NOT NULL DEFAULT 0,
     crop_w REAL NOT NULL DEFAULT 0.35,
     crop_h REAL NOT NULL DEFAULT 0.35,
+    after_crop_x REAL,
+    after_crop_y REAL,
+    after_crop_w REAL,
+    after_crop_h REAL,
     sort_order INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL,
     created_ts REAL NOT NULL,
@@ -660,12 +665,19 @@ def _migrate(conn: sqlite3.Connection) -> None:
         "CREATE TABLE IF NOT EXISTS landing_detail_items ("
         "id TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK (kind IN ('builtin', 'showcase')), "
         "sample_id TEXT, showcase_entry_id TEXT, title TEXT NOT NULL, "
-        "description TEXT, crop_x REAL NOT NULL DEFAULT 0, "
+        "description TEXT, crop_mode TEXT NOT NULL DEFAULT 'tracking', "
+        "crop_x REAL NOT NULL DEFAULT 0, "
         "crop_y REAL NOT NULL DEFAULT 0, crop_w REAL NOT NULL DEFAULT 0.35, "
-        "crop_h REAL NOT NULL DEFAULT 0.35, sort_order INTEGER NOT NULL DEFAULT 0, "
+        "crop_h REAL NOT NULL DEFAULT 0.35, after_crop_x REAL, after_crop_y REAL, "
+        "after_crop_w REAL, after_crop_h REAL, sort_order INTEGER NOT NULL DEFAULT 0, "
         "created_at TEXT NOT NULL, created_ts REAL NOT NULL, "
         "updated_at TEXT, updated_ts REAL)"
     )
+    _ensure_column(conn, "landing_detail_items", "crop_mode", "TEXT NOT NULL DEFAULT 'tracking'")
+    _ensure_column(conn, "landing_detail_items", "after_crop_x", "REAL")
+    _ensure_column(conn, "landing_detail_items", "after_crop_y", "REAL")
+    _ensure_column(conn, "landing_detail_items", "after_crop_w", "REAL")
+    _ensure_column(conn, "landing_detail_items", "after_crop_h", "REAL")
     conn.execute(
         "CREATE INDEX IF NOT EXISTS idx_landing_details_order "
         "ON landing_detail_items (sort_order ASC, created_ts ASC)"

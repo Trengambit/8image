@@ -49,6 +49,9 @@ export function DetailSpotlightSection() {
 
         <div className="mt-8 grid grid-cols-1 gap-5 lg:grid-cols-2 lg:gap-6">
           {items.map((item) => {
+            const beforeCrop = item.before_crop || item.crop;
+            const afterCrop = item.after_crop || beforeCrop;
+            const afterAspect = cropAspect(afterCrop, item.after);
             const panes = [
               { key: "before", label: "Original", data: item.before },
               { key: "after", label: "After", data: item.after },
@@ -64,9 +67,10 @@ export function DetailSpotlightSection() {
                       <DetailCropImage
                         src={pane.data?.src}
                         alt={`${pane.label}: ${item.title}`}
-                        crop={item.crop}
+                        crop={pane.key === "before" ? beforeCrop : afterCrop}
                         width={pane.data?.width}
                         height={pane.data?.height}
+                        targetAspect={afterAspect}
                         loading="lazy"
                       />
                       <figcaption
@@ -112,3 +116,12 @@ export function DetailSpotlightSection() {
 }
 
 export default DetailSpotlightSection;
+
+function cropAspect(crop, dims) {
+  const width = Number(dims?.width) > 0 ? Number(dims.width) : 4;
+  const height = Number(dims?.height) > 0 ? Number(dims.height) : 3;
+  const cropW = Number(crop?.w) || 0;
+  const cropH = Number(crop?.h) || 0;
+  if (!cropW || !cropH) return 1;
+  return (cropW * width) / (cropH * height);
+}

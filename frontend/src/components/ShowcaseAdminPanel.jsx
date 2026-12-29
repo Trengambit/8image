@@ -1,21 +1,20 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertCircle,
-  ArrowDown,
-  ArrowUp,
   Check,
   CheckCircle2,
   Clock,
   Crop,
+  Download,
   Eye,
   EyeOff,
   Flag,
   Images,
   Loader2,
   Maximize2,
-  Move,
   Pencil,
   RefreshCw,
+  RotateCcw,
   Stamp,
   Star,
   Trash2,
@@ -36,6 +35,7 @@ import { normalizeWatermarkConfig } from "@/lib/watermark";
 import { FULL_CROP } from "@/lib/editor";
 import { loadImageFromBlob } from "@/lib/media";
 import { cn } from "@/lib/utils";
+import { PositionSelect } from "@/components/PositionSelect";
 
 const STATUS_META = {
   pending: {
@@ -248,8 +248,8 @@ function EntryCard({
   pending = false,
   busy = false,
   busyAction = "",
-  canMoveUp = false,
-  canMoveDown = false,
+  index = 0,
+  total = 1,
   afterSrc,
   onView,
   onApprove,
@@ -260,8 +260,9 @@ function EntryCard({
   imageEditLoading = false,
   onEdit,
   onResolveReport,
-  onMoveUp,
-  onMoveDown,
+  onMoveTo,
+  onRestoreClean,
+  onDownloadMarketing,
   onDelete,
 }) {
   const beforeSrc = entry.before?.display_url || entry.before?.thumb_url || "";
@@ -272,7 +273,7 @@ function EntryCard({
   const ownerLabel = entry.owner_name
     ? `${entry.owner_name} · ${entry.owner_email || "no email"}`
     : entry.owner_email || "Unknown owner";
-  const watermarkOn = !!entry.watermark_config?.enabled;
+  const marketingAvailable = !!entry.marketing?.available;
   const reportCount = Number(entry.report_count || 0);
   const unresolvedReports = Number(entry.unresolved_report_count || 0);
   const reports = Array.isArray(entry.reports) ? entry.reports : [];
@@ -330,10 +331,10 @@ function EntryCard({
                 Featured
               </Pill>
             )}
-            {entry.is_admin_generated && watermarkOn && (
+            {entry.is_admin_generated && marketingAvailable && (
               <Pill className="border-sky-500/30 bg-sky-500/10 text-sky-300">
                 <Stamp className="h-3 w-3" />
-                Promo watermark
+                Marketing copy
               </Pill>
             )}
             {reportCount > 0 && (
@@ -491,14 +492,14 @@ function EntryCard({
                 onClick={() => onEditImage(entry)}
                 disabled={busy || imageEditLoading}
                 data-testid="showcase-image-editor"
-                title="Crop this image and edit its promo watermark"
+                title="Make a cropped/watermarked marketing copy — the public showcase stays clean original → generated"
               >
                 {imageEditLoading ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
                 ) : (
                   <Crop className="h-3.5 w-3.5" />
                 )}
-                Crop &amp; watermark
+                Marketing copy
               </Button>
             )}
                 <Button
@@ -566,14 +567,44 @@ function EntryCard({
                     onClick={() => onEditImage(entry)}
                     disabled={busy || imageEditLoading}
                     data-testid="showcase-image-editor"
-                    title="Crop this image and edit its promo watermark"
+                    title="Make a cropped/watermarked marketing copy — the public showcase stays clean original → generated"
                   >
                     {imageEditLoading ? (
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
                     ) : (
                       <Crop className="h-3.5 w-3.5" />
                     )}
-                    Crop &amp; watermark
+                    Marketing copy
+                  </Button>
+                )}
+                {entry.is_admin_generated && marketingAvailable && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => onDownloadMarketing(entry)}
+                    disabled={busy}
+                    title="Download the cropped/watermarked marketing copy"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    Download copy
+                  </Button>
+                )}
+                {entry.after?.is_modified && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => onRestoreClean(entry)}
+                    disabled={busy}
+                    title="Restore the clean generated image as the public showcase image"
+                  >
+                    {busyAction === "restore" ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <RotateCcw className="h-3.5 w-3.5" />
+                    )}
+                    Restore clean
                   </Button>
                 )}
                 <Button
@@ -588,28 +619,14 @@ function EntryCard({
                   Edit
                 </Button>
                 <div className="ml-auto flex items-center gap-1">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={() => onMoveUp(entry)}
-                    disabled={busy || !canMoveUp}
-                    title={canMoveUp ? "Move up in the showcase order" : "Already first"}
-                    aria-label="Move up"
-                  >
-                    {renderIcon("up", ArrowUp)}
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={() => onMoveDown(entry)}
-                    disabled={busy || !canMoveDown}
-                    title={canMoveDown ? "Move down in the showcase order" : "Already last"}
-                    aria-label="Move down"
-                  >
-                    {renderIcon("down", ArrowDown)}
-                  </Button>
+                  <PositionSelect
+                    value={index + 1}
+                    total={total}
+                    onChange={onMoveTo}
+                    disabled={busy}
+                    busy={busyAction === "move"}
+                    label={`Move ${displayName || entry.label || "entry"} to position`}
+                  />
                   <Button
                     type="button"
                     size="sm"
@@ -726,32 +743,6 @@ export function ShowcaseAdminPanel({ onPendingCountChange }) {
       ? managedEntries
       : [];
 
-  const moveInfo = useMemo(() => {
-    const map = new Map();
-    if (filter === "pending") return map;
-    const matchesScope = (entry) =>
-      filter === "all" ? entry.status !== "pending" : entry.status === filter;
-    orderedEntries.forEach((entry, index) => {
-      if (entry.status === "pending") return;
-      let up = false;
-      let down = false;
-      for (let i = index - 1; i >= 0; i -= 1) {
-        if (matchesScope(orderedEntries[i])) {
-          up = true;
-          break;
-        }
-      }
-      for (let i = index + 1; i < orderedEntries.length; i += 1) {
-        if (matchesScope(orderedEntries[i])) {
-          down = true;
-          break;
-        }
-      }
-      map.set(entry.id, { up, down });
-    });
-    return map;
-  }, [orderedEntries, filter]);
-
   // ── Actions ────────────────────────────────────────────────────────
   const approveEntry = async (entry) => {
     if (busy) return;
@@ -820,24 +811,24 @@ export function ShowcaseAdminPanel({ onPendingCountChange }) {
     }
   };
 
-  const reorderEntry = async (entry, direction) => {
+  const reorderEntryTo = async (entry, targetPosition) => {
     if (busy) return;
     const current = sortByOrder(entries);
-    const from = current.findIndex((item) => item.id === entry.id);
-    if (from < 0) return;
     const matchesScope = (item) =>
       filter === "all" ? item.status !== "pending" : item.status === filter;
-    let to = -1;
-    for (let i = from + direction; i >= 0 && i < current.length; i += direction) {
-      if (matchesScope(current[i])) {
-        to = i;
-        break;
-      }
-    }
-    if (to < 0) return;
-    const next = [...current];
-    [next[from], next[to]] = [next[to], next[from]];
-    setBusy({ id: entry.id, action: direction < 0 ? "up" : "down" });
+    const visible = current.filter(matchesScope);
+    const from = visible.findIndex((item) => item.id === entry.id);
+    if (from < 0) return;
+    const to = Math.max(0, Math.min(visible.length - 1, Number(targetPosition) - 1));
+    if (to === from) return;
+    const nextVisible = [...visible];
+    const [moved] = nextVisible.splice(from, 1);
+    nextVisible.splice(to, 0, moved);
+    let visibleIndex = 0;
+    const next = current.map((item) =>
+      matchesScope(item) ? nextVisible[visibleIndex++] : item
+    );
+    setBusy({ id: entry.id, action: "move" });
     setNotice(null);
     try {
       const data = await api("/api/admin/showcase/reorder", {
@@ -849,7 +840,7 @@ export function ShowcaseAdminPanel({ onPendingCountChange }) {
         setCounts(normalizeCounts(data.counts, data.entries));
       }
       await load({ silent: true });
-      showNotice("success", "Showcase order saved.");
+      showNotice("success", `Moved "${entry.display_name || entry.label || "entry"}" to position ${to + 1}.`);
     } catch (err) {
       showNotice("error", err.message || "Could not save the new showcase order.");
     } finally {
@@ -894,12 +885,12 @@ export function ShowcaseAdminPanel({ onPendingCountChange }) {
     setImageEditError("");
     try {
       const cleanUrl = entry.after?.clean_url || "";
-      if (!cleanUrl) throw new Error("The clean master image is unavailable.");
+      if (!cleanUrl) throw new Error("The clean generated image is unavailable.");
       const response = await fetch(cleanUrl, {
         credentials: "same-origin",
         headers: { Accept: "image/*" },
       });
-      if (!response.ok) throw new Error("Could not load the clean master image.");
+      if (!response.ok) throw new Error("Could not load the clean generated image.");
       const blob = await response.blob();
       const image = await loadImageFromBlob(blob);
       const wm = entry.watermark_config
@@ -944,7 +935,7 @@ export function ShowcaseAdminPanel({ onPendingCountChange }) {
         enabled: nextWatermark ? !!nextWatermark.enabled : !!baseCfg.enabled,
         crop: nextEdit?.crop || baseCfg.crop || null,
       });
-      const data = await api(`/api/admin/showcase/${entry.id}/watermark`, {
+      const data = await api(`/api/admin/showcase/${entry.id}/marketing`, {
         method: "POST",
         body: {
           config: {
@@ -958,22 +949,49 @@ export function ShowcaseAdminPanel({ onPendingCountChange }) {
       setEntries((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
       setMediaVersions((prev) => ({ ...prev, [updated.id]: Date.now() }));
       setImageEditTarget(null);
-      const wmOn = !!updated.watermark_config?.enabled;
-      const cropped = !!updated.watermark_config?.crop;
       showNotice(
         "success",
-        wmOn
-          ? "Promo watermark saved — showcase images regenerated."
-          : cropped
-          ? "Crop saved — showcase images regenerated without a watermark."
-          : "Watermark off — the after image was restored from the clean master."
+        updated.marketing?.available
+          ? "Marketing copy saved — the public showcase stays clean original → generated."
+          : "Marketing copy cleared — the public showcase stays clean original → generated."
       );
       load({ silent: true });
     } catch (err) {
-      setImageEditError(err.message || "Could not save this showcase image.");
+      setImageEditError(err.message || "Could not save the marketing copy.");
     } finally {
       setImageEditSaving(false);
     }
+  };
+
+  const restoreCleanImage = async (entry) => {
+    if (busy) return;
+    setBusy({ id: entry.id, action: "restore" });
+    setNotice(null);
+    try {
+      const data = await api(`/api/admin/showcase/${entry.id}/restore-clean`, {
+        method: "POST",
+      });
+      if (data?.entry) applyEntry(data.entry);
+      setMediaVersions((prev) => ({ ...prev, [entry.id]: Date.now() }));
+      await load({ silent: true });
+      showNotice("success", "Showcase restored to the clean generated image.");
+    } catch (err) {
+      showNotice("error", err.message || "Could not restore the clean generated image.");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const downloadMarketingCopy = (entry) => {
+    const url = entry.marketing?.download_url;
+    if (!url) return;
+    const link = document.createElement("a");
+    link.href = url;
+    link.rel = "noopener";
+    link.download = "";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
   };
 
   const openMetaEditor = (entry) => {
@@ -1079,7 +1097,9 @@ export function ShowcaseAdminPanel({ onPendingCountChange }) {
   const confirmBusy = !!busy && !!confirm && busy.id === confirm.entry.id;
 
   const renderCard = (entry, pending) => {
-    const info = moveInfo.get(entry.id) || { up: false, down: false };
+    const listIndex = pending
+      ? 0
+      : managedList.findIndex((item) => item.id === entry.id);
     return (
       <EntryCard
         key={entry.id}
@@ -1087,8 +1107,8 @@ export function ShowcaseAdminPanel({ onPendingCountChange }) {
         pending={pending}
         busy={!!busy}
         busyAction={busy?.id === entry.id ? busy.action : ""}
-        canMoveUp={info.up}
-        canMoveDown={info.down}
+        index={Math.max(0, listIndex)}
+        total={pending ? 1 : managedList.length}
         afterSrc={withVersion(
           entry.after?.display_url || entry.after?.thumb_url || "",
           mediaVersions[entry.id]
@@ -1102,8 +1122,9 @@ export function ShowcaseAdminPanel({ onPendingCountChange }) {
         imageEditLoading={imageEditLoadingId === entry.id}
         onEdit={openMetaEditor}
         onResolveReport={resolveReport}
-        onMoveUp={(target) => reorderEntry(target, -1)}
-        onMoveDown={(target) => reorderEntry(target, 1)}
+        onMoveTo={(position) => reorderEntryTo(entry, position)}
+        onRestoreClean={restoreCleanImage}
+        onDownloadMarketing={downloadMarketingCopy}
         onDelete={(target) => openConfirm("delete", target)}
       />
     );
@@ -1114,7 +1135,7 @@ export function ShowcaseAdminPanel({ onPendingCountChange }) {
       <PageHeading
         eyebrow="Showcase"
         title="Showcase moderation"
-        description="Approve customer submissions, curate the public gallery order and featured slot, edit public names and captions, review reports, and add the promo watermark to admin-generated images."
+        description="Approve customer submissions, curate the public gallery order and featured slot, edit public names and captions, and review reports. The showcase always displays the clean original → generated pair; optional crop/watermark marketing copies are kept separate and never replace the showcase images."
         actions={
           <Button
             type="button"
@@ -1208,7 +1229,7 @@ export function ShowcaseAdminPanel({ onPendingCountChange }) {
                     ? "Live on the public showcase in display order. Feature entries to move them to the front of the showcase and landing grid (multiple entries can be featured)."
                     : filter === "unpublished"
                     ? "Hidden from the public showcase. Publish to re-list; republishing does not award showcase credit again."
-                    : "Published and unpublished entries in public showcase order. Use the arrows to reorder within the current view; unpublished entries keep their place for later."
+                    : "Published and unpublished entries in public showcase order. Set a position number to move an entry within the current view; unpublished entries keep their place for later."
                 }
               />
               {managedList.map((entry) => renderCard(entry, false))}
@@ -1262,7 +1283,7 @@ export function ShowcaseAdminPanel({ onPendingCountChange }) {
         </div>
       )}
 
-      {/* Crop + promo watermark editor for admin-generated showcase images */}
+      {/* Separate marketing-copy editor (never changes the public showcase) */}
       {imageEditTarget && (
         <ImageEditor
           open={!!imageEditTarget}
@@ -1273,9 +1294,9 @@ export function ShowcaseAdminPanel({ onPendingCountChange }) {
           cropOnly
           isAdmin
           promoConfig={imageEditTarget.promoConfig}
-          title="Crop & promo watermark"
-          subtitle="Crop the showcase image and/or edit its promo watermark — saving regenerates the public before/after."
-          applyLabel="Save showcase image"
+          title="Marketing copy — crop & watermark"
+          subtitle="Creates a separate cropped/watermarked marketing copy for admin-generated images. The public showcase always stays clean original → generated."
+          applyLabel="Save marketing copy"
           onApply={saveImageEditor}
           onCancel={() => {
             if (imageEditSaving) return;

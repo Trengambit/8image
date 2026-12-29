@@ -18,6 +18,7 @@ import db
 import generation
 import landing_demo
 import landing_details
+import landing_pipeline
 import showcase
 import two_factor
 import watermark_fonts
@@ -709,6 +710,7 @@ def admin_showcase_delete(entry_id: str):
 
 
 @admin_bp.post("/showcase/<entry_id>/watermark")
+@admin_bp.post("/showcase/<entry_id>/marketing")
 def admin_showcase_watermark(entry_id: str):
     _admin, error = _require_admin()
     if error:
@@ -717,6 +719,18 @@ def admin_showcase_watermark(entry_id: str):
     raw_cfg = data.get("config") if isinstance(data.get("config"), dict) else data
     try:
         entry = showcase.admin_update_watermark(entry_id, raw_cfg)
+    except showcase.ShowcaseError as exc:
+        return _showcase_error(exc)
+    return jsonify({"ok": True, "entry": entry})
+
+
+@admin_bp.post("/showcase/<entry_id>/restore-clean")
+def admin_showcase_restore_clean(entry_id: str):
+    _admin, error = _require_admin()
+    if error:
+        return error
+    try:
+        entry = showcase.admin_restore_clean(entry_id)
     except showcase.ShowcaseError as exc:
         return _showcase_error(exc)
     return jsonify({"ok": True, "entry": entry})
@@ -797,6 +811,41 @@ def admin_landing_demo_update(item_id: str):
     except landing_demo.LandingDemoError as exc:
         return _landing_demo_error(exc)
     return jsonify({"ok": True, **payload})
+
+
+# Landing-page "How it works" pipeline images
+def _landing_pipeline_error(exc: landing_pipeline.LandingPipelineError):
+    return jsonify({"error": str(exc), "code": exc.code}), exc.status
+
+
+@admin_bp.get("/landing-pipeline")
+def admin_landing_pipeline_get():
+    _admin, error = _require_admin()
+    if error:
+        return error
+    return jsonify(landing_pipeline.admin_payload(db.get_db()))
+
+
+@admin_bp.post("/landing-pipeline")
+def admin_landing_pipeline_update():
+    _admin, error = _require_admin()
+    if error:
+        return error
+    before_file = request.files.get("before")
+    after_file = request.files.get("after")
+    try:
+        payload = landing_pipeline.update_images(before_file, after_file)
+    except landing_pipeline.LandingPipelineError as exc:
+        return _landing_pipeline_error(exc)
+    return jsonify({"ok": True, **payload})
+
+
+@admin_bp.delete("/landing-pipeline")
+def admin_landing_pipeline_reset():
+    _admin, error = _require_admin()
+    if error:
+        return error
+    return jsonify({"ok": True, **landing_pipeline.reset_images()})
 
 
 # ── Landing-page detail spotlight controls ────────────────────────────
