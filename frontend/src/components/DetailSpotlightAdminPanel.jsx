@@ -1151,8 +1151,9 @@ export function DetailSpotlightAdminPanel() {
 
       <p className="rounded-xl border border-border/60 bg-card/30 px-3.5 py-2.5 text-[11px] leading-relaxed text-muted-foreground">
         <ZoomIn className="mr-1 inline h-3.5 w-3.5 align-[-3px] text-orange-400" />
-        Spotlights appear on the public landing page in this order (up to the first six) and are
-        hidden automatically if their showcase entry is unpublished or deleted. Blank-title
+        Spotlights appear on the public landing page in this order (all active spotlights are
+        shown) and are hidden automatically if their showcase entry is unpublished or deleted.
+        Blank-title
         spotlights stay hidden until copy is added; use the position number to move one directly.
       </p>
 

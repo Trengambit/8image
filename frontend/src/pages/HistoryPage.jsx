@@ -590,8 +590,7 @@ export default function HistoryPage({ config, user, refreshUser }) {
           out_w: Math.max(1, Math.round(nextEdit.outW)),
           out_h: Math.max(1, Math.round(nextEdit.outH)),
           export_mode: nextEdit.exportMode || "max",
-          watermark:
-            isAdminUser && nextEdit.watermark?.enabled ? nextEdit.watermark : null,
+          watermark: nextEdit.watermark?.enabled ? nextEdit.watermark : null,
         },
       });
       const saved = data.edit;
@@ -1229,6 +1228,7 @@ export default function HistoryPage({ config, user, refreshUser }) {
         sourceWidth={editorTarget?.sourceWidth}
         sourceHeight={editorTarget?.sourceHeight}
         isAdmin={isAdminUser}
+        allowWatermark
         onApply={handleHistoryEditorApply}
         onCancel={closeHistoryEditor}
         applying={editorSaving}

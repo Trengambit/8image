@@ -417,13 +417,16 @@ export default function TestimonialsPage({ user, auth } = {}) {
     setMarketingOpeningId(entry.id);
     setMarketingOpenError("");
     try {
-      const src = entry.after?.display_url || entry.after?.download_url || "";
+      // Crop from the full-resolution 8K enhanced master, not the downscaled
+      // display preview used on cards. The server bake always applies the
+      // normalized crop to the clean master.
+      const src = entry.after?.download_url || entry.after?.display_url || "";
       if (!src) throw new Error("This showcase image is unavailable.");
       const response = await fetch(src, {
         credentials: "same-origin",
         headers: { Accept: "image/*" },
       });
-      if (!response.ok) throw new Error("Could not load this showcase image.");
+      if (!response.ok) throw new Error("Could not load the full-resolution 8K showcase image.");
       const blob = await response.blob();
       const image = await loadImageFromBlob(blob);
       const wm = normalizeWatermarkConfig(WATERMARK_DEFAULTS);
@@ -750,8 +753,8 @@ export default function TestimonialsPage({ user, auth } = {}) {
           allowWatermark
           promoConfig={marketingTarget.promoConfig}
           title="Marketing copy"
-          subtitle={`Crop and watermark ${
-            marketingTarget.entry.display_name || "this showcase result"
+          subtitle={`Crop and watermark the full-resolution 8K result ${
+            marketingTarget.entry.display_name || "of this showcase entry"
           }, then download a ready-to-post PNG. The watermark text defaults to powered by image.8thfloorhq.com and can be changed.`}
           applyLabel="Download marketing copy"
           applyingLabel="Preparing PNG…"

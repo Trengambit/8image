@@ -70,7 +70,7 @@ export function ImageEditor({
   applyLabel,
   applyingLabel = "Saving…",
   cropHint = "",
-  watermarkTitle = "Promo watermark",
+  watermarkTitle = isAdmin ? "Promo watermark" : "Marketing watermark",
   errorMessage = "",
 }) {
   const [rotation, setRotation] = useState(0);

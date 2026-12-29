@@ -17,7 +17,7 @@ export function DetailSpotlightSection() {
       .then((data) => {
         if (cancelled) return;
         const list = Array.isArray(data?.items) ? data.items.filter(Boolean) : [];
-        setItems(list.slice(0, 6));
+        setItems(list);
       })
       .catch(() => {
         // The section simply stays hidden if the endpoint is unavailable.

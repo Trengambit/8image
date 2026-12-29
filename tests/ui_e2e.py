@@ -310,6 +310,54 @@ def test_public_pages(browser):
     )
     page.unroute("**/api/landing/demo")
 
+    # Landing section order and raised spotlight cap (all items render).
+    spotlights_pub = (
+        page.request.get(BASE + "/api/landing/details").json().get("items") or []
+    )
+    check("landing API exposes at least one detail spotlight", len(spotlights_pub) >= 1, len(spotlights_pub))
+    mock_spotlights = []
+    for idx in range(8):
+        item = dict(spotlights_pub[idx % len(spotlights_pub)])
+        item["id"] = f"{item.get('id', 'spot')}-{idx}"
+        item["title"] = f"E2E spotlight {idx + 1}"
+        mock_spotlights.append(item)
+    page.route(
+        "**/api/landing/details",
+        lambda route: route.fulfill(
+            status=200,
+            content_type="application/json",
+            body=json.dumps({"items": mock_spotlights, "total": len(mock_spotlights)}),
+        ),
+    )
+    page.goto(BASE + "/", wait_until="networkidle")
+    page.get_by_text("E2E spotlight 8", exact=True).wait_for(state="visible", timeout=8000)
+    check(
+        "public landing shows all 8 detail spotlights (cap raised)",
+        page.locator("#details article").count() == 8,
+        page.locator("#details article").count(),
+    )
+    section_tops = page.evaluate(
+        """() => {
+            const nodes = [
+                document.getElementById('samples'),
+                document.getElementById('details'),
+                document.querySelector('[data-testid="landing-pipeline"]'),
+                document.querySelector('[data-testid="landing-proof"]'),
+                document.getElementById('showcase'),
+                document.getElementById('pricing'),
+                document.getElementById('faq'),
+            ];
+            return nodes.map((el) => el ? Math.round(el.getBoundingClientRect().top + window.scrollY) : null);
+        }"""
+    )
+    check(
+        "landing sections follow hero → spotlight → how it works → why 8image → showcase → pricing → FAQ",
+        all(v is not None for v in section_tops)
+        and all(a < b for a, b in zip(section_tops, section_tops[1:])),
+        section_tops,
+    )
+    page.unroute("**/api/landing/details")
+
     legal_titles = {
         "/terms": "Terms of Service",
         "/privacy": "Privacy Policy",
@@ -419,9 +467,31 @@ def test_public_pages(browser):
     page.route("**/api/watermark/fonts?*", fake_font_catalog)
     page.route(font_meta_re, fake_font_meta)
     page.route(font_ttf_re, fake_font_ttf)
+    first_showcase_entry = page.request.get(BASE + "/api/showcase?limit=1").json()["items"][0]
+    marketing_requests = []
+
+    def track_marketing_requests(req):
+        if "/api/showcase/" in req.url and (
+            "/download/after" in req.url or "/media/after/display" in req.url
+        ):
+            marketing_requests.append(req.url)
+
+    page.on("request", track_marketing_requests)
     page.get_by_role("button", name="Marketing copy", exact=True).first.click()
     marketing_editor = page.get_by_role("dialog", name="Edit and crop image")
     marketing_editor.wait_for(state="visible", timeout=8000)
+    page.wait_for_timeout(300)
+    editor_dims_text = marketing_editor.inner_text().replace(",", "")
+    check(
+        "public marketing copy editor loads the full-resolution 8K source",
+        any(
+            f"/api/showcase/{first_showcase_entry['id']}/download/after" in url
+            for url in marketing_requests
+        )
+        and f"{first_showcase_entry['after']['width']} × {first_showcase_entry['after']['height']}"
+        in editor_dims_text,
+        (marketing_requests, editor_dims_text[:300]),
+    )
     check(
         "public marketing copy opens crop + watermark editor",
         marketing_editor.get_by_test_id("editor-preset").count() == 1
@@ -499,6 +569,7 @@ def test_public_pages(browser):
     page.unroute("**/api/watermark/fonts?*", fake_font_catalog)
     page.unroute(font_meta_re, fake_font_meta)
     page.unroute(font_ttf_re, fake_font_ttf)
+    page.remove_listener("request", track_marketing_requests)
 
     # Logged-out visitor hitting a protected route gets the sign-in form.
     page.goto(BASE + "/history", wait_until="domcontentloaded")
@@ -688,6 +759,10 @@ def test_signup_verification_and_free_trial(browser):
         check("free watermark proxy download is a PNG", im.format == "PNG", im.format)
         check("free watermark download has image dimensions", im.width > 0 and im.height > 0)
     check("free download filename ends with .png", dl.suggested_filename.endswith(".png"), dl.suggested_filename)
+    check(
+        "free-trial result does not expose the marketing watermark editor",
+        page.get_by_test_id("open-promo-watermark").count() == 0,
+    )
 
     ui.screenshot("02-free-result")
     ui.check_errors("signup/verification/free trial")
@@ -932,6 +1007,83 @@ def test_paid_generator_editor_and_history(browser):
 
     ui.screenshot("03-editor-history-account")
     ui.check_errors("paid generator/editor/history")
+    ui.logout()
+    ui.close()
+
+
+@section
+def test_paid_marketing_watermark(browser):
+    ui = UI(browser)
+    page = ui.page
+    ui.login("pwuser@example.com", "TestPass1!")
+    page.locator('input[type="file"]').set_input_files(SAMPLE_BEFORE)
+    page.get_by_text("Photo ready ✓").wait_for(timeout=8000)
+    page.get_by_role("button", name="Enhance to 8K", exact=True).click()
+    page.locator('img[alt="Enhanced"]').first.wait_for(state="visible", timeout=30000)
+    page.get_by_text("Enhanced at 8K", exact=False).first.wait_for(timeout=10000)
+    page.wait_for_timeout(300)
+    promo_button = page.get_by_test_id("open-promo-watermark")
+    check(
+        "regular paid users see the marketing watermark button",
+        promo_button.count() == 1 and "Marketing watermark" in promo_button.inner_text(),
+        promo_button.inner_text() if promo_button.count() else "missing",
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+        clean_path = os.path.join(tmp, "clean.png")
+        with page.expect_download() as download:
+            page.get_by_role("button", name="Download enhanced image").click()
+        download.value.save_as(clean_path)
+        promo_button.click()
+        modal = page.get_by_role("dialog", name="Marketing watermark")
+        modal.wait_for(state="visible", timeout=5000)
+        page.wait_for_timeout(300)
+        check(
+            "regular user marketing watermark editor opens with a preview",
+            modal.locator("canvas").count() == 1,
+        )
+        modal.get_by_role("button", name="Apply to image").click()
+        page.get_by_text("Marketing watermark applied", exact=False).first.wait_for(
+            timeout=5000
+        )
+        page.wait_for_timeout(300)
+        promo_path = os.path.join(tmp, "promo.png")
+        with page.expect_download() as download:
+            page.get_by_role("button", name="Download enhanced image").click()
+        download.value.save_as(promo_path)
+        clean = Image.open(clean_path).convert("RGB")
+        promo = Image.open(promo_path).convert("RGB")
+        check(
+            "regular user marketing watermark is baked into Download PNG",
+            ImageChops.difference(clean, promo).getbbox() is not None,
+        )
+        page.get_by_role("button", name="Save edit to History", exact=True).click()
+        page.get_by_text("Saved", exact=False).first.wait_for(timeout=8000)
+        hist = page.request.get(BASE + "/api/history").json()
+        saved_wm = hist["items"][0]["edits"][0]["watermark_config"]
+        check(
+            "regular user saved edit persists the marketing watermark",
+            bool(
+                saved_wm
+                and saved_wm.get("enabled")
+                and saved_wm.get("text") == "powered by image.8thfloorhq.com"
+            ),
+            saved_wm,
+        )
+        page.goto(BASE + "/history", wait_until="networkidle")
+        page.wait_for_timeout(700)
+        page.get_by_role("button", name="Edit", exact=True).first.click()
+        history_editor = page.get_by_role("dialog", name="Edit and crop image")
+        history_editor.wait_for(state="visible", timeout=8000)
+        history_editor.get_by_test_id("editor-promo-watermark").click()
+        history_modal = page.get_by_role("dialog", name="Marketing watermark")
+        history_modal.wait_for(state="visible", timeout=8000)
+        check(
+            "history editor exposes the marketing watermark to regular users",
+            history_modal.count() == 1,
+        )
+        history_modal.get_by_role("button", name="Cancel", exact=True).click()
+        history_editor.get_by_test_id("editor-cancel").click()
+    ui.check_errors("paid marketing watermark")
     ui.logout()
     ui.close()
 
@@ -1677,6 +1829,7 @@ def main():
             test_signup_verification_and_free_trial,
             test_password_reset_flow,
             test_paid_generator_editor_and_history,
+            test_paid_marketing_watermark,
             test_billing_ui,
             test_account_flow_and_pack_intent,
             test_admin_ui,

@@ -2276,7 +2276,7 @@ def save_generation_edit(gen_id: str):
     try:
         parsed = _parse_edit_payload(
             request.get_json(silent=True) or {},
-            allow_watermark=bool(user["is_admin"]),
+            allow_watermark=True,
         )
     except ValueError as exc:
         return jsonify({"error": str(exc), "code": "invalid_edit"}), 400

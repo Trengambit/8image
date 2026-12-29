@@ -983,166 +983,6 @@ export default function LandingPage({ auth }) {
           </div>
         </section>
 
-        {/* ── Showcase (public gallery) ────────────────────────── */}
-        <section id="showcase" className="scroll-mt-24">
-          <div className="mx-auto w-full max-w-7xl px-4 py-14 sm:px-6 sm:py-16">
-            <div className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
-              <div className="max-w-3xl">
-                <p className="font-display text-[10px] font-medium uppercase tracking-[0.24em] text-orange-400">
-                  Public showcase
-                </p>
-                <h2 className="mt-2 font-display text-2xl font-bold tracking-tight text-white sm:text-3xl lg:text-4xl">
-                  Real results in the public showcase
-                </h2>
-                <p className="mt-3 text-sm leading-relaxed text-muted-foreground sm:text-[15px]">
-                  Customers can submit eligible paid results for review, and every entry here
-                  was approved. Anyone can view the before and after — and download the
-                  full-resolution original and 8K result — no account needed.
-                </p>
-                <PreviewDownscaleNotice className="mt-4" />
-              </div>
-              {results.length > 0 && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => goAllResults("showcase")}
-                  className="shrink-0 self-start sm:self-auto"
-                >
-                  View the showcase
-                  <ArrowRight className="h-4 w-4" />
-                </Button>
-              )}
-            </div>
-
-            {resultsStatus === "loading" ? (
-              <div
-                className="mt-8 grid grid-cols-1 gap-5 md:grid-cols-2 lg:gap-6"
-                aria-hidden="true"
-              >
-                {[0, 1, 2, 3].map((index) => (
-                  <div
-                    key={index}
-                    className="overflow-hidden rounded-2xl border border-border/60 bg-card/30"
-                  >
-                    <div className="aspect-[4/3] animate-pulse bg-white/[0.04]" />
-                    <div className="space-y-2.5 p-4">
-                      <div className="h-3 w-28 animate-pulse rounded-full bg-white/[0.06]" />
-                      <div className="h-4 w-2/3 animate-pulse rounded-full bg-white/[0.06]" />
-                      <div className="h-3 w-full animate-pulse rounded-full bg-white/[0.04]" />
-                      <div className="h-8 w-36 animate-pulse rounded-lg bg-white/[0.05]" />
-                    </div>
-                  </div>
-                ))}
-              </div>
-            ) : results.length > 0 ? (
-            <div
-              className={cn(
-                "mt-8 grid grid-cols-1 gap-5 lg:gap-6",
-                results.length === 1 ? "mx-auto max-w-3xl" : "md:grid-cols-2"
-              )}
-            >
-                {results.map((entry, index) => {
-                  // Use the larger display derivative now that the grid cards
-                  // are bigger; the loading fade hides the fetch.
-                  const beforeThumb =
-                    entry.before?.display_url || entry.before?.thumb_url || "";
-                  const afterThumb =
-                    entry.after?.display_url || entry.after?.thumb_url || "";
-                  const title = entry.display_name || entry.label || "Customer result";
-                  const sceneLabel =
-                    entry.display_name &&
-                    entry.label &&
-                    entry.label !== "Customer result"
-                      ? entry.label
-                      : "";
-                  const caption = entry.caption || "";
-                  return (
-                    <article
-                      key={entry.id || `result-${index}`}
-                      className="flex flex-col overflow-hidden rounded-2xl border border-border/70 bg-black/40 transition-colors hover:border-orange-500/30"
-                    >
-                      <BeforeAfterSlider
-                        beforeSrc={beforeThumb}
-                        afterSrc={afterThumb}
-                        beforeAlt={`Before: ${title}`}
-                        afterAlt={`After preview: ${title}`}
-                        aspectClass="aspect-[4/3]"
-                        onOpen={() => setResultViewerIndex(index)}
-                        className="rounded-none border-0 shadow-none"
-                      />
-                      <div className="flex flex-1 flex-col border-t border-border/60 p-4">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="inline-flex items-center gap-1.5 font-display text-[10px] font-semibold uppercase tracking-[0.18em] text-orange-300">
-                            <BadgeCheck className="h-3.5 w-3.5" />
-                            Customer result
-                          </span>
-                          {sceneLabel && (
-                            <span className="truncate font-display text-[10px] uppercase tracking-[0.16em] text-muted-foreground/70">
-                              {sceneLabel}
-                            </span>
-                          )}
-                        </div>
-                        <h3 className="mt-2.5 font-display text-lg font-semibold text-white">
-                          {title}
-                        </h3>
-                        {caption && (
-                          <p className="mt-1.5 line-clamp-3 text-[13px] leading-relaxed text-muted-foreground">
-                            {caption}
-                          </p>
-                        )}
-                        <div className="mt-auto flex flex-wrap items-center justify-between gap-2 pt-4">
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            onClick={() => setResultViewerIndex(index)}
-                            className="rounded-lg"
-                          >
-                            <Maximize2 className="h-3.5 w-3.5" />
-                            Open fullscreen
-                          </Button>
-                        <span className="inline-flex items-center gap-1.5 text-[11px] text-muted-foreground/80">
-                            <Download className="h-3.5 w-3.5 text-orange-400/80" />
-                            Preview downscaled · 8K download in viewer
-                          </span>
-                        </div>
-                      </div>
-                    </article>
-                  );
-                })}
-              </div>
-            ) : (
-              <div className="mt-8 overflow-hidden rounded-3xl border border-border/70 bg-card/35 px-6 py-10 text-center sm:px-10 sm:py-12">
-                <span className="mx-auto inline-flex h-12 w-12 items-center justify-center rounded-2xl border border-orange-500/25 bg-orange-500/10 text-orange-400">
-                  <Images className="h-5 w-5" />
-                </span>
-                <h3 className="mt-4 font-display text-xl font-semibold text-white sm:text-2xl">
-                  Fresh showcase entries are being curated
-                </h3>
-                <p className="mx-auto mt-2 max-w-xl text-sm leading-relaxed text-muted-foreground">
-                  Approved customer enhancements will appear here, publicly viewable and
-                  downloadable in full resolution. In the meantime, browse the gallery or try
-                  it on one of your own photos.
-                </p>
-                <div className="mt-6 flex flex-col items-center justify-center gap-2.5 sm:flex-row">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => goAllResults("results_empty")}
-                  >
-                    View the showcase
-                    <ArrowRight className="h-4 w-4" />
-                  </Button>
-                  <Button type="button" onClick={() => goSignup("results_empty")}>
-                    {mainCtaLabel}
-                    <ArrowRight className="h-4 w-4" />
-                  </Button>
-                </div>
-              </div>
-            )}
-          </div>
-        </section>
-
         {/* ── Detail spotlight (admin-curated zoomed crops) ────── */}
         <DetailSpotlightSection />
 
@@ -1325,6 +1165,166 @@ export default function LandingPage({ auth }) {
                 </div>
               </div>
             </div>
+          </div>
+        </section>
+
+        {/* ── Showcase (public gallery) ────────────────────────── */}
+        <section id="showcase" className="scroll-mt-24">
+          <div className="mx-auto w-full max-w-7xl px-4 py-14 sm:px-6 sm:py-16">
+            <div className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
+              <div className="max-w-3xl">
+                <p className="font-display text-[10px] font-medium uppercase tracking-[0.24em] text-orange-400">
+                  Public showcase
+                </p>
+                <h2 className="mt-2 font-display text-2xl font-bold tracking-tight text-white sm:text-3xl lg:text-4xl">
+                  Real results in the public showcase
+                </h2>
+                <p className="mt-3 text-sm leading-relaxed text-muted-foreground sm:text-[15px]">
+                  Customers can submit eligible paid results for review, and every entry here
+                  was approved. Anyone can view the before and after — and download the
+                  full-resolution original and 8K result — no account needed.
+                </p>
+                <PreviewDownscaleNotice className="mt-4" />
+              </div>
+              {results.length > 0 && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => goAllResults("showcase")}
+                  className="shrink-0 self-start sm:self-auto"
+                >
+                  View the showcase
+                  <ArrowRight className="h-4 w-4" />
+                </Button>
+              )}
+            </div>
+
+            {resultsStatus === "loading" ? (
+              <div
+                className="mt-8 grid grid-cols-1 gap-5 md:grid-cols-2 lg:gap-6"
+                aria-hidden="true"
+              >
+                {[0, 1, 2, 3].map((index) => (
+                  <div
+                    key={index}
+                    className="overflow-hidden rounded-2xl border border-border/60 bg-card/30"
+                  >
+                    <div className="aspect-[4/3] animate-pulse bg-white/[0.04]" />
+                    <div className="space-y-2.5 p-4">
+                      <div className="h-3 w-28 animate-pulse rounded-full bg-white/[0.06]" />
+                      <div className="h-4 w-2/3 animate-pulse rounded-full bg-white/[0.06]" />
+                      <div className="h-3 w-full animate-pulse rounded-full bg-white/[0.04]" />
+                      <div className="h-8 w-36 animate-pulse rounded-lg bg-white/[0.05]" />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : results.length > 0 ? (
+            <div
+              className={cn(
+                "mt-8 grid grid-cols-1 gap-5 lg:gap-6",
+                results.length === 1 ? "mx-auto max-w-3xl" : "md:grid-cols-2"
+              )}
+            >
+                {results.map((entry, index) => {
+                  // Use the larger display derivative now that the grid cards
+                  // are bigger; the loading fade hides the fetch.
+                  const beforeThumb =
+                    entry.before?.display_url || entry.before?.thumb_url || "";
+                  const afterThumb =
+                    entry.after?.display_url || entry.after?.thumb_url || "";
+                  const title = entry.display_name || entry.label || "Customer result";
+                  const sceneLabel =
+                    entry.display_name &&
+                    entry.label &&
+                    entry.label !== "Customer result"
+                      ? entry.label
+                      : "";
+                  const caption = entry.caption || "";
+                  return (
+                    <article
+                      key={entry.id || `result-${index}`}
+                      className="flex flex-col overflow-hidden rounded-2xl border border-border/70 bg-black/40 transition-colors hover:border-orange-500/30"
+                    >
+                      <BeforeAfterSlider
+                        beforeSrc={beforeThumb}
+                        afterSrc={afterThumb}
+                        beforeAlt={`Before: ${title}`}
+                        afterAlt={`After preview: ${title}`}
+                        aspectClass="aspect-[4/3]"
+                        onOpen={() => setResultViewerIndex(index)}
+                        className="rounded-none border-0 shadow-none"
+                      />
+                      <div className="flex flex-1 flex-col border-t border-border/60 p-4">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="inline-flex items-center gap-1.5 font-display text-[10px] font-semibold uppercase tracking-[0.18em] text-orange-300">
+                            <BadgeCheck className="h-3.5 w-3.5" />
+                            Customer result
+                          </span>
+                          {sceneLabel && (
+                            <span className="truncate font-display text-[10px] uppercase tracking-[0.16em] text-muted-foreground/70">
+                              {sceneLabel}
+                            </span>
+                          )}
+                        </div>
+                        <h3 className="mt-2.5 font-display text-lg font-semibold text-white">
+                          {title}
+                        </h3>
+                        {caption && (
+                          <p className="mt-1.5 line-clamp-3 text-[13px] leading-relaxed text-muted-foreground">
+                            {caption}
+                          </p>
+                        )}
+                        <div className="mt-auto flex flex-wrap items-center justify-between gap-2 pt-4">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => setResultViewerIndex(index)}
+                            className="rounded-lg"
+                          >
+                            <Maximize2 className="h-3.5 w-3.5" />
+                            Open fullscreen
+                          </Button>
+                        <span className="inline-flex items-center gap-1.5 text-[11px] text-muted-foreground/80">
+                            <Download className="h-3.5 w-3.5 text-orange-400/80" />
+                            Preview downscaled · 8K download in viewer
+                          </span>
+                        </div>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="mt-8 overflow-hidden rounded-3xl border border-border/70 bg-card/35 px-6 py-10 text-center sm:px-10 sm:py-12">
+                <span className="mx-auto inline-flex h-12 w-12 items-center justify-center rounded-2xl border border-orange-500/25 bg-orange-500/10 text-orange-400">
+                  <Images className="h-5 w-5" />
+                </span>
+                <h3 className="mt-4 font-display text-xl font-semibold text-white sm:text-2xl">
+                  Fresh showcase entries are being curated
+                </h3>
+                <p className="mx-auto mt-2 max-w-xl text-sm leading-relaxed text-muted-foreground">
+                  Approved customer enhancements will appear here, publicly viewable and
+                  downloadable in full resolution. In the meantime, browse the gallery or try
+                  it on one of your own photos.
+                </p>
+                <div className="mt-6 flex flex-col items-center justify-center gap-2.5 sm:flex-row">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => goAllResults("results_empty")}
+                  >
+                    View the showcase
+                    <ArrowRight className="h-4 w-4" />
+                  </Button>
+                  <Button type="button" onClick={() => goSignup("results_empty")}>
+                    {mainCtaLabel}
+                    <ArrowRight className="h-4 w-4" />
+                  </Button>
+                </div>
+              </div>
+            )}
           </div>
         </section>
 

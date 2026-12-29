@@ -77,11 +77,12 @@ Key product rules:
 - **Marketing site & growth basics:** a public landing page at `/` for logged-out visitors with an
   admin-curated before/after hero demo (nine built-in samples plus published public showcase
   entries; the ordered demo is inlined into the SPA shell so the hero paints the first curated
-  result immediately instead of flashing the built-in fallback), a two-column public showcase grid
-  showing published results, an admin-curated **Detail spotlight** section with zoomed side-by-side
-  detail crops (Tracking or Free crop boxes, with optional blank copy drafts), a visual three-step
-  before/after pipeline using a published showcase pair or admin-uploaded images, a scannable 8K/proof stats band
-  (instead of text-heavy feature cards), live pricing table and FAQ; images
+  result immediately instead of flashing the built-in fallback), followed by sections in this
+  order: admin-curated **Detail spotlight** (zoomed side-by-side detail crops, Tracking or Free
+  crop boxes, optional blank copy drafts), a visual three-step before/after pipeline using a
+  published showcase pair or admin-uploaded images, a scannable 8K/proof stats band (instead of
+  text-heavy feature cards), a two-column public showcase grid showing published results, live
+  pricing table and FAQ; images
   use display-resolution previews with a conditional fade-in/loader (no half-loaded frames and no
   spinner for fast/cached images). Open Graph/Twitter tags, a 1200×630 share
   image, canonical URLs, JSON-LD, `robots.txt`, `sitemap.xml` and web manifest; privacy-friendly
@@ -96,7 +97,8 @@ Key product rules:
   original and 8K PNG (public permanently, commercial use allowed, no attribution). Every entry
   also has a **Marketing copy** button that opens a free crop + watermark editor for anyone (no
   login), prefilled with “powered by image.8thfloorhq.com” and editable text, then downloads a PNG
-  baked server-side from the clean master. Eligible
+  baked server-side from the clean master. The editor loads the full-resolution 8K enhanced image
+  (not the downscaled display preview) for cropping. Eligible
   paid/admin results can be submitted from the Generator or History; free-trial results are not
   eligible. Each approved non-admin customer entry earns **0.25 showcase credit** (four credits add
   1 token; ledgered as `showcase_reward`); admin-generated entries publish immediately and earn no
@@ -120,7 +122,8 @@ Key product rules:
   showcase submissions, while anonymized purchase/token-ledger records are retained for legal,
   accounting and refund reconciliation.
 - **Editor & History:** saved edits are stored as crop/rotation recipes (not extra image files) and
-  can be re-downloaded from History; admin saved edits can also carry the promo watermark config.
+  can be re-downloaded from History; paid/admin saved edits can also carry the marketing/promo
+  watermark config.
   Thumbnails are generated in the browser after generation and stored in SQLite. Rendering shows
   a time-based progress bar (estimated from recent render durations) instead of a spinner, and
   switches to a heavy-load message if a render runs past the estimate.
@@ -366,7 +369,7 @@ Prices and token quantities never come from the browser or from Stripe metadata.
   pending/published/unpublished status chip) in History and on the Generator result; History also
   displays the owner's quarter-credit progress (`showcase_credit` / `showcase_approved_total`).
 - **Saved edits:** `POST /api/generations/<id>/edits` stores `{label, preset_id, rotation, crop,
-  out_w, out_h}` as a recipe (max 20 per paid/admin generation), plus an optional admin
+  out_w, out_h}` as a recipe (max 20 per paid/admin generation), plus an optional marketing/promo
   `watermark` config. History shows each saved edit with
   a client-rendered preview and its own **Download PNG** (renders the full affine transform from
   the original full result) and delete button; recipes do not contain extra image bytes.
@@ -487,8 +490,8 @@ Only `is_admin` accounts can load admin APIs; everyone else sees "Admins only".
   regenerated framing differs, e.g. a wide-lens original vs a flatter result). Title and description
   can be left blank as a draft — blank-title spotlights stay hidden on the public landing page and
   are badged **Needs copy** in admin until copy is added. Spotlights move by position number and
-  can be removed; up to six appear publicly on the landing page. Unpublished showcase sources are
-  hidden automatically and deleted entries remove their spotlights.
+  can be removed; all active (titled) spotlights appear publicly on the landing page in order.
+  Unpublished showcase sources are hidden automatically and deleted entries remove their spotlights.
 - Admin actions are ledgered with the acting admin id and reason.
 
 ### Generator & editor
@@ -518,12 +521,13 @@ Only `is_admin` accounts can load admin APIs; everyone else sees "Admins only".
   dimensions, with high-quality smoothing; downloaded filenames include the preset and dimensions.
 - **Save edit to History** stores the current crop/rotation recipe; saved edits can be re-downloaded
   or deleted from History (they expire with the source image at 14 days).
-- **Admin promo watermark in the editor:** for admin accounts, the Edit & Crop modal includes a
-  **Promo watermark** button. The nested watermark editor previews the current crop, and saving
-  applies the watermark together with the crop/rotation to the Generator preview or a saved History
-  edit. (Showcase images themselves always stay clean original → generated; use **Admin → Showcase
-  → Marketing copy** — or the public **Marketing copy** button on `/showcase` — for a separate
-  downloadable marketing copy.)
+- **Marketing/promo watermark in the editor:** paid and admin accounts get a **Marketing watermark**
+  button (labeled **Promo watermark** for admins) in the Edit & Crop modal. The nested watermark
+  editor previews the current crop, and saving applies the watermark together with the crop/rotation
+  to the Generator preview or a saved History edit. Free-trial results remain locked. (Showcase
+  images themselves always stay clean original → generated; use **Admin → Showcase → Marketing
+  copy** — or the public **Marketing copy** button on `/showcase` — for a separate downloadable
+  marketing copy.)
 - Eligible paid/admin results show **Add to showcase** (same consent/caption modal as History) and
   a live status chip (pending/published/unpublished) after submission; free-trial results are never
   eligible.
@@ -533,10 +537,11 @@ Only `is_admin` accounts can load admin APIs; everyone else sees "Admins only".
   progress bar (no rotating spinner) estimated from a rolling average of the user's recent render
   durations (default 90s, stored in `localStorage`). The bar approaches ~90% at the average, and
   only reaches 100% after a grace period, at which point it shows a heavy-load message.
-- **Admin promo watermark:** admin accounts can add the customizable promo watermark after
-  enhancement; it is rendered by the same canvas renderer in preview and Download PNG and can be
-  saved with an edit to History. It does not alter showcase entries. Free-trial results cannot be
-  cropped or rotated in the editor; paid/admin results keep the full editor.
+- **Marketing/promo watermark:** paid and admin accounts can add the customizable marketing
+  watermark (labeled **Promo watermark** for admins) after enhancement; it is rendered by the
+  same canvas renderer in preview and Download PNG and can be saved with an edit to History. It
+  does not alter showcase entries. Free-trial results cannot be cropped or rotated in the editor;
+  paid/admin results keep the full editor.
 - Responsive layouts on desktop and 390px mobile with no horizontal overflow.
 
 ### Public showcase
@@ -550,7 +555,8 @@ Only `is_admin` accounts can load admin APIs; everyone else sees "Admins only".
   **Watermark** panel prefilled with “powered by image.8thfloorhq.com” (text, logo mark, font,
   style, position, size and crop all editable) and downloads a PNG baked server-side from the
   clean generated master (`POST /api/showcase/<id>/marketing-copy`, rate-limited, no stored
-  changes). It is
+  changes). The crop editor loads the full-resolution 8K enhanced master for accurate framing (not
+  the downscaled preview shown on cards). It is
   public with no login; page
   previews are downscaled and the complete files are download-only (use them for any purpose
   including commercially, no attribution). Media URLs include a version (`?v=updated_ts`) so
@@ -582,11 +588,12 @@ Only `is_admin` accounts can load admin APIs; everyone else sees "Admins only".
   rather than only the featured ones. The hero demo is curated separately in **Admin → Landing
   demo** (see above) and is inlined into the SPA shell so the first curated image paints
   synchronously.
-- **Detail spotlight** section on the landing page (`#details`): admin-curated zoomed crops of the
-  original and enhanced image, shown side by side with title and description. Tracking mode uses
-  the same normalized crop on both; Free mode stores separate crops per side (the display trims
-  both panes to the enhanced crop’s aspect ratio so they align cleanly). Loaded from
-  `GET /api/landing/details` (hidden when no items are available; blank-title drafts are omitted).
+- **Detail spotlight** section on the landing page (`#details`, right after the hero): admin-curated
+  zoomed crops of the original and enhanced image, shown side by side with title and description.
+  Tracking mode uses the same normalized crop on both; Free mode stores separate crops per side
+  (the display trims both panes to the enhanced crop’s aspect ratio so they align cleanly). Loaded
+  from `GET /api/landing/details` (hidden when no items are available; blank-title drafts are
+  omitted; all active spotlights are rendered, with no six-item cap).
 - Reporting/removal: public reports are stored with the entry, resolved by admins, and deleted with
   the entry; support can remove a listed entry, which stops future listing but cannot recall copies
   already downloaded.
@@ -603,8 +610,8 @@ Only `is_admin` accounts can load admin APIs; everyone else sees "Admins only".
   cookie-less analytics, anonymized financial records after account deletion, governing law and
   data-controller/rights sections, and self-service export/delete/report abuse.
 - `/` is a public landing page for logged-out visitors (admin-curated before/after hero demo with
-  built-in samples and real public showcase entries, large public showcase grid, admin-curated
-  detail spotlights, a visual three-step pipeline and 8K/proof stats band, live pricing from the
+  built-in samples and real public showcase entries, admin-curated detail spotlights, a visual
+  three-step pipeline and 8K/proof stats band, large public showcase grid, live pricing from the
   server pack catalog, FAQ, final CTA); logged-in users see the Generator at
   `/` and can open the landing page at `/landing` via the header logo (the landing CTAs then point
   to the app, History and Billing instead of sign-up). `/showcase` is the public gallery
@@ -1052,7 +1059,7 @@ valid session return `401 auth_required`; non-admin admin calls return `403 forb
 | GET | `/api/generations/<id>/source` | Owner/admin clean (unwatermarked) result: returns Kie CDN URL for direct download; `409 watermark_required` for watermarked results. |
 | GET | `/api/generations/<id>/thumb` | Owner/admin preview JPEG from SQLite; `?generate=1` builds and caches it from Kie if missing. |
 | POST | `/api/generations/<id>/thumb` | Owner/admin uploads a small JPEG/PNG/WebP preview (≤2 MB); server re-encodes to ≤1,280 px JPEG in SQLite. |
-| POST | `/api/generations/<id>/edits` | Save an edit recipe `{label, preset_id, rotation, crop{x,y,w,h}, out_w, out_h}` (max 20 per paid/admin generation; admin requests may also include the normalized promo `watermark` config). Free-trial results return `403 free_trial_no_edit`. |
+| POST | `/api/generations/<id>/edits` | Save an edit recipe `{label, preset_id, rotation, crop{x,y,w,h}, out_w, out_h}` (max 20 per paid/admin generation; paid/admin requests may also include the normalized marketing/promo `watermark` config). Free-trial results return `403 free_trial_no_edit`. |
 | DELETE | `/api/generations/<id>/edits/<edit_id>` | Delete a saved edit recipe. |
 | GET | `/api/history?limit=24&offset=0` | Current user's last-14-days generations newest-first, including `edits`, original/compare URLs and showcase eligibility/status. |
 | GET | `/api/account/export` | Download a JSON export of the current user's profile, OAuth links, showcase entries, generations, edits, purchases and token ledger. |
@@ -1290,12 +1297,14 @@ numbers), signed-in `/landing` logo navigation, multi-entry landing showcase gri
 visual pipeline and 8K/proof stats band, How it works showcase-picker/upload/reset, position-number
 reordering, public
 showcase gallery/API/media/viewer downloads and credits, public Marketing copy editor/crop/watermark
-download, typeface previews + paged font catalog, sign-up validation, email verification
+download (loading the full-resolution 8K source), typeface previews + paged font catalog, landing
+section order + raised spotlight cap (all 8 rendered), sign-up validation, email verification
 banner + resend + single-use verify link + free-trial unlock and watermark enforcement (including unverified
 free-trial blocking and watermarked PNG download), full password reset (weak/mismatch/single-use/
 old-password-rejected/new-password-login), paid generation + watermark toggles, compare lightbox,
 editor rotation (37°), crop presets, custom-size validation, 1080×1080 export with no black corners,
-save-to-History, thumbnail-only History loading, saved-edit re-download/delete, non-admin `/admin`
+paid-user marketing watermark after enhancement (preview/export parity + saved edit), save-to-History,
+thumbnail-only History loading, saved-edit re-download/delete, non-admin `/admin`
 denial, Billing pack cards/checkout/portal redirects and cancel notice, landing pack-intent
 highlight on Billing, account export JSON, sign-out-other-devices session revocation, password
 change, account deletion (cancel/wrong-password/success), admin overview/users/add-tokens/ledger/

@@ -3066,7 +3066,15 @@ class SaasBackendTest(unittest.TestCase):
                 self.assertEqual(r.status_code, 400)
                 r = self.client.post(
                     f"/api/generations/{gen2['id']}/edits",
-                    json=payload,
+                    json={
+                        **payload,
+                        "watermark": {
+                            "enabled": True,
+                            "text": "Paid marketing",
+                            "font": "space-grotesk",
+                            "weight": 700,
+                        },
+                    },
                     headers=self.headers(),
                 )
                 self.assertEqual(r.status_code, 201, r.get_json())
@@ -3074,8 +3082,10 @@ class SaasBackendTest(unittest.TestCase):
                 self.assertEqual(edit["label"], "Instagram Post")
                 self.assertEqual(edit["out_w"], 1080)
                 self.assertAlmostEqual(edit["rotation"], 37.5)
-                # Non-admins cannot attach a promo watermark to saved edits.
-                self.assertIsNone(edit["watermark_config"])
+                # Paid non-admins can attach a marketing watermark to saved edits.
+                self.assertIsNotNone(edit["watermark_config"])
+                self.assertTrue(edit["watermark_config"]["enabled"])
+                self.assertEqual(edit["watermark_config"]["text"], "Paid marketing")
                 detail = self.client.get(f"/api/generations/{gen2['id']}").get_json()["generation"]
                 self.assertEqual([e["id"] for e in detail["edits"]], [edit["id"]])
                 hist = self.client.get("/api/history").get_json()
@@ -5230,12 +5240,19 @@ class SaasBackendTest(unittest.TestCase):
             r = submit(gen1["id"], consent="yes")
             self.assertEqual(r.status_code, 400, r.get_json())
             self.assertEqual(r.get_json()["code"], "consent_required")
-            r = submit(
-                gen1["id"],
-                consent=True,
-                display_name="Alex",
-                caption="Golden hour",
-            )
+            # Force a small display derivative so the public marketing-copy bake
+            # below proves it starts from the full-resolution master, not display.
+            old_display_max = config.SHOWCASE_DISPLAY_MAX_DIM
+            config.SHOWCASE_DISPLAY_MAX_DIM = 256
+            try:
+                r = submit(
+                    gen1["id"],
+                    consent=True,
+                    display_name="Alex",
+                    caption="Golden hour",
+                )
+            finally:
+                config.SHOWCASE_DISPLAY_MAX_DIM = old_display_max
             self.assertEqual(r.status_code, 201, r.get_json())
             entry = r.get_json()["entry"]
             entry1_id = entry["id"]
