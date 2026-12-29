@@ -11,8 +11,8 @@ fixes, UI polish and well-scoped features are welcome.
   terms. If you run a modified version as a network service, the AGPL requires
   you to publish the corresponding source.
 - **No secrets, ever.** Never commit `.env`, API keys, Stripe keys, SMTP
-  credentials, admin passwords, database backups, or screenshots that expose
-  them. Use `.env.example` for documentation.
+  credentials, admin passwords, database backups, contact-form submissions, or
+  screenshots that expose them. Use `.env.example` for documentation.
 - **Open an issue first** for anything larger than a small fix (new provider,
   schema change, billing change) so we can agree on the approach before you
   write a lot of code.
@@ -48,26 +48,55 @@ For frontend hot reload, run `python app.py` and, in a second terminal,
 `cd frontend && npm run dev` (Vite on `:5173`, proxying `/api` and the other
 backend endpoints to `:5000`).
 
+### Environment and test isolation
+
+`config.py` loads `.env` with `override=False`, so variables already set in the
+process environment take precedence over `.env`. This is what lets the test
+suite run against an isolated temporary `DATA_DIR` even when a developer or
+production host has a `.env` that points at a real data directory. Never run
+tests against a production database or data directory; the backend suite sets
+`DATA_DIR` to a temporary directory before importing the app, and the
+`override=False` behavior keeps `.env` from overriding it.
+
+Production (`SAAS_MODE=1`) intentionally fails closed when `SECRET_KEY` or
+`ADMIN_PASSWORD` is a placeholder or too weak. Use a long random secret and a
+strong admin password in `.env`; keep `.env` restricted (`root:8image` /
+`0640` on the reference deployment).
+
 Optional integrations are configured through `.env`:
 
 - **Stripe** — test keys (`sk_test_...`, `whsec_...`) work locally; use
   `stripe listen --forward-to http://127.0.0.1:5000/api/stripe/webhook` for
   webhooks.
 - **Resend/SMTP** — any SMTP provider works (`SMTP_HOST`, `SMTP_PORT`,
-  `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM`).
+  `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM`). When enabled, SMTP also sends
+  email verification, password reset, purchase receipts, generation lifecycle
+  emails (8K ready / expiry reminder) and contact-form notifications to support.
 - **Cloudflare Turnstile** — test keys are documented in `.env.example`.
+- **Contact / report abuse** (`CONTACT_EMAIL` if configured, otherwise the
+  default support address) — the public contact/report form stores submissions
+  in SQLite and forwards/notifies support; configure SMTP so notifications are
+  delivered.
 
 ## Tests
 
 ```bash
 # Backend integration tests (mocked Kie, Stripe, email and OAuth; isolated temp DATA_DIR)
 python tests/test_saas_backend.py
+
+# Automated browser E2E (mocked Kie/email/Stripe/OAuth, isolated server on :5566)
+python tests/e2e_server.py   # terminal 1
+python tests/ui_e2e.py       # terminal 2
 ```
 
-The test suite makes **no real network calls** and needs no API keys. It
+The backend test suite makes **no real network calls** and needs no API keys. It
 covers auth/CSRF, admin guards, token accounting, Stripe checkout + webhooks,
-watermarking, email verification/reset, Turnstile gating, 2FA, analytics,
-SEO endpoints, account deletion, refunds and more.
+watermarking, email verification/reset, Turnstile gating, 2FA, analytics, SEO
+endpoints, account deletion, refunds and more.
+
+The production deploy script (`deploy/deploy.sh`) runs the backend test suite as
+a gate before building or restarting the service. You can still skip it in an
+emergency with `SKIP_TESTS=1`, but do not make that the default.
 
 Live Kie generations cost real money (~$0.09 for an 8K Nano Banana 3 image).
 If you add a feature that touches generation, prefer adding mocked coverage to
@@ -78,18 +107,20 @@ when necessary.
 
 | Path | What lives there |
 | --- | --- |
-| `app.py` | Flask app factory, Waitress entry point, security headers, SEO routes |
+| `app.py` | Module-level Flask app (`app` is created at import time), Waitress entry point, security headers, SEO routes |
 | `auth.py` | Accounts, sessions, CSRF, OAuth, email verification, 2FA login challenge |
-| `generation.py` | Kie submission, background polling, token/free-trial charging, watermark proxy |
+| `generation.py` | Kie submission, background polling, token/free-trial charging, watermark proxy, lifecycle hooks |
 | `billing.py` | Stripe Checkout, webhooks, Customer Portal, refunds, token packs |
-| `admin.py` | Admin API: users, generations, purchases, analytics, margin, 2FA |
+| `admin.py` | Admin API: users, generations, purchases, analytics, margin, 2FA, showcase/landing demo controls |
 | `analytics.py` | First-party, cookie-less funnel events |
+| `showcase.py` | Public showcase, permanent showcase media, admin moderation, promo watermark bake, reports |
+| `landing_demo.py` | Curated landing-page demo gallery |
 | `captcha.py`, `moderation.py`, `email_service.py`, `two_factor.py` | Abuse gates and integrations |
 | `config.py`, `db.py` | Environment config, pricing/margin math, SQLite schema + helpers |
-| `frontend/` | React 18 + Vite + Tailwind UI (landing, auth, generator/editor, billing, admin) |
-| `deploy/` | Reference systemd unit, deploy script, backup script, logrotate config |
+| `frontend/` | React 18 + Vite + Tailwind UI (landing, auth, generator/editor, history, billing, account, admin, legal) |
+| `deploy/` | Reference systemd unit, test-gated deploy script, backup script, monitor, logrotate config |
 | `tools/` | One-off asset generators (logo, OG image, landing samples, README GIFs) |
-| `tests/` | Backend integration tests |
+| `tests/` | Backend integration tests and Playwright E2E checks |
 
 ## Design invariants to keep
 
@@ -98,33 +129,48 @@ A few behaviours are load-bearing for safety and margin; please preserve them:
 - **Charge and refund are server-side.** Prices, pack sizes, token costs and
   free-trial limits come from `config.py`, never from the client. Failed or
   moderated generations are refunded atomically.
-- **The watermark is enforced server-side** for free-trial results. Paid and
-  admin generations can also opt in to a watermark.
-- **No full-resolution image files are written to disk.** 8image stores Kie
-  task IDs, metadata, small SQLite preview thumbnails and crop/rotation recipes
-  only. Full resolution lives at Kie for 14 days.
+- **The free-trial watermark is enforced server-side** and is tiled/repeated so
+  cropping cannot trivially remove it; free-trial results cannot be cropped or
+  rotated in the app. Paid and admin generations can also opt in to a
+  watermark; the admin promo-watermark editor previews the clean master and
+  supports enable/disable.
+- **Paid/admin full-resolution media is temporary.** 8image stores the
+  EXIF/GPS-stripped original and the 8K result for paid/admin generations under
+  `DATA_DIR/media/temp` for 14 days, then deletes them; free-trial full-resolution
+  media stays with Kie.ai, and approved showcase copies are stored permanently
+  under `DATA_DIR/media/showcase`. SQLite never stores full-resolution image
+  bytes — only metadata, edit recipes and small preview thumbnails.
 - **Admin is a database role**, never a client-supplied flag, and every admin
   route is guarded. Admin accounts cannot be claimed through registration or
   OAuth matching.
 - **CSRF protection** applies to state-changing browser requests; cookies are
-  `HttpOnly`/`SameSite` and secure in production.
+  `HttpOnly`/`SameSite` and secure in production. Public contact/report and
+  client-log endpoints are rate-limited.
+- **Sign-up is not refused solely for abuse signals**; abuse limits may instead
+  grant zero free-trial credits or block free-trial generation. Paid tokens and
+  paid generations are never subject to free-trial limits.
 - **Secrets and internal economics never reach the public API.** `/api/auth/me`
   exposes only what the UI needs.
+- **Production fails closed on placeholder secrets** and sends HSTS/CSP and
+  other security headers. Keep tests isolated from production `DATA_DIR`.
 
 If a change affects one of these, explain the reasoning in your PR and add or
-update tests.
+update tests. When behavior changes, update the matching legal pages in
+`frontend/src/pages/LegalPage.jsx` and the README so public copy stays accurate.
 
 ## Pull requests
 
 1. Keep changes focused; one topic per PR.
 2. Run `python tests/test_saas_backend.py` and `npm run build` inside
    `frontend/` before pushing (the frontend build catches import and syntax
-   errors).
+   errors). The Playwright E2E suite is also available for UI changes.
 3. If you add or rename an environment variable, document it in `.env.example`
    and the README configuration table.
 4. If you change the schema, use the additive `_ensure_column(...)` pattern in
    `db.py` so existing SQLite databases upgrade in place.
-5. Describe **what** changed and **why**, and include screenshots for UI
+5. Do not run tests or manual commands against production `DATA_DIR`/backups;
+   use an isolated data directory.
+6. Describe **what** changed and **why**, and include screenshots for UI
    changes when possible.
 
 ## Reporting security issues

@@ -1,4 +1,84 @@
 import { api } from "@/lib/api";
+import { CUSTOM_PRESET, ORIGINAL_PRESET, presetById } from "@/lib/editor";
+
+/**
+ * Read the picked File immediately and return a new in-memory File that owns
+ * its bytes.
+ *
+ * Android Chrome/Brave file pickers can return a File backed by a content URI
+ * whose temporary read permission expires when the tab is backgrounded or the
+ * picker activity is reclaimed. Reading dimensions/preview once works, then
+ * later uploads fail with instant NetworkError / base64 encode failures.
+ * Materialising the bytes up front means preview, HEIC conversion,
+ * optimisation and every upload transport only touch an owned in-memory File.
+ */
+export async function materializeUploadFile(file) {
+  if (!file) {
+    const err = new Error("No photo was selected.");
+    err.code = "file_missing";
+    throw err;
+  }
+  let buffer;
+  try {
+    let lastError = null;
+    if (typeof file.arrayBuffer === "function") {
+      try {
+        buffer = await file.arrayBuffer();
+      } catch (err) {
+        lastError = err;
+      }
+    }
+    if (!buffer && typeof Response === "function") {
+      try {
+        buffer = await new Response(file).arrayBuffer();
+      } catch (err) {
+        lastError = err;
+      }
+    }
+    if (!buffer && typeof FileReader !== "undefined") {
+      try {
+        buffer = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result);
+          reader.onerror = () => reject(reader.error || new Error("Could not read file."));
+          reader.onabort = () => reject(new Error("File read was interrupted."));
+          reader.readAsArrayBuffer(file);
+        });
+      } catch (err) {
+        lastError = err;
+      }
+    }
+    if (!buffer) {
+      throw lastError || new Error("Could not read file.");
+    }
+  } catch (cause) {
+    const err = new Error("Could not read that photo — please pick it again.");
+    err.name = "FileReadError";
+    err.code = "file_read_failed";
+    err.cause = cause;
+    throw err;
+  }
+  if (!buffer || !buffer.byteLength) {
+    const err = new Error("That photo appears to be empty — please pick another one.");
+    err.name = "FileReadError";
+    err.code = "file_read_failed";
+    throw err;
+  }
+  const name = file.name || "photo";
+  const type = file.type || "";
+  const lastModified = Number.isFinite(file.lastModified) ? file.lastModified : Date.now();
+  try {
+    const owned = new File([buffer], name, { type, lastModified });
+    buffer = null;
+    return owned;
+  } catch (cause) {
+    const err = new Error("Could not prepare that photo — please pick it again.");
+    err.name = "FileReadError";
+    err.code = "file_read_failed";
+    err.cause = cause;
+    throw err;
+  }
+}
 
 /** Download a Blob with a filename without leaving the page. */
 export function downloadBlob(blob, filename) {
@@ -78,6 +158,24 @@ export function loadImageFromBlob(blob) {
 
 /** Map an API saved-edit recipe to the frontend editor's edit shape. */
 export function editorEditFromSaved(edit) {
+  const presetId = edit?.preset_id || "custom";
+  const outW = Number(edit?.out_w || 1);
+  const outH = Number(edit?.out_h || 1);
+  const explicitMode = edit?.export_mode || edit?.exportMode;
+  let exportMode;
+  if (explicitMode === "max" || explicitMode === "platform" || explicitMode === "custom") {
+    exportMode = explicitMode;
+  } else if (presetId === CUSTOM_PRESET) {
+    exportMode = "custom";
+  } else if (presetId !== ORIGINAL_PRESET) {
+    // Older saved recipes did not persist export_mode. If their dimensions
+    // match the platform preset, restoring "platform" preserves the output
+    // size; otherwise keep "max" so the native crop resolution is retained.
+    const preset = presetById(presetId);
+    exportMode = preset && outW === preset.w && outH === preset.h ? "platform" : "max";
+  } else {
+    exportMode = "max";
+  }
   return {
     rotation: Number(edit?.rotation || 0),
     crop: {
@@ -86,9 +184,10 @@ export function editorEditFromSaved(edit) {
       w: Number(edit?.crop?.w ?? 1),
       h: Number(edit?.crop?.h ?? 1),
     },
-    presetId: edit?.preset_id || "custom",
-    outW: Number(edit?.out_w || 1),
-    outH: Number(edit?.out_h || 1),
+    presetId,
+    outW,
+    outH,
+    exportMode,
     customW: String(edit?.out_w || ""),
     customH: String(edit?.out_h || ""),
     label: edit?.label || "Edited",

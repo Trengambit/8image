@@ -30,11 +30,13 @@ DEVICE_TOKEN_RE = re.compile(r"^[0-9a-f]{16,128}$")
 _GMAIL_DOMAINS = {"gmail.com", "googlemail.com"}
 
 SIGNUP_BLOCKED_MESSAGE = (
-    "We couldn't create an account from this network or device. "
+    "Free trial credits aren't available for this network or device, but you can "
+    "still create an account and enhance images from $1. "
     "If you think this is a mistake, please contact support at support@8thfloorhq.com."
 )
 FREE_TRIAL_UNAVAILABLE_MESSAGE = (
-    "The free trial isn't available for this account. You can still enhance images from $1. "
+    "The free trial isn't available for this account, device or network. "
+    "You can still enhance images from $1. "
     "If you think this is a mistake, please contact support at support@8thfloorhq.com."
 )
 
@@ -74,11 +76,13 @@ def client_ip(req) -> str:
 
     In production the app listens on localhost behind a Cloudflare Tunnel.
     Cloudflare sets ``CF-Connecting-IP`` at the edge (overwriting any client
-    supplied value), so trusting it when ``TRUST_PROXY`` is enabled avoids
-    every visitor sharing the tunnel's loopback address even if
-    ``X-Forwarded-For`` is absent.
+    supplied value), so trusting it when both ``TRUST_PROXY`` and
+    ``TRUST_CLOUDFLARE_IP`` are enabled avoids every visitor sharing the
+    tunnel's loopback address even if ``X-Forwarded-For`` is absent. Deployments
+    behind Nginx/Caddy or another proxy must set ``TRUST_CLOUDFLARE_IP=0`` (or
+    make that proxy strip/overwrite ``CF-Connecting-IP``).
     """
-    if config.TRUST_PROXY:
+    if config.trust_cloudflare_ip():
         cf_ip = str(req.headers.get("CF-Connecting-IP") or "").strip()
         if cf_ip:
             try:
@@ -169,16 +173,29 @@ def _budget_left(limit: int, used: int) -> int:
     return max(0, limit - used)
 
 
+def _rolling_window_start(ts: float) -> float:
+    days = max(1, int(getattr(config, "ABUSE_ROLLING_WINDOW_DAYS", 30) or 30))
+    return ts - days * 86400
+
+
 # ── Signup admission ──────────────────────────────────────────────────
 def signup_block_reason(
     conn, ip_info: dict, device_hash: str | None, ts: float | None = None
 ) -> str | None:
-    """Return a private reason code when a new account must be refused."""
+    """Return a private reason code when a new account is over a trial cap.
+
+    Account creation is never refused on these signals; auth uses the reason
+    only for logging/observability and to grant 0 free-trial credits.
+    """
     ts = ts if ts is not None else time.time()
+    window_start = _rolling_window_start(ts)
     ip_key = ip_info.get("ip_key")
     subnet_key = ip_info.get("subnet_key")
     if ip_key and config.SIGNUPS_PER_IP_LIMIT > 0:
-        if _sum_events(conn, "signup", "ip", ip_key) >= config.SIGNUPS_PER_IP_LIMIT:
+        if (
+            _sum_events(conn, "signup", "ip", ip_key, window_start)
+            >= config.SIGNUPS_PER_IP_LIMIT
+        ):
             return "ip_accounts"
     if subnet_key and config.SIGNUPS_PER_SUBNET_DAILY_LIMIT > 0:
         if (
@@ -189,16 +206,10 @@ def signup_block_reason(
     if device_hash:
         if config.SIGNUPS_PER_DEVICE_LIMIT > 0:
             if (
-                _sum_events(conn, "signup", "device", device_hash)
+                _sum_events(conn, "signup", "device", device_hash, window_start)
                 >= config.SIGNUPS_PER_DEVICE_LIMIT
             ):
                 return "device_accounts"
-        # Once a device has actually spent a free-trial generation, no new
-        # accounts may be created from that device.
-        if config.DEVICE_TRIAL_BLOCK_SIGNUP and (
-            _sum_events(conn, "free_gen", "device", device_hash) > 0
-        ):
-            return "device_trial_used"
     return None
 
 
@@ -232,8 +243,8 @@ def grant_free_trial(
     """Reserve and return free-trial credits for a new account.
 
     A device (and an IP) can only fund a limited number of free-trial credits
-    in total. Missing device tokens get no free credits, so leaving out the
-    fingerprint cannot be used to bypass the device budget.
+    within the rolling abuse window. Missing device tokens get no free credits,
+    so leaving out the fingerprint cannot be used to bypass the device budget.
     """
     ts = ts if ts is not None else time.time()
     if config.FREE_GENERATIONS <= 0 or not device_hash:
@@ -241,8 +252,9 @@ def grant_free_trial(
     ip_key = ip_info.get("ip_key")
     if not ip_key:
         return 0
-    ip_used = _sum_events(conn, "trial_grant", "ip", ip_key)
-    device_used = _sum_events(conn, "trial_grant", "device", device_hash)
+    window_start = _rolling_window_start(ts)
+    ip_used = _sum_events(conn, "trial_grant", "ip", ip_key, window_start)
+    device_used = _sum_events(conn, "trial_grant", "device", device_hash, window_start)
     granted = min(
         int(config.FREE_GENERATIONS),
         _budget_left(config.FREE_TRIAL_IP_LIMIT, ip_used),
@@ -282,20 +294,24 @@ def free_trial_block_reason(
     """Return a private reason code when free-trial credits may not be spent.
 
     Trial credits belong to the account and work from any browser or device.
-    The per-IP/device/subnet caps below still apply unchanged.
+    The per-IP/device rolling-window and /24 or /48 daily caps still apply.
     """
     ts = ts if ts is not None else time.time()
+    window_start = _rolling_window_start(ts)
     if not device_hash:
         return "device_missing"
     ip_key = ip_info.get("ip_key")
     if not ip_key:
         return "ip_unknown"
     if config.FREE_TRIAL_IP_LIMIT > 0:
-        if _sum_events(conn, "free_gen", "ip", ip_key) >= config.FREE_TRIAL_IP_LIMIT:
+        if (
+            _sum_events(conn, "free_gen", "ip", ip_key, window_start)
+            >= config.FREE_TRIAL_IP_LIMIT
+        ):
             return "ip_trial_limit"
     if config.FREE_TRIAL_DEVICE_LIMIT > 0:
         if (
-            _sum_events(conn, "free_gen", "device", device_hash)
+            _sum_events(conn, "free_gen", "device", device_hash, window_start)
             >= config.FREE_TRIAL_DEVICE_LIMIT
         ):
             return "device_trial_limit"
@@ -329,7 +345,7 @@ def bind_legacy_device(
         "UPDATE users SET signup_device = COALESCE(signup_device, ?) WHERE id = ?",
         (device_hash, user_id),
     )
-    if _sum_events(conn, "trial_grant", "device", device_hash) == 0:
+    if _sum_events(conn, "trial_grant", "device", device_hash, _rolling_window_start(ts)) == 0:
         remaining = int(user["free_generations_remaining"] or 0)
         if remaining > 0:
             record_event(

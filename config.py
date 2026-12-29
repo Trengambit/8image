@@ -1,7 +1,9 @@
 """Central configuration for 8image.
 
-Loads the local .env (with override so inherited shell values cannot silently
-change local behavior), then exposes typed settings and helper functions.
+Loads the local .env without overriding variables that are already present in
+the process environment (so test harnesses, systemd Environment= entries and
+explicit shell overrides always win), then exposes typed settings and helper
+functions.
 """
 
 import os
@@ -10,7 +12,7 @@ from decimal import Decimal, ROUND_HALF_UP
 from dotenv import load_dotenv
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-load_dotenv(os.path.join(BASE_DIR, ".env"), override=True)
+load_dotenv(os.path.join(BASE_DIR, ".env"), override=False)
 
 
 def env_str(name: str, default: str = "") -> str:
@@ -64,6 +66,23 @@ COOKIE_SECURE = env_str("COOKIE_SECURE", "").lower() in ("1", "true", "yes") or 
     PUBLIC_BASE_URL.startswith("https://")
 )
 TRUST_PROXY = env_str("TRUST_PROXY", "").lower() in ("1", "true", "yes")
+# Prefer Cloudflare's CF-Connecting-IP header when behind a trusted proxy.
+# None means "auto" (follow TRUST_PROXY). Set to 0 behind a non-Cloudflare
+# proxy that does not strip or overwrite CF-Connecting-IP, otherwise clients
+# could spoof their IP.
+_trust_cf_env = env_str("TRUST_CLOUDFLARE_IP", "auto").lower()
+if _trust_cf_env in ("1", "true", "yes", "on"):
+    TRUST_CLOUDFLARE_IP = True
+elif _trust_cf_env in ("0", "false", "no", "off"):
+    TRUST_CLOUDFLARE_IP = False
+else:
+    TRUST_CLOUDFLARE_IP = None
+
+
+def trust_cloudflare_ip() -> bool:
+    """Whether CF-Connecting-IP is trusted (auto follows TRUST_PROXY)."""
+    value = TRUST_PROXY if TRUST_CLOUDFLARE_IP is None else TRUST_CLOUDFLARE_IP
+    return bool(TRUST_PROXY and value)
 SESSION_DAYS = env_int("SESSION_DAYS", 30)
 MAX_UPLOAD_MB = env_int("MAX_UPLOAD_MB", 50)
 MAX_CONTENT_LENGTH = (MAX_UPLOAD_MB + 2) * 1024 * 1024  # multipart headroom
@@ -260,7 +279,9 @@ CAPTCHA_ENABLED = bool(TURNSTILE_SITE_KEY and TURNSTILE_SECRET_KEY)
 # Free trial abuse limits. Counters are persisted in the abuse_events table and
 # survive account deletion. A "free generation" is counted even if it later
 # fails, so retrying a failed free generation cannot bypass the caps.
-# Per-IP/per-device limits are lifetime caps; subnet limits are rolling 24h.
+# Per-IP/per-device limits are rolling windows (ABUSE_ROLLING_WINDOW_DAYS,
+# default 30 days); subnet limits are rolling 24h. Signup is never refused on
+# these signals: accounts over a cap simply receive 0 free-trial credits.
 # Set any limit to 0 to disable it.
 SIGNUPS_PER_IP_LIMIT = env_int("SIGNUPS_PER_IP_LIMIT", 2)
 SIGNUPS_PER_DEVICE_LIMIT = env_int("SIGNUPS_PER_DEVICE_LIMIT", 2)
@@ -268,7 +289,11 @@ SIGNUPS_PER_SUBNET_DAILY_LIMIT = env_int("SIGNUPS_PER_SUBNET_DAILY_LIMIT", 6)
 FREE_TRIAL_IP_LIMIT = env_int("FREE_TRIAL_IP_LIMIT", 2)
 FREE_TRIAL_DEVICE_LIMIT = env_int("FREE_TRIAL_DEVICE_LIMIT", 2)
 FREE_TRIAL_PER_SUBNET_DAILY_LIMIT = env_int("FREE_TRIAL_PER_SUBNET_DAILY_LIMIT", 4)
-DEVICE_TRIAL_BLOCK_SIGNUP = env_str("DEVICE_TRIAL_BLOCK_SIGNUP", "1").lower() not in (
+ABUSE_ROLLING_WINDOW_DAYS = max(1, env_int("ABUSE_ROLLING_WINDOW_DAYS", 30))
+# Deprecated: kept for backwards-compatible config reads. Account creation is
+# never refused because a device already spent a free trial; such accounts are
+# simply granted 0 free-trial credits by the normal per-device budget.
+DEVICE_TRIAL_BLOCK_SIGNUP = env_str("DEVICE_TRIAL_BLOCK_SIGNUP", "0").lower() not in (
     "0",
     "false",
     "no",
@@ -425,6 +450,8 @@ ANALYTICS_ENABLED = env_str("ANALYTICS_ENABLED", "1").lower() not in (
 )
 ANALYTICS_EVENT_IP_LIMIT = env_int("ANALYTICS_EVENT_IP_LIMIT", 120)
 ANALYTICS_EVENT_WINDOW_SECONDS = 60.0
+ABUSE_EVENT_RETENTION_DAYS = env_int("ABUSE_EVENT_RETENTION_DAYS", 180)
+ANALYTICS_EVENT_RETENTION_DAYS = env_int("ANALYTICS_EVENT_RETENTION_DAYS", 730)
 
 # ── Transactional email (password reset / receipts) ───────────────────
 SMTP_HOST = env_str("SMTP_HOST")
@@ -443,6 +470,11 @@ EMAIL_VERIFICATION_TTL_HOURS = env_int("EMAIL_VERIFICATION_TTL_HOURS", 48)
 EMAIL_VERIFICATION_REQUIRED_FOR_FREE_TRIAL = env_str(
     "EMAIL_VERIFICATION_REQUIRED_FOR_FREE_TRIAL", "1"
 ).lower() not in ("0", "false", "no", "off")
+CONTACT_EMAIL = (
+    env_str("CONTACT_EMAIL")
+    or env_str("ADMIN_EMAIL")
+    or "support@8thfloorhq.com"
+)
 
 
 def token_price_display() -> str:

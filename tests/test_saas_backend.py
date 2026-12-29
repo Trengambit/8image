@@ -13,6 +13,7 @@ import hmac
 import io
 import json
 import os
+import re
 import shutil
 import sqlite3
 import sys
@@ -42,6 +43,10 @@ import kie_service  # noqa: E402
 import captcha  # noqa: E402
 import moderation  # noqa: E402
 import two_factor  # noqa: E402
+
+# The test harness must never point at the production database, even when the
+# checkout has a .env file with DATA_DIR configured.
+assert config.DATA_DIR == TMP_DATA, f"tests resolved DATA_DIR={config.DATA_DIR!r}"
 
 
 def make_png(color=(120, 60, 30), size=(64, 48)):
@@ -640,7 +645,12 @@ class SaasBackendTest(unittest.TestCase):
         self.assertEqual(ledger["transactions"][0]["reason"], "goodwill")
         self.assertEqual(ledger["transactions"][0]["balance_after"], 5)
 
-        # Disable then enable; disabled users cannot sign in.
+        # Disable then enable; disabled users cannot sign in, and an old copied
+        # session cookie must not come back to life after re-enabling.
+        user_c = self.app.test_client()
+        self.login("margins@example.com", client=user_c)
+        old_cookie = user_c.get_cookie("8image_session").value
+        self.assertTrue(old_cookie)
         r = self.client.post(
             f"/api/admin/users/{target['id']}/status",
             json={"is_active": False},
@@ -648,6 +658,7 @@ class SaasBackendTest(unittest.TestCase):
         )
         self.assertEqual(r.status_code, 200)
         self.assertFalse(r.get_json()["user"]["is_active"])
+        self.assertIsNone(user_c.get("/api/auth/me").get_json()["user"])
         self.logout()
         r = self.client.post(
             "/api/auth/login",
@@ -663,6 +674,9 @@ class SaasBackendTest(unittest.TestCase):
             headers=self.headers(),
         )
         self.assertEqual(r.status_code, 200)
+        stale = self.app.test_client()
+        stale.set_cookie("8image_session", old_cookie, domain="localhost")
+        self.assertIsNone(stale.get("/api/auth/me").get_json()["user"])
 
         # The user's own ledger shows the same admin credit.
         self.logout()
@@ -2364,8 +2378,10 @@ class SaasBackendTest(unittest.TestCase):
             self.assertEqual(r.status_code, 409, r.get_json())
             self.assertEqual(r.get_json()["code"], "email_taken")
 
-            # 2) Lifetime account/trial caps per IP/device (2 accounts, 2 free
+            # 2) Rolling account/trial caps per IP/device (2 accounts, 2 free
             # generations per IP; only the first account gets trial credits).
+            # Account creation is never refused; over-cap accounts are created
+            # without free credits and can still buy tokens.
             config.SIGNUPS_PER_IP_LIMIT = 2
             config.SIGNUPS_PER_DEVICE_LIMIT = 2
             config.FREE_TRIAL_IP_LIMIT = 2
@@ -2394,12 +2410,12 @@ class SaasBackendTest(unittest.TestCase):
                 },
                 headers=self.headers(c_a),
             )
-            self.assertEqual(r.status_code, 429, r.get_json())
-            self.assertEqual(r.get_json()["code"], "signup_blocked")
-            self.assertIn("contact support", r.get_json()["error"])
+            self.assertEqual(r.status_code, 201, r.get_json())
+            self.assertEqual(r.get_json()["user"]["free_generations_remaining"], 0)
+            self.logout(c_a)
 
-            # 3) A device that has spent a free generation cannot open a new
-            # account (same IP or a different IP/VPN).
+            # 3) A device that has spent a free generation can open a new
+            # account (same IP or a different IP/VPN), but receives no trial.
             ip_b = "198.51.100.30"
             c_b = self.app.test_client()
             c_b.environ_base["REMOTE_ADDR"] = ip_b
@@ -2418,8 +2434,9 @@ class SaasBackendTest(unittest.TestCase):
                 },
                 headers=self.headers(c_b),
             )
-            self.assertEqual(r.status_code, 429, r.get_json())
-            self.assertEqual(r.get_json()["code"], "signup_blocked")
+            self.assertEqual(r.status_code, 201, r.get_json())
+            self.assertEqual(r.get_json()["user"]["free_generations_remaining"], 0)
+            self.logout(c_b)
             c_b_vpn = self.app.test_client()
             c_b_vpn.environ_base["REMOTE_ADDR"] = "203.0.113.40"
             r = c_b_vpn.post(
@@ -2431,12 +2448,13 @@ class SaasBackendTest(unittest.TestCase):
                 },
                 headers=self.headers(c_b_vpn),
             )
-            self.assertEqual(r.status_code, 429, r.get_json())
-            self.assertEqual(r.get_json()["code"], "signup_blocked")
+            self.assertEqual(r.status_code, 201, r.get_json())
+            self.assertEqual(r.get_json()["user"]["free_generations_remaining"], 0)
+            self.logout(c_b_vpn)
 
             # 4) Same device on the same IP can create a second (paid-only)
-            # account, but never gets another free trial; a third account from
-            # the same device is blocked even from a fresh IP.
+            # account, and a third account from the same device on a fresh IP
+            # is created without free credits.
             ip_d = "198.51.100.40"
             c_d = self.app.test_client()
             c_d.environ_base["REMOTE_ADDR"] = ip_d
@@ -2458,8 +2476,9 @@ class SaasBackendTest(unittest.TestCase):
                 },
                 headers=self.headers(c_d_vpn),
             )
-            self.assertEqual(r.status_code, 429, r.get_json())
-            self.assertEqual(r.get_json()["code"], "signup_blocked")
+            self.assertEqual(r.status_code, 201, r.get_json())
+            self.assertEqual(r.get_json()["user"]["free_generations_remaining"], 0)
+            self.logout(c_d_vpn)
 
             # 5) Free-trial credits belong to the account: they work from any
             # browser/device. The per-device/subnet/IP caps still apply, and a
@@ -2512,8 +2531,9 @@ class SaasBackendTest(unittest.TestCase):
                 self.assertEqual(r.get_json()["code"], "insufficient_tokens")
             config.FREE_TRIAL_IP_LIMIT = 2
 
-            # 6) Subnet velocity: a second signup from the same /24 is blocked
-            # within 24h, while a different /24 is unaffected.
+            # 6) Subnet velocity: a second signup from the same /24 within 24h
+            # is created without trial credits, while a different /24 is
+            # unaffected.
             config.SIGNUPS_PER_IP_LIMIT = 10000
             config.SIGNUPS_PER_DEVICE_LIMIT = 10000
             config.SIGNUPS_PER_SUBNET_DAILY_LIMIT = 1
@@ -2532,8 +2552,9 @@ class SaasBackendTest(unittest.TestCase):
                 },
                 headers=self.headers(c_s2),
             )
-            self.assertEqual(r.status_code, 429, r.get_json())
-            self.assertEqual(r.get_json()["code"], "signup_blocked")
+            self.assertEqual(r.status_code, 201, r.get_json())
+            self.assertEqual(r.get_json()["user"]["free_generations_remaining"], 0)
+            self.logout(c_s2)
             c_s3 = self.app.test_client()
             c_s3.environ_base["REMOTE_ADDR"] = "192.0.3.10"
             self.register("subnet-3@example.com", device_token="c" * 32, client=c_s3)
@@ -2600,10 +2621,13 @@ class SaasBackendTest(unittest.TestCase):
             finally:
                 auth._EXCHANGERS["google"] = orig
             self.assertEqual(r.status_code, 302)
-            self.assertIn("auth_error=", r.headers["Location"])
-            message = unquote(r.headers["Location"].split("auth_error=")[1])
-            self.assertIn("contact support", message)
-            self.assertIsNone(c.get("/api/auth/me").get_json()["user"])
+            # Over-cap OAuth signups are still created (the free trial is what
+            # is limited), with zero free credits and no error redirect.
+            self.assertNotIn("auth_error=", r.headers["Location"])
+            me = c.get("/api/auth/me").get_json()["user"]
+            self.assertIsNotNone(me)
+            self.assertEqual(me["email"], "oauth-second@example.com")
+            self.assertEqual(me["free_generations_remaining"], 0)
             conn = db.connect()
             try:
                 self.assertEqual(
@@ -2611,7 +2635,7 @@ class SaasBackendTest(unittest.TestCase):
                         "SELECT COUNT(*) AS c FROM oauth_accounts WHERE provider_user_id = ?",
                         ("google-ip-blocked",),
                     ).fetchone()["c"],
-                    0,
+                    1,
                 )
             finally:
                 conn.close()
@@ -2981,11 +3005,11 @@ class SaasBackendTest(unittest.TestCase):
                 r304 = self.client.get(gen["thumb_url"], headers={"If-None-Match": etag})
                 self.assertEqual(r304.status_code, 304)
 
-                # Watermarked results cannot use the direct-CDN endpoint.
+                # Watermarked results cannot use the direct-CDN endpoint and
+                # free-trial results cannot be cropped/edited into saved edits.
                 r = self.client.get(f"/api/generations/{gen['id']}/source")
                 self.assertEqual(r.status_code, 409)
                 self.assertEqual(r.get_json()["code"], "watermark_required")
-
                 payload = {
                     "label": "Instagram Post",
                     "preset_id": "instagram-post",
@@ -2996,81 +3020,22 @@ class SaasBackendTest(unittest.TestCase):
                 }
                 r = self.client.post(
                     f"/api/generations/{gen['id']}/edits",
-                    json={**payload, "rotation": 999},
-                    headers=self.headers(),
-                )
-                self.assertEqual(r.status_code, 400)
-                self.assertEqual(r.get_json()["code"], "invalid_edit")
-                r = self.client.post(
-                    f"/api/generations/{gen['id']}/edits",
-                    json={**payload, "out_w": 99999, "out_h": 99999},
-                    headers=self.headers(),
-                )
-                self.assertEqual(r.status_code, 400)
-                r = self.client.post(
-                    f"/api/generations/{gen['id']}/edits",
                     json=payload,
                     headers=self.headers(),
                 )
-                self.assertEqual(r.status_code, 201, r.get_json())
-                edit = r.get_json()["edit"]
-                self.assertEqual(edit["label"], "Instagram Post")
-                self.assertEqual(edit["out_w"], 1080)
-                self.assertAlmostEqual(edit["rotation"], 37.5)
-                # Non-admins cannot attach a promo watermark to saved edits.
-                self.assertIsNone(edit["watermark_config"])
-                detail = self.client.get(f"/api/generations/{gen['id']}").get_json()["generation"]
-                self.assertEqual([e["id"] for e in detail["edits"]], [edit["id"]])
-                hist = self.client.get("/api/history").get_json()
-                self.assertEqual(hist["items"][0]["edits"][0]["preset_id"], "instagram-post")
+                self.assertEqual(r.status_code, 403, r.get_json())
+                self.assertEqual(r.get_json()["code"], "free_trial_no_edit")
 
-                generation.MAX_EDITS_PER_GENERATION = 1
-                r = self.client.post(
-                    f"/api/generations/{gen['id']}/edits",
-                    json=payload,
-                    headers=self.headers(),
-                )
-                self.assertEqual(r.status_code, 400)
-                self.assertEqual(r.get_json()["code"], "edit_limit")
-                generation.MAX_EDITS_PER_GENERATION = old_limit
-
-                other = self.app.test_client()
-                self.register("edits-other@example.com", client=other)
-                self.assertEqual(other.get(gen["thumb_url"]).status_code, 404)
-                self.assertEqual(
-                    other.post(
-                        f"/api/generations/{gen['id']}/edits",
-                        json=payload,
-                        headers=self.headers(other),
-                    ).status_code,
-                    404,
-                )
-                self.assertEqual(
-                    other.delete(
-                        f"/api/generations/{gen['id']}/edits/{edit['id']}",
-                        headers=self.headers(other),
-                    ).status_code,
-                    404,
-                )
-                r = self.client.delete(
-                    f"/api/generations/{gen['id']}/edits/{edit['id']}",
-                    headers=self.headers(),
-                )
-                self.assertEqual(r.status_code, 200)
-                hist = self.client.get("/api/history").get_json()
-                self.assertEqual(hist["items"][0]["edits"], [])
-
-                # Paid clean generation: direct CDN URL + server-side thumbnail fallback.
-                self.logout()
-                self.login_admin()
-                r = self.client.post(
+                # Paid clean generation (via admin-granted token): direct CDN
+                # URL, thumbnail fallback and saved edits.
+                admin_c = self.app.test_client()
+                self.login_admin(client=admin_c)
+                r = admin_c.post(
                     f"/api/admin/users/{uid}/tokens",
                     json={"delta": 1},
-                    headers=self.headers(),
+                    headers=self.headers(admin_c),
                 )
                 self.assertEqual(r.status_code, 200, r.get_json())
-                self.logout()
-                self.login("edits@example.com")
                 r = self.enhance(watermark="off")
                 self.assertEqual(r.status_code, 202, r.get_json())
                 gen2 = self.wait_generation(r.get_json()["generation"]["id"])
@@ -3085,6 +3050,72 @@ class SaasBackendTest(unittest.TestCase):
                 self.assertEqual(r.status_code, 200, r.get_json())
                 self.assertEqual(r.mimetype, "image/jpeg")
                 self.assertGreater(calls["streams"], before_streams)
+
+                r = self.client.post(
+                    f"/api/generations/{gen2['id']}/edits",
+                    json={**payload, "rotation": 999},
+                    headers=self.headers(),
+                )
+                self.assertEqual(r.status_code, 400)
+                self.assertEqual(r.get_json()["code"], "invalid_edit")
+                r = self.client.post(
+                    f"/api/generations/{gen2['id']}/edits",
+                    json={**payload, "out_w": 99999, "out_h": 99999},
+                    headers=self.headers(),
+                )
+                self.assertEqual(r.status_code, 400)
+                r = self.client.post(
+                    f"/api/generations/{gen2['id']}/edits",
+                    json=payload,
+                    headers=self.headers(),
+                )
+                self.assertEqual(r.status_code, 201, r.get_json())
+                edit = r.get_json()["edit"]
+                self.assertEqual(edit["label"], "Instagram Post")
+                self.assertEqual(edit["out_w"], 1080)
+                self.assertAlmostEqual(edit["rotation"], 37.5)
+                # Non-admins cannot attach a promo watermark to saved edits.
+                self.assertIsNone(edit["watermark_config"])
+                detail = self.client.get(f"/api/generations/{gen2['id']}").get_json()["generation"]
+                self.assertEqual([e["id"] for e in detail["edits"]], [edit["id"]])
+                hist = self.client.get("/api/history").get_json()
+                self.assertEqual(hist["items"][0]["edits"][0]["preset_id"], "instagram-post")
+
+                generation.MAX_EDITS_PER_GENERATION = 1
+                r = self.client.post(
+                    f"/api/generations/{gen2['id']}/edits",
+                    json=payload,
+                    headers=self.headers(),
+                )
+                self.assertEqual(r.status_code, 400)
+                self.assertEqual(r.get_json()["code"], "edit_limit")
+                generation.MAX_EDITS_PER_GENERATION = old_limit
+
+                other = self.app.test_client()
+                self.register("edits-other@example.com", client=other)
+                self.assertEqual(other.get(gen2["thumb_url"]).status_code, 404)
+                self.assertEqual(
+                    other.post(
+                        f"/api/generations/{gen2['id']}/edits",
+                        json=payload,
+                        headers=self.headers(other),
+                    ).status_code,
+                    404,
+                )
+                self.assertEqual(
+                    other.delete(
+                        f"/api/generations/{gen2['id']}/edits/{edit['id']}",
+                        headers=self.headers(other),
+                    ).status_code,
+                    404,
+                )
+                r = self.client.delete(
+                    f"/api/generations/{gen2['id']}/edits/{edit['id']}",
+                    headers=self.headers(),
+                )
+                self.assertEqual(r.status_code, 200)
+                hist = self.client.get("/api/history").get_json()
+                self.assertEqual(hist["items"][0]["edits"], [])
             finally:
                 generation.MAX_EDITS_PER_GENERATION = old_limit
 
@@ -3093,6 +3124,17 @@ class SaasBackendTest(unittest.TestCase):
         self.logout()
         registered = self.register("export@example.com", password="DeleteMe1!")
         uid = registered["user"]["id"]
+        # Give the account a paid purchase and an admin-granted token so the
+        # generation is paid mode and saved edits are allowed.
+        self.add_paid_purchase(uid, amount_cents=500, tokens=15)
+        admin_c = self.app.test_client()
+        self.login_admin(client=admin_c)
+        r = admin_c.post(
+            f"/api/admin/users/{uid}/tokens",
+            json={"delta": 1, "reason": "export test"},
+            headers=self.headers(admin_c),
+        )
+        self.assertEqual(r.status_code, 200, r.get_json())
         with self.mock_kie():
             r = self.enhance()
             self.assertEqual(r.status_code, 202, r.get_json())
@@ -3123,12 +3165,31 @@ class SaasBackendTest(unittest.TestCase):
         self.assertEqual(payload["user"]["email"], "export@example.com")
         self.assertEqual(len(payload["generations"]), 1)
         self.assertEqual(len(payload["generations"][0]["edits"]), 1)
-        self.assertGreaterEqual(len(payload["token_transactions"]), 1)
-        self.assertEqual(payload["purchases"], [])
+        self.assertGreaterEqual(len(payload["token_transactions"]), 2)
+        self.assertEqual(len(payload["purchases"]), 1)
         raw = r.get_data(as_text=True)
         self.assertNotIn("password_hash", raw)
         self.assertNotIn("totp_secret", raw)
         self.assertNotIn("scrypt:", raw)
+
+        conn = db.connect()
+        try:
+            purchase_ids = [
+                row["id"]
+                for row in conn.execute(
+                    "SELECT id FROM purchases WHERE user_id = ?", (uid,)
+                ).fetchall()
+            ]
+            tx_ids = [
+                row["id"]
+                for row in conn.execute(
+                    "SELECT id FROM token_transactions WHERE user_id = ?", (uid,)
+                ).fetchall()
+            ]
+        finally:
+            conn.close()
+        self.assertEqual(len(purchase_ids), 1)
+        self.assertGreaterEqual(len(tx_ids), 2)
 
         r = self.client.post(
             "/api/account/delete",
@@ -3190,6 +3251,25 @@ class SaasBackendTest(unittest.TestCase):
                     "SELECT COUNT(*) AS c FROM token_transactions WHERE user_id = ?", (uid,)
                 ).fetchone()["c"],
                 0,
+            )
+            # Financial/audit rows survive anonymized for reconciliation.
+            placeholders = ",".join("?" for _ in purchase_ids)
+            self.assertEqual(
+                conn.execute(
+                    f"SELECT COUNT(*) AS c FROM purchases WHERE id IN ({placeholders}) "
+                    "AND user_id IS NULL",
+                    purchase_ids,
+                ).fetchone()["c"],
+                len(purchase_ids),
+            )
+            placeholders = ",".join("?" for _ in tx_ids)
+            self.assertEqual(
+                conn.execute(
+                    f"SELECT COUNT(*) AS c FROM token_transactions WHERE id IN ({placeholders}) "
+                    "AND user_id IS NULL",
+                    tx_ids,
+                ).fetchone()["c"],
+                len(tx_ids),
             )
         finally:
             conn.close()
@@ -4583,8 +4663,11 @@ class SaasBackendTest(unittest.TestCase):
             self.assertEqual(pub[-1]["id"], added["id"])
             self.assertEqual(pub[-1]["label"], "Demo Person")
             self.assertEqual(pub[-1]["note"], "Demo caption")
-            self.assertEqual(
-                pub[-1]["after"], f"/api/showcase/{entry_id}/media/after/display"
+            self.assertTrue(
+                pub[-1]["after"].startswith(
+                    f"/api/showcase/{entry_id}/media/after/display"
+                ),
+                pub[-1]["after"],
             )
             media = anon.get(pub[-1]["after"])
             self.assertEqual(media.status_code, 200)
@@ -4745,7 +4828,9 @@ class SaasBackendTest(unittest.TestCase):
             self.assertEqual(r.status_code, 403, r.get_json())
             self.assertEqual(r.get_json()["code"], "free_trial")
 
-            # 2) Paid generation without a paid purchase is not eligible.
+            # 2) Paid generation funded by admin-granted tokens is eligible
+            # without any purchase row (regression: admin-granted token users
+            # used to be blocked by a purchase_required gate).
             admin_add_tokens(2)
             self.login("showcase@example.com", "Showcase1!", client=user_client)
             r = self.enhance(
@@ -4758,23 +4843,8 @@ class SaasBackendTest(unittest.TestCase):
             gen_ids = [r.get_json()["generation"]["id"]]
             gen1 = self.wait_generation(gen_ids[0], client=user_client)
             self.assertEqual(gen1["status"], "success")
-            self.assertFalse(gen1["showcase"]["eligible"])
-            self.assertEqual(gen1["showcase"]["reason"], "purchase_required")
-            r = submit(gen1["id"])
-            self.assertEqual(r.status_code, 403, r.get_json())
-            self.assertEqual(r.get_json()["code"], "purchase_required")
-
-            # 3) An active paid purchase unlocks eligibility.
-            # A fully refunded purchase does not count.
-            self.add_paid_purchase(
-                uid, amount_cents=500, tokens=15, refunded_cents=500
-            )
-            detail = user_client.get(f"/api/generations/{gen1['id']}").get_json()[
-                "generation"
-            ]
-            self.assertFalse(detail["showcase"]["eligible"])
-            self.assertEqual(detail["showcase"]["reason"], "purchase_required")
-            self.add_paid_purchase(uid, amount_cents=500, tokens=15)
+            self.assertTrue(gen1["showcase"]["eligible"], gen1["showcase"])
+            self.assertIsNone(gen1["showcase"]["reason"])
             detail = user_client.get(f"/api/generations/{gen1['id']}").get_json()[
                 "generation"
             ]
@@ -5286,6 +5356,591 @@ class SaasBackendTest(unittest.TestCase):
                 f"/api/admin/showcase/{admin_entry_id}", headers=self.headers()
             )
             self.assertEqual(r.status_code, 200, r.get_json())
+
+    # ── regression tests for the repair batch ─────────────────────────
+    def test_showcase_admin_meta_reports_pagination_and_clean_preview(self):
+        import showcase as showcase_mod
+
+        self.logout()
+        self.login_admin()
+        created = []
+        anon = self.app.test_client()
+        anon.environ_base["REMOTE_ADDR"] = "203.0.113.222"
+        result_png = make_png(color=(44, 88, 132), size=(240, 180))
+        try:
+            with self.mock_kie(result_bytes=result_png):
+                for idx in range(2):
+                    r = self.enhance(watermark="off")
+                    self.assertEqual(r.status_code, 202, r.get_json())
+                    gen = self.wait_generation(r.get_json()["generation"]["id"])
+                    self.assertEqual(gen["status"], "success")
+                    r = self.client.post(
+                        "/api/showcase/submissions",
+                        json={
+                            "generation_id": gen["id"],
+                            "display_name": f"Admin Example {idx}",
+                            "caption": "Old caption",
+                            "consent": True,
+                        },
+                        headers=self.headers(),
+                    )
+                    self.assertEqual(r.status_code, 201, r.get_json())
+                    created.append(r.get_json()["entry"]["id"])
+
+            first = created[0]
+            admin_list = self.client.get("/api/admin/showcase?status=published").get_json()
+            entry = next(e for e in admin_list["entries"] if e["id"] == first)
+            self.assertTrue(
+                entry["after"]["clean_url"].startswith(
+                    f"/api/admin/showcase/{first}/media/clean"
+                )
+            )
+            # Clean master is admin-only and returns the exact baked source.
+            self.assertIn(
+                anon.get(entry["after"]["clean_url"]).status_code, (401, 403)
+            )
+            clean = self.client.get(entry["after"]["clean_url"])
+            self.assertEqual(clean.status_code, 200)
+            self.assertEqual(clean.data, result_png)
+            clean.close()
+
+            # Admin can edit the public display name/caption.
+            r = self.client.post(
+                f"/api/admin/showcase/{first}/meta",
+                json={"display_name": "  Renamed   Example  ", "caption": "New caption"},
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+            self.assertEqual(r.get_json()["entry"]["display_name"], "Renamed Example")
+            pub = anon.get("/api/showcase?limit=100").get_json()
+            item = next(x for x in pub["items"] if x["id"] == first)
+            self.assertEqual(item["display_name"], "Renamed Example")
+            self.assertEqual(item["caption"], "New caption")
+            self.assertIn("?v=", item["after"]["display_url"])
+            media = anon.get(item["after"]["display_url"])
+            self.assertEqual(media.status_code, 200)
+            self.assertNotIn("Cookie", media.headers.get("Vary", ""))
+            media.close()
+
+            # Public reporting is stored, visible to admins, and resolvable.
+            r = anon.post(
+                f"/api/showcase/{first}/report",
+                json={"reason": "privacy", "details": "Please review this."},
+                headers={"X-CSRF-Token": self.csrf(anon)},
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+            self.assertTrue(r.get_json()["ok"])
+            r = anon.post(
+                f"/api/showcase/{first}/report",
+                json={"reason": "not-a-reason"},
+                headers={"X-CSRF-Token": self.csrf(anon)},
+            )
+            self.assertEqual(r.status_code, 400)
+            admin_entry = next(
+                e
+                for e in self.client.get("/api/admin/showcase").get_json()["entries"]
+                if e["id"] == first
+            )
+            self.assertEqual(admin_entry["report_count"], 1)
+            self.assertEqual(admin_entry["unresolved_report_count"], 1)
+            report_id = admin_entry["reports"][0]["id"]
+            r = self.client.post(
+                f"/api/admin/showcase/reports/{report_id}/resolve",
+                json={"resolved": True},
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+            admin_entry = next(
+                e
+                for e in self.client.get("/api/admin/showcase").get_json()["entries"]
+                if e["id"] == first
+            )
+            self.assertEqual(admin_entry["unresolved_report_count"], 0)
+
+            # Public showcase pagination exposes offset/has_more.
+            page1 = anon.get("/api/showcase?limit=1&offset=0").get_json()
+            self.assertEqual(len(page1["items"]), 1)
+            self.assertTrue(page1["has_more"])
+            self.assertEqual(page1["offset"], 0)
+            page2 = anon.get("/api/showcase?limit=1&offset=1").get_json()
+            self.assertEqual(len(page2["items"]), 1)
+            self.assertNotEqual(page1["items"][0]["id"], page2["items"][0]["id"])
+
+            # Watermark can be remapped on/off repeatedly (re-enable after off).
+            for enabled in (True, False, True):
+                r = self.client.post(
+                    f"/api/admin/showcase/{first}/watermark",
+                    json={
+                        "config": {
+                            "enabled": enabled,
+                            "case": "uppercase",
+                            "mark": True,
+                            "text": "test",
+                            "font": "inter",
+                            "weight": 650,
+                            "color": "orange",
+                            "background": "none",
+                            "outline": False,
+                            "opacity": 0.75,
+                            "x": 0.5,
+                            "y": 0.8,
+                            "scale": 0.5,
+                        }
+                    },
+                    headers=self.headers(),
+                )
+                self.assertEqual(r.status_code, 200, r.get_json())
+                saved = r.get_json()["entry"]["watermark_config"]
+                self.assertEqual(bool(saved["enabled"]), enabled)
+        finally:
+            for entry_id in created:
+                try:
+                    self.client.delete(
+                        f"/api/admin/showcase/{entry_id}", headers=self.headers()
+                    )
+                except Exception:
+                    pass
+            self.logout()
+
+    def test_tiled_free_watermark_and_free_edit_guards(self):
+        from PIL import Image as PILImage
+
+        # Tiled math: watermark changes pixels in multiple rows and columns.
+        base_bytes = make_png(color=(30, 70, 110), size=(900, 1200))
+        first = generation.apply_watermark(base_bytes)
+        second = generation.apply_watermark(base_bytes)
+        self.assertEqual(first, second)
+        with PILImage.open(io.BytesIO(base_bytes)) as b_img, PILImage.open(
+            io.BytesIO(first)
+        ) as w_img:
+            base_rgb = b_img.convert("RGB")
+            mark_rgb = w_img.convert("RGB")
+            w, h = base_rgb.size
+            cols, rows = 5, 6
+            cells = set()
+            for y in range(0, h, 4):
+                for x in range(0, w, 4):
+                    if base_rgb.getpixel((x, y)) != mark_rgb.getpixel((x, y)):
+                        cells.add((x * cols // w, y * rows // h))
+            self.assertGreaterEqual(len({c[0] for c in cells}), 2, cells)
+            self.assertGreaterEqual(len({c[1] for c in cells}), 3, cells)
+
+        # Free-trial saved edits are rejected and legacy free edits are hidden.
+        self.logout()
+        uid = self.register("free-edit-guard@example.com")["user"]["id"]
+        with self.mock_kie():
+            r = self.enhance()
+            self.assertEqual(r.status_code, 202, r.get_json())
+            gen = self.wait_generation(r.get_json()["generation"]["id"])
+            self.assertEqual(gen["mode"], "free")
+            r = self.client.post(
+                f"/api/generations/{gen['id']}/edits",
+                json={
+                    "label": "Nope",
+                    "preset_id": "custom",
+                    "rotation": 0,
+                    "crop": {"x": 0, "y": 0, "w": 1, "h": 1},
+                    "out_w": 100,
+                    "out_h": 100,
+                },
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 403, r.get_json())
+            self.assertEqual(r.get_json()["code"], "free_trial_no_edit")
+            edit_id = "legacyfreeedit" + str(int(time.time() * 1000))
+            ts = time.time()
+            with db.db_connection() as conn:
+                with db.transaction(conn):
+                    conn.execute(
+                        """
+                        INSERT INTO generation_edits
+                            (id, generation_id, user_id, label, preset_id, rotation,
+                             crop_x, crop_y, crop_w, crop_h, out_w, out_h,
+                             watermark_config, created_at, created_ts)
+                        VALUES (?, ?, ?, 'Legacy', 'custom', 0, 0, 0, 1, 1, 100, 100,
+                                NULL, ?, ?)
+                        """,
+                        (edit_id, gen["id"], uid, db.now_iso(ts), ts),
+                    )
+            detail = self.client.get(f"/api/generations/{gen['id']}").get_json()[
+                "generation"
+            ]
+            self.assertEqual(detail["edits"], [])
+            hist = self.client.get("/api/history").get_json()
+            self.assertEqual(hist["items"][0]["edits"], [])
+            r = self.client.delete(
+                f"/api/generations/{gen['id']}/edits/{edit_id}",
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 200)
+        self.logout()
+
+    def test_upload_dimension_validation_and_orphan_sweep(self):
+        import struct
+        import zlib
+
+        bad = bytearray(PNG_BYTES)
+        bad[16:24] = struct.pack(">II", 20001, 1)
+        bad[29:33] = struct.pack(">I", zlib.crc32(bytes(bad[12:29])) & 0xFFFFFFFF)
+        with self.assertRaises(ValueError) as ctx:
+            generation.validate_image_dimensions(bytes(bad), "image/png")
+        self.assertIn("dimensions are too large", str(ctx.exception).lower())
+        self.logout()
+        self.register("huge-dims@example.com")
+        r = self.enhance(raw=bytes(bad), filename="huge.png")
+        self.assertEqual(r.status_code, 400, r.get_json())
+        self.assertIn("dimensions are too large", r.get_json()["error"].lower())
+        self.logout()
+
+        temp_root = os.path.join(config.MEDIA_DIR, "temp")
+        os.makedirs(temp_root, exist_ok=True)
+        now = time.time()
+        old_dir = os.path.join(temp_root, "sweep-old-" + str(int(now)))
+        recent_dir = os.path.join(temp_root, "sweep-recent-" + str(int(now)))
+        for path in (old_dir, recent_dir):
+            os.makedirs(path, exist_ok=True)
+            with open(os.path.join(path, "result.png"), "wb") as fh:
+                fh.write(b"x")
+        old_time = now - 7200
+        os.utime(os.path.join(old_dir, "result.png"), (old_time, old_time))
+        os.utime(old_dir, (old_time, old_time))
+        try:
+            generation.sweep_orphan_temp_dirs(now=now, safe_age_seconds=600)
+            self.assertFalse(os.path.exists(old_dir))
+            self.assertTrue(os.path.isdir(recent_dir))
+        finally:
+            shutil.rmtree(recent_dir, ignore_errors=True)
+
+    def test_lifecycle_emails_ready_and_expiry_reminder(self):
+        import email_service
+
+        self.logout()
+        uid = self.register("lifecycle-mail@example.com")["user"]["id"]
+        admin_c = self.app.test_client()
+        self.login_admin(client=admin_c)
+        r = admin_c.post(
+            f"/api/admin/users/{uid}/tokens",
+            json={"delta": 1, "reason": "lifecycle test"},
+            headers=self.headers(admin_c),
+        )
+        self.assertEqual(r.status_code, 200, r.get_json())
+        old_enabled = config.EMAIL_ENABLED
+        orig_ready = email_service.send_generation_ready_email
+        orig_expiry = email_service.send_expiry_reminder_email
+        orig_async = email_service.send_async
+        ready_calls = []
+        expiry_calls = []
+        expiry_ok = {"value": False}
+
+        def fake_ready(to_email, name="", generation_id="", **kwargs):
+            ready_calls.append((to_email, generation_id, kwargs))
+            return True
+
+        def fake_expiry(to_email, name="", generation_id="", **kwargs):
+            expiry_calls.append((to_email, generation_id, kwargs))
+            return expiry_ok["value"]
+
+        def fake_async(fn, *args, **kwargs):
+            return fn(*args, **kwargs)
+
+        email_service.send_generation_ready_email = fake_ready
+        email_service.send_expiry_reminder_email = fake_expiry
+        email_service.send_async = fake_async
+        config.EMAIL_ENABLED = True
+        try:
+            with self.mock_kie():
+                r = self.enhance(watermark="off")
+                self.assertEqual(r.status_code, 202, r.get_json())
+                gen = self.wait_generation(r.get_json()["generation"]["id"])
+                self.assertEqual(gen["status"], "success")
+                self.assertEqual(gen["mode"], "paid")
+            self.assertEqual(len(ready_calls), 1, ready_calls)
+            self.assertEqual(ready_calls[0][0], "lifecycle-mail@example.com")
+            self.assertEqual(ready_calls[0][1], gen["id"])
+            self.assertEqual(ready_calls[0][2].get("retention_days"), 14)
+
+            now = time.time()
+            with db.db_connection() as conn:
+                with db.transaction(conn):
+                    conn.execute(
+                        "UPDATE generations SET media_expires_ts = ?, "
+                        "expiry_reminder_sent = 0 WHERE id = ?",
+                        (now + 3600, gen["id"]),
+                    )
+                first = generation.send_expiry_reminders(conn, now=now)
+                self.assertEqual(first, 0)
+                row = conn.execute(
+                    "SELECT expiry_reminder_sent FROM generations WHERE id = ?",
+                    (gen["id"],),
+                ).fetchone()
+                self.assertEqual(row["expiry_reminder_sent"], 0)
+                expiry_ok["value"] = True
+                second = generation.send_expiry_reminders(conn, now=now)
+                self.assertEqual(second, 1)
+                row = conn.execute(
+                    "SELECT expiry_reminder_sent FROM generations WHERE id = ?",
+                    (gen["id"],),
+                ).fetchone()
+                self.assertEqual(row["expiry_reminder_sent"], 1)
+                third = generation.send_expiry_reminders(conn, now=now)
+                self.assertEqual(third, 0)
+            self.assertGreaterEqual(len(expiry_calls), 2)
+        finally:
+            email_service.send_generation_ready_email = orig_ready
+            email_service.send_expiry_reminder_email = orig_expiry
+            email_service.send_async = orig_async
+            config.EMAIL_ENABLED = old_enabled
+            self.logout()
+
+    def test_contact_endpoint_validation_storage_and_rate_limit(self):
+        import email_service
+
+        app_module._contact_attempts.clear()
+        old_enabled = config.EMAIL_ENABLED
+        orig_send = email_service.send_email
+        sent = []
+
+        def fake_send(to_email, subject, text_body, html_body=None):
+            sent.append((to_email, subject, text_body, html_body))
+            return True
+
+        email_service.send_email = fake_send
+        config.EMAIL_ENABLED = True
+        try:
+            c = self.app.test_client()
+            c.environ_base["REMOTE_ADDR"] = "198.51.100.77"
+            r = c.post(
+                "/api/contact",
+                json={
+                    "name": "Contact Tester",
+                    "email": "tester@example.com",
+                    "topic": "support",
+                    "message": "Hello from the regression test.",
+                },
+                headers={"X-CSRF-Token": self.csrf(c)},
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+            self.assertTrue(r.get_json()["ok"])
+            self.assertTrue(r.get_json()["email_sent"])
+            self.assertEqual(len(sent), 1)
+            self.assertIn("Hello from the regression test.", sent[0][2])
+            with db.db_connection() as conn:
+                row = conn.execute(
+                    "SELECT * FROM contact_messages WHERE email = ? "
+                    "ORDER BY id DESC LIMIT 1",
+                    ("tester@example.com",),
+                ).fetchone()
+                self.assertIsNotNone(row)
+                self.assertEqual(row["email_sent"], 1)
+                self.assertEqual(row["topic"], "support")
+                conn.execute(
+                    "DELETE FROM contact_messages WHERE email = ?",
+                    ("tester@example.com",),
+                )
+
+            bad = self.app.test_client()
+            bad.environ_base["REMOTE_ADDR"] = "198.51.100.78"
+            r = bad.post(
+                "/api/contact",
+                json={"name": "X", "email": "not-an-email", "message": "Hi"},
+                headers={"X-CSRF-Token": self.csrf(bad)},
+            )
+            self.assertEqual(r.status_code, 400, r.get_json())
+
+            rate = self.app.test_client()
+            rate.environ_base["REMOTE_ADDR"] = "198.51.100.79"
+            payload = {
+                "name": "Rate Tester",
+                "email": "rate@example.com",
+                "topic": "general",
+                "message": "Rate limit test message.",
+            }
+            for i in range(app_module.CONTACT_RATE_LIMIT):
+                r = rate.post(
+                    "/api/contact",
+                    json={**payload, "email": f"rate{i}@example.com"},
+                    headers={"X-CSRF-Token": self.csrf(rate)},
+                )
+                self.assertEqual(r.status_code, 200, r.get_json())
+            r = rate.post(
+                "/api/contact",
+                json={**payload, "email": "rate-over@example.com"},
+                headers={"X-CSRF-Token": self.csrf(rate)},
+            )
+            self.assertEqual(r.status_code, 429, r.get_json())
+            self.assertEqual(r.get_json()["code"], "rate_limited")
+            with db.db_connection() as conn:
+                conn.execute(
+                    "DELETE FROM contact_messages WHERE email LIKE 'rate%@example.com'"
+                )
+        finally:
+            email_service.send_email = orig_send
+            config.EMAIL_ENABLED = old_enabled
+            app_module._contact_attempts.clear()
+
+    def test_security_headers_route_meta_and_unknown_paths(self):
+        old_base = config.PUBLIC_BASE_URL
+        config.PUBLIC_BASE_URL = "https://8image.test"
+        try:
+            r = self.client.get("/", base_url="https://8image.test")
+            self.assertEqual(r.status_code, 200)
+            html = r.get_data(as_text=True)
+            self.assertIn("strict-transport-security", {k.lower() for k in r.headers.keys()})
+            csp = r.headers.get("Content-Security-Policy", "")
+            self.assertIn("challenges.cloudflare.com", csp)
+            nonce_match = re.search(r"'nonce-([^']+)'", csp)
+            self.assertIsNotNone(nonce_match, csp)
+            self.assertIn(f'nonce="{nonce_match.group(1)}"', html)
+            self.assertIn("application/ld+json", html)
+            self.assertIn("FAQPage", html)
+            self.assertNotIn("fonts.googleapis.com", html)
+            self.assertNotIn("fonts.gstatic.com", html)
+            self.assertNotIn("{{", html)
+            home_title = re.search(r"<title>(.*?)</title>", html).group(1)
+
+            titles = {home_title}
+            for path in ("/login", "/signup", "/showcase", "/privacy"):
+                resp = self.client.get(path)
+                self.assertEqual(resp.status_code, 200, path)
+                body = resp.get_data(as_text=True)
+                self.assertNotIn("FAQPage", body, path)
+                titles.add(re.search(r"<title>(.*?)</title>", body).group(1))
+            self.assertEqual(len(titles), 5, titles)
+
+            missing = self.client.get("/this-route-does-not-exist-8image")
+            self.assertEqual(missing.status_code, 404)
+            missing_body = missing.get_data(as_text=True)
+            self.assertIn('name="robots" content="noindex,nofollow"', missing_body)
+            self.assertNotIn("FAQPage", missing_body)
+
+            sitemap1 = self.client.get("/sitemap.xml").get_data(as_text=True)
+            sitemap2 = self.client.get("/sitemap.xml").get_data(as_text=True)
+            lastmods1 = re.findall(r"<lastmod>(.*?)</lastmod>", sitemap1)
+            lastmods2 = re.findall(r"<lastmod>(.*?)</lastmod>", sitemap2)
+            self.assertTrue(lastmods1)
+            self.assertEqual(lastmods1, lastmods2)
+        finally:
+            config.PUBLIC_BASE_URL = old_base
+
+    def test_production_config_validation_and_retention_pruning(self):
+        old_saas = config.SAAS_MODE
+        old_secret = config.SECRET_KEY
+        try:
+            config.SAAS_MODE = True
+            config.SECRET_KEY = "dev-insecure-change-me"
+            with self.assertRaises(RuntimeError) as ctx:
+                app_module.validate_production_config()
+            self.assertIn("SECRET_KEY", str(ctx.exception))
+        finally:
+            config.SAAS_MODE = old_saas
+            config.SECRET_KEY = old_secret
+
+        now = time.time()
+        old_ts = now - 400 * 86400
+        old_analytics_ts = now - 800 * 86400
+        with db.db_connection() as conn:
+            with db.transaction(conn):
+                conn.execute(
+                    "INSERT INTO abuse_events (kind, scope, key, amount, user_id, "
+                    "generation_id, ts) VALUES ('signup', 'ip', '198.51.100.250', 1, NULL, NULL, ?)",
+                    (old_ts,),
+                )
+                conn.execute(
+                    "INSERT INTO abuse_events (kind, scope, key, amount, user_id, "
+                    "generation_id, ts) VALUES ('signup', 'ip', '198.51.100.251', 1, NULL, NULL, ?)",
+                    (now,),
+                )
+                conn.execute(
+                    "INSERT INTO analytics_events (name, path, created_at, created_ts) "
+                    "VALUES ('page_view', '/old-prune', ?, ?)",
+                    (db.now_iso(old_analytics_ts), old_analytics_ts),
+                )
+            counts = db.prune_old_data(conn, now=now)
+            self.assertGreaterEqual(counts["abuse_events"], 1)
+            self.assertGreaterEqual(counts["analytics_events"], 1)
+            self.assertIsNone(
+                conn.execute(
+                    "SELECT id FROM abuse_events WHERE key = '198.51.100.250'"
+                ).fetchone()
+            )
+            self.assertIsNotNone(
+                conn.execute(
+                    "SELECT id FROM abuse_events WHERE key = '198.51.100.251'"
+                ).fetchone()
+            )
+            with db.transaction(conn):
+                conn.execute(
+                    "DELETE FROM abuse_events WHERE key = '198.51.100.251'"
+                )
+                conn.execute(
+                    "DELETE FROM analytics_events WHERE path = '/old-prune'"
+                )
+
+    def test_admin_2fa_step_up_replay_and_enable_session_revocation(self):
+        self.logout()
+        admin_email, admin_password = config.admin_credentials()
+        old_session = self.app.test_client()
+        try:
+            self.login_admin(client=old_session)
+            self.login_admin()
+            setup = self.client.post("/api/admin/2fa/setup", headers=self.headers()).get_json()
+            secret = setup["secret"]
+            enable_code = two_factor.totp_code(secret, two_factor.step_for())
+            r = self.client.post(
+                "/api/admin/2fa/enable",
+                json={"code": enable_code},
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+            self.assertIn("csrf_token", r.get_json())
+            # Enabling 2FA revoked the older admin session immediately.
+            self.assertEqual(old_session.get("/api/admin/stats").status_code, 401)
+            self.logout()
+            r = self.client.post(
+                "/api/auth/login",
+                json={"email": admin_email, "password": admin_password},
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+            csrf = r.get_json()["csrf_token"]
+            step = two_factor.step_for()
+            login_code = two_factor.totp_code(secret, step)
+            r = self.client.post(
+                "/api/auth/2fa/verify",
+                json={"code": login_code},
+                headers={"X-CSRF-Token": csrf},
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+            # Step-up consumes the TOTP step and rejects replaying the same code.
+            step_up_code = two_factor.totp_code(secret, step + 1)
+            r = self.client.post(
+                "/api/admin/2fa/recovery-codes",
+                json={"code": step_up_code},
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+            r = self.client.post(
+                "/api/admin/2fa/recovery-codes",
+                json={"code": step_up_code},
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 400, r.get_json())
+            self.assertEqual(r.get_json()["code"], "invalid_2fa_code")
+        finally:
+            self.logout()
+            conn = db.connect()
+            try:
+                with db.transaction(conn):
+                    conn.execute(
+                        "UPDATE users SET totp_enabled = 0, totp_secret = NULL, "
+                        "totp_last_step = 0 WHERE is_admin = 1"
+                    )
+                    conn.execute(
+                        "DELETE FROM admin_recovery_codes WHERE user_id IN "
+                        "(SELECT id FROM users WHERE is_admin = 1)"
+                    )
+            finally:
+                conn.close()
 
 
 if __name__ == "__main__":

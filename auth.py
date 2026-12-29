@@ -113,7 +113,13 @@ def enforce_csrf():
         return None
     expected = session.get("csrf_token")
     provided = request.headers.get("X-CSRF-Token", "")
-    if not expected or not provided or not hmac.compare_digest(expected, provided):
+    try:
+        csrf_ok = bool(expected and provided) and hmac.compare_digest(
+            str(expected).encode("utf-8"), str(provided).encode("utf-8")
+        )
+    except (TypeError, ValueError):
+        csrf_ok = False
+    if not csrf_ok:
         return (
             jsonify(
                 {
@@ -158,6 +164,7 @@ def _clear_attempts(bucket: dict, key: str) -> None:
 
 def auth_payload(row, conn) -> dict:
     packs = config.topup_packs()
+    free_remaining = int(row["free_generations_remaining"] or 0) if row is not None else 0
     return {
         "user": db.public_user(row, conn) if row is not None else None,
         "csrf_token": ensure_csrf_token(),
@@ -174,6 +181,14 @@ def auth_payload(row, conn) -> dict:
         "two_factor_pending": bool(session.get("pending_2fa_user_id")),
         "email_verification_required": bool(
             config.EMAIL_ENABLED and config.EMAIL_VERIFICATION_REQUIRED_FOR_FREE_TRIAL
+        ),
+        "saas_mode": bool(config.SAAS_MODE),
+        "auto_shutdown": not bool(config.SAAS_MODE),
+        "free_trial_available_hint": (
+            "Free trial credits aren't available for this account, but you can still "
+            "enhance images from $1."
+            if row is not None and not row["is_admin"] and free_remaining == 0
+            else None
         ),
         "analytics_enabled": bool(config.ANALYTICS_ENABLED),
     }
@@ -337,14 +352,16 @@ def register():
             block_reason = abuse.signup_block_reason(conn, ip_info, device_hash, ts)
             if block_reason:
                 logger.warning(
-                    "Signup blocked: reason=%s ip=%s device=%s email=%s",
+                    "Signup over free-trial cap (account still created, 0 credits): "
+                    "reason=%s ip=%s device=%s email=%s",
                     block_reason,
                     ip,
                     bool(device_hash),
                     email,
                 )
-                return _error(abuse.SIGNUP_BLOCKED_MESSAGE, 429, "signup_blocked")
-            free_granted = abuse.grant_free_trial(conn, ip_info, device_hash, ts=ts)
+                free_granted = 0
+            else:
+                free_granted = abuse.grant_free_trial(conn, ip_info, device_hash, ts=ts)
             cur = conn.execute(
                 """
                 INSERT INTO users
@@ -1401,7 +1418,9 @@ def oauth_callback(provider: str):
         not state
         or not code
         or saved.get("provider") != provider
-        or not hmac.compare_digest(str(saved.get("state") or ""), state)
+        or not hmac.compare_digest(
+            str(saved.get("state") or "").encode("utf-8"), str(state).encode("utf-8")
+        )
         or time.time() - float(saved.get("ts") or 0) > 15 * 60
     ):
         logger.warning("OAuth state validation failed for provider=%s", provider)
@@ -1539,15 +1558,19 @@ def _provision_oauth_user(
                 block_reason = abuse.signup_block_reason(conn, ip_info, device_hash, ts)
                 if block_reason:
                     logger.warning(
-                        "OAuth signup blocked: reason=%s provider=%s ip=%s device=%s email=%s",
+                        "OAuth signup over free-trial cap (account still created, 0 credits): "
+                        "reason=%s provider=%s ip=%s device=%s email=%s",
                         block_reason,
                         profile["provider"],
                         client_ip,
                         bool(device_hash),
                         profile_email,
                     )
-                    raise OAuthError(abuse.SIGNUP_BLOCKED_MESSAGE)
-                free_granted = abuse.grant_free_trial(conn, ip_info, device_hash, ts=ts)
+                    free_granted = 0
+                else:
+                    free_granted = abuse.grant_free_trial(
+                        conn, ip_info, device_hash, ts=ts
+                    )
                 cur = conn.execute(
                     """
                     INSERT INTO users

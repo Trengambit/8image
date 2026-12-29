@@ -12,12 +12,18 @@ orange CTA and footer) with a plain-text fallback, and are sent as
 import logging
 import smtplib
 import ssl
+import threading
 from email.message import EmailMessage
 from email.utils import formataddr, parseaddr
 
 import config
 
 logger = logging.getLogger(__name__)
+
+# Socket timeout for every SMTP connection attempt. Kept short so a slow or
+# unreachable mail server cannot hold an HTTP request or Stripe webhook open
+# for long.
+SMTP_TIMEOUT_SECONDS = 10
 
 # Absolute public URL used for the email logo, links and footer.
 def _base_url() -> str:
@@ -48,13 +54,18 @@ def send_email(to_email: str, subject: str, text_body: str, html_body: str | Non
         if config.SMTP_SSL:
             context = ssl.create_default_context()
             with smtplib.SMTP_SSL(
-                config.SMTP_HOST, config.SMTP_PORT, timeout=15, context=context
+                config.SMTP_HOST,
+                config.SMTP_PORT,
+                timeout=SMTP_TIMEOUT_SECONDS,
+                context=context,
             ) as smtp:
                 if config.SMTP_USERNAME:
                     smtp.login(config.SMTP_USERNAME, config.SMTP_PASSWORD)
                 smtp.send_message(message)
         else:
-            with smtplib.SMTP(config.SMTP_HOST, config.SMTP_PORT, timeout=15) as smtp:
+            with smtplib.SMTP(
+                config.SMTP_HOST, config.SMTP_PORT, timeout=SMTP_TIMEOUT_SECONDS
+            ) as smtp:
                 smtp.ehlo()
                 if config.SMTP_STARTTLS:
                     smtp.starttls(context=ssl.create_default_context())
@@ -67,6 +78,28 @@ def send_email(to_email: str, subject: str, text_body: str, html_body: str | Non
         return False
     logger.info("Email sent: subject=%r", subject)
     return True
+
+
+def send_async(fn, *args, **kwargs):
+    """Run one email-sending callable on a daemon thread.
+
+    Used by background workers so a slow or failing SMTP server never blocks
+    polling, webhooks or HTTP responses. Exceptions are always logged. Returns
+    the started thread (useful for tests that want to join it).
+    """
+    name = getattr(fn, "__name__", "email-task")
+
+    def _runner():
+        try:
+            result = fn(*args, **kwargs)
+            if result is False:
+                logger.warning("Async email task %s returned False", name)
+        except Exception:
+            logger.exception("Async email task %s failed", name)
+
+    thread = threading.Thread(target=_runner, name="8image-email", daemon=True)
+    thread.start()
+    return thread
 
 
 def _escape(value: str) -> str:
@@ -328,3 +361,135 @@ def send_purchase_receipt(
         ),
     )
     return send_email(to_email, subject, text_body, html_body)
+
+
+def send_generation_ready_email(
+    to_email: str,
+    name: str = "",
+    generation_id: str = "",
+    *,
+    mode: str = "",
+    watermarked: bool = False,
+    retention_days: int | None = None,
+) -> bool:
+    """Notify a user that their enhanced image is ready to download."""
+    retention = int(
+        retention_days
+        if retention_days is not None
+        else config.HISTORY_RETENTION_DAYS
+    )
+    retention = max(1, retention)
+    history_url = f"{_base_url()}/history"
+    greeting = f"Hi {name}," if name else "Hi,"
+    ref = str(generation_id or "")[:8]
+    trial_line = (
+        "This is a free-trial image and includes the 8image watermark."
+        if watermarked
+        else ""
+    )
+    subject = f"Your 8K image is ready — download within {retention} days"
+    text_lines = [
+        greeting,
+        "",
+        "Your 8K enhancement is ready.",
+    ]
+    if trial_line:
+        text_lines.append(trial_line)
+    text_lines.extend(
+        [
+            "",
+            "Open your History to view, crop and download it:",
+            history_url,
+            "",
+            f"Full-resolution files are kept for {retention} days and then permanently "
+            "deleted, so download the PNG you want to keep before then.",
+            "",
+        ]
+    )
+    if ref:
+        text_lines.append(f"Generation reference: #{ref}")
+    html_paragraphs = [
+        _escape(greeting),
+        "Your 8K enhancement is ready.",
+        (
+            "Open your <strong>History</strong> to view, crop and download it. "
+            f"Full-resolution files are kept for <strong>{retention} days</strong> "
+            "and then permanently deleted, so download anything you want to keep "
+            "before then."
+        ),
+    ]
+    if trial_line:
+        html_paragraphs.append(_escape(trial_line))
+    if ref:
+        html_paragraphs.append(
+            f'<span style="font-size:12px;color:#a1a1aa;">Generation reference: '
+            f"#{_escape(ref)}</span>"
+        )
+    html_body = branded_html(
+        preheader=f"Your 8K image is ready — download it within {retention} days.",
+        heading="Your 8K image is ready",
+        paragraphs=html_paragraphs,
+        cta_label="Open History",
+        cta_url=history_url,
+        footer_note=f"Images are automatically deleted after {retention} days.",
+    )
+    return send_email(to_email, subject, "\n".join(text_lines), html_body)
+
+
+def send_expiry_reminder_email(
+    to_email: str,
+    name: str = "",
+    generation_id: str = "",
+    *,
+    hours_left: int = 48,
+    retention_days: int | None = None,
+) -> bool:
+    """Warn a user shortly before a paid/admin full-resolution file expires."""
+    retention = int(
+        retention_days
+        if retention_days is not None
+        else config.HISTORY_RETENTION_DAYS
+    )
+    retention = max(1, retention)
+    hours = max(1, int(hours_left or 1))
+    hour_label = "hour" if hours == 1 else "hours"
+    history_url = f"{_base_url()}/history"
+    greeting = f"Hi {name}," if name else "Hi,"
+    ref = str(generation_id or "")[:8]
+    subject = f"Your 8K image expires in {hours} {hour_label} — download it now"
+    text_lines = [
+        greeting,
+        "",
+        f"Your 8K enhancement will expire in about {hours} {hour_label} "
+        f"(retention is {retention} days).",
+        "",
+        "Download the full-resolution PNG you want to keep from your History:",
+        history_url,
+        "",
+        "After it expires, 8image deletes its copy and it can no longer be downloaded.",
+        "",
+    ]
+    if ref:
+        text_lines.append(f"Generation reference: #{ref}")
+    html_paragraphs = [
+        _escape(greeting),
+        f"Your 8K enhancement will expire in about <strong>{hours} {hour_label}</strong> "
+        f"(retention is {retention} days).",
+        "Open your <strong>History</strong> to download the full-resolution PNG you "
+        "want to keep. After it expires, 8image deletes its copy and it can no "
+        "longer be downloaded.",
+    ]
+    if ref:
+        html_paragraphs.append(
+            f'<span style="font-size:12px;color:#a1a1aa;">Generation reference: '
+            f"#{_escape(ref)}</span>"
+        )
+    html_body = branded_html(
+        preheader=f"Your 8K image expires in about {hours} {hour_label}.",
+        heading="Your 8K image expires soon",
+        paragraphs=html_paragraphs,
+        cta_label="Download before it expires",
+        cta_url=history_url,
+        footer_note=f"Images are automatically deleted after {retention} days.",
+    )
+    return send_email(to_email, subject, "\n".join(text_lines), html_body)

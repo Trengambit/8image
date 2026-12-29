@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Download,
   Loader2,
@@ -21,13 +21,14 @@ import {
   Columns2,
 } from "lucide-react";
 import { PageHeading } from "@/components/Shell";
+import { Modal } from "@/components/Modal";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { BeforeAfterViewer } from "@/components/BeforeAfterViewer";
 import { ImageEditor } from "@/components/ImageEditor";
 import ShowcaseSubmitModal from "@/components/ShowcaseSubmitModal";
 import ShowcaseCreditBadge from "@/components/ShowcaseCreditBadge";
-import { api, navigate, formatDateTime, formatDuration } from "@/lib/api";
+import { api, setCsrfToken, navigate, formatDateTime, formatDuration } from "@/lib/api";
 import { defaultEdit, renderEditedCanvas } from "@/lib/editor";
 import { ensureWatermarkFont } from "@/lib/watermark";
 import {
@@ -48,6 +49,31 @@ function modeMeta(mode) {
     return { label: "Paid token", icon: Coins, className: "border-border bg-black/40 text-foreground" };
   }
   return { label: "Admin", icon: ShieldCheck, className: "border-border bg-black/40 text-foreground" };
+}
+
+async function refreshCsrfToken() {
+  try {
+    const data = await api("/api/auth/me");
+    if (data?.csrf_token) {
+      setCsrfToken(data.csrf_token);
+      return data.csrf_token;
+    }
+  } catch {
+    // Surface the original failure to the caller.
+  }
+  return "";
+}
+
+async function mutateWithCsrfRetry(url, options = {}) {
+  try {
+    return await api(url, options);
+  } catch (err) {
+    if (err?.status === 403 && err?.code === "csrf_failed") {
+      const token = await refreshCsrfToken();
+      if (token) return api(url, options);
+    }
+    throw err;
+  }
 }
 
 function showcasePillMeta(status) {
@@ -75,7 +101,7 @@ function showcasePillMeta(status) {
   return null;
 }
 
-function StatusPlaceholder({ item, failedToLoad = false }) {
+function StatusPlaceholder({ item, failedToLoad = false, retentionDays = 14 }) {
   if (item.status === "processing") {
     return (
       <div className="flex flex-col items-center gap-2.5 px-4 text-center text-xs text-muted-foreground">
@@ -97,7 +123,7 @@ function StatusPlaceholder({ item, failedToLoad = false }) {
       <div className="flex flex-col items-center gap-2 px-5 text-center text-xs text-muted-foreground">
         <ImageIcon className="h-6 w-6 opacity-60" />
         {item.file_expired
-          ? "Expired — images are kept for 14 days"
+          ? `Expired — images are kept for ${retentionDays} days`
           : "No longer available at Kie.ai"}
       </div>
     );
@@ -110,10 +136,9 @@ function StatusPlaceholder({ item, failedToLoad = false }) {
   );
 }
 
-function SavedEditRow({ item, edit, thumbUrl, onDeleted, onError }) {
+function SavedEditRow({ item, edit, thumbUrl, onDeleteRequest, onError }) {
   const [preview, setPreview] = useState(null);
   const [downloading, setDownloading] = useState(false);
-  const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
     if (!thumbUrl) return undefined;
@@ -166,18 +191,6 @@ function SavedEditRow({ item, edit, thumbUrl, onDeleted, onError }) {
     }
   };
 
-  const remove = async () => {
-    if (deleting) return;
-    setDeleting(true);
-    try {
-      await api(`/api/generations/${item.id}/edits/${edit.id}`, { method: "DELETE" });
-      onDeleted(edit.id);
-    } catch (err) {
-      onError(err.message || "Could not delete this saved edit.");
-      setDeleting(false);
-    }
-  };
-
   return (
     <div className="flex items-center gap-2 rounded-xl border border-border/50 bg-black/30 p-1.5">
       <div className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-black/60">
@@ -197,10 +210,10 @@ function SavedEditRow({ item, edit, thumbUrl, onDeleted, onError }) {
       <button
         type="button"
         onClick={download}
-        disabled={downloading || deleting}
+        disabled={downloading}
         title={`Download ${edit.label}`}
         aria-label={`Download ${edit.label}`}
-        className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-border bg-black/40 text-muted-foreground transition-colors hover:border-orange-500/50 hover:text-orange-400 disabled:opacity-50"
+        className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-border bg-black/40 text-muted-foreground transition-colors hover:border-orange-500/50 hover:text-orange-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60 disabled:opacity-50"
       >
         {downloading ? (
           <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -210,17 +223,13 @@ function SavedEditRow({ item, edit, thumbUrl, onDeleted, onError }) {
       </button>
       <button
         type="button"
-        onClick={remove}
-        disabled={downloading || deleting}
+        onClick={() => onDeleteRequest?.(edit)}
+        disabled={downloading}
         title={`Delete ${edit.label}`}
         aria-label={`Delete ${edit.label}`}
-        className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-border bg-black/40 text-muted-foreground transition-colors hover:border-red-500/50 hover:text-red-400 disabled:opacity-50"
+        className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-border bg-black/40 text-muted-foreground transition-colors hover:border-red-500/50 hover:text-red-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500/60 disabled:opacity-50"
       >
-        {deleting ? (
-          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-        ) : (
-          <Trash2 className="h-3.5 w-3.5" />
-        )}
+        <Trash2 className="h-3.5 w-3.5" />
       </button>
     </div>
   );
@@ -230,6 +239,7 @@ export default function HistoryPage({ config, user, refreshUser }) {
   const [items, setItems] = useState([]);
   const [total, setTotal] = useState(0);
   const [hasMore, setHasMore] = useState(false);
+  const [nextOffset, setNextOffset] = useState(0);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState("");
@@ -246,8 +256,24 @@ export default function HistoryPage({ config, user, refreshUser }) {
   const [editorLoadingId, setEditorLoadingId] = useState(null);
   const [editorSaving, setEditorSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState("");
+  const [deleteEditTarget, setDeleteEditTarget] = useState(null);
+  const [deleteEditBusy, setDeleteEditBusy] = useState(false);
+  const [deleteEditError, setDeleteEditError] = useState("");
+  const availableRef = useRef(true);
+  const pollingRef = useRef(false);
+  const lightboxCloseRef = useRef(null);
+  const lightboxPrevFocusRef = useRef(null);
+  const refreshUserRef = useRef(refreshUser);
+  refreshUserRef.current = refreshUser;
 
   const showcaseUser = userOverride || user || fetchedUser;
+
+  useEffect(() => {
+    availableRef.current = true;
+    return () => {
+      availableRef.current = false;
+    };
+  }, []);
 
   // The parent normally passes `user`; fall back to fetching it once when the
   // page is rendered without that prop (backward compatible).
@@ -279,18 +305,36 @@ export default function HistoryPage({ config, user, refreshUser }) {
     }
     try {
       const data = await api(`/api/history?limit=24&offset=${offset}`);
-      setItems((prev) => (append ? [...prev, ...data.items] : data.items));
+      if (!availableRef.current) return;
+      const incoming = Array.isArray(data?.items) ? data.items : [];
+      setItems((prev) => {
+        if (!append) return incoming;
+        const seen = new Set(prev.map((item) => item.id));
+        return [...prev, ...incoming.filter((item) => !seen.has(item.id))];
+      });
       if (!append) {
         setBrokenIds({});
         setThumbRetries({});
       }
-      setTotal(data.total);
-      setHasMore(data.has_more);
+      const offsetUsed = Number.isFinite(Number(data?.offset))
+        ? Number(data.offset)
+        : offset;
+      const totalCount = Number.isFinite(Number(data?.total)) ? Number(data.total) : null;
+      setNextOffset(offsetUsed + incoming.length);
+      setTotal(totalCount ?? 0);
+      setHasMore(
+        typeof data?.has_more === "boolean"
+          ? data.has_more
+          : totalCount !== null
+          ? offsetUsed + incoming.length < totalCount
+          : incoming.length >= 24
+      );
       setError("");
     } catch (err) {
+      if (!availableRef.current) return;
       if (!silent) setError(err.message || "Could not load your history.");
     } finally {
-      if (!silent) {
+      if (!silent && availableRef.current) {
         setLoading(false);
         setLoadingMore(false);
       }
@@ -302,27 +346,128 @@ export default function HistoryPage({ config, user, refreshUser }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const hasProcessing = items.some((i) => i.status === "processing");
+  // Poll only in-flight generations, merging each detail response into its
+  // existing row. This keeps loaded pages, scroll position, lightbox state and
+  // saved-edit thumbnails stable while a render is running.
+  const processingKey = items
+    .filter((item) => item.status === "processing")
+    .map((item) => item.id)
+    .join(",");
   useEffect(() => {
-    if (!hasProcessing) return undefined;
-    const id = setInterval(() => load(0, false, { silent: true }), 4000);
-    return () => clearInterval(id);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hasProcessing]);
+    if (!processingKey) return undefined;
+    const ids = processingKey.split(",").filter(Boolean);
+    let cancelled = false;
+    let timer = null;
+    let finished = false;
 
+    const mergeGeneration = (gen) => {
+      if (!gen?.id) return;
+      const mergeItem = (item) => {
+        if (item.id !== gen.id) return item;
+        const incomingEdits =
+          Array.isArray(gen.edits) && gen.edits.length > 0
+            ? gen.edits
+            : item.edits || [];
+        const sameEdits =
+          JSON.stringify(incomingEdits) === JSON.stringify(item.edits || []);
+        return {
+          ...item,
+          ...gen,
+          edits: sameEdits ? item.edits || [] : incomingEdits,
+        };
+      };
+      setItems((prev) => prev.map(mergeItem));
+      setLightbox((prev) => (prev && prev.id === gen.id ? mergeItem(prev) : prev));
+    };
+
+    const poll = async () => {
+      if (cancelled || document.hidden || pollingRef.current) return;
+      pollingRef.current = true;
+      try {
+        for (const id of ids) {
+          if (cancelled) break;
+          try {
+            const data = await api(`/api/generations/${id}`);
+            if (cancelled) break;
+            const gen = data?.generation;
+            if (!gen) continue;
+            mergeGeneration(gen);
+            if (gen.status !== "processing") finished = true;
+          } catch (err) {
+            // Transient detail errors shouldn't wipe the page; keep polling.
+            if (err?.status === 401) break;
+          }
+        }
+      } finally {
+        pollingRef.current = false;
+      }
+      if (finished && !cancelled) {
+        finished = false;
+        if (typeof refreshUserRef.current === "function") {
+          Promise.resolve(refreshUserRef.current()).catch(() => {});
+        }
+      }
+    };
+
+    const start = () => {
+      if (cancelled || document.hidden) return;
+      if (!timer) timer = setInterval(poll, 3000);
+      poll();
+    };
+    const stop = () => {
+      if (timer) {
+        clearInterval(timer);
+        timer = null;
+      }
+    };
+    const onVisibilityChange = () => {
+      if (document.hidden) stop();
+      else start();
+    };
+
+    start();
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    window.addEventListener("focus", start);
+    return () => {
+      cancelled = true;
+      stop();
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      window.removeEventListener("focus", start);
+    };
+  }, [processingKey]);
+
+  const lightboxOpen = !!lightbox;
   useEffect(() => {
-    if (!lightbox) return undefined;
+    if (!lightboxOpen) return undefined;
+    lightboxPrevFocusRef.current = document.activeElement;
     const onKey = (e) => {
-      if (e.key === "Escape") setLightbox(null);
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setLightbox(null);
+      }
     };
     const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     window.addEventListener("keydown", onKey);
+    try {
+      lightboxCloseRef.current?.focus({ preventScroll: true });
+    } catch {
+      lightboxCloseRef.current?.focus();
+    }
     return () => {
       document.body.style.overflow = prev;
       window.removeEventListener("keydown", onKey);
+      const previous = lightboxPrevFocusRef.current;
+      lightboxPrevFocusRef.current = null;
+      if (previous && typeof previous.focus === "function" && document.contains(previous)) {
+        try {
+          previous.focus({ preventScroll: true });
+        } catch {
+          previous.focus();
+        }
+      }
     };
-  }, [lightbox]);
+  }, [lightboxOpen]);
 
   const retentionDays = config?.historyRetentionDays ?? 14;
 
@@ -359,6 +504,12 @@ export default function HistoryPage({ config, user, refreshUser }) {
     if (/expired|no longer available/i.test(message || "")) load(0);
   };
 
+  const retryLoad = () => {
+    if (loading || loadingMore) return;
+    if (items.length > 0 && hasMore) load(nextOffset, true);
+    else load(0);
+  };
+
   const handleThumbError = (item) => {
     if (item.thumb_url && !thumbRetries[item.id]) {
       setThumbRetries((prev) => ({ ...prev, [item.id]: true }));
@@ -384,7 +535,7 @@ export default function HistoryPage({ config, user, refreshUser }) {
   };
 
   const openHistoryEditor = async (item) => {
-    if (!item?.file_available || editorLoadingId) return;
+    if (!item?.file_available || editorLoadingId || item.mode === "free") return;
     setEditorLoadingId(item.id);
     setSavedNotice("");
     try {
@@ -420,7 +571,7 @@ export default function HistoryPage({ config, user, refreshUser }) {
     const item = editorTarget.item;
     setEditorSaving(true);
     try {
-      const data = await api(`/api/generations/${item.id}/edits`, {
+      const data = await mutateWithCsrfRetry(`/api/generations/${item.id}/edits`, {
         method: "POST",
         body: {
           label: nextEdit.label || "Edited",
@@ -429,6 +580,7 @@ export default function HistoryPage({ config, user, refreshUser }) {
           crop: nextEdit.crop,
           out_w: Math.max(1, Math.round(nextEdit.outW)),
           out_h: Math.max(1, Math.round(nextEdit.outH)),
+          export_mode: nextEdit.exportMode || "max",
         },
       });
       const saved = data.edit;
@@ -450,6 +602,37 @@ export default function HistoryPage({ config, user, refreshUser }) {
       reportError(err.message || "Could not save this edit.");
     } finally {
       setEditorSaving(false);
+    }
+  };
+
+  const requestDeleteEdit = (item, edit) => {
+    setDeleteEditError("");
+    setDeleteEditTarget({ item, edit });
+  };
+
+  const closeDeleteEdit = () => {
+    if (deleteEditBusy) return;
+    setDeleteEditTarget(null);
+    setDeleteEditError("");
+  };
+
+  const confirmDeleteEdit = async () => {
+    const target = deleteEditTarget;
+    if (!target || deleteEditBusy) return;
+    setDeleteEditBusy(true);
+    setDeleteEditError("");
+    try {
+      await mutateWithCsrfRetry(
+        `/api/generations/${target.item.id}/edits/${target.edit.id}`,
+        { method: "DELETE" }
+      );
+      handleEditDeleted(target.item.id, target.edit.id);
+      setSavedNotice(`Deleted saved edit "${target.edit.label || "Edited"}".`);
+      setDeleteEditTarget(null);
+    } catch (err) {
+      setDeleteEditError(err.message || "Could not delete this saved edit.");
+    } finally {
+      setDeleteEditBusy(false);
     }
   };
 
@@ -542,10 +725,13 @@ export default function HistoryPage({ config, user, refreshUser }) {
       <ShowcaseCreditBadge user={showcaseUser} />
 
       {error && (
-        <div className="flex items-center gap-2 rounded-xl border border-red-500/30 bg-red-500/5 px-3.5 py-2.5 text-sm text-red-300">
+        <div
+          role="alert"
+          className="flex flex-wrap items-center gap-2 rounded-xl border border-red-500/30 bg-red-500/5 px-3.5 py-2.5 text-sm text-red-300"
+        >
           <AlertCircle className="h-4 w-4 shrink-0" />
-          <span className="flex-1">{error}</span>
-          <Button type="button" variant="ghost" size="sm" onClick={() => load(0)}>
+          <span className="min-w-0 flex-1 break-words">{error}</span>
+          <Button type="button" variant="ghost" size="sm" onClick={retryLoad}>
             Retry
           </Button>
         </div>
@@ -576,7 +762,7 @@ export default function HistoryPage({ config, user, refreshUser }) {
             </div>
           ))}
         </div>
-      ) : items.length === 0 && !loading ? (
+      ) : items.length === 0 && !loading && !error ? (
         <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-border bg-card/40 px-6 py-16 text-center">
           <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border border-orange-500/30 bg-orange-500/10 text-orange-400">
             <HistoryIcon className="h-6 w-6" />
@@ -602,6 +788,7 @@ export default function HistoryPage({ config, user, refreshUser }) {
               const showcaseStatus = showcasePillMeta(item.showcase?.status);
               const ShowcaseStatusIcon = showcaseStatus?.icon;
               const canCompare = !!(item.file_available && item.original_url);
+              const readOnly = item.mode === "free";
               return (
                 <Card
                   key={item.id}
@@ -655,7 +842,11 @@ export default function HistoryPage({ config, user, refreshUser }) {
                           </span>
                         </>
                       ) : (
-                        <StatusPlaceholder item={item} failedToLoad={!!brokenIds[item.id]} />
+                        <StatusPlaceholder
+                          item={item}
+                          failedToLoad={!!brokenIds[item.id]}
+                          retentionDays={retentionDays}
+                        />
                       )}
                     </div>
                   </div>
@@ -712,8 +903,14 @@ export default function HistoryPage({ config, user, refreshUser }) {
                         {item.original_filename}
                       </p>
                     )}
+                    {readOnly && item.status === "success" && item.file_available && (
+                      <p className="text-[11px] leading-relaxed text-muted-foreground">
+                        Free trial results are read-only — crop, rotate and saved edits are
+                        available on paid or admin results.
+                      </p>
+                    )}
 
-                    {item.edits?.length > 0 && (
+                    {!readOnly && item.edits?.length > 0 && (
                       <div className="space-y-1.5 border-t border-border/50 pt-2">
                         <p className="font-display text-[10px] font-medium uppercase tracking-[0.16em] text-muted-foreground">
                           Saved edits ({item.edits.length})
@@ -724,7 +921,9 @@ export default function HistoryPage({ config, user, refreshUser }) {
                             item={item}
                             edit={edit}
                             thumbUrl={previewSrc(item)}
-                            onDeleted={(editId) => handleEditDeleted(item.id, editId)}
+                            onDeleteRequest={(targetEdit) =>
+                              requestDeleteEdit(item, targetEdit)
+                            }
                             onError={reportError}
                           />
                         ))}
@@ -746,7 +945,7 @@ export default function HistoryPage({ config, user, refreshUser }) {
                               openShowcaseModal(item);
                             }}
                             title="Submit this result to the public showcase"
-                            className="border-orange-500/40 bg-orange-500/10 text-orange-300 hover:border-orange-400 hover:bg-orange-500/20 hover:text-orange-200"
+                            className="min-h-11 border-orange-500/40 bg-orange-500/10 text-orange-300 hover:border-orange-400 hover:bg-orange-500/20 hover:text-orange-200"
                           >
                             <Sparkles className="h-3.5 w-3.5" />
                             Add to showcase
@@ -760,6 +959,7 @@ export default function HistoryPage({ config, user, refreshUser }) {
                               size="sm"
                               onClick={() => openCompare(item)}
                               disabled={!canCompare}
+                              className="min-h-11"
                               title={
                                 canCompare
                                   ? "Compare the original photo with the 8K result"
@@ -769,26 +969,30 @@ export default function HistoryPage({ config, user, refreshUser }) {
                               <Columns2 className="h-3.5 w-3.5" />
                               Compare
                             </Button>
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              onClick={() => openHistoryEditor(item)}
-                              disabled={editorLoadingId === item.id}
-                            >
-                              {editorLoadingId === item.id ? (
-                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                              ) : (
-                                <Pencil className="h-3.5 w-3.5" />
-                              )}
-                              {editorLoadingId === item.id ? "Loading…" : "Edit"}
-                            </Button>
+                            {!readOnly && (
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={() => openHistoryEditor(item)}
+                                disabled={editorLoadingId === item.id}
+                                className="min-h-11"
+                              >
+                                {editorLoadingId === item.id ? (
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                ) : (
+                                  <Pencil className="h-3.5 w-3.5" />
+                                )}
+                                {editorLoadingId === item.id ? "Loading…" : "Edit"}
+                              </Button>
+                            )}
                             <Button
                               type="button"
                               variant="outline"
                               size="sm"
                               onClick={() => downloadItem(item)}
                               disabled={downloadingId === item.id}
+                              className="min-h-11"
                             >
                               {downloadingId === item.id ? (
                                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -816,16 +1020,27 @@ export default function HistoryPage({ config, user, refreshUser }) {
           </div>
 
           {hasMore && (
-            <div className="flex justify-center">
+            <div className="flex flex-col items-center gap-1.5">
               <Button
                 type="button"
                 variant="outline"
-                onClick={() => load(items.length, true)}
+                onClick={() => load(nextOffset, true)}
                 disabled={loadingMore}
+                aria-label={
+                  total > items.length
+                    ? `Load more generations (${total - items.length} remaining)`
+                    : "Load more generations"
+                }
+                className="min-h-11 w-full sm:w-auto"
               >
                 {loadingMore && <Loader2 className="h-4 w-4 animate-spin" />}
                 Load more
               </Button>
+              {total > items.length && (
+                <span className="text-[11px] text-muted-foreground">
+                  Showing {items.length} of {total}
+                </span>
+              )}
             </div>
           )}
         </>
@@ -837,12 +1052,14 @@ export default function HistoryPage({ config, user, refreshUser }) {
           onClick={() => setLightbox(null)}
           role="dialog"
           aria-modal="true"
+          aria-label="Image preview"
         >
           <button
+            ref={lightboxCloseRef}
             type="button"
             onClick={() => setLightbox(null)}
             aria-label="Close image preview"
-            className="absolute right-3 top-3 z-10 inline-flex h-10 w-10 items-center justify-center rounded-full border border-white/15 bg-black/70 text-white transition-colors hover:border-orange-500/60 hover:text-orange-400 sm:right-5 sm:top-5"
+            className="absolute right-3 top-3 z-10 inline-flex h-11 w-11 items-center justify-center rounded-full border border-white/15 bg-black/70 text-white transition-colors hover:border-orange-500/60 hover:text-orange-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 sm:right-5 sm:top-5"
           >
             <X className="h-5 w-5" />
           </button>
@@ -876,6 +1093,11 @@ export default function HistoryPage({ config, user, refreshUser }) {
               <span className="text-[10px] text-muted-foreground/70">
                 Preview — download for the full-resolution PNG
               </span>
+              {lightbox.mode === "free" && (
+                <span className="w-full text-center text-[11px] text-muted-foreground">
+                  Free trial results are read-only — top up to crop and save edits.
+                </span>
+              )}
               <button
                 type="button"
                 onClick={(e) => {
@@ -888,27 +1110,29 @@ export default function HistoryPage({ config, user, refreshUser }) {
                     ? "Compare the original photo with the 8K result"
                     : "The original photo is only kept for paid and admin results"
                 }
-                className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-white/20 bg-black/60 px-3.5 py-2 text-xs font-medium text-white transition-colors hover:border-orange-500/60 hover:text-orange-300 disabled:cursor-not-allowed disabled:opacity-50"
+                className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-white/20 bg-black/60 px-3.5 py-2 text-xs font-medium text-white transition-colors hover:border-orange-500/60 hover:text-orange-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <Columns2 className="h-3.5 w-3.5" />
                 Compare
               </button>
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  openHistoryEditor(lightbox);
-                }}
-                disabled={editorLoadingId === lightbox.id}
-                className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-white/20 bg-black/60 px-3.5 py-2 text-xs font-medium text-white transition-colors hover:border-orange-500/60 hover:text-orange-300 disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                {editorLoadingId === lightbox.id ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <Pencil className="h-3.5 w-3.5" />
-                )}
-                {editorLoadingId === lightbox.id ? "Loading…" : "Edit"}
-              </button>
+              {lightbox.mode !== "free" && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    openHistoryEditor(lightbox);
+                  }}
+                  disabled={editorLoadingId === lightbox.id}
+                  className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-white/20 bg-black/60 px-3.5 py-2 text-xs font-medium text-white transition-colors hover:border-orange-500/60 hover:text-orange-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {editorLoadingId === lightbox.id ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Pencil className="h-3.5 w-3.5" />
+                  )}
+                  {editorLoadingId === lightbox.id ? "Loading…" : "Edit"}
+                </button>
+              )}
               {lightbox.showcase?.eligible && (
                 <button
                   type="button"
@@ -916,7 +1140,7 @@ export default function HistoryPage({ config, user, refreshUser }) {
                     e.stopPropagation();
                     openShowcaseModal(lightbox);
                   }}
-                  className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-orange-500/40 bg-orange-500/10 px-3.5 py-2 text-xs font-medium text-orange-300 transition-colors hover:bg-orange-500/20"
+                  className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-orange-500/40 bg-orange-500/10 px-3.5 py-2 text-xs font-medium text-orange-300 transition-colors hover:bg-orange-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
                 >
                   <Sparkles className="h-3.5 w-3.5" />
                   Add to showcase
@@ -926,7 +1150,7 @@ export default function HistoryPage({ config, user, refreshUser }) {
                 type="button"
                 onClick={() => downloadItem(lightbox)}
                 disabled={downloadingId === lightbox.id}
-                className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-orange-500/40 bg-orange-500/10 px-3.5 py-2 text-xs font-medium text-orange-300 transition-colors hover:bg-orange-500/20"
+                className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-orange-500/40 bg-orange-500/10 px-3.5 py-2 text-xs font-medium text-orange-300 transition-colors hover:bg-orange-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
               >
                 {downloadingId === lightbox.id ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -939,6 +1163,53 @@ export default function HistoryPage({ config, user, refreshUser }) {
           </div>
         </div>
       )}
+
+      <Modal
+        open={!!deleteEditTarget}
+        onClose={deleteEditBusy ? undefined : closeDeleteEdit}
+        title="Delete saved edit?"
+        subtitle={deleteEditTarget?.edit?.label || ""}
+      >
+        <div className="space-y-4">
+          <p className="text-xs leading-relaxed text-muted-foreground">
+            This removes the saved crop/rotation recipe from this image. The original
+            generation and any other saved edits stay in your library. This cannot be undone.
+          </p>
+          {deleteEditError && (
+            <div
+              role="alert"
+              className="flex items-start gap-2 rounded-xl border border-red-500/30 bg-red-500/5 px-3 py-2.5 text-xs text-red-300"
+            >
+              <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+              <span className="break-words">{deleteEditError}</span>
+            </div>
+          )}
+          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={closeDeleteEdit}
+              disabled={deleteEditBusy}
+              autoFocus
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              onClick={confirmDeleteEdit}
+              disabled={deleteEditBusy}
+            >
+              {deleteEditBusy ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Trash2 className="h-4 w-4" />
+              )}
+              {deleteEditBusy ? "Deleting…" : "Delete saved edit"}
+            </Button>
+          </div>
+        </div>
+      </Modal>
 
       <ImageEditor
         open={editorOpen}

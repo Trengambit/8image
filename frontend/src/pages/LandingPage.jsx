@@ -55,8 +55,12 @@ const makeSample = (id, label, note) => ({
   id,
   label,
   note,
-  before: `/samples/${id}-before.webp`,
-  after: `/samples/${id}-after.webp`,
+  // Display derivatives are ~1280px WebP (the originals stay available at
+  // /samples/* for downloads/admin); thumbnails are ~480px WebP.
+  before: `/samples/display/${id}-before.webp`,
+  after: `/samples/display/${id}-after.webp`,
+  beforeThumb: `/samples/thumbs/${id}-before.webp`,
+  afterThumb: `/samples/thumbs/${id}-after.webp`,
 });
 
 const SAMPLES = [
@@ -107,20 +111,41 @@ const SAMPLES = [
   ),
 ];
 
+function builtinVariantPath(url, folder) {
+  if (typeof url !== "string") return url;
+  const match = url.match(/^\/samples\/([A-Za-z0-9_-]+)-(before|after)\.webp$/);
+  if (!match) return url;
+  return `/samples/${folder}/${match[1]}-${match[2]}.webp`;
+}
+
 function normalizeDemoItems(raw) {
   if (!Array.isArray(raw)) return [];
   return raw
     .filter((item) => item && item.id && item.before && item.after)
-    .map((item) => ({
-      id: String(item.id),
-      kind: item.kind || "builtin",
-      label: item.label || "Demo",
-      note: item.note || "",
-      before: item.before,
-      after: item.after,
-      beforeThumb: item.before_thumb || item.before,
-      afterThumb: item.after_thumb || item.after,
-    }));
+    .map((item) => {
+      const beforeDisplay =
+        item.before_display || builtinVariantPath(item.before, "display") || item.before;
+      const afterDisplay =
+        item.after_display || builtinVariantPath(item.after, "display") || item.after;
+      const beforeThumb =
+        item.before_thumb ||
+        builtinVariantPath(item.before, "thumb") ||
+        beforeDisplay;
+      const afterThumb =
+        item.after_thumb ||
+        builtinVariantPath(item.after, "thumb") ||
+        afterDisplay;
+      return {
+        id: String(item.id),
+        kind: item.kind || "builtin",
+        label: item.label || "Demo",
+        note: item.note || "",
+        before: beforeDisplay,
+        after: afterDisplay,
+        beforeThumb,
+        afterThumb,
+      };
+    });
 }
 
 function PreviewDownscaleNotice({ className }) {
@@ -152,103 +177,136 @@ const FALLBACK_PACKS = [
   { id: "pack_200", label: "Studio", amount_usd: 200, tokens: 1200, unit_price_usd: 0.1667, savings_pct: 67, badge: "Lowest per image" },
 ];
 
-const STEPS = [
-  {
-    icon: Upload,
-    title: "Upload any photo",
-    body: "A phone snap, a screenshot crop, a photo from your camera roll — JPEG, PNG, WebP, HEIC up to 50 MB.",
-  },
-  {
-    icon: Sparkles,
-    title: "Nano Banana 3 rebuilds it",
-    body: "Lighting, color, clarity and texture are rebalanced like a full-frame camera shot. Faces and objects stay untouched.",
-  },
-  {
-    icon: Download,
-    title: "Crop and download 8K",
-    body: "Rotate and crop for Instagram, YouTube, Shorts or print, then save an 8K PNG (free trial results are watermarked). Website previews are downscaled for fast loading — full 8K is download-only. Paid and admin results keep the full-resolution original and 8K PNG in History for 14 days — and approved showcase entries stay public permanently.",
-  },
-];
+function formatUsdAmount(value) {
+  const amount = Number(value);
+  if (!Number.isFinite(amount)) return "$1";
+  return Number.isInteger(amount) ? `$${amount}` : `$${amount.toFixed(2)}`;
+}
 
-const FEATURES = [
-  {
-    icon: Camera,
-    title: "Nothing moved or replaced",
-    body: "The prompt is locked to global enhancement only — same face, same objects, same composition. No generative rearranging.",
-  },
-  {
-    icon: InfinityIcon,
-    title: "True 8K PNG output",
-    body: "Downloads are full-resolution 8K PNGs, not compressed previews. Images displayed on the website are downscaled for fast loading. Clean paid downloads carry no watermark.",
-  },
-  {
-    icon: Crop,
-    title: "Crop for every platform",
-    body: "One-click presets for Instagram, YouTube, Shorts, stories and more — with rotation and saved edit recipes.",
-  },
-  {
-    icon: Zap,
-    title: "Pay per image, not per month",
-    body: "No subscription or lock-in. Prepaid token packs never expire, and failed generations are refunded automatically.",
-  },
-  {
-    icon: Clock,
-    title: "Full-resolution history for 14 days",
-    body: "Paid and admin results keep the full-resolution original and 8K PNG on 8image for 14 days, so you can revisit, re-crop and download again. Free trial results aren't stored at full resolution.",
-  },
-  {
-    icon: Images,
-    title: "Public showcase, your choice",
-    body: "Eligible paid results can be submitted for review; free trial results aren't eligible. Once approved, an entry is public and anyone can view or download the full-resolution original and 8K result, permanently. Each approved customer entry earns a quarter credit — 4 credits add 1 token.",
-  },
-];
+function buildSteps({ maxUploadMb, retentionDays }) {
+  return [
+    {
+      icon: Upload,
+      title: "Upload any photo",
+      body: `A phone snap, a screenshot crop, a photo from your camera roll — JPEG, PNG, WebP, HEIC up to ${maxUploadMb} MB.`,
+    },
+    {
+      icon: Sparkles,
+      title: "Nano Banana 3 rebuilds it",
+      body: "Lighting, color, clarity and texture are rebalanced like a full-frame camera shot. Faces and objects stay untouched.",
+    },
+    {
+      icon: Download,
+      title: "Crop and download 8K",
+      body: `Rotate and crop for Instagram, YouTube, Shorts or print, then save an 8K PNG (free trial results are watermarked). Website previews are downscaled for fast loading — full 8K is download-only. Paid and admin results keep the full-resolution original and 8K PNG in History for ${retentionDays} days — and approved showcase entries stay public permanently.`,
+    },
+  ];
+}
 
-const FAQS = [
-  {
-    q: "What does 8image do?",
-    a: "8image enhances a photo you upload with Nano Banana 3 so it looks like it was shot on a high-end full-frame camera, then delivers a true 8K PNG. Faces, objects and composition stay the same.",
-  },
-  {
-    q: "How much does it cost?",
-    a: "You get 2 free enhancements to start, with no credit card required. After that, each successful image costs 1 token. Prepaid packs start at $1 for 2 images, with lower per-image prices in larger packs. There is no subscription. Approved customer showcase entries also earn a quarter credit each, and 4 credits add 1 token to your account.",
-  },
-  {
-    q: "Do the free trial images have a watermark?",
-    a: "Yes. Free trial results include an image.8thfloorhq.com watermark. Paid generations default to clean, unwatermarked 8K PNGs.",
-  },
-  {
-    q: "Is the free trial limited?",
-    a: "Yes. Free trial credits belong to your account and work on any browser or device, but the free trial is still capped per account, device and network to prevent abuse. If the free trial isn't available for your account, you can still enhance images from $1. Contact support if you think this is a mistake.",
-  },
-  {
-    q: "What resolution and file format do I get?",
-    a: "Paid generations are delivered as 8K PNG files, and paid/admin full-resolution files stay downloadable from your History for 14 days. Images shown on the website (demo images and showcase previews) are downscaled compressed previews so pages load quickly; full 8K resolution is available through Download only. You can crop and rotate downloads for Instagram, YouTube, Shorts, stories and other formats.",
-  },
-  {
-    q: "Are the images displayed on the website full resolution?",
-    a: "No. Demo images and showcase previews are downscaled so the site loads quickly — displaying full 8K files directly would be too heavy for normal browsing. Full 8K resolution is download-only: use the Download buttons in the showcase viewer or in your History to get the original and the 8K PNG. Built-in demo images are illustrative previews; download real 8K results from the public showcase or your own History.",
-  },
-  {
-    q: "Will 8image change my face or the scene?",
-    a: "No. The enhancement prompt is constrained to lighting, color, clarity and texture while preserving identity, objects, text and composition. AI output can still be imperfect, so always check your result before using it.",
-  },
-  {
-    q: "What is the public showcase?",
-    a: "It's a gallery of real 8image results that customers chose to submit and our team approved. Successful paid or admin results can be submitted while their full-resolution files are still available; free trial results aren't eligible. Approved customer entries earn a quarter credit, and 4 credits add 1 token to your account. You can ask support to remove an entry: that stops future listing on 8image, but copies already downloaded can't be recalled.",
-  },
-  {
-    q: "Can I use images from the showcase?",
-    a: "Yes. Approved showcase entries are public and permanent: anyone can view, download the full-resolution original and 8K result, share, modify and use them for any purpose including commercially, with no attribution. Only submit photos you own or have the rights to use.",
-  },
-  {
-    q: "How long are my images kept?",
-    a: "Paid and admin results keep the full-resolution original and 8K PNG on 8image for 14 days, so you can re-crop and download them in that window (free trial results are not stored at full resolution). After 14 days those files are deleted and can no longer be downloaded. Approved public showcase entries are kept permanently under the showcase terms.",
-  },
-  {
-    q: "Is 8image private?",
-    a: "Your images stay private unless you choose to share them. Images are sent to Kie.ai for processing. Paid and admin full-resolution files are stored temporarily on 8image for 14 days and deleted automatically; free trial results are not stored at full resolution. Files only become public if you submit an eligible result and it is approved for the showcase. Approved entries stay public permanently — removal via support stops future listing on 8image, but copies already downloaded can't be recalled. We use first-party, cookie-less analytics. Read the Privacy Policy for details.",
-  },
-];
+function buildFeatures({ retentionDays }) {
+  return [
+    {
+      icon: Camera,
+      title: "Nothing moved or replaced",
+      body: "The prompt is locked to global enhancement only — same face, same objects, same composition. No generative rearranging.",
+    },
+    {
+      icon: InfinityIcon,
+      title: "True 8K PNG output",
+      body: "Downloads are full-resolution 8K PNGs, not compressed previews. Images displayed on the website are downscaled for fast loading. Clean paid downloads carry no watermark.",
+    },
+    {
+      icon: Crop,
+      title: "Crop for every platform",
+      body: "One-click presets for Instagram, YouTube, Shorts, stories and more — with rotation and saved edit recipes.",
+    },
+    {
+      icon: Zap,
+      title: "Pay per image, not per month",
+      body: "No subscription or lock-in. Prepaid token packs never expire, and failed generations are refunded automatically.",
+    },
+    {
+      icon: Clock,
+      title: `Full-resolution history for ${retentionDays} days`,
+      body: `Paid and admin results keep the full-resolution original and 8K PNG on 8image for ${retentionDays} days, so you can revisit, re-crop and download again. Free trial results aren't stored at full resolution.`,
+    },
+    {
+      icon: Images,
+      title: "Public showcase, your choice",
+      body: "Eligible paid results can be submitted for review; free trial results aren't eligible. Once approved, an entry is public and anyone can view or download the full-resolution original and 8K result, permanently. Each approved customer entry earns a quarter credit — 4 credits add 1 token.",
+    },
+  ];
+}
+
+function buildFaqs({
+  freeCount,
+  hasFree,
+  emailVerificationRequired,
+  entryPrice,
+  entryTokens,
+  bestPrice,
+  retentionDays,
+}) {
+  const imagesWord = freeCount === 1 ? "image" : "images";
+  const verifyPhrase = emailVerificationRequired ? " after verifying your email" : "";
+  const trialStart = hasFree
+    ? `You get ${freeCount} free enhancement${freeCount === 1 ? "" : "s"} to start${verifyPhrase} — no credit card required — though free-trial availability is limited per account, device and network and isn't guaranteed.`
+    : "Free-trial capacity is limited per account, device and network and may not be available for your account.";
+  return [
+    {
+      q: "What does 8image do?",
+      a: "8image enhances a photo you upload with Nano Banana 3 so it looks like it was shot on a high-end full-frame camera, then delivers a true 8K PNG. Faces, objects and composition stay the same.",
+    },
+    {
+      q: "How much does it cost?",
+      a: `${trialStart} After that, each successful image costs 1 token. Prepaid packs start at ${entryPrice} for ${entryTokens} ${entryTokens === 1 ? "image" : "images"}, with lower per-image prices in larger packs (down to ${bestPrice} per image). There is no subscription. Approved customer showcase entries also earn a quarter credit each, and 4 credits add 1 token to your account.`,
+    },
+    {
+      q: "Do the free trial images have a watermark?",
+      a: "Yes. Free trial results include an image.8thfloorhq.com watermark. Paid generations default to clean, unwatermarked 8K PNGs.",
+    },
+    {
+      q: "Is the free trial limited?",
+      a: `Yes.${emailVerificationRequired ? " Email verification is required to unlock the free trial." : ""} Free trial credits belong to your account, but the free trial is still capped per account, device and network to prevent abuse, and availability isn't guaranteed. If the free trial isn't available for your account, you can still enhance images from ${entryPrice}. Contact support if you think this is a mistake.`,
+    },
+    {
+      q: "What resolution and file format do I get?",
+      a: `Paid generations are delivered as 8K PNG files, and paid/admin full-resolution files stay downloadable from your History for ${retentionDays} days. Images shown on the website (demo images and showcase previews) are downscaled compressed previews so pages load quickly; full 8K resolution is available through Download only. You can crop and rotate downloads for Instagram, YouTube, Shorts, stories and other formats.`,
+    },
+    {
+      q: "Are the images displayed on the website full resolution?",
+      a: "No. Demo images and showcase previews are downscaled so the site loads quickly — displaying full 8K files directly would be too heavy for normal browsing. Full 8K resolution is download-only: use the Download buttons in the showcase viewer or in your History to get the original and the 8K PNG. Built-in demo images are illustrative previews; download real 8K results from the public showcase or your own History.",
+    },
+    {
+      q: "Will 8image change my face or the scene?",
+      a: "No. The enhancement prompt is constrained to lighting, color, clarity and texture while preserving identity, objects, text and composition. AI output can still be imperfect, so always check your result before using it.",
+    },
+    {
+      q: "What is the public showcase?",
+      a: "It's a gallery of real 8image results that customers chose to submit and our team approved. Successful paid or admin results can be submitted while their full-resolution files are still available; free trial results aren't eligible. Approved customer entries earn a quarter credit, and 4 credits add 1 token to your account. You can ask support to remove an entry: that stops future listing on 8image, but copies already downloaded can't be recalled.",
+    },
+    {
+      q: "Can I use images from the showcase?",
+      a: "Yes. Approved showcase entries are public and permanent: anyone can view, download the full-resolution original and 8K result, share, modify and use them for any purpose including commercially, with no attribution. Only submit photos you own or have the rights to use.",
+    },
+    {
+      q: "How long are my images kept?",
+      a: `Paid and admin results keep the full-resolution original and 8K PNG on 8image for ${retentionDays} days, so you can re-crop and download them in that window (free trial results are not stored at full resolution). After ${retentionDays} days those files are deleted and can no longer be downloaded. Approved public showcase entries are kept permanently under the showcase terms.`,
+    },
+    {
+      q: "Is 8image private?",
+      a: `Your images stay private unless you choose to share them. Images are sent to Kie.ai for processing. Paid and admin full-resolution files are stored temporarily on 8image for ${retentionDays} days and deleted automatically; free trial results are not stored at full resolution. Files only become public if you submit an eligible result and it is approved for the showcase. Approved entries stay public permanently — removal via support stops future listing on 8image, but copies already downloaded can't be recalled. We use first-party, cookie-less analytics. Read the Privacy Policy for details.`,
+    },
+    {
+      q: emailVerificationRequired
+        ? "Do I need to verify my email for the free trial?"
+        : "How do I get started?",
+      a: emailVerificationRequired
+        ? `Yes. When you create an email/password account we send a verification link; confirm it to unlock the free trial. OAuth sign-ups are treated as verified. Up to ${freeCount} free watermarked ${imagesWord} are available subject to per-account, device and network limits, and you can buy tokens or use paid credits without verifying.`
+        : `Create an account, upload a photo, and run your first enhancement. Up to ${freeCount} free watermarked ${imagesWord} are available subject to per-account, device and network limits, and prepaid packs are available from ${entryPrice}.`,
+    },
+  ];
+}
 
 function normalizeResultEntries(items) {
   if (!Array.isArray(items)) return [];
@@ -336,6 +394,9 @@ function HeroCompare({ sample, position, onPosition, onOpen }) {
         src={sample.after}
         alt={`After 8image enhancement: ${sample.label}`}
         draggable={false}
+        loading="eager"
+        fetchpriority="high"
+        decoding="async"
         className="pointer-events-none absolute inset-0 h-full w-full object-contain"
       />
       <div
@@ -346,6 +407,9 @@ function HeroCompare({ sample, position, onPosition, onOpen }) {
           src={sample.before}
           alt={`Before: ${sample.label}`}
           draggable={false}
+          loading="eager"
+          fetchpriority="high"
+          decoding="async"
           className="absolute inset-0 h-full w-full object-contain"
         />
       </div>
@@ -405,14 +469,57 @@ export default function LandingPage({ auth }) {
   const packs = [...(auth?.tokenPacks?.length ? auth.tokenPacks : FALLBACK_PACKS)].sort(
     (a, b) => a.amount_usd - b.amount_usd
   );
-  const freeCount = auth?.freeGenerations ?? 2;
+  const freeCount = Number(auth?.freeGenerations ?? 2);
+  const hasFree = freeCount > 0;
+  const emailVerificationRequired = !!auth?.emailVerificationRequired;
+  const maxUploadMb = Number(auth?.maxUploadMb ?? 50);
+  const retentionDays = Number(
+    auth?.historyRetentionDays ?? auth?.imageRetentionDays ?? 14
+  );
   const bestNumeric = Math.min(
     ...packs.map((p) => Number(p.unit_price_usd) || Infinity)
   );
   const bestPrice = formatUnitPrice(auth?.bestUnitPriceUsd || bestNumeric);
   const entryPack = packs[0];
+  const entryPrice = formatUsdAmount(entryPack?.amount_usd ?? 1);
+  const entryTokens = Number(entryPack?.tokens ?? 2);
   const popularPack =
     packs.find((p) => p.badge === "Most popular") || packs[Math.floor(packs.length / 2)] || entryPack;
+  const trialCta = hasFree
+    ? `Try ${freeCount} free enhancement${freeCount === 1 ? "" : "s"}`
+    : "Get started";
+  const verifyPhrase = emailVerificationRequired ? " after email verification" : "";
+  const trialHelper = hasFree
+    ? `No credit card required · up to ${freeCount} free ${
+        freeCount === 1 ? "image" : "images"
+      }${verifyPhrase} · then 1 token per image · free trial images are watermarked and limited per account, device and network (free trial isn't guaranteed). Free trial credits stay with your account across browsers and devices.`
+    : `No credit card required · 1 token per image · prepaid packs from ${entryPrice} with no subscription.`;
+  const steps = useMemo(
+    () => buildSteps({ maxUploadMb, retentionDays }),
+    [maxUploadMb, retentionDays]
+  );
+  const features = useMemo(() => buildFeatures({ retentionDays }), [retentionDays]);
+  const faqs = useMemo(
+    () =>
+      buildFaqs({
+        freeCount,
+        hasFree,
+        emailVerificationRequired,
+        entryPrice,
+        entryTokens,
+        bestPrice,
+        retentionDays,
+      }),
+    [
+      freeCount,
+      hasFree,
+      emailVerificationRequired,
+      entryPrice,
+      entryTokens,
+      bestPrice,
+      retentionDays,
+    ]
+  );
 
   const resultViewerEntries = useMemo(
     () => results.map((entry) => beforeAfterItemFromEntry(entry)).filter(Boolean),
@@ -670,7 +777,7 @@ export default function LandingPage({ auth }) {
                   onClick={() => goSignup("hero")}
                   className="h-12 rounded-xl px-7 text-sm shadow-[0_0_35px_rgba(249,115,22,0.25)]"
                 >
-                  Try {freeCount} free enhancements
+                  {trialCta}
                   <ArrowRight className="h-4 w-4" />
                 </Button>
                 <Button
@@ -683,17 +790,17 @@ export default function LandingPage({ auth }) {
                   See pricing
                 </Button>
               </div>
-              <p className="mt-3 max-w-xl text-xs leading-relaxed text-muted-foreground">
-                No credit card required · {freeCount} free images · then{" "}
-                <span className="text-foreground">1 token per image</span> · free trial images
-                are watermarked and capped per account, device and network. Free trial credits
-                stay with your account and work on any browser or device.
+              <p
+                data-testid="landing-trial-helper"
+                className="mt-3 max-w-xl text-xs leading-relaxed text-muted-foreground"
+              >
+                {trialHelper}
               </p>
 
               <button
                 type="button"
                 onClick={scrollToResults}
-                className="group mt-3 inline-flex min-h-10 items-center gap-1.5 rounded py-1 text-xs font-medium text-orange-300 underline-offset-4 transition-colors hover:text-orange-200 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60"
+                className="group mt-2 inline-flex min-h-11 items-center gap-1.5 rounded py-2 text-xs font-medium text-orange-300 underline-offset-4 transition-colors hover:text-orange-200 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60"
               >
                 Explore the public showcase
                 <ArrowDown className="h-3.5 w-3.5 transition-transform group-hover:translate-y-0.5" />
@@ -703,7 +810,7 @@ export default function LandingPage({ auth }) {
                 {[
                   "Faces and composition preserved",
                   "True 8K PNG downloads",
-                  "Usually ready in 1–2 minutes",
+                  "Usually ready in 1–3 minutes",
                 ].map((item) => (
                   <li key={item} className="inline-flex items-center gap-1.5">
                     <Check className="h-3.5 w-3.5 text-orange-400" />
@@ -762,9 +869,10 @@ export default function LandingPage({ auth }) {
                           )}
                         >
                           <img
-                            src={item.after}
+                            src={item.afterThumb}
                             alt=""
                             loading="lazy"
+                            decoding="async"
                             draggable={false}
                             className="h-full w-full object-cover"
                           />
@@ -941,7 +1049,7 @@ export default function LandingPage({ auth }) {
                     <ArrowRight className="h-4 w-4" />
                   </Button>
                   <Button type="button" onClick={() => goSignup("results_empty")}>
-                    Try {freeCount} free enhancements
+                    {trialCta}
                     <ArrowRight className="h-4 w-4" />
                   </Button>
                 </div>
@@ -962,7 +1070,7 @@ export default function LandingPage({ auth }) {
               </h2>
             </div>
           <div className="mt-9 grid grid-cols-1 gap-4 md:grid-cols-3">
-              {STEPS.map((step, index) => {
+              {steps.map((step, index) => {
                 const Icon = step.icon;
                 return (
                   <div
@@ -1002,11 +1110,11 @@ export default function LandingPage({ auth }) {
             <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
               A better camera look without changing what is in your photo. Built for people
               who want the shot they took — just at its best, with full-resolution files kept
-              for 14 days and a public showcase you opt into.
+              for {retentionDays} days and a public showcase you opt into.
             </p>
           </div>
         <div className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {FEATURES.map((feature) => {
+            {features.map((feature) => {
               const Icon = feature.icon;
               return (
                 <div
@@ -1039,12 +1147,16 @@ export default function LandingPage({ auth }) {
                 Start free. Then pay only for what you use.
               </h2>
               <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-                {freeCount} free enhancements to try it, no card required. After that, one
-                token per successful 8K image. Prepaid packs never expire — bigger packs cost
-                less per image, down to{" "}
+                {hasFree
+                  ? `New accounts can unlock up to ${freeCount} free watermarked ${
+                      freeCount === 1 ? "image" : "images"
+                    }${verifyPhrase}, no card required; free-trial availability is limited per account, device and network and isn't guaranteed. After that, one token per successful 8K image.`
+                  : "One token per successful 8K image, no subscription."}{" "}
+                Prepaid packs never expire — bigger packs cost less per image, down to{" "}
                 <span className="font-medium text-foreground">{bestPrice}</span> per image.
-                Free trial images are watermarked and limited per account, device and network;
-                free trial credits stay with your account on any browser or device.
+                {hasFree
+                  ? " Free trial credits stay with your account across browsers and devices."
+                  : ""}
               </p>
             </div>
 
@@ -1117,7 +1229,11 @@ export default function LandingPage({ auth }) {
             <div className="mt-5 flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-[11px] text-muted-foreground">
               <span className="inline-flex items-center gap-1.5">
                 <Gift className="h-3.5 w-3.5 text-orange-400" />
-                {freeCount} free images first
+                {hasFree
+                  ? `Up to ${freeCount} free ${freeCount === 1 ? "image" : "images"} first${
+                      emailVerificationRequired ? " (after verification)" : ""
+                    }`
+                  : `Packs from ${entryPrice}`}
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <Check className="h-3.5 w-3.5 text-orange-400" />
@@ -1158,7 +1274,7 @@ export default function LandingPage({ auth }) {
               </h2>
             </div>
             <div className="mt-7 space-y-2.5">
-              {FAQS.map((item, index) => {
+              {faqs.map((item, index) => {
                 const open = openFaq === index;
                 return (
                   <div
@@ -1222,8 +1338,12 @@ export default function LandingPage({ auth }) {
               Your next photo could look like this.
             </h2>
             <p className="relative mx-auto mt-2 max-w-lg text-sm text-muted-foreground">
-              Upload a shot and see the difference in about a minute. Start with{" "}
-              {freeCount} free watermarked enhancements — no card, no subscription.
+              Upload a shot and see the difference in about 1–3 minutes.{" "}
+              {hasFree
+                ? `Start with up to ${freeCount} free watermarked ${
+                    freeCount === 1 ? "enhancement" : "enhancements"
+                  }${verifyPhrase} — no card, no subscription.`
+                : `Get started with a prepaid pack from ${entryPrice} — no subscription.`}
             </p>
             <div className="relative mt-6 flex flex-col items-center justify-center gap-2.5 sm:flex-row">
               <Button

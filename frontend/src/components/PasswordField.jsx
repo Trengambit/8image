@@ -69,14 +69,24 @@ export default function PasswordField({
   className = "",
 }) {
   const [visible, setVisible] = useState(false);
+  const [capsLockOn, setCapsLockOn] = useState(false);
   const labelText = typeof label === "string" && label ? label.toLowerCase() : "password";
   const describedBy = [
     error ? `${id}-error` : null,
     showChecklist ? `${id}-checklist` : null,
     helper ? `${id}-helper` : null,
+    capsLockOn ? `${id}-caps-lock` : null,
   ]
     .filter(Boolean)
     .join(" ");
+
+  const handleCapsLock = (event) => {
+    try {
+      setCapsLockOn(!!event.getModifierState?.("CapsLock"));
+    } catch {
+      // getModifierState is not available on every synthetic event.
+    }
+  };
 
   return (
     <div className={className}>
@@ -99,14 +109,19 @@ export default function PasswordField({
           autoFocus={autoFocus}
           disabled={disabled}
           value={value}
-          onChange={onChange}
+          onChange={(event) => {
+            if (typeof onChange === "function") onChange(event);
+          }}
+          onKeyDown={handleCapsLock}
+          onKeyUp={handleCapsLock}
+          onBlur={() => setCapsLockOn(false)}
           placeholder={placeholder}
           aria-invalid={error ? true : undefined}
           aria-describedby={describedBy || undefined}
           className={cn(
             PASSWORD_INPUT_CLASS,
             inputClassName,
-            "pr-12",
+            "pr-14",
             error && "border-red-500/60 focus:border-red-500/70 focus:ring-red-500/20"
           )}
         />
@@ -116,7 +131,7 @@ export default function PasswordField({
           aria-label={`${visible ? "Hide" : "Show"} ${labelText}`}
           aria-pressed={visible}
           disabled={disabled}
-          className="absolute right-1.5 top-1/2 inline-flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60 disabled:opacity-50"
+          className="absolute right-1 top-1/2 inline-flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60 disabled:opacity-50"
         >
           {visible ? (
             <EyeOff className="h-4 w-4" aria-hidden="true" />
@@ -125,6 +140,15 @@ export default function PasswordField({
           )}
         </button>
       </div>
+      {capsLockOn && (
+        <p
+          id={`${id}-caps-lock`}
+          className="mt-1.5 flex items-center gap-1.5 text-xs leading-relaxed text-amber-300"
+        >
+          <AlertCircle className="h-3 w-3 shrink-0" aria-hidden="true" />
+          Caps Lock is on.
+        </p>
+      )}
       {error && (
         <p
           id={`${id}-error`}

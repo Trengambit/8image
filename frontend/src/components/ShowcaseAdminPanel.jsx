@@ -8,10 +8,12 @@ import {
   Clock,
   Eye,
   EyeOff,
+  Flag,
   Images,
   Loader2,
   Maximize2,
   Move,
+  Pencil,
   RefreshCw,
   Stamp,
   Star,
@@ -65,6 +67,16 @@ const EMPTY_COPY = {
     hint: "Entries you unpublish stay here with their files intact so you can re-list them later.",
   },
 };
+
+const REPORT_REASON_LABELS = {
+  copyright: "Copyright",
+  privacy: "Privacy",
+  other: "Other",
+};
+
+function reportReasonLabel(reason) {
+  return REPORT_REASON_LABELS[reason] || reason || "Report";
+}
 
 function Pill({ children, className, title }) {
   return (
@@ -242,6 +254,8 @@ function EntryCard({
   onPublish,
   onFeature,
   onWatermark,
+  onEdit,
+  onResolveReport,
   onMoveUp,
   onMoveDown,
   onDelete,
@@ -255,6 +269,9 @@ function EntryCard({
     ? `${entry.owner_name} · ${entry.owner_email || "no email"}`
     : entry.owner_email || "Unknown owner";
   const watermarkOn = !!entry.watermark_config?.enabled;
+  const reportCount = Number(entry.report_count || 0);
+  const unresolvedReports = Number(entry.unresolved_report_count || 0);
+  const reports = Array.isArray(entry.reports) ? entry.reports : [];
   const featureDisabled = !isPublished && !entry.featured;
   const featureTitle = featureDisabled
     ? "Publish this entry before featuring it on the landing page."
@@ -315,6 +332,19 @@ function EntryCard({
                 Promo watermark
               </Pill>
             )}
+            {reportCount > 0 && (
+              <Pill
+                title={`${reportCount} report${reportCount === 1 ? "" : "s"}, ${unresolvedReports} unresolved`}
+                className={
+                  unresolvedReports > 0
+                    ? "border-rose-500/40 bg-rose-500/10 text-rose-300"
+                    : "border-border bg-black/40 text-muted-foreground"
+                }
+              >
+                <Flag className="h-3 w-3" />
+                Reported ({reportCount})
+              </Pill>
+            )}
             {entry.credit_awarded && (
               <Pill className="border-emerald-500/30 bg-emerald-500/10 text-emerald-300">
                 <CheckCircle2 className="h-3 w-3" />
@@ -361,6 +391,72 @@ function EntryCard({
             </span>
           </div>
 
+          {reports.length > 0 && (
+            <div className="rounded-xl border border-rose-500/25 bg-rose-500/[0.04] p-2.5">
+              <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 font-display text-[10px] font-semibold uppercase tracking-[0.14em] text-rose-300">
+                <Flag className="h-3 w-3" />
+                Reports ({reportCount})
+                {unresolvedReports > 0 && (
+                  <span className="text-rose-200/80">· {unresolvedReports} open</span>
+                )}
+              </p>
+              <ul className="mt-1.5 space-y-1.5">
+                {reports.map((report) => (
+                  <li
+                    key={report.id}
+                    className="flex flex-wrap items-start justify-between gap-2 rounded-lg border border-border/50 bg-black/30 px-2 py-1.5 text-[11px]"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <p className="font-medium text-foreground">
+                        {reportReasonLabel(report.reason)}
+                        <span
+                          className={cn(
+                            "ml-1.5 font-normal",
+                            report.resolved ? "text-emerald-300/80" : "text-rose-300/90"
+                          )}
+                        >
+                          {report.resolved ? "Resolved" : "Open"}
+                        </span>
+                      </p>
+                      {report.details && (
+                        <p className="mt-0.5 break-words text-muted-foreground">
+                          {report.details}
+                        </p>
+                      )}
+                      <p className="mt-0.5 text-[10px] text-muted-foreground/70">
+                        {formatDateTime(report.created_at)}
+                        {report.ip ? ` · ${report.ip}` : ""}
+                      </p>
+                    </div>
+                    {!report.resolved && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => onResolveReport(entry, report)}
+                        disabled={busy}
+                        title="Mark this report as resolved"
+                        className="min-h-9 shrink-0"
+                      >
+                        {busyAction === `report-${report.id}` ? (
+                          <Loader2 className="h-3 w-3 animate-spin" />
+                        ) : (
+                          <Check className="h-3 w-3" />
+                        )}
+                        Resolve
+                      </Button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+              {reportCount > reports.length && (
+                <p className="mt-1.5 text-[10px] text-muted-foreground/70">
+                  Showing the latest {reports.length} of {reportCount} reports.
+                </p>
+              )}
+            </div>
+          )}
+
           <div className="mt-auto flex flex-wrap items-center gap-1.5 border-t border-border/50 pt-3">
             {pending ? (
               <>
@@ -396,6 +492,17 @@ function EntryCard({
                     Promo watermark
                   </Button>
                 )}
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => onEdit(entry)}
+                  disabled={busy}
+                  title="Edit the public display name and caption"
+                >
+                  <Pencil className="h-3.5 w-3.5" />
+                  Edit
+                </Button>
               </>
             ) : (
               <>
@@ -455,6 +562,17 @@ function EntryCard({
                     Promo watermark
                   </Button>
                 )}
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => onEdit(entry)}
+                  disabled={busy}
+                  title="Edit the public display name and caption"
+                >
+                  <Pencil className="h-3.5 w-3.5" />
+                  Edit
+                </Button>
                 <div className="ml-auto flex items-center gap-1">
                   <Button
                     type="button"
@@ -515,7 +633,7 @@ function WatermarkModal({ entry, afterSrc, onClose, onSaved }) {
       },
     });
     if (!data?.entry) throw new Error("The server did not return the updated entry.");
-    onSaved(data.entry, !!config.enabled);
+    onSaved(data.entry, !!normalized.enabled);
   };
 
   return (
@@ -532,7 +650,7 @@ function WatermarkModal({ entry, afterSrc, onClose, onSaved }) {
       applyLabel="Save watermark"
       removeLabel="Remove watermark"
       savedEnabled={savedEnabled}
-      previewNote="The live preview overlays your new watermark on the current after image. Saving re-bakes from the clean master with Space Grotesk, so the final image contains only the new watermark (or none when disabled)."
+      previewNote="Preview uses the clean master image. Saving re-bakes the showcase images from the clean master with the selected font, so the final image contains only this watermark (or none when disabled)."
     />
   );
 }
@@ -551,6 +669,9 @@ export function ShowcaseAdminPanel({ onPendingCountChange }) {
   const [confirm, setConfirm] = useState(null); // { type: "reject" | "delete", entry }
   const [confirmError, setConfirmError] = useState("");
   const [watermarkEntryId, setWatermarkEntryId] = useState(null);
+  const [metaEditor, setMetaEditor] = useState(null); // { entryId, displayName, caption }
+  const [metaSaving, setMetaSaving] = useState(false);
+  const [metaError, setMetaError] = useState("");
   const [mediaVersions, setMediaVersions] = useState({});
   const [viewer, setViewer] = useState(null); // { ids, index }
 
@@ -796,9 +917,62 @@ export function ShowcaseAdminPanel({ onPendingCountChange }) {
       "success",
       enabled
         ? "Promo watermark saved — showcase images regenerated."
-        : "Watermark removed — the after image was restored from the clean master."
+        : "Watermark off — the after image was restored from the clean master."
     );
     load({ silent: true });
+  };
+
+  const openMetaEditor = (entry) => {
+    if (busy) return;
+    setMetaError("");
+    setMetaEditor({
+      entryId: entry.id,
+      displayName: entry.display_name || "",
+      caption: entry.caption || "",
+    });
+  };
+
+  const saveMetaEditor = async (event) => {
+    event?.preventDefault?.();
+    if (!metaEditor || metaSaving) return;
+    setMetaSaving(true);
+    setMetaError("");
+    try {
+      const data = await api(`/api/admin/showcase/${metaEditor.entryId}/meta`, {
+        method: "POST",
+        body: {
+          display_name: metaEditor.displayName,
+          caption: metaEditor.caption,
+        },
+      });
+      if (data?.entry) applyEntry(data.entry);
+      else await load({ silent: true });
+      setMetaEditor(null);
+      showNotice("success", "Showcase details updated.");
+    } catch (err) {
+      setMetaError(err.message || "Could not update the showcase details.");
+    } finally {
+      setMetaSaving(false);
+    }
+  };
+
+  const resolveReport = async (entry, report) => {
+    if (busy) return;
+    setBusy({ id: entry.id, action: `report-${report.id}` });
+    setNotice(null);
+    try {
+      const data = await api(`/api/admin/showcase/reports/${report.id}/resolve`, {
+        method: "POST",
+        body: { resolved: true },
+      });
+      if (data?.entry) applyEntry(data.entry);
+      else await load({ silent: true });
+      showNotice("success", "Report marked resolved.");
+    } catch (err) {
+      showNotice("error", err.message || "Could not resolve this report.");
+    } finally {
+      setBusy(null);
+    }
   };
 
   const openViewer = (entry) => {
@@ -836,11 +1010,16 @@ export function ShowcaseAdminPanel({ onPendingCountChange }) {
     ? entries.find((entry) => entry.id === watermarkEntryId) || null
     : null;
   const watermarkAfterSrc = watermarkEntry
-    ? withVersion(
+    ? watermarkEntry.after?.clean_url ||
+      withVersion(
         watermarkEntry.after?.display_url || watermarkEntry.after?.thumb_url || "",
         mediaVersions[watermarkEntry.id]
       )
     : "";
+
+  const metaEntryRow = metaEditor
+    ? entries.find((entry) => entry.id === metaEditor.entryId) || null
+    : null;
 
   const filterButtons = [
     { id: "all", label: "All", count: counts.total },
@@ -877,6 +1056,8 @@ export function ShowcaseAdminPanel({ onPendingCountChange }) {
         onPublish={(target) => togglePublished(target, target.status !== "published")}
         onFeature={toggleFeatured}
         onWatermark={(target) => setWatermarkEntryId(target.id)}
+        onEdit={openMetaEditor}
+        onResolveReport={resolveReport}
         onMoveUp={(target) => reorderEntry(target, -1)}
         onMoveDown={(target) => reorderEntry(target, 1)}
         onDelete={(target) => openConfirm("delete", target)}
@@ -889,7 +1070,7 @@ export function ShowcaseAdminPanel({ onPendingCountChange }) {
       <PageHeading
         eyebrow="Showcase"
         title="Showcase moderation"
-        description="Approve customer submissions, curate the public gallery order and featured slot, and add the promo watermark to admin-generated images."
+        description="Approve customer submissions, curate the public gallery order and featured slot, edit public names and captions, review reports, and add the promo watermark to admin-generated images."
         actions={
           <Button
             type="button"
@@ -1047,6 +1228,98 @@ export function ShowcaseAdminPanel({ onPendingCountChange }) {
           onSaved={handleWatermarkSaved}
         />
       )}
+
+      {/* Edit public display name / caption */}
+      <Modal
+        open={!!metaEditor}
+        onClose={metaSaving ? undefined : () => setMetaEditor(null)}
+        title="Edit showcase details"
+        subtitle={
+          metaEntryRow
+            ? `Public card for ${metaEntryRow.display_name || metaEntryRow.label || "Customer result"} · #${String(metaEntryRow.id).slice(0, 8)}`
+            : "Changes appear on the public showcase immediately."
+        }
+      >
+        {metaEditor && (
+          <form onSubmit={saveMetaEditor} className="space-y-4">
+            {metaError && (
+              <div
+                role="alert"
+                className="flex items-start gap-2 rounded-xl border border-red-500/30 bg-red-500/5 px-3 py-2.5 text-xs text-red-300"
+              >
+                <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                <span className="flex-1">{metaError}</span>
+              </div>
+            )}
+            <label className="block">
+              <span className="flex items-center justify-between gap-2 text-xs font-medium text-muted-foreground">
+                <span>Display name</span>
+                <span className="text-[10px] tabular-nums text-muted-foreground/70">
+                  {metaEditor.displayName.length}/60
+                </span>
+              </span>
+              <input
+                type="text"
+                value={metaEditor.displayName}
+                maxLength={60}
+                disabled={metaSaving}
+                onChange={(event) =>
+                  setMetaEditor((prev) =>
+                    prev
+                      ? { ...prev, displayName: event.target.value.slice(0, 60) }
+                      : prev
+                  )
+                }
+                placeholder="e.g. Alex R."
+                className="mt-1.5 h-11 w-full rounded-xl border border-border bg-black/50 px-3 text-sm text-white placeholder:text-muted-foreground/50 focus:border-orange-500/60 focus:outline-none focus:ring-2 focus:ring-orange-500/30 disabled:opacity-60"
+              />
+            </label>
+            <label className="block">
+              <span className="flex items-center justify-between gap-2 text-xs font-medium text-muted-foreground">
+                <span>Short caption</span>
+                <span className="text-[10px] tabular-nums text-muted-foreground/70">
+                  {metaEditor.caption.length}/240
+                </span>
+              </span>
+              <textarea
+                value={metaEditor.caption}
+                rows={4}
+                maxLength={240}
+                disabled={metaSaving}
+                onChange={(event) =>
+                  setMetaEditor((prev) =>
+                    prev ? { ...prev, caption: event.target.value.slice(0, 240) } : prev
+                  )
+                }
+                placeholder="Tell viewers what this photo is or what changed."
+                className="mt-1.5 w-full resize-y rounded-xl border border-border bg-black/50 px-3 py-2 text-sm text-white placeholder:text-muted-foreground/50 focus:border-orange-500/60 focus:outline-none focus:ring-2 focus:ring-orange-500/30 disabled:opacity-60"
+              />
+            </label>
+            <p className="text-[11px] leading-relaxed text-muted-foreground">
+              Leave either field blank to remove it from the public card. The updated values
+              are shown on the showcase immediately.
+            </p>
+            <div className="flex flex-col-reverse gap-2 pt-1 sm:flex-row sm:items-center sm:justify-end">
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => setMetaEditor(null)}
+                disabled={metaSaving}
+              >
+                Cancel
+              </Button>
+              <Button type="submit" disabled={metaSaving}>
+                {metaSaving ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Pencil className="h-4 w-4" />
+                )}
+                {metaSaving ? "Saving…" : "Save details"}
+              </Button>
+            </div>
+          </form>
+        )}
+      </Modal>
 
       {/* Reject / delete confirmation */}
       <Modal

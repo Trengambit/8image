@@ -72,7 +72,7 @@ export function BeforeAfterSlider({
   return (
     <div
       className={cn(
-        "group relative w-full select-none overflow-hidden rounded-2xl border border-border bg-black shadow-[0_30px_80px_rgba(0,0,0,0.55)]",
+        "group relative w-full select-none overflow-hidden rounded-2xl border border-border bg-black shadow-[0_30px_80px_rgba(0,0,0,0.55)] focus-within:ring-2 focus-within:ring-inset focus-within:ring-orange-400/80",
         className
       )}
     >
@@ -125,6 +125,7 @@ export function BeforeAfterSlider({
         onChange={(e) => setPosition(Number(e.target.value))}
         onClick={(e) => e.stopPropagation()}
         aria-label="Reveal before and after"
+        aria-valuetext={`${Math.round(clamp)}% before, ${Math.round(100 - clamp)}% after`}
         className="absolute inset-0 z-30 h-full w-full cursor-ew-resize touch-pan-y opacity-0"
       />
       {onOpen && (
@@ -165,7 +166,10 @@ export function BeforeAfterViewer({
   const touchStartRef = useRef(null);
   const sliderFrameRef = useRef(null);
   const sliderDragRef = useRef({ active: false, moved: false, pointerId: null, rect: null });
+  const dialogRef = useRef(null);
   const closeRef = useRef(null);
+  const onCloseRef = useRef(onClose);
+  const goRef = useRef(null);
 
   const go = useCallback(
     (delta) => {
@@ -175,33 +179,90 @@ export function BeforeAfterViewer({
     },
     [onIndexChange, safeEntries.length, safeIndex]
   );
+  onCloseRef.current = onClose;
+  goRef.current = go;
 
   useEffect(() => {
     setPosition(50);
   }, [safeIndex, item?.id]);
 
+  const viewerOpen = !!item;
   useEffect(() => {
-    if (!item) return undefined;
+    if (!viewerOpen) return undefined;
+    const previousFocus = document.activeElement;
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-    closeRef.current?.focus();
+    try {
+      closeRef.current?.focus({ preventScroll: true });
+    } catch {
+      closeRef.current?.focus();
+    }
+    const focusableSelector = [
+      "a[href]",
+      "button:not([disabled])",
+      "input:not([disabled]):not([type='hidden'])",
+      "select:not([disabled])",
+      "textarea:not([disabled])",
+      "[tabindex]:not([tabindex='-1'])",
+    ].join(",");
+    const getFocusable = () =>
+      Array.from(dialogRef.current?.querySelectorAll(focusableSelector) || []).filter(
+        (el) => el.getClientRects().length > 0
+      );
     const onKey = (e) => {
       if (e.key === "Escape") {
         e.preventDefault();
-        onClose?.();
-      } else if (e.key === "ArrowLeft") {
+        onCloseRef.current?.();
+        return;
+      }
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key === "Tab") {
+        const focusable = getFocusable();
+        if (!focusable.length) {
+          e.preventDefault();
+          dialogRef.current?.focus?.();
+          return;
+        }
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        const active = document.activeElement;
+        if (!dialogRef.current?.contains(active)) {
+          e.preventDefault();
+          (e.shiftKey ? last : first).focus();
+        } else if (e.shiftKey && (active === first || active === dialogRef.current)) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && active === last) {
+          e.preventDefault();
+          first.focus();
+        }
+        return;
+      }
+      // Let native form controls handle their own keyboard shortcuts and
+      // ignore browser/OS modifier combinations.
+      const target = e.target;
+      const isEditable =
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable ||
+          target.getAttribute?.("role") === "textbox");
+      if (isEditable) return;
+      const key = typeof e.key === "string" ? e.key : "";
+      if (key === "ArrowLeft") {
         e.preventDefault();
-        go(-1);
-      } else if (e.key === "ArrowRight") {
+        goRef.current?.(-1);
+      } else if (key === "ArrowRight") {
         e.preventDefault();
-        go(1);
-      } else if (e.key === "1") {
+        goRef.current?.(1);
+      } else if (key === "1") {
         setMode("before");
-      } else if (e.key === "2") {
+      } else if (key === "2") {
         setMode("after");
-      } else if (e.key === "3") {
+      } else if (key === "3") {
         setMode("both");
-      } else if (e.key.toLowerCase() === "s") {
+      } else if (key.toLowerCase() === "s") {
         setBothLayout((v) => (v === "slider" ? "side" : "slider"));
       }
     };
@@ -209,8 +270,15 @@ export function BeforeAfterViewer({
     return () => {
       document.body.style.overflow = previousOverflow;
       window.removeEventListener("keydown", onKey);
+      if (previousFocus && typeof previousFocus.focus === "function" && document.contains(previousFocus)) {
+        try {
+          previousFocus.focus({ preventScroll: true });
+        } catch {
+          previousFocus.focus();
+        }
+      }
     };
-  }, [item, go, onClose]);
+  }, [viewerOpen]);
 
   if (!item) return null;
 
@@ -302,6 +370,7 @@ export function BeforeAfterViewer({
 
   return (
     <div
+      ref={dialogRef}
       className={cn(
         "fixed inset-0 z-[90] flex flex-col bg-black/95 pt-[env(safe-area-inset-top)] text-white backdrop-blur-md",
         className
@@ -347,7 +416,7 @@ export function BeforeAfterViewer({
                 aria-selected={mode === m.id}
                 onClick={() => setMode(m.id)}
                 className={cn(
-                  "inline-flex min-h-10 items-center rounded-full px-3.5 py-2 font-display text-[11px] font-semibold transition-colors",
+                  "inline-flex min-h-11 items-center rounded-full px-3.5 py-2 font-display text-[11px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400",
                   mode === m.id
                     ? "bg-orange-500 text-black"
                     : "text-muted-foreground hover:text-white"
@@ -363,7 +432,7 @@ export function BeforeAfterViewer({
           type="button"
           onClick={onClose}
           aria-label="Close viewer (Esc)"
-          className="absolute right-3 top-2.5 inline-flex h-10 w-10 items-center justify-center rounded-full border border-border bg-card/70 text-muted-foreground transition-colors hover:border-orange-500/60 hover:text-white sm:static sm:ml-1"
+          className="absolute right-3 top-2.5 inline-flex h-11 w-11 items-center justify-center rounded-full border border-border bg-card/70 text-muted-foreground transition-colors hover:border-orange-500/60 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 sm:static sm:ml-1"
         >
           <X className="h-4 w-4" />
         </button>
@@ -381,7 +450,7 @@ export function BeforeAfterViewer({
               type="button"
               onClick={() => go(-1)}
               aria-label="Previous result"
-              className="absolute left-2 top-1/2 z-40 inline-flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full border border-white/25 bg-black/70 text-white backdrop-blur transition-colors hover:border-orange-500/70 hover:text-orange-300 sm:left-4 sm:h-12 sm:w-12"
+              className="absolute left-2 top-1/2 z-40 inline-flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full border border-white/25 bg-black/70 text-white backdrop-blur transition-colors hover:border-orange-500/70 hover:text-orange-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 sm:left-4 sm:h-12 sm:w-12"
             >
               <ChevronLeft className="h-5 w-5" />
             </button>
@@ -389,7 +458,7 @@ export function BeforeAfterViewer({
               type="button"
               onClick={() => go(1)}
               aria-label="Next result"
-              className="absolute right-2 top-1/2 z-40 inline-flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full border border-white/25 bg-black/70 text-white backdrop-blur transition-colors hover:border-orange-500/70 hover:text-orange-300 sm:right-4 sm:h-12 sm:w-12"
+              className="absolute right-2 top-1/2 z-40 inline-flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full border border-white/25 bg-black/70 text-white backdrop-blur transition-colors hover:border-orange-500/70 hover:text-orange-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 sm:right-4 sm:h-12 sm:w-12"
             >
               <ChevronRight className="h-5 w-5" />
             </button>
@@ -434,7 +503,7 @@ export function BeforeAfterViewer({
               onPointerUp={onSliderPointerEnd}
               onPointerCancel={onSliderPointerEnd}
               style={{ touchAction: "pan-y" }}
-              className="relative flex max-h-full w-full cursor-ew-resize touch-pan-y select-none items-center justify-center overflow-hidden rounded-xl border border-white/10 bg-black"
+              className="relative flex max-h-full w-full cursor-ew-resize touch-pan-y select-none items-center justify-center overflow-hidden rounded-xl border border-white/10 bg-black focus-within:ring-2 focus-within:ring-inset focus-within:ring-orange-400/80"
             >
               <img
                 src={item.afterSrc}
@@ -477,7 +546,8 @@ export function BeforeAfterViewer({
                 value={clamp}
                 onChange={(e) => setPosition(Number(e.target.value))}
                 aria-label="Reveal before and after"
-                className="sr-only"
+                aria-valuetext={`${Math.round(clamp)}% before, ${Math.round(100 - clamp)}% after`}
+                className="sr-only focus-visible:not-sr-only focus-visible:absolute focus-visible:bottom-2 focus-visible:right-2 focus-visible:z-30 focus-visible:h-11 focus-visible:w-44 focus-visible:rounded-lg focus-visible:bg-black/80 focus-visible:px-2 focus-visible:text-xs focus-visible:text-white"
               />
             </div>
           </div>
@@ -517,7 +587,7 @@ export function BeforeAfterViewer({
                 onClick={() => setBothLayout("slider")}
                 aria-pressed={bothLayout === "slider"}
                 className={cn(
-                  "inline-flex min-h-10 items-center gap-1.5 rounded-full px-3.5 py-2 font-display text-[11px] font-semibold transition-colors",
+                  "inline-flex min-h-11 items-center gap-1.5 rounded-full px-3.5 py-2 font-display text-[11px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400",
                   bothLayout === "slider"
                     ? "bg-white/10 text-white"
                     : "text-muted-foreground hover:text-white"
@@ -531,7 +601,7 @@ export function BeforeAfterViewer({
                 onClick={() => setBothLayout("side")}
                 aria-pressed={bothLayout === "side"}
                 className={cn(
-                  "inline-flex min-h-10 items-center gap-1.5 rounded-full px-3.5 py-2 font-display text-[11px] font-semibold transition-colors",
+                  "inline-flex min-h-11 items-center gap-1.5 rounded-full px-3.5 py-2 font-display text-[11px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400",
                   bothLayout === "side"
                     ? "bg-white/10 text-white"
                     : "text-muted-foreground hover:text-white"
@@ -556,7 +626,7 @@ export function BeforeAfterViewer({
                 <a
                   href={item.beforeDownload}
                   download
-                  className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-border bg-card/70 px-3.5 py-2 font-display text-[11px] font-semibold text-white transition-colors hover:border-orange-500/60 hover:text-orange-300"
+                  className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-border bg-card/70 px-3.5 py-2 font-display text-[11px] font-semibold text-white transition-colors hover:border-orange-500/60 hover:text-orange-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
                 >
                   <Download className="h-3.5 w-3.5" />
                   Download Original
@@ -566,7 +636,7 @@ export function BeforeAfterViewer({
                 <a
                   href={item.afterDownload}
                   download
-                  className="inline-flex min-h-10 items-center gap-1.5 rounded-full bg-orange-500 px-3.5 py-2 font-display text-[11px] font-semibold text-black transition-colors hover:bg-orange-400"
+                  className="inline-flex min-h-11 items-center gap-1.5 rounded-full bg-orange-500 px-3.5 py-2 font-display text-[11px] font-semibold text-black transition-colors hover:bg-orange-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-300"
                 >
                   <Download className="h-3.5 w-3.5" />
                   Download 8K

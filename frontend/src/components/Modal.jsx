@@ -1,34 +1,167 @@
-import { useEffect } from "react";
+import { useEffect, useId, useRef } from "react";
 import { X } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-export function Modal({ open, onClose, title, subtitle, children, className, bodyClassName }) {
+const FOCUSABLE_SELECTOR = [
+  "a[href]",
+  "button:not([disabled])",
+  "textarea:not([disabled])",
+  "input:not([disabled]):not([type='hidden'])",
+  "select:not([disabled])",
+  "[tabindex]:not([tabindex='-1'])",
+].join(",");
+
+const modalStack = [];
+let bodyLockCount = 0;
+let savedBodyOverflow = "";
+
+function getFocusable(container) {
+  if (!container) return [];
+  return Array.from(container.querySelectorAll(FOCUSABLE_SELECTOR)).filter((el) => {
+    if (el.hasAttribute("disabled")) return false;
+    if (el.getAttribute("aria-hidden") === "true") return false;
+    if (el.closest("[hidden]")) return false;
+    // getClientRects() is empty for display:none / visually collapsed nodes.
+    return el.getClientRects().length > 0 || el === document.activeElement;
+  });
+}
+
+export function Modal({
+  open,
+  onClose,
+  title,
+  subtitle,
+  children,
+  className,
+  bodyClassName,
+  ariaLabelledBy,
+  ariaDescribedBy,
+  ariaLabel,
+}) {
+  const titleId = useId();
+  const subtitleId = useId();
+  const panelRef = useRef(null);
+  const onCloseRef = useRef(onClose);
+  const modalIdRef = useRef(null);
+  onCloseRef.current = onClose;
+  if (modalIdRef.current === null) {
+    modalIdRef.current = Symbol("8image-modal");
+  }
+
   useEffect(() => {
     if (!open) return undefined;
-    const onKey = (e) => {
-      if (e.key === "Escape") onClose?.();
+    const id = modalIdRef.current;
+    modalStack.push(id);
+    if (bodyLockCount === 0) {
+      savedBodyOverflow = document.body.style.overflow;
+      document.body.style.overflow = "hidden";
+    }
+    bodyLockCount += 1;
+
+    const previousFocus = document.activeElement;
+    const panel = panelRef.current;
+    if (panel) {
+      // Respect React's autoFocus on an inner control (e.g. the delete-account
+      // password field); otherwise move focus into the dialog itself.
+      if (!panel.contains(document.activeElement)) {
+        try {
+          panel.focus({ preventScroll: true });
+        } catch {
+          panel.focus();
+        }
+      }
+    }
+
+    const onKeyDown = (event) => {
+      // Only the topmost dialog handles keyboard input.
+      if (modalStack[modalStack.length - 1] !== id) return;
+      if (event.key === "Escape") {
+        if (typeof onCloseRef.current === "function") {
+          event.preventDefault();
+          event.stopPropagation();
+          onCloseRef.current();
+        }
+        return;
+      }
+      if (event.key !== "Tab") return;
+      const currentPanel = panelRef.current;
+      if (!currentPanel) return;
+      const focusable = getFocusable(currentPanel);
+      if (focusable.length === 0) {
+        event.preventDefault();
+        try {
+          currentPanel.focus({ preventScroll: true });
+        } catch {
+          currentPanel.focus();
+        }
+        return;
+      }
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      const active = document.activeElement;
+      if (!currentPanel.contains(active)) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus();
+        return;
+      }
+      if (event.shiftKey && (active === first || active === currentPanel)) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && active === last) {
+        event.preventDefault();
+        first.focus();
+      }
     };
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    window.addEventListener("keydown", onKey);
+
+    document.addEventListener("keydown", onKeyDown, true);
     return () => {
-      document.body.style.overflow = prev;
-      window.removeEventListener("keydown", onKey);
+      document.removeEventListener("keydown", onKeyDown, true);
+      const index = modalStack.lastIndexOf(id);
+      if (index >= 0) modalStack.splice(index, 1);
+      bodyLockCount = Math.max(0, bodyLockCount - 1);
+      if (bodyLockCount === 0) {
+        document.body.style.overflow = savedBodyOverflow;
+        savedBodyOverflow = "";
+      }
+      // Restore focus to the trigger unless another dialog is now on top.
+      if (
+        modalStack.length === 0 &&
+        previousFocus &&
+        typeof previousFocus.focus === "function" &&
+        document.contains(previousFocus)
+      ) {
+        try {
+          previousFocus.focus({ preventScroll: true });
+        } catch {
+          previousFocus.focus();
+        }
+      }
     };
-  }, [open, onClose]);
+  }, [open]);
 
   if (!open) return null;
+
+  const labelledBy = ariaLabelledBy || (title ? titleId : undefined);
+  const describedBy = ariaDescribedBy || (subtitle ? subtitleId : undefined);
+
   return (
     <div
       className="fixed inset-0 z-[80] flex items-end justify-center overflow-y-auto bg-black/80 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-sm sm:items-center sm:p-4"
-      onClick={onClose}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose?.();
+      }}
       role="dialog"
       aria-modal="true"
+      aria-labelledby={labelledBy}
+      aria-describedby={describedBy}
+      aria-label={!labelledBy ? ariaLabel || "Dialog" : undefined}
     >
       <div
+        ref={panelRef}
+        tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
         className={cn(
-          "flex max-h-[calc(100dvh-1.5rem)] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-border bg-[#0b0b0c] shadow-[0_30px_80px_rgba(0,0,0,0.7)] sm:max-h-[calc(100dvh-2rem)]",
+          "flex max-h-[calc(100dvh-1.5rem)] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-border bg-[#0b0b0c] shadow-[0_30px_80px_rgba(0,0,0,0.7)] outline-none sm:max-h-[calc(100dvh-2rem)]",
           className
         )}
       >
@@ -36,10 +169,17 @@ export function Modal({ open, onClose, title, subtitle, children, className, bod
           <div className="flex shrink-0 items-start justify-between gap-3 border-b border-border/70 px-4 py-3.5 sm:px-5 sm:py-4">
             <div>
               {title && (
-                <h2 className="font-display text-base font-semibold text-white">{title}</h2>
+                <h2
+                  id={titleId}
+                  className="font-display text-base font-semibold text-white"
+                >
+                  {title}
+                </h2>
               )}
               {subtitle && (
-                <p className="mt-1 text-xs text-muted-foreground">{subtitle}</p>
+                <p id={subtitleId} className="mt-1 text-xs text-muted-foreground">
+                  {subtitle}
+                </p>
               )}
             </div>
             {onClose && (
@@ -47,7 +187,7 @@ export function Modal({ open, onClose, title, subtitle, children, className, bod
                 type="button"
                 onClick={onClose}
                 aria-label="Close"
-                className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-border text-muted-foreground transition-colors hover:border-orange-500/50 hover:text-foreground"
+                className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-border text-muted-foreground transition-colors hover:border-orange-500/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -59,3 +199,5 @@ export function Modal({ open, onClose, title, subtitle, children, className, bod
     </div>
   );
 }
+
+export default Modal;

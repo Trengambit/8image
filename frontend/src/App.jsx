@@ -1,24 +1,28 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Loader2, ShieldAlert } from "lucide-react";
 import { Header, Footer, Notice, PublicHeader } from "@/components/Shell";
 import { Button } from "@/components/ui/button";
 import EmailVerifyBanner from "@/components/EmailVerifyBanner";
-import AuthPage from "@/pages/AuthPage";
-import GeneratorPage from "@/pages/GeneratorPage";
-import HistoryPage from "@/pages/HistoryPage";
-import BillingPage from "@/pages/BillingPage";
-import AdminPage from "@/pages/AdminPage";
-import AccountPage from "@/pages/AccountPage";
 import LandingPage from "@/pages/LandingPage";
-import ContactPage from "@/pages/ContactPage";
-import VerifyEmailPage from "@/pages/VerifyEmailPage";
-import LegalPage, { legalTitle } from "@/pages/LegalPage";
-import ResetPasswordPage from "@/pages/ResetPasswordPage";
-import TestimonialsPage from "@/pages/TestimonialsPage";
 import { Logo } from "@/components/Logo";
 import { api, setCsrfToken, navigate } from "@/lib/api";
 import { track } from "@/lib/analytics";
 import { captureAttribution } from "@/lib/attribution";
+import { applyRouteMeta } from "@/lib/routeMeta";
+
+// Keep the public landing page in the initial bundle for fast first paint;
+// every other route is split into its own chunk and loaded on demand.
+const AuthPage = lazy(() => import("@/pages/AuthPage"));
+const GeneratorPage = lazy(() => import("@/pages/GeneratorPage"));
+const HistoryPage = lazy(() => import("@/pages/HistoryPage"));
+const BillingPage = lazy(() => import("@/pages/BillingPage"));
+const AdminPage = lazy(() => import("@/pages/AdminPage"));
+const AccountPage = lazy(() => import("@/pages/AccountPage"));
+const ContactPage = lazy(() => import("@/pages/ContactPage"));
+const VerifyEmailPage = lazy(() => import("@/pages/VerifyEmailPage"));
+const LegalPage = lazy(() => import("@/pages/LegalPage"));
+const ResetPasswordPage = lazy(() => import("@/pages/ResetPasswordPage"));
+const TestimonialsPage = lazy(() => import("@/pages/TestimonialsPage"));
 
 const LEGAL_PATHS = new Set(["/terms", "/privacy", "/refunds", "/acceptable-use"]);
 const AUTH_PATHS = new Set(["/login", "/signup"]);
@@ -64,6 +68,11 @@ const INITIAL_AUTH = {
   twoFactorPending: false,
   emailVerificationRequired: false,
   analyticsEnabled: false,
+  // Local-only auto-shutdown mode (SAAS_MODE=0). null means the backend did
+  // not report it; fall back to loopback-host detection in that case.
+  autoShutdown: null,
+  // True after a retryable /api/auth/me failure while signed out.
+  meFailed: false,
 };
 
 function clientLog(level, message) {
@@ -100,47 +109,109 @@ function AdminDenied() {
   );
 }
 
+function FullPageLoading() {
+  return (
+    <div className="flex min-h-dvh flex-col items-center justify-center gap-4">
+      <Logo size={68} />
+      <div className="flex items-center gap-2 font-display text-xs text-muted-foreground">
+        <Loader2 className="h-3.5 w-3.5 animate-spin text-orange-500" />
+        Loading 8image…
+      </div>
+    </div>
+  );
+}
+
+function InlineLoading({ label = "Loading…" }) {
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className="flex min-h-[45vh] items-center justify-center gap-2 font-display text-xs text-muted-foreground"
+    >
+      <Loader2 className="h-4 w-4 animate-spin text-orange-500" />
+      {label}
+    </div>
+  );
+}
+
 export default function App() {
   const [auth, setAuth] = useState(INITIAL_AUTH);
   const [path, setPath] = useState(() => resolvePath(window.location.pathname));
   const [notice, setNotice] = useState(null);
   const checkoutHandledRef = useRef(false);
   const lastPageViewRef = useRef("");
+  const lastMetaPathRef = useRef(path);
+  const authRequestRef = useRef(false);
+  const lastAuthAttemptRef = useRef(0);
 
   const applyAuthData = useCallback((data) => {
     if (data?.csrf_token) setCsrfToken(data.csrf_token);
-    setAuth((prev) => ({
-      ...prev,
-      loading: false,
-      user: data?.user ?? null,
-      csrfToken: data?.csrf_token || prev.csrfToken,
-      oauth: data?.oauth ?? prev.oauth,
-      stripeEnabled: data?.stripe_enabled ?? prev.stripeEnabled,
-      emailEnabled: data?.email_enabled ?? prev.emailEnabled,
-      tokenPacks: data?.token_packs ?? prev.tokenPacks,
-      bestUnitPriceUsd: data?.best_unit_price_usd ?? prev.bestUnitPriceUsd,
-      freeGenerations: data?.free_generations_per_account ?? prev.freeGenerations,
-      historyRetentionDays: data?.history_retention_days ?? prev.historyRetentionDays,
-      imageRetentionDays: data?.image_retention_days ?? prev.imageRetentionDays,
-      maxUploadMb: data?.max_upload_mb ?? prev.maxUploadMb,
-      captcha: data?.captcha ?? prev.captcha,
-      twoFactorPending: data?.two_factor_pending ?? prev.twoFactorPending,
-      emailVerificationRequired:
-        data?.email_verification_required ?? prev.emailVerificationRequired,
-      analyticsEnabled: data?.analytics_enabled ?? prev.analyticsEnabled,
-    }));
+    setAuth((prev) => {
+      const autoShutdown =
+        typeof data?.auto_shutdown === "boolean"
+          ? data.auto_shutdown
+          : typeof data?.saas_mode === "boolean"
+          ? !data.saas_mode
+          : prev.autoShutdown;
+      return {
+        ...prev,
+        loading: false,
+        user: data?.user ?? null,
+        csrfToken: data?.csrf_token || prev.csrfToken,
+        oauth: data?.oauth ?? prev.oauth,
+        stripeEnabled: data?.stripe_enabled ?? prev.stripeEnabled,
+        emailEnabled: data?.email_enabled ?? prev.emailEnabled,
+        tokenPacks: data?.token_packs ?? prev.tokenPacks,
+        bestUnitPriceUsd: data?.best_unit_price_usd ?? prev.bestUnitPriceUsd,
+        freeGenerations: data?.free_generations_per_account ?? prev.freeGenerations,
+        historyRetentionDays: data?.history_retention_days ?? prev.historyRetentionDays,
+        imageRetentionDays: data?.image_retention_days ?? prev.imageRetentionDays,
+        maxUploadMb: data?.max_upload_mb ?? prev.maxUploadMb,
+        captcha: data?.captcha ?? prev.captcha,
+        twoFactorPending: data?.two_factor_pending ?? prev.twoFactorPending,
+        emailVerificationRequired:
+          data?.email_verification_required ?? prev.emailVerificationRequired,
+        analyticsEnabled: data?.analytics_enabled ?? prev.analyticsEnabled,
+        autoShutdown,
+        meFailed: false,
+      };
+    });
+    // A successful auth response clears stale connectivity/auth errors, but
+    // keeps an explicit "session ended" message until the visitor signs in.
+    setNotice((prev) => {
+      if (!prev) return prev;
+      if (prev.source === "auth_network") return null;
+      if (prev.source === "session_expired" || prev.source === "oauth_error") return prev;
+      if (prev.type === "error") return null;
+      return prev;
+    });
   }, []);
 
-  const refreshAuth = useCallback(async () => {
+  const refreshAuth = useCallback(async (options = {}) => {
+    const silent = !!(options && typeof options === "object" && options.silent);
+    if (authRequestRef.current) return null;
+    authRequestRef.current = true;
+    lastAuthAttemptRef.current = Date.now();
     try {
       const data = await api("/api/auth/me");
       applyAuthData(data);
-    } catch (err) {
-      setAuth((prev) => ({ ...prev, loading: false }));
-      setNotice({
-        type: "error",
-        message: "Could not reach the 8image server. Check that it is running and refresh.",
-      });
+      return data;
+    } catch {
+      setAuth((prev) => ({ ...prev, loading: false, meFailed: true }));
+      if (!silent) {
+        setNotice((prev) => {
+          if (prev?.type === "error" || prev?.type === "loading") return prev;
+          return {
+            type: "info",
+            source: "auth_network",
+            message:
+              "Couldn't reach 8image just now — we'll retry automatically. You can still sign in.",
+          };
+        });
+      }
+      return null;
+    } finally {
+      authRequestRef.current = false;
     }
   }, [applyAuthData]);
 
@@ -160,10 +231,57 @@ export default function App() {
     [applyAuthData]
   );
 
-  // Initial auth load + browser heartbeat + client error reporting.
+  // Initial auth load + client error reporting.
   useEffect(() => {
     captureAttribution();
     refreshAuth();
+
+    const onError = (e) =>
+      clientLog("error", `window error: ${e.message || e.error || "unknown"}`);
+    const onRejection = (e) =>
+      clientLog("error", `unhandled rejection: ${e.reason?.message || String(e.reason)}`);
+    window.addEventListener("error", onError);
+    window.addEventListener("unhandledrejection", onRejection);
+    // A stale tab can request a route chunk removed by a newer deploy; reload
+    // once to pick up the new asset manifest instead of failing the navigation.
+    const onPreloadError = (event) => {
+      event.preventDefault();
+      window.location.reload();
+    };
+    window.addEventListener("vite:preloadError", onPreloadError);
+    const onUnauthorized = () => {
+      setNotice({
+        type: "error",
+        source: "session_expired",
+        message: "Your session ended. Please sign in again.",
+      });
+      setAuth((prev) => ({ ...prev, user: null, loading: false, meFailed: false }));
+      setPath("/");
+      window.history.replaceState({}, "", "/");
+      refreshAuth({ silent: true });
+    };
+    window.addEventListener("8image:unauthorized", onUnauthorized);
+
+    return () => {
+      window.removeEventListener("error", onError);
+      window.removeEventListener("unhandledrejection", onRejection);
+      window.removeEventListener("vite:preloadError", onPreloadError);
+      window.removeEventListener("8image:unauthorized", onUnauthorized);
+    };
+  }, [refreshAuth]);
+
+  // Local desktop auto-shutdown heartbeat. SaaS deployments report
+  // auto_shutdown=false (or saas_mode=true) so open tabs never poll the
+  // server every 3s. If an older backend omits the flag, only loopback hosts
+  // keep the heartbeat so local desktop mode still works safely.
+  useEffect(() => {
+    if (auth.loading) return undefined;
+    const host = window.location.hostname;
+    const isLoopback =
+      host === "localhost" || host === "127.0.0.1" || host === "::1" || host === "[::1]";
+    const autoShutdown =
+      typeof auth.autoShutdown === "boolean" ? auth.autoShutdown : isLoopback;
+    if (!autoShutdown) return undefined;
 
     const beat = () =>
       fetch("/heartbeat", { method: "POST", keepalive: true }).catch(() => {});
@@ -177,37 +295,67 @@ export default function App() {
       }
     };
     window.addEventListener("pagehide", onPageHide);
-
-    const onError = (e) =>
-      clientLog("error", `window error: ${e.message || e.error || "unknown"}`);
-    const onRejection = (e) =>
-      clientLog("error", `unhandled rejection: ${e.reason?.message || String(e.reason)}`);
-    window.addEventListener("error", onError);
-    window.addEventListener("unhandledrejection", onRejection);
-    const onUnauthorized = () => {
-      setNotice({ type: "error", message: "Your session ended. Please sign in again." });
-      setAuth((prev) => ({ ...prev, user: null, loading: false }));
-      setPath("/");
-      window.history.replaceState({}, "", "/");
-      refreshAuth();
-    };
-    window.addEventListener("8image:unauthorized", onUnauthorized);
-
     return () => {
       clearInterval(id);
       window.removeEventListener("pagehide", onPageHide);
-      window.removeEventListener("error", onError);
-      window.removeEventListener("unhandledrejection", onRejection);
-      window.removeEventListener("8image:unauthorized", onUnauthorized);
     };
-  }, [refreshAuth]);
+  }, [auth.loading, auth.autoShutdown]);
+
+  // If the initial /api/auth/me failed, retry when the browser comes back
+  // online, regains focus or a signed-out tab becomes visible again.
+  useEffect(() => {
+    if (auth.loading || auth.user || !auth.meFailed) return undefined;
+    const retry = (force = false) => {
+      if (authRequestRef.current) return;
+      if (!force && Date.now() - lastAuthAttemptRef.current < 2000) return;
+      refreshAuth({ silent: true });
+    };
+    const onOnline = () => retry(true);
+    const onFocus = () => retry(false);
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") retry(false);
+    };
+    window.addEventListener("online", onOnline);
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [auth.loading, auth.user, auth.meFailed, refreshAuth]);
+
+  // Entering the login/signup screens after a failed initial auth check gets
+  // one immediate retry so OAuth buttons and account config appear promptly.
+  useEffect(() => {
+    if (auth.loading || auth.user || !auth.meFailed) return;
+    if (!AUTH_PATHS.has(path) && !PROTECTED_PATHS.has(path)) return;
+    if (authRequestRef.current) return;
+    if (Date.now() - lastAuthAttemptRef.current < 750) return;
+    refreshAuth({ silent: true });
+  }, [path, auth.loading, auth.user, auth.meFailed, refreshAuth]);
+
+  // Keep the tab title, description and social meta aligned with SPA
+  // navigation. /showcase manages its own title/description effect.
+  useEffect(() => {
+    if (lastMetaPathRef.current === path) return;
+    lastMetaPathRef.current = path;
+    if (SHOWCASE_PATHS.has(path)) return;
+    applyRouteMeta(path);
+  }, [path]);
+
+  // A transient auth-network notice shouldn't follow the visitor around.
+  useEffect(() => {
+    setNotice((prev) => (prev?.source === "auth_network" ? null : prev));
+  }, [path]);
 
   // First-party page-view analytics (skips admin, Do Not Track and opted-out).
   useEffect(() => {
     if (auth.loading || !auth.analyticsEnabled) return;
     if (auth.user?.is_admin) return;
-    if (lastPageViewRef.current === path) return;
-    lastPageViewRef.current = path;
+    const viewKey = `${path}:${auth.user ? "in" : "out"}`;
+    if (lastPageViewRef.current === viewKey) return;
+    lastPageViewRef.current = viewKey;
     track("page_view", { path, meta: { signed_in: !!auth.user } });
   }, [auth.loading, auth.analyticsEnabled, auth.user, path]);
 
@@ -242,7 +390,7 @@ export default function App() {
 
     const authError = params.get("auth_error");
     if (authError) {
-      setNotice({ type: "error", message: authError });
+      setNotice({ type: "error", source: "oauth_error", message: authError });
       cleanQuery(["auth_error"]);
     }
     if (params.get("auth") === "success") {
@@ -310,6 +458,7 @@ export default function App() {
   }, [notice]);
 
   const handleAuthed = (data) => {
+    setNotice(null);
     applyAuthData(data);
     const params = new URLSearchParams(window.location.search);
     const packParam = params.get("pack");
@@ -320,7 +469,7 @@ export default function App() {
     } catch {
       intentPack = "";
     }
-    const packOptions = data.token_packs || [];
+    const packOptions = data.token_packs || auth.tokenPacks || [];
     const chosenPack = [packParam, intentPack].find(
       (id) => id && packOptions.some((pack) => pack.id === id)
     );
@@ -384,6 +533,8 @@ export default function App() {
       twoFactorPending: false,
       emailVerificationRequired: prev.emailVerificationRequired,
       analyticsEnabled: prev.analyticsEnabled,
+      autoShutdown: prev.autoShutdown,
+      meFailed: false,
     }));
     setNotice(null);
     navigate("/", { replace: true });
@@ -402,6 +553,7 @@ export default function App() {
       oauth: auth.oauth,
       captcha: auth.captcha,
       twoFactorPending: auth.twoFactorPending,
+      emailVerificationRequired: auth.emailVerificationRequired,
     }),
     [
       auth.freeGenerations,
@@ -415,20 +567,11 @@ export default function App() {
       auth.oauth,
       auth.captcha,
       auth.twoFactorPending,
+      auth.emailVerificationRequired,
     ]
   );
 
-  if (auth.loading) {
-    return (
-      <div className="flex min-h-dvh flex-col items-center justify-center gap-4">
-        <Logo size={68} />
-        <div className="flex items-center gap-2 font-display text-xs text-muted-foreground">
-          <Loader2 className="h-3.5 w-3.5 animate-spin text-orange-500" />
-          Loading 8image…
-        </div>
-      </div>
-    );
-  }
+  if (auth.loading) return <FullPageLoading />;
 
   if (SHOWCASE_PATHS.has(path) && !auth.user) {
     return (
@@ -437,7 +580,9 @@ export default function App() {
         <div className="flex min-h-dvh flex-col">
           <PublicHeader />
           <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:px-6 sm:py-10">
-            <TestimonialsPage auth={auth} />
+            <Suspense fallback={<InlineLoading label="Loading showcase…" />}>
+              <TestimonialsPage auth={auth} />
+            </Suspense>
           </main>
           <Footer />
         </div>
@@ -450,7 +595,9 @@ export default function App() {
       return (
         <>
           <Notice notice={notice} onDismiss={() => setNotice(null)} />
-          <ResetPasswordPage auth={auth} />
+          <Suspense fallback={<FullPageLoading />}>
+            <ResetPasswordPage auth={auth} />
+          </Suspense>
         </>
       );
     }
@@ -458,7 +605,9 @@ export default function App() {
       return (
         <>
           <Notice notice={notice} onDismiss={() => setNotice(null)} />
-          <VerifyEmailPage auth={auth} onVerified={refreshAuth} />
+          <Suspense fallback={<FullPageLoading />}>
+            <VerifyEmailPage auth={auth} onVerified={refreshAuth} />
+          </Suspense>
         </>
       );
     }
@@ -466,11 +615,13 @@ export default function App() {
       return (
         <>
           <Notice notice={notice} onDismiss={() => setNotice(null)} />
-          <LegalPage
-            path={path}
-            publicView
-            onBack={() => navigate("/", { replace: true })}
-          />
+          <Suspense fallback={<FullPageLoading />}>
+            <LegalPage
+              path={path}
+              publicView
+              onBack={() => navigate("/", { replace: true })}
+            />
+          </Suspense>
         </>
       );
     }
@@ -481,10 +632,12 @@ export default function App() {
           <div className="flex min-h-dvh flex-col">
             <PublicHeader />
             <main className="mx-auto w-full max-w-4xl flex-1 px-4 py-8 sm:px-6 sm:py-10">
-              <ContactPage
-                key={path}
-                forcedTopic={path === "/report-abuse" ? "abuse" : "general"}
-              />
+              <Suspense fallback={<InlineLoading label="Loading contact…" />}>
+                <ContactPage
+                  key={path}
+                  forcedTopic={path === "/report-abuse" ? "abuse" : "general"}
+                />
+              </Suspense>
             </main>
             <Footer />
           </div>
@@ -498,13 +651,15 @@ export default function App() {
       return (
         <>
           <Notice notice={notice} onDismiss={() => setNotice(null)} />
-          <AuthPage
-            key={path}
-            auth={auth}
-            initialMode={mode}
-            nextPath={nextPath}
-            onAuthed={handleAuthed}
-          />
+          <Suspense fallback={<FullPageLoading />}>
+            <AuthPage
+              key={path}
+              auth={auth}
+              initialMode={mode}
+              nextPath={nextPath}
+              onAuthed={handleAuthed}
+            />
+          </Suspense>
         </>
       );
     }
@@ -512,13 +667,15 @@ export default function App() {
       return (
         <>
           <Notice notice={notice} onDismiss={() => setNotice(null)} />
-          <AuthPage
-            key={path}
-            auth={auth}
-            initialMode="login"
-            nextPath={path}
-            onAuthed={handleAuthed}
-          />
+          <Suspense fallback={<FullPageLoading />}>
+            <AuthPage
+              key={path}
+              auth={auth}
+              initialMode="login"
+              nextPath={path}
+              onAuthed={handleAuthed}
+            />
+          </Suspense>
         </>
       );
     }
@@ -534,7 +691,9 @@ export default function App() {
     return (
       <>
         <Notice notice={notice} onDismiss={() => setNotice(null)} />
-        <ResetPasswordPage auth={auth} />
+        <Suspense fallback={<FullPageLoading />}>
+          <ResetPasswordPage auth={auth} />
+        </Suspense>
       </>
     );
   }
@@ -543,7 +702,9 @@ export default function App() {
     return (
       <>
         <Notice notice={notice} onDismiss={() => setNotice(null)} />
-        <VerifyEmailPage auth={auth} onVerified={refreshAuth} />
+        <Suspense fallback={<FullPageLoading />}>
+          <VerifyEmailPage auth={auth} onVerified={refreshAuth} />
+        </Suspense>
       </>
     );
   }
@@ -557,7 +718,7 @@ export default function App() {
   }
 
   return (
-    <div className="flex min-h-dvh flex-col pb-[calc(4.5rem+env(safe-area-inset-bottom))] md:pb-0">
+    <div className="flex min-h-dvh flex-col pb-[calc(4.5rem+env(safe-area-inset-bottom))] lg:pb-0">
       <Notice notice={notice} onDismiss={() => setNotice(null)} />
       <Header user={auth.user} path={path} onLogout={handleLogout} />
       {auth.emailVerificationRequired &&
@@ -566,36 +727,38 @@ export default function App() {
           <EmailVerifyBanner user={auth.user} refreshAuth={refreshAuth} />
         )}
       <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-5 sm:px-6 sm:py-8">
-        {path === "/" && (
-          <GeneratorPage user={auth.user} refreshUser={refreshUser} config={config} />
-        )}
-        {path === "/history" && (
-          <HistoryPage
-            config={config}
-            user={auth.user}
-            refreshUser={refreshUser}
-          />
-        )}
-        {path === "/billing" && (
-          <BillingPage user={auth.user} config={config} refreshUser={refreshUser} />
-        )}
-        {path === "/account" && (
-          <AccountPage user={auth.user} config={config} refreshUser={refreshUser} />
-        )}
-        {SHOWCASE_PATHS.has(path) && (
-          <TestimonialsPage user={auth.user} auth={auth} />
-        )}
-        {path === "/admin" &&
-          (auth.user.is_admin ? <AdminPage user={auth.user} /> : <AdminDenied />)}
-        {CONTACT_PATHS.has(path) && (
-          <ContactPage
-            key={path}
-            forcedTopic={path === "/report-abuse" ? "abuse" : "general"}
-          />
-        )}
-        {LEGAL_PATHS.has(path) && (
-          <LegalPage path={path} onBack={() => navigate("/")} />
-        )}
+        <Suspense fallback={<InlineLoading />}>
+          {path === "/" && (
+            <GeneratorPage user={auth.user} refreshUser={refreshUser} config={config} />
+          )}
+          {path === "/history" && (
+            <HistoryPage
+              config={config}
+              user={auth.user}
+              refreshUser={refreshUser}
+            />
+          )}
+          {path === "/billing" && (
+            <BillingPage user={auth.user} config={config} refreshUser={refreshUser} />
+          )}
+          {path === "/account" && (
+            <AccountPage user={auth.user} config={config} refreshUser={refreshUser} />
+          )}
+          {SHOWCASE_PATHS.has(path) && (
+            <TestimonialsPage user={auth.user} auth={auth} />
+          )}
+          {path === "/admin" &&
+            (auth.user.is_admin ? <AdminPage user={auth.user} /> : <AdminDenied />)}
+          {CONTACT_PATHS.has(path) && (
+            <ContactPage
+              key={path}
+              forcedTopic={path === "/report-abuse" ? "abuse" : "general"}
+            />
+          )}
+          {LEGAL_PATHS.has(path) && (
+            <LegalPage path={path} onBack={() => navigate("/")} />
+          )}
+        </Suspense>
       </main>
       <Footer />
     </div>

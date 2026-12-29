@@ -198,9 +198,73 @@ def install_fake_email():
         )
         return True
 
+    def fake_generation_ready(
+        to_email,
+        name="",
+        generation_id="",
+        *,
+        mode="",
+        watermarked=False,
+        retention_days=None,
+    ):
+        _append_outbox(
+            {
+                "kind": "generation_ready",
+                "to": to_email,
+                "name": name,
+                "generation_id": generation_id,
+                "mode": mode,
+                "watermarked": watermarked,
+                "retention_days": retention_days,
+            }
+        )
+        return True
+
+    def fake_expiry_reminder(
+        to_email,
+        name="",
+        generation_id="",
+        *,
+        hours_left=48,
+        retention_days=None,
+    ):
+        _append_outbox(
+            {
+                "kind": "expiry_reminder",
+                "to": to_email,
+                "name": name,
+                "generation_id": generation_id,
+                "hours_left": hours_left,
+                "retention_days": retention_days,
+            }
+        )
+        return True
+
+    def fake_send_email(to_email, subject, text_body, html_body=None):
+        _append_outbox(
+            {
+                "kind": "contact" if "[8image contact]" in subject else "email",
+                "to": to_email,
+                "subject": subject,
+                "text": text_body,
+                "html": html_body,
+            }
+        )
+        return True
+
+    def fake_send_async(fn, *args, **kwargs):
+        try:
+            return fn(*args, **kwargs)
+        except Exception:
+            return None
+
     email_service.send_verification_email = fake_verification
     email_service.send_password_reset = fake_reset
     email_service.send_purchase_receipt = fake_receipt
+    email_service.send_generation_ready_email = fake_generation_ready
+    email_service.send_expiry_reminder_email = fake_expiry_reminder
+    email_service.send_email = fake_send_email
+    email_service.send_async = fake_send_async
 
 
 def install_fake_stripe():

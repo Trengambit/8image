@@ -1156,6 +1156,10 @@ function AdminSecurity({ onStatusChange }) {
         method: "POST",
         body: { code: enableCode.trim() },
       });
+      // Enabling 2FA rotates session_version and re-issues this session's
+      // cookie, so the CSRF token returned with the response must replace the
+      // cached one before any further admin mutations.
+      if (data.csrf_token) setCsrfToken(data.csrf_token);
       setRecoveryCodes(data.recovery_codes || []);
       applyStatus(data.status);
       setSetup(null);
@@ -1730,7 +1734,7 @@ export default function AdminPage({ user }) {
         }
       />
 
-      <div className="no-scrollbar flex gap-1 overflow-x-auto rounded-xl border border-border bg-card/50 p-1 sm:w-fit">
+      <div className="no-scrollbar flex max-w-full gap-1 overflow-x-auto rounded-xl border border-border bg-card/50 p-1 sm:w-fit">
         {TABS.map((item) => {
           const Icon = item.icon;
           return (

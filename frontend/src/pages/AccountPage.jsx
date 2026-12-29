@@ -20,12 +20,38 @@ import PasswordField from "@/components/PasswordField";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { api, setCsrfToken, formatDateTime } from "@/lib/api";
+import { track } from "@/lib/analytics";
 import { downloadBlob } from "@/lib/media";
 import { passwordValid } from "@/lib/password";
 import { cn } from "@/lib/utils";
 
 const INPUT =
   "w-full rounded-xl border border-border bg-black/50 px-3 py-2 text-sm text-white placeholder:text-muted-foreground/60 outline-none transition-colors focus:border-orange-500/60 focus:ring-2 focus:ring-orange-500/20";
+
+async function refreshCsrfToken() {
+  try {
+    const data = await api("/api/auth/me");
+    if (data?.csrf_token) {
+      setCsrfToken(data.csrf_token);
+      return data.csrf_token;
+    }
+  } catch {
+    // The original request error is more useful to the user.
+  }
+  return "";
+}
+
+async function mutateWithCsrfRetry(url, options = {}) {
+  try {
+    return await api(url, options);
+  } catch (err) {
+    if (err?.status === 403 && err?.code === "csrf_failed") {
+      const token = await refreshCsrfToken();
+      if (token) return api(url, options);
+    }
+    throw err;
+  }
+}
 
 const PROVIDER_LABELS = {
   password: "Email & password",
@@ -64,7 +90,7 @@ function TxAmount({ tx }) {
   );
 }
 
-export default function AccountPage({ user, refreshUser }) {
+export default function AccountPage({ user, config, refreshUser }) {
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -93,13 +119,19 @@ export default function AccountPage({ user, refreshUser }) {
   const [deleteError, setDeleteError] = useState("");
 
   const isAdmin = !!user?.is_admin;
+  const retentionDays = config?.historyRetentionDays ?? 14;
   const providers = user?.oauth_providers || [];
   const providerList = [
     ...(user?.has_password ? ["password"] : []),
     ...providers,
   ];
   const placeholderEmail = !!user?.email && user.email.endsWith("@oauth.local");
+  const passwordUnavailable = placeholderEmail && !user?.has_password;
   const primaryProvider = providers[0];
+  const providerNames = providers
+    .map((provider) => PROVIDER_LABELS[provider] || provider)
+    .filter(Boolean)
+    .join(", ");
   const emailLabel = placeholderEmail
     ? `${PROVIDER_LABELS[primaryProvider] || "Social"} sign-in — no email on file`
     : user?.email;
@@ -155,7 +187,7 @@ export default function AccountPage({ user, refreshUser }) {
     }
     setPwBusy(true);
     try {
-      const data = await api("/api/auth/password", {
+      const data = await mutateWithCsrfRetry("/api/auth/password", {
         method: "POST",
         body: {
           current_password: currentPassword,
@@ -185,7 +217,9 @@ export default function AccountPage({ user, refreshUser }) {
     setRevokeMessage("");
     setRevoking(true);
     try {
-      const data = await api("/api/auth/sessions/revoke", { method: "POST" });
+      const data = await mutateWithCsrfRetry("/api/auth/sessions/revoke", {
+        method: "POST",
+      });
       if (data?.csrf_token) setCsrfToken(data.csrf_token);
       if (data?.user) refreshUser(data.user);
       setRevokeMessage("Signed out of every other browser and device.");
@@ -249,7 +283,7 @@ export default function AccountPage({ user, refreshUser }) {
       const body = user?.has_password
         ? { password: deletePassword }
         : { confirm: deleteConfirm.trim().toUpperCase() };
-      await api("/api/account/delete", { method: "POST", body });
+      await mutateWithCsrfRetry("/api/account/delete", { method: "POST", body });
       window.location.assign("/");
     } catch (err) {
       setDeleteError(err.message || "Your account could not be deleted.");
@@ -325,90 +359,136 @@ export default function AccountPage({ user, refreshUser }) {
                 {user?.has_password ? "Change password" : "Set a password"}
               </h2>
             </div>
-            <p className="mt-1 text-xs text-muted-foreground">
-              {user?.has_password
-                ? "Changing your password signs out every other browser. You stay signed in here."
-                : "You signed up with a social account. Add a password to also sign in with your email."}
-            </p>
-            <form onSubmit={submitPassword} className="mt-3.5 space-y-3" noValidate>
-              {pwError && (
-                <div className="flex items-start gap-2 rounded-xl border border-red-500/30 bg-red-500/5 px-3 py-2.5 text-xs text-red-300">
-                  <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                  <span>{pwError}</span>
-                </div>
-              )}
-              {pwSuccess && (
-                <div className="flex items-start gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/5 px-3 py-2.5 text-xs text-emerald-300">
-                  <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                  <span>{pwSuccess}</span>
-                </div>
-              )}
-              {user?.has_password && (
-                <PasswordField
-                  id="account-current-password"
-                  name="current_password"
-                  label="Current password"
-                  value={currentPassword}
-                  onChange={(e) => {
-                    setCurrentPassword(e.target.value);
-                    if (pwError) setPwError("");
-                    if (pwSuccess) setPwSuccess("");
-                  }}
-                  autoComplete="current-password"
-                  inputClassName={INPUT}
-                  required
-                />
-              )}
-              <PasswordField
-                id="account-new-password"
-                name="new_password"
-                label="New password"
-                value={newPassword}
-                onChange={(e) => {
-                  setNewPassword(e.target.value);
-                  if (newPasswordError) setNewPasswordError("");
-                  if (confirmPasswordError) setConfirmPasswordError("");
-                  if (pwError) setPwError("");
-                  if (pwSuccess) setPwSuccess("");
-                }}
-                autoComplete="new-password"
-                inputClassName={INPUT}
-                error={newPasswordError}
-                showChecklist
-                required
-              />
-              <PasswordField
-                id="account-confirm-password"
-                name="confirm_password"
-                label="Confirm new password"
-                value={confirmPassword}
-                onChange={(e) => {
-                  setConfirmPassword(e.target.value);
-                  if (confirmPasswordError) setConfirmPasswordError("");
-                  if (pwError) setPwError("");
-                  if (pwSuccess) setPwSuccess("");
-                }}
-                autoComplete="new-password"
-                inputClassName={INPUT}
-                error={confirmPasswordError}
-                required
-              />
-              <p className="text-[11px] text-muted-foreground/80">
-                Stored as a salted scrypt hash.
-              </p>
-              <Button type="submit" size="sm" disabled={pwBusy}>
-                {pwBusy ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <KeyRound className="h-3.5 w-3.5" />
-                )}
-                {pwBusy
-                  ? "Saving…"
-                  : user?.has_password
-                  ? "Change password"
-                  : "Set password"}
-              </Button>
-            </form>
+            {passwordUnavailable ? (
+              <div className="mt-2 space-y-2 text-xs leading-relaxed text-muted-foreground">
+                <p>
+                  This account signs in with{" "}
+                  <span className="font-medium text-foreground">
+                    {providerNames || "a linked social account"}
+                  </span>{" "}
+                  and has no email address on file, so email &amp; password sign-in is not
+                  available.
+                </p>
+                <p>
+                  Continue signing in with{" "}
+                  {providerNames || "your linked provider"}. If you want to add an email
+                  address or password later, contact{" "}
+                  <a
+                    href="mailto:support@8thfloorhq.com"
+                    onClick={() =>
+                      track("contact_click", {
+                        path: window.location.pathname,
+                        meta: { topic: "account" },
+                      })
+                    }
+                    className="inline-flex min-h-11 items-center text-orange-400 underline-offset-4 hover:underline sm:min-h-0"
+                  >
+                    support@8thfloorhq.com
+                  </a>
+                  .
+                </p>
+              </div>
+            ) : (
+              <>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {user?.has_password
+                    ? "Changing your password signs out every other browser. You stay signed in here."
+                    : `You signed up with a social account. Add a password to also sign in with ${
+                        placeholderEmail ? "your account" : "your email"
+                      }.`}
+                </p>
+                <form onSubmit={submitPassword} className="mt-3.5 space-y-3" noValidate>
+                  {pwError && (
+                    <div
+                      role="alert"
+                      className="flex items-start gap-2 rounded-xl border border-red-500/30 bg-red-500/5 px-3 py-2.5 text-xs text-red-300"
+                    >
+                      <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                      <span>{pwError}</span>
+                    </div>
+                  )}
+                  {pwSuccess && (
+                    <div
+                      role="status"
+                      className="flex items-start gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/5 px-3 py-2.5 text-xs text-emerald-300"
+                    >
+                      <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                      <span>{pwSuccess}</span>
+                    </div>
+                  )}
+                  {user?.has_password && (
+                    <PasswordField
+                      id="account-current-password"
+                      name="current_password"
+                      label="Current password"
+                      value={currentPassword}
+                      onChange={(e) => {
+                        setCurrentPassword(e.target.value);
+                        if (pwError) setPwError("");
+                        if (pwSuccess) setPwSuccess("");
+                      }}
+                      autoComplete="current-password"
+                      inputClassName={INPUT}
+                      required
+                    />
+                  )}
+                  <PasswordField
+                    id="account-new-password"
+                    name="new_password"
+                    label="New password"
+                    value={newPassword}
+                    onChange={(e) => {
+                      setNewPassword(e.target.value);
+                      if (newPasswordError) setNewPasswordError("");
+                      if (confirmPasswordError) setConfirmPasswordError("");
+                      if (pwError) setPwError("");
+                      if (pwSuccess) setPwSuccess("");
+                    }}
+                    autoComplete="new-password"
+                    inputClassName={INPUT}
+                    error={newPasswordError}
+                    showChecklist
+                    required
+                  />
+                  <PasswordField
+                    id="account-confirm-password"
+                    name="confirm_password"
+                    label="Confirm new password"
+                    value={confirmPassword}
+                    onChange={(e) => {
+                      setConfirmPassword(e.target.value);
+                      if (confirmPasswordError) setConfirmPasswordError("");
+                      if (pwError) setPwError("");
+                      if (pwSuccess) setPwSuccess("");
+                    }}
+                    autoComplete="new-password"
+                    inputClassName={INPUT}
+                    error={confirmPasswordError}
+                    required
+                  />
+                  <p className="text-[11px] text-muted-foreground/80">
+                    Stored as a salted scrypt hash.
+                  </p>
+                  <Button
+                    type="submit"
+                    size="sm"
+                    disabled={pwBusy}
+                    className="min-h-11 sm:min-h-10"
+                  >
+                    {pwBusy ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <KeyRound className="h-3.5 w-3.5" />
+                    )}
+                    {pwBusy
+                      ? "Saving…"
+                      : user?.has_password
+                      ? "Change password"
+                      : "Set password"}
+                  </Button>
+                </form>
+              </>
+            )}
           </Card>
 
           <Card className="rounded-2xl p-4 sm:p-5">
@@ -421,10 +501,15 @@ export default function AccountPage({ user, refreshUser }) {
               session stays active.
             </p>
             {revokeError && (
-              <p className="mt-2 text-xs text-red-300">{revokeError}</p>
+              <p role="alert" className="mt-2 text-xs text-red-300">
+                {revokeError}
+              </p>
             )}
             {revokeMessage && (
-              <p className="mt-2 flex items-center gap-1.5 text-xs text-emerald-300">
+              <p
+                role="status"
+                className="mt-2 flex items-center gap-1.5 text-xs text-emerald-300"
+              >
                 <CheckCircle2 className="h-3.5 w-3.5" /> {revokeMessage}
               </p>
             )}
@@ -432,7 +517,7 @@ export default function AccountPage({ user, refreshUser }) {
               type="button"
               variant="outline"
               size="sm"
-              className="mt-3"
+              className="mt-3 min-h-11 sm:min-h-10"
               onClick={revokeOthers}
               disabled={revoking}
             >
@@ -451,16 +536,20 @@ export default function AccountPage({ user, refreshUser }) {
               <h2 className="font-display text-sm font-semibold text-white">Your data</h2>
             </div>
             <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-              Download a JSON copy of your account details, generation metadata, saved edits,
-              purchases and token history — or permanently delete your account.
+              Download a JSON copy of your account details, linked sign-in accounts, generation
+              metadata, saved edits, showcase entries, purchases and token history — or
+              permanently delete your account.
             </p>
             {dataError && (
-              <p className="mt-2 flex items-start gap-1.5 text-xs text-red-300">
+              <p role="alert" className="mt-2 flex items-start gap-1.5 text-xs text-red-300">
                 <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" /> {dataError}
               </p>
             )}
             {dataMessage && (
-              <p className="mt-2 flex items-center gap-1.5 text-xs text-emerald-300">
+              <p
+                role="status"
+                className="mt-2 flex items-center gap-1.5 text-xs text-emerald-300"
+              >
                 <CheckCircle2 className="h-3.5 w-3.5" /> {dataMessage}
               </p>
             )}
@@ -471,6 +560,7 @@ export default function AccountPage({ user, refreshUser }) {
                 size="sm"
                 onClick={exportData}
                 disabled={exporting}
+                className="min-h-11 sm:min-h-10"
               >
                 {exporting ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -486,7 +576,7 @@ export default function AccountPage({ user, refreshUser }) {
                 onClick={openDelete}
                 disabled={isAdmin}
                 title={isAdmin ? "Admin accounts cannot be deleted here" : "Delete your account"}
-                className="text-red-300 hover:bg-red-500/10 hover:text-red-200"
+                className="min-h-11 text-red-300 hover:bg-red-500/10 hover:text-red-200 sm:min-h-10"
               >
                 <Trash2 className="h-3.5 w-3.5" /> Delete account
               </Button>
@@ -527,8 +617,16 @@ export default function AccountPage({ user, refreshUser }) {
           ) : ledgerError ? (
             <div className="flex flex-1 flex-col items-center justify-center gap-3 px-5 py-12 text-center">
               <AlertCircle className="h-5 w-5 text-red-400" />
-              <p className="text-sm text-red-300">{ledgerError}</p>
-              <Button type="button" variant="outline" size="sm" onClick={() => loadLedger(0)}>
+              <p role="alert" className="break-words text-sm text-red-300">
+                {ledgerError}
+              </p>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => loadLedger(0)}
+                className="min-h-11 sm:min-h-10"
+              >
                 Retry
               </Button>
             </div>
@@ -573,6 +671,7 @@ export default function AccountPage({ user, refreshUser }) {
                     size="sm"
                     onClick={() => loadLedger(ledger.length, true)}
                     disabled={ledgerMoreLoading}
+                    className="min-h-11 sm:min-h-10"
                   >
                     {ledgerMoreLoading && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                     Load more
@@ -594,16 +693,20 @@ export default function AccountPage({ user, refreshUser }) {
           <div className="flex items-start gap-2 rounded-xl border border-red-500/30 bg-red-500/5 px-3 py-2.5 text-xs leading-relaxed text-red-200">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-red-400" />
             <span>
-              This deletes your account, generation history, saved edits, preview thumbnails,
-              temporary full-resolution files, pending showcase submissions, token ledger and
-              purchase history from 8image. Remaining tokens are forfeited. Stripe keeps payment
-              records for tax and accounting, and Kie.ai images remain subject to Kie&apos;s
-              14-day retention. Approved public showcase entries remain public under the showcase
-              terms — contact support to request removal from future listing.
+              This deletes your profile, linked sign-in accounts, generation history, saved
+              edits, preview thumbnails, temporary full-resolution files, pending showcase
+              submissions and remaining tokens. Anonymized purchase and token-ledger records are
+              kept for tax, accounting, refund and dispute reconciliation. Stripe keeps payment
+              records as required by law, and Kie.ai images remain subject to Kie&apos;s{" "}
+              {retentionDays}-day retention. Approved public showcase entries remain public under
+              the showcase terms — contact support to request removal from future listing.
             </span>
           </div>
           {deleteError && (
-            <div className="flex items-start gap-2 rounded-xl border border-red-500/30 bg-red-500/5 px-3 py-2.5 text-xs text-red-300">
+            <div
+              role="alert"
+              className="flex items-start gap-2 rounded-xl border border-red-500/30 bg-red-500/5 px-3 py-2.5 text-xs text-red-300"
+            >
               <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
               <span>{deleteError}</span>
             </div>
@@ -654,10 +757,16 @@ export default function AccountPage({ user, refreshUser }) {
               variant="ghost"
               onClick={() => setDeleteOpen(false)}
               disabled={deleting}
+              className="min-h-11 sm:min-h-10"
             >
               Cancel
             </Button>
-            <Button type="submit" variant="destructive" disabled={deleting}>
+            <Button
+              type="submit"
+              variant="destructive"
+              disabled={deleting}
+              className="min-h-11 sm:min-h-10"
+            >
               {deleting ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
               ) : (

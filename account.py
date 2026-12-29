@@ -211,6 +211,13 @@ def delete_account():
             "DELETE FROM showcase_entries WHERE user_id = ? AND status = 'pending'",
             (user_id,),
         )
+        # Financial/audit records are intentionally preserved for accounting
+        # and later Stripe refund matching; detach them from the deleted user.
+        conn.execute("UPDATE purchases SET user_id = NULL WHERE user_id = ?", (user_id,))
+        conn.execute(
+            "UPDATE token_transactions SET user_id = NULL WHERE user_id = ?",
+            (user_id,),
+        )
         conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
     # Approved showcase entries survive account deletion (user_id set NULL).
     # Pending entries and all temporary generation media are removed now.

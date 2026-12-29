@@ -82,7 +82,7 @@ function ChoiceButton({ active, onClick, children, disabled = false, title, clas
       onClick={onClick}
       disabled={disabled}
       className={cn(
-        "inline-flex min-h-10 items-center justify-center rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/40 disabled:opacity-40",
+        "inline-flex min-h-11 items-center justify-center rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/40 disabled:opacity-40 sm:min-h-10",
         active
           ? "border-orange-500/60 bg-orange-500/15 text-orange-300"
           : "border-border bg-black/40 text-muted-foreground hover:border-orange-500/40 hover:text-foreground",
@@ -118,6 +118,17 @@ function RangeField({
   disabled = false,
   onChange,
 }) {
+  const keyboardRef = useRef(false);
+  const NUDGE_KEYS = new Set([
+    "ArrowLeft",
+    "ArrowRight",
+    "ArrowUp",
+    "ArrowDown",
+    "Home",
+    "End",
+    "PageUp",
+    "PageDown",
+  ]);
   return (
     <div>
       <div className="flex items-center justify-between gap-2">
@@ -134,8 +145,23 @@ function RangeField({
         step={step}
         value={value}
         disabled={disabled}
-        onChange={(event) => onChange(Number(event.target.value))}
-        className="mt-2 w-full accent-orange-500 disabled:opacity-40"
+        aria-valuetext={display != null ? String(display) : undefined}
+        onKeyDown={(event) => {
+          if (NUDGE_KEYS.has(event.key)) keyboardRef.current = true;
+        }}
+        onPointerDown={() => {
+          keyboardRef.current = false;
+        }}
+        onMouseDown={() => {
+          keyboardRef.current = false;
+        }}
+        onTouchStart={() => {
+          keyboardRef.current = false;
+        }}
+        onChange={(event) =>
+          onChange(Number(event.target.value), event, keyboardRef.current)
+        }
+        className="mt-1 h-11 w-full touch-pan-y rounded accent-orange-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/40 disabled:opacity-40 sm:h-10"
       />
       {hint && <p className="mt-1 text-[10px] leading-relaxed text-muted-foreground">{hint}</p>}
     </div>
@@ -157,7 +183,7 @@ function HexColorControl({ value, onChange, disabled = false, allowNone = false,
     if (normalized) onChange(normalized);
   };
   return (
-    <label className="inline-flex h-10 items-center gap-2 rounded-lg border border-border bg-black/40 px-2 text-[11px] text-muted-foreground focus-within:border-orange-500/50">
+    <label className="inline-flex h-11 items-center gap-2 rounded-lg border border-border bg-black/40 px-2 text-[11px] text-muted-foreground focus-within:border-orange-500/50 sm:h-10">
       <input
         type="color"
         value={safeHex}
@@ -167,7 +193,7 @@ function HexColorControl({ value, onChange, disabled = false, allowNone = false,
           onChange(event.target.value);
         }}
         aria-label={inputLabel || "Pick custom color"}
-        className="h-6 w-6 cursor-pointer rounded border-0 bg-transparent p-0 disabled:cursor-not-allowed"
+        className="h-8 w-8 cursor-pointer rounded border-0 bg-transparent p-0 disabled:cursor-not-allowed sm:h-6 sm:w-6"
       />
       <input
         type="text"
@@ -205,13 +231,22 @@ function SwatchRow({ value, onChange, disabled = false, swatches = WATERMARK_COL
           disabled={disabled}
           onClick={() => onChange(swatch.value)}
           className={cn(
-            "h-7 w-7 rounded-full border border-white/25 transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 disabled:opacity-40",
+            "inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 disabled:opacity-40 sm:h-8 sm:w-8",
             value === swatch.value
-              ? "scale-110 ring-2 ring-orange-400 ring-offset-2 ring-offset-[#0b0b0c]"
+              ? "scale-110"
               : "hover:scale-105"
           )}
-          style={{ backgroundColor: swatch.value }}
-        />
+        >
+          <span
+            aria-hidden="true"
+            className={cn(
+              "block h-8 w-8 rounded-full border border-white/25 sm:h-5 sm:w-5",
+              value === swatch.value &&
+                "ring-2 ring-orange-400 ring-offset-2 ring-offset-[#0b0b0c]"
+            )}
+            style={{ backgroundColor: swatch.value }}
+          />
+        </button>
       ))}
     </div>
   );
@@ -254,10 +289,12 @@ export function PromoWatermarkModal({
   const [dragMode, setDragMode] = useState(null);
   const [hitBox, setHitBox] = useState({ w: 0, h: 0 });
   const [snapEnabled, setSnapEnabled] = useState(true);
+  const [readyFonts, setReadyFonts] = useState({});
   const wrapRef = useRef(null);
   const previewRef = useRef(null);
   const previewCanvasRef = useRef(null);
   const dragRef = useRef(null);
+  const sliderSnapRef = useRef({ x: null, y: null });
 
   const busy = submitting !== null;
   const text = watermarkTextFor(cfg);
@@ -347,14 +384,44 @@ export function PromoWatermarkModal({
     };
   }, [open, box.width, box.height, cfg]);
 
+  // Load only the currently selected font (the modal used to rely on the
+  // startup preload of all seven fonts). The canvas render awaits the font
+  // before drawing; this effect also refreshes CSS previews/pickers.
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    ensureWatermarkFont(cfg.font, cfg.weight).then(() => {
+      if (!cancelled) {
+        setReadyFonts((prev) => (prev[cfg.font] ? prev : { ...prev, [cfg.font]: true }));
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, cfg.font, cfg.weight]);
+
+  const preloadFontOption = (fontValue) => {
+    const opt = watermarkFontOption(fontValue);
+    const weight = Math.min(opt.maxWeight, Math.max(opt.minWeight, cfg.weight));
+    ensureWatermarkFont(opt.value, weight).then(() => {
+      setReadyFonts((prev) => (prev[opt.value] ? prev : { ...prev, [opt.value]: true }));
+    });
+  };
+
   const snapThresholdX = box.width
     ? Math.min(0.05, Math.max(0.014, 12 / box.width))
     : 0.02;
   const snapThresholdY = box.height
     ? Math.min(0.05, Math.max(0.014, 12 / box.height))
     : 0.02;
-  const snappedGuideX = snapEnabled ? nearestWatermarkGuide(cfg.x, snapThresholdX) : null;
-  const snappedGuideY = snapEnabled ? nearestWatermarkGuide(cfg.y, snapThresholdY) : null;
+  const snappedGuideX = snapEnabled
+    ? WATERMARK_GUIDES.find((guide) => Math.abs(cfg.x - round4(guide)) < 1e-9) ?? null
+    : null;
+  const snappedGuideY = snapEnabled
+    ? WATERMARK_GUIDES.find((guide) => Math.abs(cfg.y - round4(guide)) < 1e-9) ?? null
+    : null;
+
+  const snapThresholdFor = (axis) => (axis === "x" ? snapThresholdX : snapThresholdY);
 
   const applySnap = (nextX, nextY, allowSnap = snapEnabled) => {
     if (!allowSnap) return { x: round4(nextX), y: round4(nextY) };
@@ -366,9 +433,92 @@ export function PromoWatermarkModal({
     };
   };
 
+  // Sticky magnetic snap for keyboard nudges: moving away from a guide leaves
+  // the magnet immediately, while moving toward it (or crossing it) snaps.
+  const nudgeAxisValue = (axis, rawValue, currentValue, allowSnap) => {
+    const next = clampValue(rawValue, 0, 1);
+    if (!allowSnap) return round4(next);
+    const guideRaw = nearestWatermarkGuide(next, snapThresholdFor(axis));
+    if (guideRaw === null) return round4(next);
+    const guide = round4(guideRaw);
+    const dCur = currentValue - guide;
+    const dNext = next - guide;
+    const movingAway =
+      Math.abs(dCur) < 1e-9
+        ? Math.abs(dNext) > 1e-9
+        : Math.sign(dCur) === Math.sign(dNext) &&
+          Math.abs(dNext) > Math.abs(dCur) + 1e-9;
+    return movingAway ? round4(next) : guide;
+  };
+
   const updatePosition = (nextX, nextY, allowSnap = snapEnabled) => {
     const next = applySnap(clampValue(nextX, 0, 1), clampValue(nextY, 0, 1), allowSnap);
     setCfg((prev) => ({ ...prev, ...next }));
+  };
+
+  // Position sliders can be controlled by pointer drags or keyboard arrows.
+  // A controlled range input resets to the snapped value between keyboard
+  // steps, so repeated identical input must be allowed to escape the magnet.
+  const handlePositionSlider = (axis, value, event, fromKeyboard = false) => {
+    const raw = clampValue(value, 0, 1);
+    const allowSnap = snapEnabled && !event?.altKey;
+    if (!allowSnap) {
+      sliderSnapRef.current = { ...sliderSnapRef.current, [axis]: null };
+      setCfg((prev) => ({ ...prev, [axis]: round4(raw) }));
+      return;
+    }
+    const guideRaw = nearestWatermarkGuide(raw, snapThresholdFor(axis));
+    const guide = guideRaw === null ? null : round4(guideRaw);
+    if (fromKeyboard) {
+      // Keyboard nudges use the live value as the "previous" position so a
+      // single ArrowRight from a snapped center guide moves off it right away,
+      // while nudging toward a guide still snaps onto it.
+      if (guide === null) {
+        sliderSnapRef.current = { ...sliderSnapRef.current, [axis]: null };
+        setCfg((prev) => ({ ...prev, [axis]: round4(raw) }));
+        return;
+      }
+      const current = Number(cfg[axis]) || 0;
+      const currentDist = Math.abs(current - guide);
+      const nextDist = Math.abs(raw - guide);
+      const result = nextDist > currentDist + 1e-9 ? round4(raw) : guide;
+      sliderSnapRef.current = {
+        ...sliderSnapRef.current,
+        [axis]: { raw, result, ts: Date.now() },
+      };
+      setCfg((prevState) => ({ ...prevState, [axis]: result }));
+      return;
+    }
+    const now = Date.now();
+    const prev = sliderSnapRef.current[axis];
+    const continuous =
+      prev &&
+      now - prev.ts < 1200 &&
+      Math.abs(cfg[axis] - prev.result) < 1e-9;
+    let result;
+    if (guide === null) {
+      result = round4(raw);
+    } else if (continuous && prev.result === guide) {
+      // Previously snapped to this guide. Moving away (or a repeated controlled
+      // input that resets to the same raw value) must escape the magnet;
+      // moving closer stays snapped.
+      const prevDist = Math.abs(prev.raw - guide);
+      const nextDist = Math.abs(raw - guide);
+      const movingAway =
+        nextDist > prevDist + 1e-9 || Math.abs(raw - prev.raw) < 1e-9;
+      result = movingAway ? round4(raw) : guide;
+    } else if (continuous && prev.result !== guide) {
+      const prevDist = Math.abs(prev.raw - guide);
+      const nextDist = Math.abs(raw - guide);
+      result = nextDist > prevDist + 1e-9 ? round4(raw) : guide;
+    } else {
+      result = guide;
+    }
+    sliderSnapRef.current = {
+      ...sliderSnapRef.current,
+      [axis]: { raw, result, ts: now },
+    };
+    setCfg((prevState) => ({ ...prevState, [axis]: result }));
   };
 
   const beginDrag = (event) => {
@@ -427,7 +577,14 @@ export function PromoWatermarkModal({
     else if (event.key === "ArrowDown") dy = step;
     else return;
     event.preventDefault();
-    updatePosition(cfg.x + dx, cfg.y + dy, snapEnabled && !event.altKey);
+    const allowSnap = snapEnabled && !event.altKey;
+    if (dx !== 0) {
+      const nextX = nudgeAxisValue("x", cfg.x + dx, cfg.x, allowSnap);
+      setCfg((prev) => ({ ...prev, x: nextX }));
+    } else if (dy !== 0) {
+      const nextY = nudgeAxisValue("y", cfg.y + dy, cfg.y, allowSnap);
+      setCfg((prev) => ({ ...prev, y: nextY }));
+    }
   };
 
   const selectBackground = (background) => {
@@ -447,17 +604,16 @@ export function PromoWatermarkModal({
 
   const selectFont = (nextFont) => {
     const opt = watermarkFontOption(nextFont);
-    setCfg((prev) => ({
-      ...prev,
-      font: opt.value,
-      weight: Math.min(opt.maxWeight, Math.max(opt.minWeight, prev.weight)),
-    }));
+    preloadFontOption(opt.value);
+    setCfg((prev) => {
+      const weight = Math.min(opt.maxWeight, Math.max(opt.minWeight, prev.weight));
+      return { ...prev, font: opt.value, weight };
+    });
   };
 
   const resetToDefaults = () => {
-    setCfg((prev) => ({
-      ...normalizeWatermarkConfig({ ...WATERMARK_DEFAULTS, enabled: prev.enabled }),
-    }));
+    sliderSnapRef.current = { x: null, y: null };
+    setCfg(normalizeWatermarkConfig(WATERMARK_DEFAULTS));
   };
 
   const submit = async (event, mode) => {
@@ -467,6 +623,7 @@ export function PromoWatermarkModal({
     setSubmitting(mode);
     try {
       const next = normalizeWatermarkConfig(cfg);
+      await ensureWatermarkFont(next.font, next.weight);
       if (mode === "remove") {
         if (onRemove) await onRemove({ ...next, enabled: false });
       } else {
@@ -513,11 +670,36 @@ export function PromoWatermarkModal({
     >
       <form onSubmit={(event) => submit(event, "apply")} className="space-y-4">
         {error && (
-          <div className="flex items-start gap-2 rounded-xl border border-red-500/30 bg-red-500/5 px-3 py-2.5 text-xs text-red-300">
+          <div
+            role="alert"
+            className="flex items-start gap-2 rounded-xl border border-red-500/30 bg-red-500/5 px-3 py-2.5 text-xs text-red-300"
+          >
             <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
             <span className="flex-1">{error}</span>
           </div>
         )}
+
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/70 bg-black/30 px-3 py-2.5">
+          <div className="min-w-0 flex-1">
+            <p className="text-xs font-medium text-foreground">Watermark</p>
+            <p className="mt-0.5 text-[11px] leading-relaxed text-muted-foreground">
+              {cfg.enabled
+                ? "On — the watermark is included when this image is saved."
+                : "Off — the image will be saved without a watermark. Turn it on to re-enable."}
+            </p>
+          </div>
+          <label className="inline-flex shrink-0 items-center gap-2 text-xs font-medium text-foreground">
+            <span aria-live="polite">{cfg.enabled ? "On" : "Off"}</span>
+            <Toggle
+              checked={cfg.enabled}
+              onChange={(value) =>
+                setCfg((prev) => ({ ...prev, enabled: value }))
+              }
+              label="Enable watermark"
+              disabled={busy}
+            />
+          </label>
+        </div>
 
         {/* Live preview with alignment guides */}
         <div className="rounded-xl border border-border/70 bg-black/50 p-2 sm:p-3">
@@ -628,7 +810,7 @@ export function PromoWatermarkModal({
 
                 {!cfg.enabled && (
                   <span className="pointer-events-none absolute left-1/2 top-3 z-20 -translate-x-1/2 whitespace-nowrap rounded-full border border-white/15 bg-black/70 px-2.5 py-1 font-display text-[10px] font-semibold uppercase tracking-wider text-white backdrop-blur">
-                    Watermark off
+                    Watermark off — image saved without it
                   </span>
                 )}
               </div>
@@ -640,7 +822,7 @@ export function PromoWatermarkModal({
           <span className="inline-flex items-center gap-1.5">
             <Move className="h-3.5 w-3.5 text-orange-400" />
             Drag the watermark to position it · guides magnet at center and thirds
-            {snapEnabled ? " · hold Alt to bypass" : ""}
+            {snapEnabled ? " · hold Alt while dragging or nudging to bypass" : ""}
           </span>
           <span className="font-display tabular-nums text-foreground/80">
             x {(cfg.x * 100).toFixed(0)}% · y {(cfg.y * 100).toFixed(0)}% · width{" "}
@@ -711,13 +893,15 @@ export function PromoWatermarkModal({
                 type="button"
                 aria-pressed={cfg.font === font.value}
                 onClick={() => selectFont(font.value)}
+                onPointerEnter={() => preloadFontOption(font.value)}
+                onFocus={() => preloadFontOption(font.value)}
                 disabled={busy}
                 style={{
-                  fontFamily: font.stack,
+                  fontFamily: readyFonts[font.value] ? font.stack : undefined,
                   fontWeight: Math.min(font.maxWeight, Math.max(font.minWeight, cfg.weight)),
                 }}
                 className={cn(
-                  "min-h-10 truncate rounded-lg border px-3 py-1.5 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/40 disabled:opacity-40",
+                  "min-h-11 truncate rounded-lg border px-3 py-1.5 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/40 disabled:opacity-40 sm:min-h-10",
                   cfg.font === font.value
                     ? "border-orange-500/60 bg-orange-500/15 text-orange-200"
                     : "border-border bg-black/40 text-muted-foreground hover:border-orange-500/40 hover:text-foreground"
@@ -1056,7 +1240,7 @@ export function PromoWatermarkModal({
                         disabled={busy}
                         onClick={() => setCfg((prev) => ({ ...prev, x, y }))}
                         className={cn(
-                          "h-8 w-9 rounded-md border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/40 disabled:opacity-40",
+                          "h-11 w-11 rounded-md border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/40 disabled:opacity-40",
                           active
                             ? "border-orange-500/70 bg-orange-500/25"
                             : "border-border bg-black/40 hover:border-orange-500/40"
@@ -1090,7 +1274,9 @@ export function PromoWatermarkModal({
                   step={0.005}
                   display={`${Math.round(cfg.x * 100)}%`}
                   disabled={busy}
-                  onChange={(value) => updatePosition(value, cfg.y)}
+                  onChange={(value, event, fromKeyboard) =>
+                    handlePositionSlider("x", value, event, fromKeyboard)
+                  }
                 />
                 <RangeField
                   id="watermark-y"
@@ -1101,7 +1287,9 @@ export function PromoWatermarkModal({
                   step={0.005}
                   display={`${Math.round(cfg.y * 100)}%`}
                   disabled={busy}
-                  onChange={(value) => updatePosition(cfg.x, value)}
+                  onChange={(value, event, fromKeyboard) =>
+                    handlePositionSlider("y", value, event, fromKeyboard)
+                  }
                 />
               </div>
             </div>
@@ -1110,7 +1298,12 @@ export function PromoWatermarkModal({
 
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/70 bg-black/30 p-3 text-[11px] leading-relaxed text-muted-foreground">
           <div className="min-w-0 flex-1">
-            <p className="font-medium text-foreground/90">Preview text</p>
+            <p className="font-medium text-foreground/90">
+              Preview text{" "}
+              <span className="font-normal text-muted-foreground/80">
+                · {fontOpt.label} · {cfg.weight} · {cfg.enabled ? "on" : "off"}
+              </span>
+            </p>
             <p className="mt-2">
               <span
                 className="inline-block whitespace-pre rounded px-2 py-1 text-xs"
@@ -1122,8 +1315,8 @@ export function PromoWatermarkModal({
             {previewNote && <p className="mt-2">{previewNote}</p>}
             {savedEnabled && cfg.enabled && (
               <p className="mt-1 text-amber-300/90">
-                This image already has a saved promo watermark baked into the showcase after
-                image.
+                This image already has a saved promo watermark; saving replaces it with
+                this configuration.
               </p>
             )}
           </div>
@@ -1144,7 +1337,7 @@ export function PromoWatermarkModal({
           <Button type="button" variant="ghost" onClick={onClose} disabled={busy}>
             Cancel
           </Button>
-          {showRemove && onRemove && (
+          {showRemove && onRemove && cfg.enabled && (
             <Button
               type="button"
               variant="destructive"

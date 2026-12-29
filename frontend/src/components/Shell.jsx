@@ -1,3 +1,4 @@
+import { useState } from "react";
 import {
   Sparkles,
   History,
@@ -6,6 +7,7 @@ import {
   Coins,
   LogOut,
   X,
+  Menu as MenuIcon,
   AlertCircle,
   CheckCircle2,
   Info,
@@ -15,6 +17,7 @@ import {
   Image as ImageIcon,
 } from "lucide-react";
 import { BrandLockup } from "@/components/Logo";
+import { Modal } from "@/components/Modal";
 import { Button } from "@/components/ui/button";
 import { navigate, initials } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -25,6 +28,13 @@ const NAV_ITEMS = [
   { href: "/showcase", label: "Showcase", icon: ImageIcon },
   { href: "/billing", label: "Add tokens", icon: CreditCard },
   { href: "/account", label: "Account", icon: UserRound },
+];
+
+const LANDING_ANCHORS = [
+  { id: "samples", label: "Before / after" },
+  { id: "showcase", label: "Showcase" },
+  { id: "pricing", label: "Pricing" },
+  { id: "faq", label: "FAQ" },
 ];
 
 export function Header({ user, path, onLogout }) {
@@ -44,13 +54,16 @@ export function Header({ user, path, onLogout }) {
           type="button"
           onClick={() => navigate("/")}
           onMouseDown={(e) => e.preventDefault()}
-          className="inline-flex min-h-10 cursor-pointer select-none items-center rounded-xl text-left outline-none focus:outline-none focus-visible:outline-none"
+          className="inline-flex min-h-11 cursor-pointer select-none items-center rounded-xl text-left outline-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60"
           aria-label="8image home"
         >
           <BrandLockup size={32} subtitleClassName="hidden sm:block" />
         </button>
 
-        <nav className="hidden items-center gap-1 rounded-full border border-border/70 bg-card/50 p-1 md:flex">
+        <nav
+          aria-label="Primary navigation"
+          className="hidden items-center gap-1 rounded-full border border-border/70 bg-card/50 p-1 lg:flex"
+        >
           {items.map((item) => {
             const Icon = item.icon;
             const active = isActive(item.href);
@@ -59,8 +72,9 @@ export function Header({ user, path, onLogout }) {
                 key={item.href}
                 type="button"
                 onClick={() => navigate(item.href)}
+                aria-current={active ? "page" : undefined}
                 className={cn(
-                  "inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors",
+                  "inline-flex min-h-10 items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60",
                   active
                     ? "bg-orange-500/15 text-orange-400"
                     : "text-muted-foreground hover:bg-white/5 hover:text-foreground"
@@ -83,7 +97,7 @@ export function Header({ user, path, onLogout }) {
                 : `${user?.token_balance ?? 0} tokens · ${user?.free_generations_remaining ?? 0} free trial generations left`
             }
             className={cn(
-              "inline-flex h-10 items-center gap-1.5 rounded-full border px-2.5 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60 sm:h-9 sm:px-3",
+              "inline-flex h-11 items-center gap-1.5 rounded-full border px-2.5 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60 sm:h-10 sm:px-3",
               hasPaidCredit
                 ? "border-border bg-card/70 text-foreground hover:border-orange-500/50"
                 : "border-orange-500/50 bg-orange-500/10 text-orange-300 hover:bg-orange-500/15"
@@ -116,7 +130,7 @@ export function Header({ user, path, onLogout }) {
             onClick={onLogout}
             title="Sign out"
             aria-label="Sign out"
-            className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-border bg-card/60 text-muted-foreground transition-colors hover:border-red-500/40 hover:text-red-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60 sm:h-9 sm:w-9"
+            className="inline-flex h-11 w-11 items-center justify-center rounded-full border border-border bg-card/60 text-muted-foreground transition-colors hover:border-red-500/40 hover:text-red-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60 sm:h-10 sm:w-10"
           >
             <LogOut className="h-4 w-4" />
           </button>
@@ -127,7 +141,7 @@ export function Header({ user, path, onLogout }) {
       {/* Mobile bottom navigation: stable, reachable tabs instead of a clipped horizontal strip. */}
       <nav
         aria-label="Main navigation"
-        className="fixed inset-x-0 bottom-0 z-50 border-t border-border/70 bg-black/95 pb-[env(safe-area-inset-bottom)] shadow-[0_-12px_40px_rgba(0,0,0,0.55)] backdrop-blur-xl md:hidden"
+        className="fixed inset-x-0 bottom-0 z-50 border-t border-border/70 bg-black/95 pb-[env(safe-area-inset-bottom)] shadow-[0_-12px_40px_rgba(0,0,0,0.55)] backdrop-blur-xl lg:hidden"
       >
         <div className="mx-auto flex max-w-lg items-stretch gap-0.5 px-1.5 pt-1">
           {items.map((item) => {
@@ -140,7 +154,7 @@ export function Header({ user, path, onLogout }) {
                 onClick={() => navigate(item.href)}
                 aria-current={active ? "page" : undefined}
                 className={cn(
-                  "flex min-h-[52px] min-w-0 flex-1 basis-0 flex-col items-center justify-center gap-1 rounded-xl px-0.5 py-1.5 text-[10px] font-medium leading-none transition-colors",
+                  "flex min-h-[52px] min-w-0 flex-1 basis-0 flex-col items-center justify-center gap-1 rounded-xl px-0.5 py-1.5 text-[10px] font-medium leading-none transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60",
                   active
                     ? "bg-orange-500/10 text-orange-400"
                     : "text-muted-foreground active:bg-white/5"
@@ -158,6 +172,8 @@ export function Header({ user, path, onLogout }) {
 }
 
 export function PublicHeader({ showAnchors = false }) {
+  const [menuOpen, setMenuOpen] = useState(false);
+
   const scrollToAnchor = (event, id) => {
     if (window.location.pathname !== "/") {
       navigate(`/#${id}`);
@@ -171,14 +187,33 @@ export function PublicHeader({ showAnchors = false }) {
     }
     window.history.replaceState(null, "", `#${id}`);
   };
+
+  const scrollToAnchorFromMenu = (id) => {
+    setMenuOpen(false);
+    if (window.location.pathname !== "/") {
+      navigate(`/#${id}`);
+      return;
+    }
+    // Let the dialog close and unlock body scroll before scrolling.
+    window.setTimeout(() => {
+      const target = document.getElementById(id);
+      if (target) {
+        const top = target.getBoundingClientRect().top + window.scrollY - 84;
+        window.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
+      }
+      window.history.replaceState(null, "", `#${id}`);
+    }, 80);
+  };
+
   return (
+    <>
     <header className="sticky top-0 z-40 border-b border-border/60 bg-black/80 pt-[env(safe-area-inset-top)] backdrop-blur-xl">
       <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-2 px-3 sm:h-16 sm:gap-3 sm:px-6">
         <button
           type="button"
           onClick={() => navigate("/")}
           onMouseDown={(e) => e.preventDefault()}
-          className="inline-flex min-h-10 cursor-pointer select-none items-center rounded-xl text-left outline-none focus:outline-none focus-visible:outline-none"
+          className="inline-flex min-h-11 cursor-pointer select-none items-center rounded-xl text-left outline-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60"
           aria-label="8image home"
         >
           <BrandLockup size={32} subtitleClassName="hidden sm:block" />
@@ -188,38 +223,50 @@ export function PublicHeader({ showAnchors = false }) {
             <a
               href="#samples"
               onClick={(e) => scrollToAnchor(e, "samples")}
-              className="transition-colors hover:text-white"
+              className="inline-flex min-h-10 items-center transition-colors hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60"
             >
               Before / after
             </a>
             <a
               href="#showcase"
               onClick={(e) => scrollToAnchor(e, "showcase")}
-              className="transition-colors hover:text-white"
+              className="inline-flex min-h-10 items-center transition-colors hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60"
             >
               Showcase
             </a>
             <a
               href="#pricing"
               onClick={(e) => scrollToAnchor(e, "pricing")}
-              className="transition-colors hover:text-white"
+              className="inline-flex min-h-10 items-center transition-colors hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60"
             >
               Pricing
             </a>
             <a
               href="#faq"
               onClick={(e) => scrollToAnchor(e, "faq")}
-              className="transition-colors hover:text-white"
+              className="inline-flex min-h-10 items-center transition-colors hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60"
             >
               FAQ
             </a>
           </nav>
         )}
         <div className="flex shrink-0 items-center gap-1 sm:gap-2">
+          {showAnchors && (
+            <button
+              type="button"
+              onClick={() => setMenuOpen(true)}
+              aria-label="Open navigation menu"
+              aria-expanded={menuOpen}
+              aria-controls="public-mobile-menu"
+              className="inline-flex h-11 w-11 items-center justify-center rounded-full border border-border bg-card/60 text-muted-foreground transition-colors hover:border-orange-500/50 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60 md:hidden"
+            >
+              <MenuIcon className="h-4 w-4" />
+            </button>
+          )}
           <button
             type="button"
             onClick={() => navigate("/login")}
-            className="inline-flex h-10 items-center rounded-full px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-white/5 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60 sm:h-9 sm:px-3"
+            className="hidden h-11 items-center rounded-full px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-white/5 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60 min-[360px]:inline-flex sm:h-10 sm:px-3"
           >
             Sign in
           </button>
@@ -227,7 +274,7 @@ export function PublicHeader({ showAnchors = false }) {
             type="button"
             size="sm"
             onClick={() => navigate("/signup")}
-            className="h-10 rounded-full px-3.5 text-xs sm:h-9 sm:px-4"
+            className="h-11 rounded-full px-3 text-xs sm:h-10 sm:px-4"
           >
             Start free
             <ArrowRight className="h-3.5 w-3.5" />
@@ -235,6 +282,58 @@ export function PublicHeader({ showAnchors = false }) {
         </div>
       </div>
     </header>
+    {showAnchors && (
+      <Modal
+        open={menuOpen}
+        onClose={() => setMenuOpen(false)}
+        title="Menu"
+        className="max-w-xs"
+        bodyClassName="p-3"
+      >
+        <div id="public-mobile-menu">
+          <nav aria-label="Landing page sections" className="flex flex-col gap-1">
+            {LANDING_ANCHORS.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => scrollToAnchorFromMenu(item.id)}
+                className="inline-flex min-h-12 w-full items-center justify-between rounded-xl px-3 text-left font-display text-sm font-medium text-foreground transition-colors hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60"
+              >
+                <span>{item.label}</span>
+                <ArrowRight className="h-4 w-4 text-muted-foreground" />
+              </button>
+            ))}
+          </nav>
+          <div className="mt-3 grid grid-cols-1 gap-2 border-t border-border/60 pt-3">
+            <Button
+              type="button"
+              variant="outline"
+              size="lg"
+              className="w-full"
+              onClick={() => {
+                setMenuOpen(false);
+                navigate("/login");
+              }}
+            >
+              Sign in
+            </Button>
+            <Button
+              type="button"
+              size="lg"
+              className="w-full"
+              onClick={() => {
+                setMenuOpen(false);
+                navigate("/signup");
+              }}
+            >
+              Start free
+              <ArrowRight className="h-4 w-4" />
+            </Button>
+          </div>
+        </div>
+      </Modal>
+    )}
+    </>
   );
 }
 
@@ -259,7 +358,7 @@ export function Footer() {
               e.preventDefault();
               navigate(href);
             }}
-            className="inline-flex min-h-10 items-center px-1.5 text-muted-foreground/80 underline-offset-4 transition-colors hover:text-orange-400 hover:underline"
+            className="inline-flex min-h-11 items-center px-1.5 text-muted-foreground/80 underline-offset-4 transition-colors hover:text-orange-400 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60"
           >
             {label}
           </a>
@@ -271,7 +370,7 @@ export function Footer() {
           href="https://8thfloorhq.com"
           target="_blank"
           rel="noopener noreferrer"
-          className="inline-flex min-h-10 items-center px-1 text-orange-400/80 underline-offset-4 transition-colors hover:text-orange-400 hover:underline"
+          className="inline-flex min-h-11 items-center px-1 text-orange-400/80 underline-offset-4 transition-colors hover:text-orange-400 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60"
         >
           8thfloorhq.com
         </a>
@@ -324,7 +423,7 @@ export function Notice({ notice, onDismiss }) {
             type="button"
             onClick={onDismiss}
             aria-label="Dismiss notification"
-            className="-my-1 -mr-1.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg opacity-70 transition-opacity hover:opacity-100"
+            className="-my-1 -mr-1.5 inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg opacity-70 transition-opacity hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60"
           >
             <X className="h-3.5 w-3.5" />
           </button>

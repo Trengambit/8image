@@ -92,7 +92,8 @@ CREATE TABLE IF NOT EXISTS generations (
     original_media_path TEXT,
     result_media_path TEXT,
     media_expires_ts REAL,
-    media_deleted INTEGER NOT NULL DEFAULT 0
+    media_deleted INTEGER NOT NULL DEFAULT 0,
+    expiry_reminder_sent INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE INDEX IF NOT EXISTS idx_generations_user
@@ -104,7 +105,7 @@ CREATE INDEX IF NOT EXISTS idx_generations_task
 
 CREATE TABLE IF NOT EXISTS purchases (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
     stripe_session_id TEXT NOT NULL UNIQUE,
     stripe_payment_intent TEXT,
     pack_id TEXT NOT NULL,
@@ -130,7 +131,7 @@ CREATE INDEX IF NOT EXISTS idx_purchases_user
 
 CREATE TABLE IF NOT EXISTS token_transactions (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
     delta INTEGER NOT NULL,
     type TEXT NOT NULL,
     reason TEXT,
@@ -311,6 +312,40 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_landing_demo_showcase
 CREATE INDEX IF NOT EXISTS idx_landing_demo_order
     ON landing_demo_items (sort_order ASC, created_ts ASC);
 
+-- User reports about public showcase entries. Reports survive entry deletion
+-- so moderators keep an audit trail.
+CREATE TABLE IF NOT EXISTS showcase_reports (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    entry_id TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    details TEXT,
+    ip TEXT,
+    created_at TEXT NOT NULL,
+    created_ts REAL NOT NULL,
+    resolved INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE INDEX IF NOT EXISTS idx_showcase_reports_entry
+    ON showcase_reports (entry_id, created_ts DESC);
+CREATE INDEX IF NOT EXISTS idx_showcase_reports_ts
+    ON showcase_reports (created_ts);
+
+-- Messages sent through the public contact / report-abuse form.
+CREATE TABLE IF NOT EXISTS contact_messages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    email TEXT NOT NULL,
+    topic TEXT NOT NULL,
+    message TEXT NOT NULL,
+    ip TEXT,
+    email_sent INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    created_ts REAL NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_contact_messages_ts
+    ON contact_messages (created_ts);
+
 -- Persistent anti-abuse ledger. Kept when an account is deleted so free-trial
 -- limits cannot be reset by deleting and recreating accounts.
 CREATE TABLE IF NOT EXISTS abuse_events (
@@ -406,6 +441,113 @@ def _ensure_column(conn: sqlite3.Connection, table: str, column: str, ddl: str) 
     return False
 
 
+_PURCHASES_TABLE_DDL = """
+CREATE TABLE {name} (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    stripe_session_id TEXT NOT NULL UNIQUE,
+    stripe_payment_intent TEXT,
+    pack_id TEXT NOT NULL,
+    amount_cents INTEGER NOT NULL,
+    tokens INTEGER NOT NULL,
+    currency TEXT NOT NULL DEFAULT 'usd',
+    status TEXT NOT NULL DEFAULT 'pending',
+    tax_cents INTEGER NOT NULL DEFAULT 0,
+    refunded_cents INTEGER NOT NULL DEFAULT 0,
+    refunded_at TEXT,
+    refund_reason TEXT,
+    stripe_refund_id TEXT,
+    tokens_clawed INTEGER NOT NULL DEFAULT 0,
+    refunded_by_user_id INTEGER,
+    created_at TEXT NOT NULL,
+    created_ts REAL NOT NULL,
+    paid_at TEXT,
+    paid_ts REAL
+)
+"""
+
+_TOKEN_TRANSACTIONS_TABLE_DDL = """
+CREATE TABLE {name} (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    delta INTEGER NOT NULL,
+    type TEXT NOT NULL,
+    reason TEXT,
+    generation_id TEXT,
+    purchase_id INTEGER,
+    actor_user_id INTEGER,
+    stripe_session_id TEXT,
+    balance_after INTEGER,
+    created_at TEXT NOT NULL,
+    created_ts REAL NOT NULL
+)
+"""
+
+
+def _needs_nullable_user_fk(conn: sqlite3.Connection, table: str) -> bool:
+    """True when ``table.user_id`` is NOT NULL or does not SET NULL on delete."""
+    columns = {
+        row["name"]: row for row in conn.execute(f"PRAGMA table_info({table})").fetchall()
+    }
+    uid = columns.get("user_id")
+    if uid is None:
+        return False
+    if int(uid["notnull"] or 0) != 0:
+        return True
+    fks = [
+        row
+        for row in conn.execute(f"PRAGMA foreign_key_list({table})").fetchall()
+        if row["from"] == "user_id" and row["table"] == "users"
+    ]
+    if not fks:
+        return True
+    return any(str(fk["on_delete"] or "").upper() != "SET NULL" for fk in fks)
+
+
+def _rebuild_financial_table(conn: sqlite3.Connection, table: str, ddl: str) -> bool:
+    """Rebuild one table inside the caller's transaction, preserving rows/indexes."""
+    if not _needs_nullable_user_fk(conn, table):
+        return False
+    tmp = f"{table}__migrating"
+    columns = [row["name"] for row in conn.execute(f"PRAGMA table_info({table})").fetchall()]
+    index_sql = [
+        row["sql"]
+        for row in conn.execute(
+            "SELECT sql FROM sqlite_master "
+            "WHERE type = 'index' AND tbl_name = ? AND sql IS NOT NULL",
+            (table,),
+        ).fetchall()
+    ]
+    conn.execute(f"DROP TABLE IF EXISTS {tmp}")
+    conn.execute(ddl.format(name=tmp))
+    quoted = ", ".join(f'"{col}"' for col in columns)
+    conn.execute(f"INSERT INTO {tmp} ({quoted}) SELECT {quoted} FROM {table}")
+    conn.execute(f"DROP TABLE {table}")
+    conn.execute(f"ALTER TABLE {tmp} RENAME TO {table}")
+    for sql in index_sql:
+        conn.execute(sql)
+    return True
+
+
+def _migrate_financial_tables(conn: sqlite3.Connection) -> None:
+    if not (
+        _needs_nullable_user_fk(conn, "purchases")
+        or _needs_nullable_user_fk(conn, "token_transactions")
+    ):
+        return
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        _rebuild_financial_table(conn, "purchases", _PURCHASES_TABLE_DDL)
+        _rebuild_financial_table(
+            conn, "token_transactions", _TOKEN_TRANSACTIONS_TABLE_DDL
+        )
+    except Exception:
+        conn.execute("ROLLBACK")
+        raise
+    else:
+        conn.execute("COMMIT")
+
+
 def _migrate(conn: sqlite3.Connection) -> None:
     """Add columns introduced after the first release to existing databases."""
     _ensure_column(conn, "users", "session_version", "INTEGER NOT NULL DEFAULT 1")
@@ -440,6 +582,9 @@ def _migrate(conn: sqlite3.Connection) -> None:
     _ensure_column(conn, "generations", "result_media_path", "TEXT")
     _ensure_column(conn, "generations", "media_expires_ts", "REAL")
     _ensure_column(conn, "generations", "media_deleted", "INTEGER NOT NULL DEFAULT 0")
+    _ensure_column(
+        conn, "generations", "expiry_reminder_sent", "INTEGER NOT NULL DEFAULT 0"
+    )
     conn.execute(
         "CREATE UNIQUE INDEX IF NOT EXISTS idx_generations_idempotency "
         "ON generations (user_id, idempotency_key) "
@@ -458,6 +603,39 @@ def _migrate(conn: sqlite3.Connection) -> None:
         "CREATE INDEX IF NOT EXISTS idx_abuse_events_generation "
         "ON abuse_events (generation_id)"
     )
+    # New tables are also part of SCHEMA, which runs on every init_db. Keep
+    # them here for older databases / direct _migrate callers.
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS showcase_reports ("
+        "id INTEGER PRIMARY KEY AUTOINCREMENT, entry_id TEXT NOT NULL, "
+        "reason TEXT NOT NULL, details TEXT, ip TEXT, created_at TEXT NOT NULL, "
+        "created_ts REAL NOT NULL, resolved INTEGER NOT NULL DEFAULT 0)"
+    )
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS contact_messages ("
+        "id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, "
+        "email TEXT NOT NULL, topic TEXT NOT NULL, message TEXT NOT NULL, "
+        "ip TEXT, email_sent INTEGER NOT NULL DEFAULT 0, "
+        "created_at TEXT NOT NULL, created_ts REAL NOT NULL)"
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_showcase_reports_entry "
+        "ON showcase_reports (entry_id, created_ts DESC)"
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_showcase_reports_ts "
+        "ON showcase_reports (created_ts)"
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_contact_messages_ts "
+        "ON contact_messages (created_ts)"
+    )
+
+    # Financial/audit rows must survive account deletion. Older databases
+    # defined purchases.user_id / token_transactions.user_id as NOT NULL with
+    # ON DELETE CASCADE; rebuild those tables with a nullable user_id and
+    # ON DELETE SET NULL, preserving every existing row and index.
+    _migrate_financial_tables(conn)
 
     # Backfill canonical emails + anti-abuse counters once for older databases.
     import abuse as abuse_mod
@@ -621,7 +799,7 @@ def public_user(row, conn: sqlite3.Connection | None = None) -> dict:
 
 def record_token_tx(
     conn: sqlite3.Connection,
-    user_id: int,
+    user_id: int | None,
     delta: int,
     tx_type: str,
     *,
@@ -667,3 +845,50 @@ def set_meta(conn: sqlite3.Connection, key: str, value: str) -> None:
         "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
         (key, value),
     )
+
+
+def prune_old_data(conn: sqlite3.Connection, now: float | None = None) -> dict[str, int]:
+    """Prune expired/low-value operational rows on a safe retention schedule.
+
+    - ``abuse_events`` older than ``ABUSE_EVENT_RETENTION_DAYS`` (default 180)
+    - ``analytics_events`` older than ``ANALYTICS_EVENT_RETENTION_DAYS`` (default 730)
+    - used/expired password reset and email verification tokens > 30 days old
+
+    Set either event-retention env var to 0 to disable pruning for that table.
+    Returns a dict of deleted row counts.
+    """
+    now = time.time() if now is None else float(now)
+    token_cutoff = now - 30 * 86400
+    abuse_days = int(getattr(config, "ABUSE_EVENT_RETENTION_DAYS", 180) or 0)
+    analytics_days = int(getattr(config, "ANALYTICS_EVENT_RETENTION_DAYS", 730) or 0)
+    counts = {
+        "abuse_events": 0,
+        "analytics_events": 0,
+        "password_resets": 0,
+        "email_verifications": 0,
+    }
+    with transaction(conn):
+        if abuse_days > 0:
+            cur = conn.execute(
+                "DELETE FROM abuse_events WHERE ts < ?", (now - abuse_days * 86400,)
+            )
+            counts["abuse_events"] = max(0, int(cur.rowcount or 0))
+        if analytics_days > 0:
+            cur = conn.execute(
+                "DELETE FROM analytics_events WHERE created_ts < ?",
+                (now - analytics_days * 86400,),
+            )
+            counts["analytics_events"] = max(0, int(cur.rowcount or 0))
+        cur = conn.execute(
+            "DELETE FROM password_resets "
+            "WHERE expires_ts < ? OR (used = 1 AND created_ts < ?)",
+            (token_cutoff, token_cutoff),
+        )
+        counts["password_resets"] = max(0, int(cur.rowcount or 0))
+        cur = conn.execute(
+            "DELETE FROM email_verifications "
+            "WHERE expires_ts < ? OR (used = 1 AND created_ts < ?)",
+            (token_cutoff, token_cutoff),
+        )
+        counts["email_verifications"] = max(0, int(cur.rowcount or 0))
+    return counts

@@ -293,14 +293,24 @@ def run(dry_run: bool = False, test_email: bool = False) -> int:
     status_line = "UP" if healthy else "DOWN"
     error_note = f" errors={len(errors)}" if errors else ""
     log.info("%s %s%s", status_line, "; ".join(details), error_note)
-    for subject, body in alerts:
-        if dry_run:
+    if dry_run:
+        for subject, _body in alerts:
             log.info("DRY_RUN would send: %s", subject)
             print(f"DRY_RUN_SUBJECT={subject}")
-            continue
+        # Never advance offsets/timestamps in dry-run mode: a real run must
+        # still see these log lines and alert states.
+        return 0
+    for subject, body in alerts:
         if not _send_email(subject, body, env):
-            _save_state(state)
+            # Leave the persisted state unchanged so the next cron run reads
+            # the same log lines and retries the same alerts.
+            log.error(
+                "Alert delivery failed; state left unchanged so the next run "
+                "retries: %s",
+                subject,
+            )
             return 1
+        log.info("Alert sent: %s", subject)
     _save_state(state)
     _rotate_log_if_needed()
     return 0

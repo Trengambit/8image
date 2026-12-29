@@ -3,15 +3,19 @@ import {
   AlertCircle,
   ArrowRight,
   BadgeCheck,
+  CheckCircle2,
   Download,
+  Flag,
   Image as ImageIcon,
   Info,
+  Loader2,
   Maximize2,
   RefreshCw,
   ShieldCheck,
   Sparkles,
 } from "lucide-react";
 import { PageHeading } from "@/components/Shell";
+import { Modal } from "@/components/Modal";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import {
@@ -19,8 +23,15 @@ import {
   beforeAfterItemFromEntry,
 } from "@/components/BeforeAfterViewer";
 import { api, formatBytes, navigate } from "@/lib/api";
+import { cn } from "@/lib/utils";
 
 const PUBLIC_LABEL = "Customer result";
+const PAGE_SIZE = 24;
+const REPORT_REASONS = [
+  { value: "copyright", label: "Copyright or trademark" },
+  { value: "privacy", label: "Privacy or personal safety" },
+  { value: "other", label: "Other concern" },
+];
 
 function InlineLink({ href, children }) {
   return (
@@ -49,7 +60,7 @@ function fallbackImage(event, fallback) {
   }
 }
 
-function ShowcaseCard({ entry, index, onOpen }) {
+function ShowcaseCard({ entry, index, onOpen, onReport }) {
   const before = entry.before || {};
   const after = entry.after || {};
   const afterThumb = after.thumb_url || after.display_url || "";
@@ -138,35 +149,49 @@ function ShowcaseCard({ entry, index, onOpen }) {
         </div>
       </button>
 
-      <div className="mt-auto flex flex-wrap items-center gap-2 px-3.5 pb-3.5 pt-3">
-        <a
-          href={before.download_url}
-          download
-          onClick={(e) => e.stopPropagation()}
-          title={
-            originalMeta
-              ? `Download the original photo · ${originalMeta}`
-              : "Download the original photo"
-          }
-          className="inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-lg border border-border bg-black/40 px-2.5 text-[11px] font-medium text-foreground transition-colors hover:border-orange-500/50 hover:text-orange-300 sm:h-9"
+      <div className="mt-auto flex flex-col gap-1.5 px-3.5 pb-3.5 pt-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <a
+            href={before.download_url}
+            download
+            onClick={(e) => e.stopPropagation()}
+            title={
+              originalMeta
+                ? `Download the original photo · ${originalMeta}`
+                : "Download the original photo"
+            }
+            className="inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-lg border border-border bg-black/40 px-2.5 text-[11px] font-medium text-foreground transition-colors hover:border-orange-500/50 hover:text-orange-300 sm:h-9"
+          >
+            <Download className="h-3.5 w-3.5" />
+            Download Original
+          </a>
+          <a
+            href={after.download_url}
+            download
+            onClick={(e) => e.stopPropagation()}
+            title={
+              afterMeta
+                ? `Download the full-resolution 8K PNG · ${afterMeta}`
+                : "Download the full-resolution 8K PNG"
+            }
+            className="inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-lg bg-orange-500 px-2.5 text-[11px] font-semibold text-black transition-colors hover:bg-orange-400 sm:h-9"
+          >
+            <Download className="h-3.5 w-3.5" />
+            Download 8K
+          </a>
+        </div>
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onReport?.(entry);
+          }}
+          aria-label={`Report showcase image: ${title}`}
+          className="inline-flex min-h-10 items-center gap-1.5 self-start rounded-lg px-1.5 text-[11px] font-medium text-muted-foreground transition-colors hover:text-rose-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/50 sm:min-h-8"
         >
-          <Download className="h-3.5 w-3.5" />
-          Download Original
-        </a>
-        <a
-          href={after.download_url}
-          download
-          onClick={(e) => e.stopPropagation()}
-          title={
-            afterMeta
-              ? `Download the full-resolution 8K PNG · ${afterMeta}`
-              : "Download the full-resolution 8K PNG"
-          }
-          className="inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-lg bg-orange-500 px-2.5 text-[11px] font-semibold text-black transition-colors hover:bg-orange-400 sm:h-9"
-        >
-          <Download className="h-3.5 w-3.5" />
-          Download 8K
-        </a>
+          <Flag className="h-3.5 w-3.5" />
+          Report
+        </button>
       </div>
     </Card>
   );
@@ -208,22 +233,35 @@ export default function TestimonialsPage({ user, auth } = {}) {
   const [error, setError] = useState("");
   const [reloadTick, setReloadTick] = useState(0);
   const [selectedIndex, setSelectedIndex] = useState(null);
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [reportTarget, setReportTarget] = useState(null);
+  const [reportReason, setReportReason] = useState("copyright");
+  const [reportDetails, setReportDetails] = useState("");
+  const [reportSubmitting, setReportSubmitting] = useState(false);
+  const [reportError, setReportError] = useState("");
+  const [reportDone, setReportDone] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
+    setLoadingMore(false);
     setError("");
-    api("/api/showcase")
+    api(`/api/showcase?limit=${PAGE_SIZE}&offset=0`)
       .then((data) => {
         if (cancelled) return;
         const list = Array.isArray(data?.items)
           ? data.items.filter(Boolean)
           : [];
+        const nextTotal = Number.isFinite(Number(data?.total))
+          ? Number(data.total)
+          : list.length;
         setItems(list);
-        setTotal(
-          Number.isFinite(Number(data?.total))
-            ? Number(data.total)
-            : list.length
+        setTotal(nextTotal);
+        setHasMore(
+          typeof data?.has_more === "boolean"
+            ? data.has_more
+            : list.length < nextTotal
         );
       })
       .catch((err) => {
@@ -262,9 +300,82 @@ export default function TestimonialsPage({ user, auth } = {}) {
   );
   const closeViewer = useCallback(() => setSelectedIndex(null), []);
   const retry = () => setReloadTick((n) => n + 1);
+  const loadMore = async () => {
+    if (loading || loadingMore || !hasMore) return;
+    setLoadingMore(true);
+    setError("");
+    try {
+      const data = await api(
+        `/api/showcase?limit=${PAGE_SIZE}&offset=${items.length}`
+      );
+      const next = Array.isArray(data?.items) ? data.items.filter(Boolean) : [];
+      if (!next.length) {
+        setHasMore(false);
+        return;
+      }
+      setItems((prev) => {
+        const seen = new Set(prev.map((entry) => entry.id));
+        const merged = [...prev];
+        for (const entry of next) {
+          if (entry && !seen.has(entry.id)) {
+            seen.add(entry.id);
+            merged.push(entry);
+          }
+        }
+        return merged;
+      });
+      const nextTotal = Number.isFinite(Number(data?.total))
+        ? Number(data.total)
+        : items.length + next.length;
+      setTotal(nextTotal);
+      setHasMore(
+        typeof data?.has_more === "boolean"
+          ? data.has_more
+          : items.length + next.length < nextTotal
+      );
+    } catch (err) {
+      setError(err?.message || "Could not load more showcase entries.");
+    } finally {
+      setLoadingMore(false);
+    }
+  };
+
+  const openReport = (entry) => {
+    setReportTarget(entry);
+    setReportReason("copyright");
+    setReportDetails("");
+    setReportError("");
+    setReportDone(false);
+  };
+
+  const closeReport = () => {
+    if (reportSubmitting) return;
+    setReportTarget(null);
+  };
+
+  const submitReport = async (event) => {
+    event?.preventDefault?.();
+    if (!reportTarget || reportSubmitting) return;
+    setReportSubmitting(true);
+    setReportError("");
+    try {
+      await api(`/api/showcase/${reportTarget.id}/report`, {
+        method: "POST",
+        body: {
+          reason: reportReason,
+          details: reportDetails.trim(),
+        },
+      });
+      setReportDone(true);
+    } catch (err) {
+      setReportError(err?.message || "Could not submit this report. Please try again.");
+    } finally {
+      setReportSubmitting(false);
+    }
+  };
+
   const currentUser = user || auth?.user || null;
   const signedIn = !!currentUser;
-  const shownCount = total > 0 ? total : items.length;
 
   return (
     <div className="flex flex-col gap-5 sm:gap-6">
@@ -399,8 +510,13 @@ export default function TestimonialsPage({ user, auth } = {}) {
               Showcase entries
             </h2>
             <p className="text-xs text-muted-foreground">
-              {shownCount} public showcase {shownCount === 1 ? "entry" : "entries"}
-              {total > items.length ? ` · showing ${items.length}` : ""}
+              {total > items.length
+                ? `Showing ${items.length} of ${total} public showcase ${
+                    total === 1 ? "entry" : "entries"
+                  }`
+                : `${total || items.length} public showcase ${
+                    (total || items.length) === 1 ? "entry" : "entries"
+                  }`}
             </p>
           </div>
 
@@ -411,9 +527,29 @@ export default function TestimonialsPage({ user, auth } = {}) {
                 entry={entry}
                 index={index}
                 onOpen={setSelectedIndex}
+                onReport={openReport}
               />
             ))}
           </div>
+
+          {hasMore && (
+            <div className="flex justify-center">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={loadMore}
+                disabled={loadingMore || loading}
+                className="min-h-11 px-5"
+              >
+                {loadingMore ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <ArrowRight className="h-4 w-4" />
+                )}
+                {loadingMore ? "Loading more…" : "Load more results"}
+              </Button>
+            </div>
+          )}
 
           <section className="flex flex-col items-start gap-3 rounded-2xl border border-border bg-card/50 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:gap-5 sm:px-5">
             <div>
@@ -454,6 +590,118 @@ export default function TestimonialsPage({ user, auth } = {}) {
           showDownloads
         />
       )}
+
+      <Modal
+        open={!!reportTarget}
+        onClose={reportSubmitting ? undefined : closeReport}
+        title="Report this showcase image"
+        subtitle={
+          reportTarget
+            ? `Tell us what's wrong with ${reportTarget.display_name || reportTarget.label || "this image"}. Reports are reviewed by a moderator.`
+            : ""
+        }
+      >
+        {reportTarget && reportDone ? (
+          <div className="space-y-4">
+            <div
+              role="status"
+              className="flex items-start gap-2.5 rounded-xl border border-emerald-500/35 bg-emerald-500/[0.07] px-3.5 py-3 text-sm text-emerald-200"
+            >
+              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
+              <div className="min-w-0">
+                <p className="font-medium">Report submitted</p>
+                <p className="mt-0.5 text-xs leading-relaxed text-emerald-200/75">
+                  Thanks — our team will review this image. You can close this window.
+                </p>
+              </div>
+            </div>
+            <div className="flex justify-end">
+              <Button type="button" onClick={closeReport} className="min-h-11 sm:min-h-9">
+                Close
+              </Button>
+            </div>
+          </div>
+        ) : reportTarget ? (
+          <form onSubmit={submitReport} className="space-y-4">
+            {reportError && (
+              <div
+                role="alert"
+                className="flex items-start gap-2 rounded-xl border border-red-500/30 bg-red-500/5 px-3 py-2.5 text-xs text-red-300"
+              >
+                <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                <span className="flex-1">{reportError}</span>
+              </div>
+            )}
+            <fieldset>
+              <legend className="text-xs font-medium text-muted-foreground">
+                Reason
+              </legend>
+              <div className="mt-2 space-y-1.5">
+                {REPORT_REASONS.map((option) => (
+                  <label
+                    key={option.value}
+                    className={cn(
+                      "flex min-h-11 cursor-pointer items-center gap-2.5 rounded-xl border px-3 py-2 text-sm transition-colors",
+                      reportReason === option.value
+                        ? "border-orange-500/60 bg-orange-500/10 text-white"
+                        : "border-border bg-black/40 text-muted-foreground hover:border-orange-500/40"
+                    )}
+                  >
+                    <input
+                      type="radio"
+                      name="showcase-report-reason"
+                      value={option.value}
+                      checked={reportReason === option.value}
+                      onChange={(e) => setReportReason(e.target.value)}
+                      disabled={reportSubmitting}
+                      className="h-4 w-4 accent-orange-500"
+                    />
+                    <span>{option.label}</span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+            <label className="block">
+              <span className="flex items-center justify-between gap-2 text-xs font-medium text-muted-foreground">
+                <span>
+                  Details{" "}
+                  <span className="font-normal text-muted-foreground/60">(optional)</span>
+                </span>
+                <span className="text-[10px] tabular-nums text-muted-foreground/70">
+                  {reportDetails.length}/500
+                </span>
+              </span>
+              <textarea
+                value={reportDetails}
+                onChange={(e) => setReportDetails(e.target.value.slice(0, 500))}
+                maxLength={500}
+                rows={4}
+                disabled={reportSubmitting}
+                placeholder="Add any details that help us review this report."
+                className="mt-1.5 w-full resize-y rounded-xl border border-border bg-black/50 px-3 py-2 text-sm text-white placeholder:text-muted-foreground/50 focus:border-orange-500/60 focus:outline-none focus:ring-2 focus:ring-orange-500/30 disabled:opacity-60"
+              />
+            </label>
+            <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-end">
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={closeReport}
+                disabled={reportSubmitting}
+              >
+                Cancel
+              </Button>
+              <Button type="submit" disabled={reportSubmitting} className="min-h-11 sm:min-h-9">
+                {reportSubmitting ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Flag className="h-4 w-4" />
+                )}
+                {reportSubmitting ? "Submitting…" : "Submit report"}
+              </Button>
+            </div>
+          </form>
+        ) : null}
+      </Modal>
     </div>
   );
 }

@@ -25,14 +25,18 @@ import mimetypes
 import os
 import re
 import shutil
+import sqlite3
 import struct
+import threading
 import time
 import uuid
+from collections import deque
 from datetime import datetime, timezone
 
 from flask import Blueprint, Response, jsonify, request, send_file
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
+import abuse
 import auth
 import config
 import db
@@ -583,6 +587,15 @@ def _hex_to_rgb(value: str) -> tuple[int, int, int]:
 def normalize_watermark_config(raw: dict | None) -> dict:
     raw = raw if isinstance(raw, dict) else {}
 
+    def as_bool(value, default):
+        if isinstance(value, bool):
+            return value
+        if isinstance(value, str):
+            return value.strip().lower() in ("1", "true", "yes", "on")
+        if value is None:
+            return default
+        return bool(value)
+
     def clamp_float(value, default, lo, hi):
         try:
             f = float(value)
@@ -628,10 +641,10 @@ def normalize_watermark_config(raw: dict | None) -> dict:
     )
 
     return {
-        "enabled": bool(raw.get("enabled", default["enabled"])),
+        "enabled": as_bool(raw.get("enabled"), default["enabled"]),
         "text": text,
         "case": case,
-        "mark": bool(raw.get("mark", default["mark"])),
+        "mark": as_bool(raw.get("mark"), default["mark"]),
         "font": font,
         "weight": weight,
         "color": _normalize_hex_color(raw.get("color"), default["color"]),
@@ -645,7 +658,7 @@ def normalize_watermark_config(raw: dict | None) -> dict:
             ),
             4,
         ),
-        "outline": bool(raw.get("outline", default["outline"])),
+        "outline": as_bool(raw.get("outline"), default["outline"]),
         "outline_color": _normalize_hex_color(
             raw.get("outline_color"), default["outline_color"]
         ),
@@ -818,28 +831,47 @@ def bake_watermark_file(master_abs: str, out_abs: str, raw_config: dict | None) 
         margin = int(math.ceil(max(outline_width_px, font_size * 0.2) + 4))
         layer_w = max(1, int(math.ceil(box_w)) + margin * 2)
         layer_h = max(1, int(math.ceil(box_h)) + margin * 2)
-        layer = Image.new("RGBA", (layer_w, layer_h), (0, 0, 0, 0))
-        draw = ImageDraw.Draw(layer, "RGBA")
         cx0 = layer_w / 2.0
         cy0 = layer_h / 2.0
-
-        if cfg["background"] != "none" and cfg["background_opacity"] > 0:
-            br, bg, bb = _hex_to_rgb(cfg["background"])
-            bg_alpha = int(round(255 * float(cfg["background_opacity"])))
-            draw.rounded_rectangle(
-                (
-                    cx0 - box_w / 2.0,
-                    cy0 - box_h / 2.0,
-                    cx0 + box_w / 2.0,
-                    cy0 + box_h / 2.0,
-                ),
-                radius=radius,
-                fill=(br, bg, bb, bg_alpha),
-            )
+        # Match the canvas renderer's rounded-rectangle radius clamping.
+        radius = min(radius, box_w / 2.0, box_h / 2.0)
+        opacity = float(cfg["opacity"])
 
         tr, tg, tb = _hex_to_rgb(cfg["color"])
         or_, og, ob = _hex_to_rgb(cfg["outline_color"])
         stroke_width = max(1, int(round(outline_width_px))) if outline_width_px > 0 else 0
+
+        # The public frame draws the background, outline and fill as separate
+        # source-over operations, each with its own globalAlpha. Build matching
+        # RGBA layers and composite them in the same order instead of drawing
+        # opaque glyphs over an opaque background and scaling the whole layer.
+        background_layer = None
+        if cfg["background"] != "none" and cfg["background_opacity"] > 0:
+            br, bg, bb = _hex_to_rgb(cfg["background"])
+            bg_alpha = int(round(255 * opacity * float(cfg["background_opacity"])))
+            if bg_alpha > 0:
+                background_layer = Image.new("RGBA", (layer_w, layer_h), (0, 0, 0, 0))
+                bg_draw = ImageDraw.Draw(background_layer, "RGBA")
+                bg_draw.rounded_rectangle(
+                    (
+                        cx0 - box_w / 2.0,
+                        cy0 - box_h / 2.0,
+                        cx0 + box_w / 2.0,
+                        cy0 + box_h / 2.0,
+                    ),
+                    radius=radius,
+                    fill=(br, bg, bb, bg_alpha),
+                )
+
+        outline_layer = None
+        if stroke_width:
+            outline_layer = Image.new("RGBA", (layer_w, layer_h), (0, 0, 0, 0))
+        fill_layer = Image.new("RGBA", (layer_w, layer_h), (0, 0, 0, 0))
+        outline_draw = (
+            ImageDraw.Draw(outline_layer, "RGBA") if outline_layer is not None else None
+        )
+        fill_draw = ImageDraw.Draw(fill_layer, "RGBA")
+
         inner_left = cx0 - box_w / 2.0 + pad_x
         inner_right = cx0 + box_w / 2.0 - pad_x
         for index, (chars, advances, line_width, ascent, descent) in enumerate(
@@ -864,9 +896,9 @@ def bake_watermark_file(master_abs: str, out_abs: str, raw_config: dict | None) 
 
             # Pass 1: outline/silhouette for the mark and glyphs (matching the
             # canvas renderer, which strokes all glyphs before filling them).
-            if stroke_width:
+            if outline_draw is not None:
                 if show_mark:
-                    draw.line(
+                    outline_draw.line(
                         mark_points,
                         fill=(or_, og, ob, 255),
                         width=max(1, mark_stroke + 2 * stroke_width),
@@ -875,12 +907,14 @@ def bake_watermark_file(master_abs: str, out_abs: str, raw_config: dict | None) 
                 x = text_start_x
                 for ch, advance in zip(chars, advances):
                     if ch.strip():
-                        draw.text(
+                        outline_draw.text(
                             (x, baseline_y),
                             ch,
                             font=font,
                             anchor="ls",
-                            fill=(or_, og, ob, 255),
+                            # Stroke only: the glyph interior is filled by the
+                            # separate fill layer, matching canvas strokeText.
+                            fill=(or_, og, ob, 0),
                             stroke_width=stroke_width,
                             stroke_fill=(or_, og, ob, 255),
                         )
@@ -888,7 +922,7 @@ def bake_watermark_file(master_abs: str, out_abs: str, raw_config: dict | None) 
 
             # Pass 2: fill the mark and glyphs in the text color.
             if show_mark:
-                draw.line(
+                fill_draw.line(
                     mark_points,
                     fill=(tr, tg, tb, 255),
                     width=max(1, mark_stroke),
@@ -897,7 +931,7 @@ def bake_watermark_file(master_abs: str, out_abs: str, raw_config: dict | None) 
             x = text_start_x
             for ch, advance in zip(chars, advances):
                 if ch.strip():
-                    draw.text(
+                    fill_draw.text(
                         (x, baseline_y),
                         ch,
                         font=font,
@@ -906,11 +940,23 @@ def bake_watermark_file(master_abs: str, out_abs: str, raw_config: dict | None) 
                     )
                 x += advance + letter_spacing_px
 
-        opacity = float(cfg["opacity"])
-        if opacity < 0.999:
-            alpha = layer.getchannel("A")
-            alpha = alpha.point(lambda a: int(round(a * opacity)))
-            layer.putalpha(alpha)
+        def _apply_opacity(img):
+            if opacity < 0.999:
+                alpha = img.getchannel("A")
+                img.putalpha(alpha.point(lambda a: int(round(a * opacity))))
+            return img
+
+        if outline_layer is not None:
+            _apply_opacity(outline_layer)
+        _apply_opacity(fill_layer)
+        layer = background_layer
+        if outline_layer is not None:
+            layer = (
+                outline_layer
+                if layer is None
+                else Image.alpha_composite(layer, outline_layer)
+            )
+        layer = fill_layer if layer is None else Image.alpha_composite(layer, fill_layer)
 
         rotation = int(cfg["rotation"])
         if rotation:
@@ -956,6 +1002,12 @@ def bake_watermark_file(master_abs: str, out_abs: str, raw_config: dict | None) 
 
 # ── Eligibility ───────────────────────────────────────────────────────
 def user_has_active_purchase(conn, user) -> bool:
+    """Legacy helper retained for callers/tests; eligibility no longer requires it.
+
+    Admin-granted tokens create a paid-mode generation without a Stripe
+    purchase row, so showcase eligibility is based on the server-recorded
+    generation mode (paid/admin) and available temporary full-resolution files.
+    """
     if user is None:
         return False
     if user["is_admin"]:
@@ -1025,9 +1077,6 @@ def showcase_info_for_generation(conn, user, row) -> dict:
     if conn is None:
         info["reason"] = "unavailable"
         return info
-    if not user_has_active_purchase(conn, user):
-        info["reason"] = "purchase_required"
-        return info
     if not temp_files_available(row):
         info["reason"] = "temp_expired"
         return info
@@ -1074,12 +1123,6 @@ def submit_entry(
         raise ShowcaseError(
             "Free trial generations can't be submitted to the showcase.",
             "free_trial",
-            403,
-        )
-    if not user_has_active_purchase(conn, user):
-        raise ShowcaseError(
-            "A paid, non-refunded purchase is required to submit to the showcase.",
-            "purchase_required",
             403,
         )
     existing = conn.execute(
@@ -1136,56 +1179,62 @@ def submit_entry(
     sort_order = int(max_order or 0) + 1
     display_name_clean = _clean_text(display_name, 60)
     caption_clean = _clean_text(caption, 240)
-    with db.transaction(conn):
-        conn.execute(
-            """
-            INSERT INTO showcase_entries
-                (id, user_id, generation_id, status, display_name, caption,
-                 featured, sort_order, is_admin,
-                 before_full_path, after_full_path, after_master_path,
-                 before_display_path, after_display_path,
-                 before_thumb_path, after_thumb_path,
-                 before_width, before_height, after_width, after_height,
-                 before_bytes, after_bytes, watermark_config, credit_awarded,
-                 created_at, created_ts, published_at, published_ts, updated_at, updated_ts)
-            VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 0,
-                    ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                entry_id,
-                user["id"],
-                gen_id,
-                status,
-                display_name_clean,
-                caption_clean,
-                sort_order,
-                1 if is_admin else 0,
-                to_rel_path(before_dest),
-                to_rel_path(after_full_dest),
-                to_rel_path(master_dest),
-                deriv["before_display_path"],
-                deriv["after_display_path"],
-                deriv["before_thumb_path"],
-                deriv["after_thumb_path"],
-                before_w,
-                before_h,
-                after_w,
-                after_h,
-                before_bytes,
-                after_bytes,
-                db.now_iso(ts),
-                ts,
-                db.now_iso(ts) if status == "published" else None,
-                ts if status == "published" else None,
-                db.now_iso(ts),
-                ts,
-            ),
-        )
-        if status == "published":
+    try:
+        with db.transaction(conn):
             conn.execute(
-                "UPDATE showcase_entries SET approved_by_user_id = ? WHERE id = ?",
-                (user["id"], entry_id),
+                """
+                INSERT INTO showcase_entries
+                    (id, user_id, generation_id, status, display_name, caption,
+                     featured, sort_order, is_admin,
+                     before_full_path, after_full_path, after_master_path,
+                     before_display_path, after_display_path,
+                     before_thumb_path, after_thumb_path,
+                     before_width, before_height, after_width, after_height,
+                     before_bytes, after_bytes, watermark_config, credit_awarded,
+                     created_at, created_ts, published_at, published_ts, updated_at, updated_ts)
+                VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 0,
+                        ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    entry_id,
+                    user["id"],
+                    gen_id,
+                    status,
+                    display_name_clean,
+                    caption_clean,
+                    sort_order,
+                    1 if is_admin else 0,
+                    to_rel_path(before_dest),
+                    to_rel_path(after_full_dest),
+                    to_rel_path(master_dest),
+                    deriv["before_display_path"],
+                    deriv["after_display_path"],
+                    deriv["before_thumb_path"],
+                    deriv["after_thumb_path"],
+                    before_w,
+                    before_h,
+                    after_w,
+                    after_h,
+                    before_bytes,
+                    after_bytes,
+                    db.now_iso(ts),
+                    ts,
+                    db.now_iso(ts) if status == "published" else None,
+                    ts if status == "published" else None,
+                    db.now_iso(ts),
+                    ts,
+                ),
             )
+            if status == "published":
+                conn.execute(
+                    "UPDATE showcase_entries SET approved_by_user_id = ? WHERE id = ?",
+                    (user["id"], entry_id),
+                )
+    except Exception:
+        # Do not leave copied permanent showcase files behind when the row
+        # insert fails (e.g. a concurrent duplicate submission).
+        delete_entry_files(entry_id)
+        raise
     logger.info(
         "Showcase submitted: entry=%s generation=%s user=%s status=%s",
         entry_id,
@@ -1197,8 +1246,35 @@ def submit_entry(
 
 
 # ── Serialization ─────────────────────────────────────────────────────
+def entry_media_version(row) -> str:
+    """Return a cache-busting version for an entry's media URLs.
+
+    ``updated_ts`` changes whenever watermark, metadata, publication or order
+    changes, so appending it to public media/download URLs immediately
+    invalidates browser and edge caches.
+    """
+    keys = row.keys() if hasattr(row, "keys") else ()
+    for col in ("updated_ts", "published_ts", "created_ts"):
+        if col in keys and row[col] is not None:
+            try:
+                return str(int(round(float(row[col]) * 1000)))
+            except (TypeError, ValueError):
+                return str(row[col])
+    return "0"
+
+
+def with_media_version(url: str, version: str) -> str:
+    if not url:
+        return url
+    if not version:
+        return url
+    return f"{url}{'&' if '?' in url else '?'}v={version}"
+
+
 def serialize_public_entry(row) -> dict:
     entry_id = row["id"]
+    version = entry_media_version(row)
+    media_base = f"/api/showcase/{entry_id}"
     return {
         "id": entry_id,
         "label": PUBLIC_LABEL,
@@ -1208,17 +1284,29 @@ def serialize_public_entry(row) -> dict:
         "sort_order": int(row["sort_order"] or 0),
         "published_at": row["published_at"],
         "before": {
-            "display_url": f"/api/showcase/{entry_id}/media/before/display",
-            "thumb_url": f"/api/showcase/{entry_id}/media/before/thumb",
-            "download_url": f"/api/showcase/{entry_id}/download/before",
+            "display_url": with_media_version(
+                f"{media_base}/media/before/display", version
+            ),
+            "thumb_url": with_media_version(
+                f"{media_base}/media/before/thumb", version
+            ),
+            "download_url": with_media_version(
+                f"{media_base}/download/before", version
+            ),
             "width": int(row["before_width"] or 0),
             "height": int(row["before_height"] or 0),
             "bytes": int(row["before_bytes"] or 0),
         },
         "after": {
-            "display_url": f"/api/showcase/{entry_id}/media/after/display",
-            "thumb_url": f"/api/showcase/{entry_id}/media/after/thumb",
-            "download_url": f"/api/showcase/{entry_id}/download/after",
+            "display_url": with_media_version(
+                f"{media_base}/media/after/display", version
+            ),
+            "thumb_url": with_media_version(
+                f"{media_base}/media/after/thumb", version
+            ),
+            "download_url": with_media_version(
+                f"{media_base}/download/after", version
+            ),
             "width": int(row["after_width"] or 0),
             "height": int(row["after_height"] or 0),
             "bytes": int(row["after_bytes"] or 0),
@@ -1226,9 +1314,75 @@ def serialize_public_entry(row) -> dict:
     }
 
 
-def serialize_admin_entry(row) -> dict:
+def _entry_report_summary(entry_id: str, conn=None) -> dict:
+    """Summarize showcase reports for the admin serializer.
+
+    The reports table is created by the db migration; tolerate a missing table
+    so older databases/rollouts continue to work until migrations run.
+    """
+    empty = {"report_count": 0, "unresolved_report_count": 0, "reports": []}
+    try:
+        conn = conn or db.get_db()
+        total = int(
+            conn.execute(
+                "SELECT COUNT(*) AS c FROM showcase_reports WHERE entry_id = ?",
+                (str(entry_id),),
+            ).fetchone()["c"]
+            or 0
+        )
+        unresolved = int(
+            conn.execute(
+                "SELECT COUNT(*) AS c FROM showcase_reports "
+                "WHERE entry_id = ? AND resolved = 0",
+                (str(entry_id),),
+            ).fetchone()["c"]
+            or 0
+        )
+        rows = conn.execute(
+            """
+            SELECT id, reason, details, ip, created_at, created_ts, resolved
+            FROM showcase_reports
+            WHERE entry_id = ?
+            ORDER BY resolved ASC, created_ts DESC, id DESC
+            LIMIT 10
+            """,
+            (str(entry_id),),
+        ).fetchall()
+    except sqlite3.OperationalError as exc:
+        if "showcase_reports" in str(exc).lower():
+            return empty
+        raise
+    reports = [
+        {
+            "id": int(row["id"]),
+            "reason": row["reason"] or "",
+            "details": row["details"] or "",
+            "ip": row["ip"] or "",
+            "created_at": row["created_at"],
+            "created_ts": float(row["created_ts"] or 0),
+            "resolved": bool(row["resolved"]),
+        }
+        for row in rows
+    ]
+    return {
+        "report_count": total,
+        "unresolved_report_count": unresolved,
+        "reports": reports,
+    }
+
+
+def serialize_admin_entry(row, conn=None) -> dict:
     keys = row.keys()
     payload = serialize_public_entry(row)
+    entry_id = row["id"]
+    version = entry_media_version(row)
+    # The clean master is admin-only (preview before baking the watermark).
+    payload["after"] = {
+        **payload["after"],
+        "clean_url": with_media_version(
+            f"/api/admin/showcase/{entry_id}/media/clean", version
+        ),
+    }
     payload.update(
         {
             "status": row["status"],
@@ -1258,6 +1412,7 @@ def serialize_admin_entry(row) -> dict:
             ),
         }
     )
+    payload.update(_entry_report_summary(entry_id, conn=conn))
     return payload
 
 
@@ -1274,6 +1429,21 @@ def _is_admin_request() -> bool:
         return bool(user and user["is_admin"])
     except Exception:
         return False
+
+
+def _require_admin_api():
+    user = auth.get_current_user()
+    if user is None:
+        return None, (
+            jsonify({"error": "Please sign in to continue.", "code": "auth_required"}),
+            401,
+        )
+    if not user["is_admin"]:
+        return None, (
+            jsonify({"error": "Admin access required.", "code": "forbidden"}),
+            403,
+        )
+    return user, None
 
 
 def _serve_file(abs_path: str, *, download_name: str | None, public: bool, cache_seconds: int = 86400):
@@ -1328,6 +1498,43 @@ def _entry_download_name(entry, side: str, abs_path: str) -> str:
     return f"8image-showcase-{short}-8k.{ext or 'png'}"
 
 
+def _public_cache_seconds() -> int:
+    """Versioned public media URLs can be cached longer than unversioned ones."""
+    return 30 * 86400 if request.args.get("v") else 3600
+
+
+_REPORT_RATE_LIMIT = 8
+_REPORT_RATE_WINDOW_SECONDS = 3600
+_SHOWCASE_REPORT_REASONS = ("copyright", "privacy", "other")
+_report_attempts: dict[str, deque] = {}
+_report_attempts_lock = threading.Lock()
+
+
+def _report_rate_allowed(ip_key: str) -> bool:
+    now = time.time()
+    cutoff = now - _REPORT_RATE_WINDOW_SECONDS
+    key = str(ip_key or "unknown")[:128]
+    with _report_attempts_lock:
+        bucket = _report_attempts.get(key)
+        if bucket is None:
+            bucket = deque()
+            _report_attempts[key] = bucket
+        while bucket and bucket[0] <= cutoff:
+            bucket.popleft()
+        if len(bucket) >= _REPORT_RATE_LIMIT:
+            return False
+        bucket.append(now)
+        if len(_report_attempts) > 5000:
+            stale = [
+                old_key
+                for old_key, values in _report_attempts.items()
+                if not values or values[-1] <= cutoff
+            ]
+            for old_key in stale:
+                _report_attempts.pop(old_key, None)
+        return True
+
+
 # ── Public routes ─────────────────────────────────────────────────────
 @showcase_bp.get("")
 @showcase_bp.get("/")
@@ -1339,6 +1546,11 @@ def public_showcase():
     except (TypeError, ValueError):
         limit = 100
     limit = max(1, min(limit, 200))
+    try:
+        offset = int(request.args.get("offset", 0))
+    except (TypeError, ValueError):
+        offset = 0
+    offset = max(0, min(offset, 1_000_000))
     where = "WHERE status = 'published'"
     params: list = []
     if featured_only:
@@ -1348,9 +1560,9 @@ def public_showcase():
         SELECT * FROM showcase_entries
         {where}
         ORDER BY featured DESC, sort_order ASC, published_ts DESC, created_ts DESC
-        LIMIT ?
+        LIMIT ? OFFSET ?
         """,
-        (*params, limit),
+        (*params, limit, offset),
     ).fetchall()
     total = conn.execute(
         f"SELECT COUNT(*) AS c FROM showcase_entries {where}", params
@@ -1359,6 +1571,9 @@ def public_showcase():
         {
             "items": [serialize_public_entry(row) for row in rows],
             "total": int(total),
+            "offset": int(offset),
+            "limit": int(limit),
+            "has_more": bool(offset + len(rows) < int(total)),
             "published_count": int(
                 conn.execute(
                     "SELECT COUNT(*) AS c FROM showcase_entries WHERE status = 'published'"
@@ -1378,14 +1593,21 @@ def showcase_media(entry_id: str, side: str, size: str):
     entry = _get_entry(conn, entry_id)
     if entry is None:
         return jsonify({"error": "Not found."}), 404
-    is_admin_view = _is_admin_request()
-    if entry["status"] != "published" and not is_admin_view:
+    is_public = entry["status"] == "published"
+    # Avoid touching the session for published media so Flask does not emit
+    # Vary: Cookie and shared caches/CDNs can cache public images.
+    if not is_public and not _is_admin_request():
         return jsonify({"error": "Not found."}), 404
     abs_path = _entry_media_response(entry, side, size)
     if not abs_path:
         # Fallback to the full-resolution file if a derivative is missing.
         abs_path = _entry_full_response(entry, side)
-    return _serve_file(abs_path, download_name=None, public=entry["status"] == "published")
+    return _serve_file(
+        abs_path,
+        download_name=None,
+        public=is_public,
+        cache_seconds=_public_cache_seconds() if is_public else 0,
+    )
 
 
 @showcase_bp.get("/<entry_id>/download/<side>")
@@ -1396,8 +1618,8 @@ def showcase_download(entry_id: str, side: str):
     entry = _get_entry(conn, entry_id)
     if entry is None:
         return jsonify({"error": "Not found."}), 404
-    is_admin_view = _is_admin_request()
-    if entry["status"] != "published" and not is_admin_view:
+    is_public = entry["status"] == "published"
+    if not is_public and not _is_admin_request():
         return jsonify({"error": "Not found."}), 404
     abs_path = _entry_full_response(entry, side)
     if not abs_path:
@@ -1405,8 +1627,107 @@ def showcase_download(entry_id: str, side: str):
     return _serve_file(
         abs_path,
         download_name=_entry_download_name(entry, side, abs_path),
-        public=entry["status"] == "published",
+        public=is_public,
+        cache_seconds=_public_cache_seconds() if is_public else 0,
     )
+
+
+@showcase_bp.post("/<entry_id>/report")
+def report_showcase_entry(entry_id: str):
+    """Accept a public report for a published showcase entry."""
+    conn = db.get_db()
+    entry = _get_entry(conn, entry_id)
+    if entry is None or entry["status"] != "published":
+        return jsonify({"error": "Showcase entry not found.", "code": "not_found"}), 404
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({"error": "Invalid report.", "code": "invalid_body"}), 400
+    reason = str(data.get("reason", "")).strip().lower()
+    if reason not in _SHOWCASE_REPORT_REASONS:
+        return jsonify({"error": "Choose a report reason.", "code": "invalid_reason"}), 400
+    details = _clean_text(data.get("details"), 500) or ""
+    ip = abuse.client_ip(request) or "unknown"
+    if not _report_rate_allowed(ip):
+        return (
+            jsonify(
+                {
+                    "error": "Too many reports from this connection. Please try again later.",
+                    "code": "rate_limited",
+                }
+            ),
+            429,
+        )
+    ts = time.time()
+    try:
+        with db.transaction(conn):
+            conn.execute(
+                """
+                INSERT INTO showcase_reports
+                    (entry_id, reason, details, ip, created_at, created_ts, resolved)
+                VALUES (?, ?, ?, ?, ?, ?, 0)
+                """,
+                (entry_id, reason, details, ip, db.now_iso(ts), ts),
+            )
+    except sqlite3.OperationalError:
+        logger.exception("Could not store showcase report for entry %s", entry_id)
+        return jsonify({"error": "Could not submit the report. Please try again."}), 500
+    logger.info("Showcase report received: entry=%s reason=%s", entry_id, reason)
+    return jsonify(
+        {
+            "ok": True,
+            "message": "Thanks — our team will review this report.",
+        }
+    )
+
+
+@showcase_bp.get("/admin/<entry_id>/media/clean")
+def showcase_admin_clean_master(entry_id: str):
+    """Serve the clean (unwatermarked) master to admins for watermark preview."""
+    _admin, error = _require_admin_api()
+    if error:
+        return error
+    conn = db.get_db()
+    entry = admin_get(conn, entry_id)
+    if entry is None:
+        return jsonify({"error": "Showcase entry not found.", "code": "not_found"}), 404
+    abs_path = safe_media_path(entry["after_master_path"])
+    return _serve_file(abs_path, download_name=None, public=False)
+
+
+@showcase_bp.post("/admin/<entry_id>/meta")
+def showcase_admin_update_meta(entry_id: str):
+    admin_user, error = _require_admin_api()
+    if error:
+        return error
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({"error": "Invalid JSON body."}), 400
+    kwargs = {}
+    if "display_name" in data:
+        kwargs["display_name"] = data.get("display_name")
+    if "caption" in data:
+        kwargs["caption"] = data.get("caption")
+    try:
+        entry = admin_update_meta(entry_id, admin_user=admin_user, **kwargs)
+    except ShowcaseError as exc:
+        return jsonify({"error": str(exc), "code": exc.code}), exc.status
+    return jsonify({"ok": True, "entry": entry})
+
+
+@showcase_bp.post("/admin/reports/<int:report_id>/resolve")
+def showcase_admin_resolve_report(report_id: int):
+    _admin, error = _require_admin_api()
+    if error:
+        return error
+    data = request.get_json(silent=True) or {}
+    resolved = data.get("resolved", True)
+    if not isinstance(resolved, bool):
+        return jsonify({"error": "Provide resolved as true or false."}), 400
+    try:
+        result = admin_resolve_report(report_id, resolved=resolved)
+    except ShowcaseError as exc:
+        return jsonify({"error": str(exc), "code": exc.code}), exc.status
+    return jsonify({"ok": True, **result})
 
 
 @showcase_bp.post("/submissions")
@@ -1562,7 +1883,7 @@ def admin_list(conn, status_filter: str | None = None) -> dict:
         ).fetchall()
     }
     return {
-        "entries": [serialize_admin_entry(row) for row in rows],
+        "entries": [serialize_admin_entry(row, conn=conn) for row in rows],
         "counts": {
             "pending": counts.get("pending", 0),
             "published": counts.get("published", 0),
@@ -1584,6 +1905,94 @@ def admin_get(conn, entry_id: str):
         """,
         (entry_id,),
     ).fetchone()
+
+
+_UNSET = object()
+
+
+def _delete_entry_reports_in_tx(conn, entry_id: str) -> None:
+    """Delete reports for an entry inside the caller's transaction if present."""
+    try:
+        conn.execute("DELETE FROM showcase_reports WHERE entry_id = ?", (str(entry_id),))
+    except sqlite3.OperationalError as exc:
+        if "showcase_reports" not in str(exc).lower():
+            raise
+
+
+def admin_update_meta(
+    entry_id: str,
+    *,
+    display_name=_UNSET,
+    caption=_UNSET,
+    admin_user=None,
+) -> dict:
+    """Edit public display name/caption for any showcase entry."""
+    conn = db.get_db()
+    entry = admin_get(conn, entry_id)
+    if entry is None:
+        raise ShowcaseError("Showcase entry not found.", "not_found", 404)
+    name_clean = (
+        entry["display_name"]
+        if display_name is _UNSET
+        else _clean_text(display_name, 60)
+    )
+    caption_clean = (
+        entry["caption"] if caption is _UNSET else _clean_text(caption, 240)
+    )
+    ts = time.time()
+    with db.transaction(conn):
+        conn.execute(
+            """
+            UPDATE showcase_entries
+            SET display_name = ?, caption = ?, updated_at = ?, updated_ts = ?
+            WHERE id = ?
+            """,
+            (name_clean, caption_clean, db.now_iso(ts), ts, entry_id),
+        )
+    logger.info(
+        "Showcase metadata updated: entry=%s actor=%s display_name=%r caption=%r",
+        entry_id,
+        admin_user["id"] if admin_user else None,
+        name_clean,
+        caption_clean,
+    )
+    fresh = admin_get(conn, entry_id)
+    return serialize_admin_entry(fresh, conn=conn)
+
+
+def admin_resolve_report(report_id: int, *, resolved: bool = True) -> dict:
+    conn = db.get_db()
+    row = conn.execute(
+        "SELECT id, entry_id, reason, details, ip, created_at, resolved "
+        "FROM showcase_reports WHERE id = ?",
+        (int(report_id),),
+    ).fetchone()
+    if row is None:
+        raise ShowcaseError("Report not found.", "not_found", 404)
+    with db.transaction(conn):
+        conn.execute(
+            "UPDATE showcase_reports SET resolved = ? WHERE id = ?",
+            (1 if resolved else 0, int(report_id)),
+        )
+    updated = conn.execute(
+        "SELECT id, entry_id, reason, details, ip, created_at, created_ts, resolved "
+        "FROM showcase_reports WHERE id = ?",
+        (int(report_id),),
+    ).fetchone()
+    entry_row = admin_get(conn, row["entry_id"]) if row["entry_id"] else None
+    return {
+        "report": {
+            "id": int(updated["id"]),
+            "entry_id": updated["entry_id"],
+            "reason": updated["reason"] or "",
+            "details": updated["details"] or "",
+            "ip": updated["ip"] or "",
+            "created_at": updated["created_at"],
+            "created_ts": float(updated["created_ts"] or 0),
+            "resolved": bool(updated["resolved"]),
+        },
+        "entry": serialize_admin_entry(entry_row, conn=conn) if entry_row else None,
+    }
 
 
 def admin_approve(entry_id: str, admin_user) -> tuple[dict, dict]:
@@ -1628,6 +2037,7 @@ def admin_reject(entry_id: str) -> None:
         )
     with db.transaction(conn):
         conn.execute("DELETE FROM showcase_entries WHERE id = ?", (entry_id,))
+        _delete_entry_reports_in_tx(conn, entry_id)
     delete_showcase_entry_paths(entry)
     try:
         import landing_demo
@@ -1662,7 +2072,7 @@ def admin_set_published(entry_id: str, admin_user, published: bool) -> tuple[dic
             ts = time.time()
             conn.execute(
                 """
-                UPDATE showcase_entries SET status = 'unpublished',
+                UPDATE showcase_entries SET status = 'unpublished', featured = 0,
                     updated_at = ?, updated_ts = ?
                 WHERE id = ?
                 """,
@@ -1676,14 +2086,23 @@ def admin_set_featured(entry_id: str, featured: bool) -> dict:
     conn = db.get_db()
     with db.transaction(conn):
         entry = conn.execute(
-            "SELECT id FROM showcase_entries WHERE id = ?", (entry_id,)
+            "SELECT id, status FROM showcase_entries WHERE id = ?", (entry_id,)
         ).fetchone()
         if entry is None:
             raise ShowcaseError("Showcase entry not found.", "not_found", 404)
-        if featured:
-            # Featured entries should be published; publish pending entries here too.
-            pass
+        if featured and entry["status"] != "published":
+            raise ShowcaseError(
+                "Publish this entry before featuring it on the landing page.",
+                "not_published",
+                409,
+            )
         ts = time.time()
+        if featured:
+            # There is a single featured landing-page slot.
+            conn.execute(
+                "UPDATE showcase_entries SET featured = 0 WHERE featured = 1 AND id != ?",
+                (entry_id,),
+            )
         conn.execute(
             """
             UPDATE showcase_entries SET featured = ?, updated_at = ?, updated_ts = ?
@@ -1719,6 +2138,7 @@ def admin_delete(entry_id: str, admin_user) -> None:
         raise ShowcaseError("Showcase entry not found.", "not_found", 404)
     with db.transaction(conn):
         conn.execute("DELETE FROM showcase_entries WHERE id = ?", (entry_id,))
+        _delete_entry_reports_in_tx(conn, entry_id)
     delete_showcase_entry_paths(entry)
     try:
         import landing_demo
@@ -1873,9 +2293,53 @@ def cleanup_generation_temp_files(conn, now: float | None = None) -> int:
     return removed
 
 
-def cleanup_expired_showcase_entries(conn, now: float | None = None) -> int:
-    """Remove showcase entries whose underlying files have gone missing."""
+def cleanup_expired_pending_entries(conn=None, now: float | None = None) -> int:
+    """Delete pending submissions older than the review window and their files.
+
+    Published and unpublished entries are kept untouched (support removal is
+    explicit via admin delete). Returns the number of entries removed.
+    """
+    if conn is None:
+        conn = db.get_db()
+    now = now if now is not None else time.time()
+    days = max(1, int(config.MEDIA_RETENTION_DAYS))
+    cutoff = now - days * 86400
+    rows = conn.execute(
+        "SELECT * FROM showcase_entries WHERE status = 'pending' AND created_ts < ?",
+        (cutoff,),
+    ).fetchall()
     removed = 0
+    for row in rows:
+        entry_id = row["id"]
+        with db.transaction(conn):
+            cur = conn.execute(
+                "DELETE FROM showcase_entries WHERE id = ? AND status = 'pending'",
+                (entry_id,),
+            )
+            if cur.rowcount == 0:
+                continue
+            _delete_entry_reports_in_tx(conn, entry_id)
+        delete_showcase_entry_paths(row)
+        try:
+            import landing_demo
+
+            landing_demo.remove_for_showcase_entry(entry_id)
+        except Exception:
+            logger.exception(
+                "Could not clean landing demo link for expired pending entry %s", entry_id
+            )
+        logger.info(
+            "Expired pending showcase entry removed: entry=%s age_days=%.1f",
+            entry_id,
+            max(0.0, (now - float(row["created_ts"] or now)) / 86400.0),
+        )
+        removed += 1
+    return removed
+
+
+def cleanup_expired_showcase_entries(conn, now: float | None = None) -> int:
+    """Clean expired pending submissions and entries whose files went missing."""
+    removed = cleanup_expired_pending_entries(conn, now=now)
     rows = conn.execute(
         "SELECT * FROM showcase_entries"
     ).fetchall()
@@ -1888,7 +2352,50 @@ def cleanup_expired_showcase_entries(conn, now: float | None = None) -> int:
         ):
             logger.warning("Removing showcase entry %s with missing files", row["id"])
             with db.transaction(conn):
-                conn.execute("DELETE FROM showcase_entries WHERE id = ?", (row["id"],))
-            delete_showcase_entry_paths(row)
-            removed += 1
+                cur = conn.execute(
+                    "DELETE FROM showcase_entries WHERE id = ?", (row["id"],)
+                )
+                if cur.rowcount:
+                    _delete_entry_reports_in_tx(conn, row["id"])
+            if cur.rowcount:
+                delete_showcase_entry_paths(row)
+                try:
+                    import landing_demo
+
+                    landing_demo.remove_for_showcase_entry(row["id"])
+                except Exception:
+                    logger.exception(
+                        "Could not clean landing demo link for missing showcase entry %s",
+                        row["id"],
+                    )
+                removed += 1
     return removed
+
+
+# ── Conventional /api/admin/showcase/* aliases ────────────────────────
+# The admin blueprint lives in admin.py; register read/write helpers on the
+# Flask app when this blueprint is registered so callers can use the usual
+# /api/admin/showcase/... path without changing admin.py. Each view enforces
+# its own admin guard, and the global CSRF hook covers POST requests.
+def _register_admin_showcase_aliases(state) -> None:
+    state.app.add_url_rule(
+        "/api/admin/showcase/<entry_id>/media/clean",
+        "showcase_alias_clean_master",
+        showcase_admin_clean_master,
+        methods=["GET"],
+    )
+    state.app.add_url_rule(
+        "/api/admin/showcase/<entry_id>/meta",
+        "showcase_alias_update_meta",
+        showcase_admin_update_meta,
+        methods=["POST"],
+    )
+    state.app.add_url_rule(
+        "/api/admin/showcase/reports/<int:report_id>/resolve",
+        "showcase_alias_resolve_report",
+        showcase_admin_resolve_report,
+        methods=["POST"],
+    )
+
+
+showcase_bp.record_once(_register_admin_showcase_aliases)

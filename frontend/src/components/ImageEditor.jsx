@@ -71,7 +71,13 @@ export function ImageEditor({
   const [previewUrl, setPreviewUrl] = useState(null);
   const [dragging, setDragging] = useState(false);
   const stageRef = useRef(null);
+  const dialogRef = useRef(null);
+  const closeButtonRef = useRef(null);
   const dragCleanupRef = useRef(null);
+  const onCancelRef = useRef(onCancel);
+  useEffect(() => {
+    onCancelRef.current = onCancel;
+  }, [onCancel]);
 
   // Load the applied edit (or defaults) whenever the modal opens.
   useEffect(() => {
@@ -80,15 +86,28 @@ export function ImageEditor({
     const H = sourceHeight || image.naturalHeight;
     const current = value || {};
     const initialPreset = current.presetId || ORIGINAL_PRESET;
+    const safePreset =
+      initialPreset === ORIGINAL_PRESET ||
+      initialPreset === CUSTOM_PRESET ||
+      presetById(initialPreset)
+        ? initialPreset
+        : ORIGINAL_PRESET;
     setRotation(Number(current.rotation || 0));
-    setPresetId(initialPreset);
-    setExportMode(
-      initialPreset === CUSTOM_PRESET
-        ? "custom"
-        : current.exportMode === "platform" || current.exportMode === "max"
-        ? current.exportMode
-        : "max"
-    );
+    setPresetId(safePreset);
+    // Older saved edits had no exportMode; keep a platform preset at its
+    // platform size only when its stored output dimensions match, otherwise
+    // preserve the full native crop resolution.
+    let initialMode = "max";
+    if (safePreset === CUSTOM_PRESET || current.exportMode === "custom") {
+      initialMode = "custom";
+    } else if (
+      current.exportMode === "platform" &&
+      safePreset !== ORIGINAL_PRESET &&
+      presetById(safePreset)
+    ) {
+      initialMode = "platform";
+    }
+    setExportMode(initialMode);
     setOutW(current.outW || W);
     setOutH(current.outH || H);
     setCrop(current.crop ? { ...current.crop } : { ...FULL_CROP });
@@ -115,17 +134,61 @@ export function ImageEditor({
 
   useEffect(() => {
     if (!open) return undefined;
+    const previousFocus =
+      typeof document !== "undefined" ? document.activeElement : null;
+    const focusTimer = setTimeout(() => {
+      try {
+        closeButtonRef.current?.focus?.();
+      } catch {
+        // Focus is best-effort.
+      }
+    }, 0);
     const onKey = (e) => {
-      if (e.key === "Escape") onCancel?.();
+      if (e.key === "Escape") {
+        onCancelRef.current?.();
+        return;
+      }
+      if (e.key !== "Tab") return;
+      const root = dialogRef.current;
+      if (!root) return;
+      const focusable = Array.from(
+        root.querySelectorAll(
+          'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        )
+      ).filter((el) => el.getClientRects().length > 0);
+      if (!focusable.length) {
+        e.preventDefault();
+        return;
+      }
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      const active = document.activeElement;
+      if (e.shiftKey) {
+        if (active === first || !root.contains(active)) {
+          e.preventDefault();
+          last.focus();
+        }
+      } else if (active === last || !root.contains(active)) {
+        e.preventDefault();
+        first.focus();
+      }
     };
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     window.addEventListener("keydown", onKey);
     return () => {
+      clearTimeout(focusTimer);
       document.body.style.overflow = previousOverflow;
       window.removeEventListener("keydown", onKey);
+      try {
+        if (previousFocus && typeof previousFocus.focus === "function") {
+          previousFocus.focus({ preventScroll: true });
+        }
+      } catch {
+        // Ignore focus restoration failures on detached elements.
+      }
     };
-  }, [open, onCancel]);
+  }, [open]);
 
   useEffect(() => {
     return () => {
@@ -167,6 +230,7 @@ export function ImageEditor({
     targetW = nativeCropW;
     targetH = nativeCropH;
   }
+  const normAspect = normalizedCropAspect(W, H, targetW / targetH);
 
   const applyPreset = (nextId) => {
     setPresetId(nextId);
@@ -262,7 +326,6 @@ export function ImageEditor({
     const startX = e.clientX;
     const startY = e.clientY;
     const startCrop = crop;
-    const normAspect = normalizedCropAspect(W, H, targetW / targetH);
 
     const onMove = (ev) => {
       if (ev.cancelable) ev.preventDefault();
@@ -292,6 +355,43 @@ export function ImageEditor({
     window.addEventListener("pointercancel", cleanup);
   };
 
+  const handleCropKeyDown = (e) => {
+    if (e.target !== e.currentTarget) return;
+    const step = e.shiftKey ? 0.05 : 0.01;
+    let dx = 0;
+    let dy = 0;
+    if (e.key === "ArrowLeft") dx = -step;
+    else if (e.key === "ArrowRight") dx = step;
+    else if (e.key === "ArrowUp") dy = -step;
+    else if (e.key === "ArrowDown") dy = step;
+    else return;
+    e.preventDefault();
+    if (e.altKey) {
+      // Alt + arrows resizes the crop from the bottom-right corner.
+      setCrop((prev) => resizeCrop(prev, "se", dx, dy, normAspect));
+      return;
+    }
+    setCrop((prev) => ({
+      ...prev,
+      x: clamp(prev.x + dx, 0, Math.max(0, 1 - prev.w)),
+      y: clamp(prev.y + dy, 0, Math.max(0, 1 - prev.h)),
+    }));
+  };
+
+  const handleCornerKeyDown = (e, pos) => {
+    const step = e.shiftKey ? 0.05 : 0.01;
+    let dx = 0;
+    let dy = 0;
+    if (e.key === "ArrowLeft") dx = -step;
+    else if (e.key === "ArrowRight") dx = step;
+    else if (e.key === "ArrowUp") dy = -step;
+    else if (e.key === "ArrowDown") dy = step;
+    else return;
+    e.preventDefault();
+    e.stopPropagation();
+    setCrop((prev) => resizeCrop(prev, pos, dx, dy, normAspect));
+  };
+
   const handleReset = () => {
     setRotation(0);
     setPresetId(ORIGINAL_PRESET);
@@ -309,6 +409,7 @@ export function ImageEditor({
       rotation,
       crop,
       presetId,
+      exportMode,
       outW: targetW,
       outH: targetH,
       customW: String(targetW),
@@ -319,6 +420,7 @@ export function ImageEditor({
 
   return (
     <div
+      ref={dialogRef}
       className="fixed inset-0 z-[85] flex items-center justify-center bg-black/85 p-2 backdrop-blur-sm sm:p-4"
       role="dialog"
       aria-modal="true"
@@ -343,6 +445,7 @@ export function ImageEditor({
             </p>
           </div>
           <button
+            ref={closeButtonRef}
             type="button"
             onClick={onCancel}
             aria-label="Close editor"
@@ -375,9 +478,12 @@ export function ImageEditor({
                 )}
                 <div
                   data-testid="editor-crop"
-                  aria-label="Crop frame — drag to move"
+                  role="group"
+                  tabIndex={0}
+                  aria-label="Crop frame — drag to move, arrow keys to move, Alt+arrow keys to resize"
+                  onKeyDown={handleCropKeyDown}
                   className={cn(
-                    "absolute touch-none border-2 border-orange-500 shadow-[0_0_0_9999px_rgba(0,0,0,0.64)]",
+                    "absolute touch-none border-2 border-orange-500 shadow-[0_0_0_9999px_rgba(0,0,0,0.64)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-300",
                     dragging ? "cursor-grabbing" : "cursor-move"
                   )}
                   style={{
@@ -397,11 +503,12 @@ export function ImageEditor({
                     <span
                       key={pos}
                       role="button"
-                      tabIndex={-1}
+                      tabIndex={0}
                       onPointerDown={(e) => startDrag(e, pos)}
-                      aria-label={`Resize crop from ${pos} corner`}
+                      onKeyDown={(e) => handleCornerKeyDown(e, pos)}
+                      aria-label={`Resize crop from ${pos} corner — arrow keys resize`}
                       className={cn(
-                        "absolute flex h-10 w-10 touch-none items-center justify-center",
+                        "absolute flex h-10 w-10 touch-none items-center justify-center rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-orange-300",
                         pos === "nw" && "left-0 top-0 cursor-nwse-resize",
                         pos === "ne" && "right-0 top-0 cursor-nesw-resize",
                         pos === "sw" && "bottom-0 left-0 cursor-nesw-resize",
@@ -430,6 +537,7 @@ export function ImageEditor({
                 data-testid="editor-preset"
                 value={presetId}
                 onChange={(e) => applyPreset(e.target.value)}
+                disabled={applying}
                 className="h-10 w-full rounded-xl border border-border bg-black/50 px-3 text-sm text-foreground outline-none transition-colors focus:border-orange-500/60"
               >
                 <option value={ORIGINAL_PRESET}>
@@ -521,7 +629,7 @@ export function ImageEditor({
                         type="button"
                         data-testid={`editor-export-${option.id}`}
                         aria-pressed={active}
-                        disabled={disabled}
+                        disabled={disabled || applying}
                         title={
                           disabled
                             ? "Pick a platform preset to use its upload size."
@@ -585,6 +693,7 @@ export function ImageEditor({
                 step="1"
                 value={rotation}
                 onChange={(e) => setRotation(Number(e.target.value))}
+                disabled={applying}
                 className="h-2 w-full cursor-pointer accent-orange-500"
               />
               <div className="mt-1 flex justify-between font-display text-[9px] text-muted-foreground/70">
@@ -600,6 +709,7 @@ export function ImageEditor({
                   variant="outline"
                   size="sm"
                   onClick={() => rotateBy(-90)}
+                  disabled={applying}
                   className="flex-1"
                   aria-label="Rotate left 90 degrees"
                 >
@@ -610,6 +720,7 @@ export function ImageEditor({
                   variant="outline"
                   size="sm"
                   onClick={() => setRotation(0)}
+                  disabled={applying}
                   className="flex-1"
                   aria-label="Reset rotation"
                 >
@@ -620,6 +731,7 @@ export function ImageEditor({
                   variant="outline"
                   size="sm"
                   onClick={() => rotateBy(90)}
+                  disabled={applying}
                   className="flex-1"
                   aria-label="Rotate right 90 degrees"
                 >

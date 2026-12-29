@@ -17,9 +17,42 @@ import {
 import { PageHeading } from "@/components/Shell";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { api, formatDateTime, formatUsd } from "@/lib/api";
+import { api, setCsrfToken, formatDateTime, formatUsd } from "@/lib/api";
+import { track } from "@/lib/analytics";
 import { formatUnitPrice } from "@/lib/editor";
 import { cn } from "@/lib/utils";
+
+async function refreshCsrfToken() {
+  try {
+    const data = await api("/api/auth/me");
+    if (data?.csrf_token) {
+      setCsrfToken(data.csrf_token);
+      return data.csrf_token;
+    }
+  } catch {
+    // The original error is more useful to the user.
+  }
+  return "";
+}
+
+async function postWithCsrfRetry(url, options = {}) {
+  try {
+    return await api(url, options);
+  } catch (err) {
+    if (err?.status === 403 && err?.code === "csrf_failed") {
+      const token = await refreshCsrfToken();
+      if (token) return api(url, options);
+    }
+    throw err;
+  }
+}
+
+function packLabel(pack) {
+  const label = String(pack?.label || "").trim();
+  if (!label) return "Token pack";
+  if (label.toLowerCase() === "trial") return "Starter pack";
+  return label;
+}
 
 function statusBadge(status) {
   const styles = {
@@ -102,8 +135,16 @@ export default function BillingPage({ user, config, refreshUser }) {
     if (buyingPack) return;
     setCheckoutError("");
     setBuyingPack(pack.id);
+    track("checkout_click", {
+      path: window.location.pathname,
+      meta: {
+        pack_id: pack.id,
+        amount_usd: pack.amount_usd,
+        tokens: pack.tokens,
+      },
+    });
     try {
-      const data = await api("/api/billing/checkout", {
+      const data = await postWithCsrfRetry("/api/billing/checkout", {
         method: "POST",
         body: { pack_id: pack.id },
       });
@@ -120,7 +161,7 @@ export default function BillingPage({ user, config, refreshUser }) {
     setPortalError("");
     setPortalBusy(true);
     try {
-      const data = await api("/api/billing/portal", { method: "POST" });
+      const data = await postWithCsrfRetry("/api/billing/portal", { method: "POST" });
       if (!data?.url) throw new Error("Stripe did not return a billing portal URL.");
       window.location.href = data.url;
     } catch (err) {
@@ -162,7 +203,7 @@ export default function BillingPage({ user, config, refreshUser }) {
               size="sm"
               onClick={openPortal}
               disabled={portalBusy}
-              className="w-full sm:w-auto"
+              className="min-h-11 w-full sm:min-h-10 sm:w-auto"
             >
               {portalBusy ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -176,17 +217,29 @@ export default function BillingPage({ user, config, refreshUser }) {
       />
 
       {error && (
-        <div className="flex items-center gap-2 rounded-xl border border-red-500/30 bg-red-500/5 px-3.5 py-2.5 text-sm text-red-300">
+        <div
+          role="alert"
+          className="flex flex-wrap items-center gap-2 rounded-xl border border-red-500/30 bg-red-500/5 px-3.5 py-2.5 text-sm text-red-300"
+        >
           <AlertCircle className="h-4 w-4 shrink-0" />
-          <span className="flex-1">{error}</span>
-          <Button type="button" variant="ghost" size="sm" onClick={() => load()}>
+          <span className="min-w-0 flex-1 break-words">{error}</span>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => load()}
+            className="min-h-11 sm:min-h-10"
+          >
             Retry
           </Button>
         </div>
       )}
 
       {portalError && (
-        <div className="flex items-start gap-2 rounded-xl border border-red-500/30 bg-red-500/5 px-3.5 py-2.5 text-sm text-red-300">
+        <div
+          role="alert"
+          className="flex items-start gap-2 rounded-xl border border-red-500/30 bg-red-500/5 px-3.5 py-2.5 text-sm text-red-300"
+        >
           <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
           <span>{portalError}</span>
         </div>
@@ -259,7 +312,7 @@ export default function BillingPage({ user, config, refreshUser }) {
                   </p>
                   <p className="mt-2 text-xs text-muted-foreground">
                     {bestPack
-                      ? `with the $${bestPack.amount_usd} ${bestPack.label} pack · save up to ${maxSavings}%`
+                      ? `with the $${bestPack.amount_usd} ${packLabel(bestPack)} pack · save up to ${maxSavings}%`
                       : "volume pricing in bulk packs"}
                   </p>
                 </div>
@@ -317,7 +370,10 @@ export default function BillingPage({ user, config, refreshUser }) {
             </div>
 
             {checkoutError && (
-              <div className="flex items-start gap-2 rounded-xl border border-red-500/30 bg-red-500/5 px-3.5 py-2.5 text-sm text-red-300">
+              <div
+                role="alert"
+                className="flex items-start gap-2 rounded-xl border border-red-500/30 bg-red-500/5 px-3.5 py-2.5 text-sm text-red-300"
+              >
                 <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
                 <span>{checkoutError}</span>
               </div>
@@ -325,9 +381,9 @@ export default function BillingPage({ user, config, refreshUser }) {
 
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
               {packs.map((pack) => {
-                const featured = pack.amount_usd === 50;
-                const lowest = pack.amount_usd === 200;
                 const badge = pack.badge;
+                const hasBadge = Boolean(badge);
+                const isLowest = hasBadge && /lowest/i.test(String(badge));
                 const buying = buyingPack === pack.id;
                 return (
                   <div
@@ -337,9 +393,9 @@ export default function BillingPage({ user, config, refreshUser }) {
                     className={cn(
                       "relative flex flex-col rounded-2xl border bg-card/80 p-3.5 transition-colors sm:p-4",
                       intentPack === pack.id && "ring-2 ring-orange-500/60 ring-offset-2 ring-offset-black",
-                      featured
+                      hasBadge && !isLowest
                         ? "border-orange-500/60 shadow-[0_0_35px_rgba(249,115,22,0.12)]"
-                        : lowest
+                        : isLowest
                         ? "border-orange-500/40 bg-orange-500/[0.03]"
                         : "border-border hover:border-orange-500/30"
                     )}
@@ -351,9 +407,9 @@ export default function BillingPage({ user, config, refreshUser }) {
                     )}
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-display text-[10px] font-medium uppercase tracking-[0.16em] text-muted-foreground">
-                        {pack.label}
+                        {packLabel(pack)}
                       </span>
-                      {(featured || lowest) && (
+                      {hasBadge && (
                         <Sparkles className="h-3.5 w-3.5 text-orange-400" />
                       )}
                     </div>
@@ -368,7 +424,7 @@ export default function BillingPage({ user, config, refreshUser }) {
                         {formatUnitPrice(pack.unit_price_usd)}
                       </span>
                       <span className="text-muted-foreground">/ image</span>
-                      {pack.savings_pct > 0 ? (
+                      {Number(pack.savings_pct) > 0 ? (
                         <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300">
                           Save {pack.savings_pct}%
                         </span>
@@ -381,9 +437,9 @@ export default function BillingPage({ user, config, refreshUser }) {
                     <div className="mt-auto pt-4">
                       <Button
                         type="button"
-                        variant={featured ? "default" : "outline"}
+                        variant={hasBadge ? "default" : "outline"}
                         size="sm"
-                        className="w-full px-2.5 sm:px-3.5"
+                        className="min-h-11 w-full px-2.5 sm:min-h-10 sm:px-3.5"
                         disabled={isAdmin || !stripeEnabled || !!buyingPack}
                         onClick={() => handleBuy(pack)}
                         title={
@@ -411,7 +467,7 @@ export default function BillingPage({ user, config, refreshUser }) {
               <span>
                 Packs are prepaid: bigger packs buy more tokens at a lower price per image (up to{" "}
                 {maxSavings}% cheaper than{" "}
-                {entryPack ? `the $${entryPack.amount_usd} ${entryPack.label}` : "the entry"} pack).
+                {entryPack ? `the $${entryPack.amount_usd} ${packLabel(entryPack)}` : "the entry"} pack).
                 Tokens never expire and are only
                 consumed when an image is successfully generated — failed generations are
                 refunded automatically.
@@ -423,7 +479,7 @@ export default function BillingPage({ user, config, refreshUser }) {
             {[
               {
                 icon: Gift,
-                title: `${freePerAccount} free enhancements`,
+                title: `Up to ${freePerAccount} free enhancements`,
                 body: "Try 8image on any photo. Free trial generations include the image.8thfloorhq.com watermark and are limited per account, device and network.",
               },
               {

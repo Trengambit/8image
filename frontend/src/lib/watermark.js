@@ -109,7 +109,7 @@ export const WATERMARK_DEFAULTS = {
 export const WATERMARK_CASES = [
   { value: "original", label: "As typed" },
   { value: "lower", label: "lower" },
-  { value: "upper", label: "Upper" },
+  { value: "upper", label: "Sentence case" },
   { value: "uppercase", label: "UPPERCASE" },
 ];
 

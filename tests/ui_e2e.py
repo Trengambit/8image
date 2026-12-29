@@ -749,6 +749,8 @@ def test_paid_generator_editor_and_history(browser):
     with Image.open(edit_path) as im:
         check("re-downloaded saved edit is 1080×1080 PNG", im.format == "PNG" and im.size == (1080, 1080), (im.format, im.size))
     page.get_by_label("Delete Instagram Post", exact=True).click()
+    page.get_by_role("dialog").wait_for(state="visible", timeout=5000)
+    page.get_by_role("button", name="Delete saved edit", exact=True).click()
     page.get_by_text("Saved edits (1)", exact=False).wait_for(state="detached", timeout=8000)
     check("saved edit can be deleted from history", True)
 
@@ -1023,9 +1025,9 @@ def test_admin_ui(browser):
         wm_btn.first.click()
         modal = page.get_by_role("dialog")
         modal.wait_for(state="visible", timeout=5000)
-        modal.get_by_role("button", name="UPPERCASE", exact=True).click()
+        modal.get_by_role("button", name="Sentence case", exact=True).click()
         modal.get_by_text("POWERED BY IMAGE.8THFLOORHQ.COM", exact=False).first.wait_for(timeout=4000)
-        check("promo watermark preview supports uppercase", True)
+        check("promo watermark preview supports sentence case", True)
         check(
             "promo watermark editor exposes deep customization controls",
             modal.get_by_test_id("watermark-font").locator("button").count() >= 7

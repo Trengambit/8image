@@ -26,6 +26,7 @@ import sqlite3
 import threading
 import time
 import uuid
+import warnings
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 
@@ -39,6 +40,7 @@ import analytics
 import captcha
 import config
 import db
+import email_service
 import kie_service
 import moderation
 import showcase
@@ -54,7 +56,18 @@ WATERMARK_FONT_PATH = os.path.join(
 )
 WATERMARK_COLOR = (249, 115, 22)   # #f97316 (brand orange)
 WATERMARK_OPACITY = 0.75
-WATERMARK_WIDTH_RATIO = 0.86       # text spans ~86% of image width
+WATERMARK_WIDTH_RATIO = 0.30       # each repeated mark spans ~30% of image width
+WATERMARK_GRID_COLS = 3
+WATERMARK_MIN_ROWS = 4
+WATERMARK_MAX_ROWS = 8
+
+# Upload sanity limits checked from image headers before any full decode.
+MAX_UPLOAD_PIXELS = 80_000_000
+MAX_UPLOAD_DIMENSION = 20_000
+IMAGE_TOO_LARGE_MESSAGE = (
+    f"Image dimensions are too large. Maximum {MAX_UPLOAD_DIMENSION:,} px per side "
+    f"and {MAX_UPLOAD_PIXELS // 1_000_000} megapixels."
+)
 
 IMAGE_SIGNATURES = (
     (b"\xff\xd8\xff", "image/jpeg", "jpg"),
@@ -70,6 +83,34 @@ try:  # optional dependency; enables HEIC/HEIF uploads from iPhone photos
     HEIF_SUPPORTED = True
 except Exception:  # pragma: no cover - exercised only when dependency missing
     HEIF_SUPPORTED = False
+
+
+# Captured at import time so lifecycle email dispatch can distinguish real SMTP
+# configuration from tests that toggle EMAIL_ENABLED while mocking a sender.
+_ORIG_SEND_EMAIL = email_service.send_email
+_ORIG_SEND_ASYNC = email_service.send_async
+_ORIG_READY_EMAIL = email_service.send_generation_ready_email
+_ORIG_EXPIRY_EMAIL = email_service.send_expiry_reminder_email
+
+
+def _email_dispatch_enabled() -> bool:
+    """True when lifecycle emails may be sent (or are mocked in tests).
+
+    Production requires EMAIL_ENABLED plus SMTP host/from (EMAIL_ENABLED is
+    derived from those in config.py). Tests often set EMAIL_ENABLED=True and
+    monkeypatch a sender without configuring SMTP; allow dispatch only when a
+    mail helper has actually been replaced so no real SMTP connection is made.
+    """
+    if not config.EMAIL_ENABLED:
+        return False
+    if getattr(config, "SMTP_HOST", "") and getattr(config, "SMTP_FROM", ""):
+        return True
+    return (
+        email_service.send_email is not _ORIG_SEND_EMAIL
+        or email_service.send_async is not _ORIG_SEND_ASYNC
+        or email_service.send_generation_ready_email is not _ORIG_READY_EMAIL
+        or email_service.send_expiry_reminder_email is not _ORIG_EXPIRY_EMAIL
+    )
 
 
 # ── Helpers ───────────────────────────────────────────────────────────
@@ -98,11 +139,13 @@ def prepare_upload_image(raw: bytes):
             "Unsupported image format. Please upload a JPEG, PNG, WebP, or HEIC image."
         )
     if ext != "heic":
+        validate_image_dimensions(raw, mime)
         return raw, mime, ext, ext
     if not HEIF_SUPPORTED:
         raise ValueError(
             "HEIC/HEIF images aren't supported on this server yet. Please convert the photo to JPEG first."
         )
+    validate_image_dimensions(raw, mime)
     try:
         with Image.open(io.BytesIO(raw)) as src:
             src.load()
@@ -119,6 +162,38 @@ def prepare_upload_image(raw: bytes):
     return converted, "image/png", "png", "heic"
 
 
+def validate_image_dimensions(raw: bytes, mime: str | None = None) -> tuple[int, int]:
+    """Reject absurd dimensions / compressed bombs before full decompression.
+
+    Uses Pillow's lazy header parsing only (no pixel decode), applies to JPEG,
+    PNG, WebP and HEIC/HEIF. Returns (width, height) or raises ValueError with
+    a user-safe message.
+    """
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", Image.DecompressionBombWarning)
+            with Image.open(io.BytesIO(raw)) as probe:
+                width, height = probe.size
+    except (Image.DecompressionBombError, Image.DecompressionBombWarning) as exc:
+        raise ValueError(IMAGE_TOO_LARGE_MESSAGE) from exc
+    except Exception as exc:
+        raise ValueError(
+            "That image could not be read. Please try another JPEG, PNG, WebP, or HEIC photo."
+        ) from exc
+    if width <= 0 or height <= 0:
+        raise ValueError("That image has invalid dimensions.")
+    if (
+        width > MAX_UPLOAD_DIMENSION
+        or height > MAX_UPLOAD_DIMENSION
+        or width * height > MAX_UPLOAD_PIXELS
+    ):
+        raise ValueError(
+            f"Image dimensions are too large ({width}×{height} px). "
+            + IMAGE_TOO_LARGE_MESSAGE
+        )
+    return int(width), int(height)
+
+
 def _load_watermark_font(size: int):
     font = ImageFont.truetype(WATERMARK_FONT_PATH, size)
     try:
@@ -129,17 +204,24 @@ def _load_watermark_font(size: int):
 
 
 def _watermarked(base):
-    """Return a copy of a PIL image with the centered image.8thfloorhq.com watermark."""
+    """Return a copy of a PIL image with a tiled image.8thfloorhq.com watermark.
+
+    Free-trial results are cropped and rotated client-side, so a single centred
+    mark could be cropped away. The watermark is repeated in a staggered grid
+    across the whole image instead. The mark is still drawn as alpha-blended
+    text directly on RGB images (no extra full-size RGBA buffer) to keep 8K
+    memory use and latency reasonable.
+    """
     has_alpha = base.mode in ("RGBA", "LA", "PA") or (
         base.mode == "P" and "transparency" in base.info
     )
     if has_alpha:
         base = base.convert("RGBA")
-        target = Image.new("RGBA", base.size, (0, 0, 0, 0))
-        draw = ImageDraw.Draw(target)
+        overlay = Image.new("RGBA", base.size, (0, 0, 0, 0))
+        draw = ImageDraw.Draw(overlay)
     else:
         base = base.convert("RGB")
-        target = base
+        overlay = None
         draw = ImageDraw.Draw(base, "RGBA")
     width, height = base.size
     target_width = width * WATERMARK_WIDTH_RATIO
@@ -147,20 +229,38 @@ def _watermarked(base):
     font = _load_watermark_font(base_size)
     bbox = draw.textbbox((0, 0), WATERMARK_TEXT, font=font)
     measured_width = max(1, bbox[2] - bbox[0])
-    font_size = max(12, int(base_size * target_width / measured_width))
+    font_size = max(10, int(base_size * target_width / measured_width))
     font = _load_watermark_font(font_size)
 
     bbox = draw.textbbox((0, 0), WATERMARK_TEXT, font=font)
     text_width = bbox[2] - bbox[0]
     text_height = bbox[3] - bbox[1]
-    x = (width - text_width) / 2 - bbox[0]
-    y = (height - text_height) / 2 - bbox[1]
-
     r, g, b = WATERMARK_COLOR
     alpha = int(255 * WATERMARK_OPACITY)
-    draw.text((x, y), WATERMARK_TEXT, font=font, fill=(r, g, b, alpha))
 
-    return Image.alpha_composite(base, target) if has_alpha else base
+    def draw_mark(center_x: float, center_y: float) -> None:
+        x = center_x - text_width / 2 - bbox[0]
+        y = center_y - text_height / 2 - bbox[1]
+        draw.text((x, y), WATERMARK_TEXT, font=font, fill=(r, g, b, alpha))
+
+    cols = WATERMARK_GRID_COLS
+    aspect = height / max(1, width)
+    rows = max(
+        WATERMARK_MIN_ROWS,
+        min(WATERMARK_MAX_ROWS, int(round(WATERMARK_MIN_ROWS * max(1.0, aspect)))),
+    )
+    for row in range(rows):
+        center_y = (row + 0.5) * height / rows
+        if row % 2 == 0:
+            # Even rows: 3 columns.
+            for col in range(cols):
+                draw_mark((col + 0.5) * width / cols, center_y)
+        else:
+            # Odd rows: staggered 2 marks, centred between the even-row marks.
+            draw_mark(0.25 * width, center_y)
+            draw_mark(0.75 * width, center_y)
+
+    return Image.alpha_composite(base, overlay) if has_alpha else base
 
 
 def apply_watermark(image_bytes: bytes) -> bytes:
@@ -616,6 +716,10 @@ def mark_success(gen_id: str, credits_consumed, *, result_media_path: str | None
         if result_media_path
         else None
     )
+    notify_email = None
+    notify_name = ""
+    notify_mode = ""
+    notify_watermarked = False
     with db.db_connection() as conn:
         with db.transaction(conn):
             gen = conn.execute("SELECT * FROM generations WHERE id = ?", (gen_id,)).fetchone()
@@ -649,6 +753,27 @@ def mark_success(gen_id: str, credits_consumed, *, result_media_path: str | None
                 user_id=gen["user_id"],
                 meta={"mode": gen["mode"]},
             )
+            user = db.get_user_by_id(conn, gen["user_id"])
+            if user is not None and _email_dispatch_enabled():
+                user_email = str(user["email"] or "")
+                if user_email and not user_email.endswith("@oauth.local"):
+                    notify_email = user_email
+                    notify_name = user["name"] or ""
+                    notify_mode = gen["mode"]
+                    notify_watermarked = bool(gen["watermark"])
+    if notify_email:
+        try:
+            email_service.send_async(
+                email_service.send_generation_ready_email,
+                notify_email,
+                name=notify_name,
+                generation_id=gen_id,
+                mode=notify_mode,
+                watermarked=notify_watermarked,
+                retention_days=config.HISTORY_RETENTION_DAYS,
+            )
+        except Exception:
+            logger.exception("Could not queue ready email for generation %s", gen_id)
     return True
 
 
@@ -773,7 +898,12 @@ def serialize_edit(row) -> dict:
 
 def _edits_for_generation(conn: sqlite3.Connection, generation_id: str) -> list[dict]:
     rows = conn.execute(
-        "SELECT * FROM generation_edits WHERE generation_id = ? ORDER BY created_ts ASC, id ASC",
+        """
+        SELECT e.* FROM generation_edits e
+        JOIN generations g ON g.id = e.generation_id
+        WHERE e.generation_id = ? AND g.mode != 'free'
+        ORDER BY e.created_ts ASC, e.id ASC
+        """,
         (generation_id,),
     ).fetchall()
     return [serialize_edit(row) for row in rows]
@@ -784,8 +914,12 @@ def _edits_map(conn: sqlite3.Connection, generation_ids: list[str]) -> dict[str,
         return {}
     placeholders = ",".join("?" for _ in generation_ids)
     rows = conn.execute(
-        f"SELECT * FROM generation_edits WHERE generation_id IN ({placeholders}) "
-        "ORDER BY created_ts ASC, id ASC",
+        f"""
+        SELECT e.* FROM generation_edits e
+        JOIN generations g ON g.id = e.generation_id
+        WHERE e.generation_id IN ({placeholders}) AND g.mode != 'free'
+        ORDER BY e.created_ts ASC, e.id ASC
+        """,
         generation_ids,
     ).fetchall()
     result: dict[str, list[dict]] = {}
@@ -894,6 +1028,212 @@ def _mark_file_expired(gen_id: str) -> None:
     showcase.delete_generation_temp(gen_id)
 
 
+def purge_free_trial_edits(conn: sqlite3.Connection) -> int:
+    """Delete saved edit recipes belonging to watermarked free-trial rows."""
+    with db.transaction(conn):
+        cur = conn.execute(
+            """
+            DELETE FROM generation_edits
+            WHERE generation_id IN (
+                SELECT id FROM generations WHERE mode = 'free'
+            )
+            """
+        )
+    return max(0, int(cur.rowcount or 0))
+
+
+def sweep_orphan_temp_dirs(
+    now: float | None = None, safe_age_seconds: float = 3600.0
+) -> int:
+    """Remove old temporary generation directories not owned by a live row.
+
+    A directory is protected while its generation is still processing and
+    recent, or while it is a successful paid/admin row whose temporary media
+    has not expired. Everything else is an orphan caused by crashes, timeout
+    races or legacy cleanup gaps and is removed once it is older than the safe
+    age (default 1 hour). Active directories are never touched.
+    """
+    now = now if now is not None else time.time()
+    safe_age = max(0.0, float(safe_age_seconds))
+    temp_root = os.path.join(showcase.media_root(), config.TEMP_MEDIA_DIR_NAME)
+    if not os.path.isdir(temp_root):
+        return 0
+    try:
+        with db.db_connection() as conn:
+            rows = conn.execute(
+                """
+                SELECT id, status, created_ts, finished_ts, file_expired,
+                       media_deleted, media_expires_ts,
+                       original_media_path, result_media_path
+                FROM generations
+                """
+            ).fetchall()
+    except Exception:
+        logger.exception("Could not load generations for orphan temp sweep")
+        return 0
+
+    retention_seconds = max(1, int(config.MEDIA_RETENTION_DAYS)) * 86400
+    timeout_grace = max(3600.0, float(config.GENERATION_TIMEOUT_SECONDS) + 300.0)
+    protected: set[str] = set()
+    for row in rows:
+        status = str(row["status"] or "")
+        if status == "processing":
+            created = float(row["created_ts"] or 0)
+            if now - created <= max(safe_age, timeout_grace):
+                protected.add(row["id"])
+        elif status == "success":
+            if row["file_expired"] or row["media_deleted"]:
+                continue
+            if not (row["original_media_path"] or row["result_media_path"]):
+                continue
+            expires = row["media_expires_ts"]
+            if expires is not None:
+                if float(expires) > now:
+                    protected.add(row["id"])
+            else:
+                finished = row["finished_ts"]
+                ref_ts = float(finished or row["created_ts"] or 0)
+                if now - ref_ts <= retention_seconds:
+                    protected.add(row["id"])
+
+    removed = 0
+    try:
+        entries = list(os.scandir(temp_root))
+    except OSError:
+        logger.exception("Could not scan temporary media directory")
+        return 0
+    for entry in entries:
+        try:
+            if not entry.is_dir(follow_symlinks=False):
+                continue
+        except OSError:
+            continue
+        gen_id = entry.name
+        if gen_id in protected:
+            continue
+        safe_id = "".join(ch for ch in gen_id if ch.isalnum() or ch in "-_")
+        if not safe_id or safe_id != gen_id:
+            continue
+        latest = 0.0
+        try:
+            latest = entry.stat(follow_symlinks=False).st_mtime
+        except OSError:
+            continue
+        try:
+            with os.scandir(entry.path) as children:
+                for child in children:
+                    try:
+                        latest = max(latest, child.stat(follow_symlinks=False).st_mtime)
+                    except OSError:
+                        pass
+        except OSError:
+            pass
+        if now - latest < safe_age:
+            continue
+        showcase.delete_generation_temp(gen_id)
+        removed += 1
+    if removed:
+        logger.info(
+            "Swept %d orphan temporary generation director%s.",
+            removed,
+            "y" if removed == 1 else "ies",
+        )
+    return removed
+
+
+def send_expiry_reminders(
+    conn: sqlite3.Connection,
+    *,
+    now: float | None = None,
+    window_seconds: float = 48 * 3600,
+) -> int:
+    """Email one reminder for successful paid/admin rows expiring soon.
+
+    Sets ``expiry_reminder_sent = 1`` only when the sender returns True, so a
+    transient SMTP failure is retried on the next worker pass. The column is
+    added by db._migrate; if an older database is opened before migration this
+    exits gracefully instead of raising.
+    """
+    if not _email_dispatch_enabled():
+        return 0
+    now = now if now is not None else time.time()
+    window = max(0.0, float(window_seconds))
+    try:
+        columns = {
+            row["name"] for row in conn.execute("PRAGMA table_info(generations)").fetchall()
+        }
+    except Exception:
+        logger.exception("Could not inspect generations columns for expiry reminders")
+        return 0
+    if "expiry_reminder_sent" not in columns:
+        logger.debug("Expiry reminders skipped: expiry_reminder_sent column not migrated yet")
+        return 0
+    try:
+        rows = conn.execute(
+            """
+            SELECT g.id, g.media_expires_ts,
+                   u.email AS user_email, u.name AS user_name
+            FROM generations g
+            JOIN users u ON u.id = g.user_id
+            WHERE g.status = 'success'
+              AND g.mode IN ('paid', 'admin')
+              AND g.expiry_reminder_sent = 0
+              AND g.file_expired = 0
+              AND g.media_deleted = 0
+              AND g.media_expires_ts IS NOT NULL
+              AND g.media_expires_ts > ?
+              AND g.media_expires_ts <= ?
+              AND u.email IS NOT NULL
+              AND u.email <> ''
+              AND u.email NOT LIKE '%@oauth.local'
+            ORDER BY g.media_expires_ts ASC
+            LIMIT 100
+            """,
+            (now, now + window),
+        ).fetchall()
+    except sqlite3.OperationalError:
+        logger.info("Expiry reminders skipped: schema is not ready")
+        return 0
+    sent = 0
+    for row in rows:
+        email_addr = str(row["user_email"] or "").strip()
+        if not email_addr or email_addr.endswith("@oauth.local"):
+            continue
+        expires_ts = float(row["media_expires_ts"])
+        hours_left = max(1, int(math.ceil((expires_ts - now) / 3600.0)))
+        try:
+            delivered = email_service.send_expiry_reminder_email(
+                email_addr,
+                name=row["user_name"] or "",
+                generation_id=row["id"],
+                hours_left=hours_left,
+                retention_days=config.HISTORY_RETENTION_DAYS,
+            )
+        except Exception:
+            logger.exception("Could not send expiry reminder for generation %s", row["id"])
+            continue
+        if not delivered:
+            logger.warning(
+                "Expiry reminder not delivered for generation %s; will retry", row["id"]
+            )
+            continue
+        try:
+            with db.transaction(conn):
+                conn.execute(
+                    "UPDATE generations SET expiry_reminder_sent = 1 WHERE id = ?",
+                    (row["id"],),
+                )
+        except Exception:
+            logger.exception(
+                "Expiry reminder sent but flag update failed for generation %s", row["id"]
+            )
+            continue
+        sent += 1
+    if sent:
+        logger.info("Sent %d expiry reminder email(s).", sent)
+    return sent
+
+
 # ── Background polling worker ─────────────────────────────────────────
 class GenerationWorker:
     def __init__(self):
@@ -906,6 +1246,8 @@ class GenerationWorker:
         self._submitting: set[str] = set()
         self._inflight_lock = threading.Lock()
         self._last_cleanup = 0.0
+        self._last_orphan_sweep = 0.0
+        self._last_expiry_reminders = 0.0
 
     def start(self) -> None:
         with self._lock:
@@ -942,6 +1284,14 @@ class GenerationWorker:
             self._cleanup_expired(force=True)
         except Exception:
             logger.exception("Worker startup recovery failed")
+        try:
+            self._sweep_orphans(force=True)
+        except Exception:
+            logger.exception("Worker startup orphan temp sweep failed")
+        try:
+            self._send_expiry_reminders(force=True)
+        except Exception:
+            logger.exception("Worker startup expiry reminder sweep failed")
         while not self._stop.is_set():
             try:
                 self._tick()
@@ -992,6 +1342,15 @@ class GenerationWorker:
         expired = 0
         with db.db_connection() as conn:
             try:
+                purged_edits = purge_free_trial_edits(conn)
+                if purged_edits:
+                    logger.info(
+                        "Retention: removed %d saved edit(s) belonging to free-trial images.",
+                        purged_edits,
+                    )
+            except Exception:
+                logger.exception("Could not purge saved edits for free-trial generations")
+            try:
                 temp_removed = showcase.cleanup_generation_temp_files(conn, now=now)
                 if temp_removed:
                     logger.info(
@@ -1032,6 +1391,21 @@ class GenerationWorker:
                 expired,
                 days,
             )
+
+    def _sweep_orphans(self, force: bool = False) -> None:
+        now = time.time()
+        if not force and now - self._last_orphan_sweep < 600:
+            return
+        self._last_orphan_sweep = now
+        sweep_orphan_temp_dirs(now=now)
+
+    def _send_expiry_reminders(self, force: bool = False) -> None:
+        now = time.time()
+        if not force and now - self._last_expiry_reminders < 1800:
+            return
+        self._last_expiry_reminders = now
+        with db.db_connection() as conn:
+            send_expiry_reminders(conn, now=now)
 
     def _tick(self) -> None:
         now = time.time()
@@ -1079,6 +1453,14 @@ class GenerationWorker:
             self._pool.submit(self._poll_one, row["id"], task_id)
 
         self._cleanup_expired()
+        try:
+            self._sweep_orphans()
+        except Exception:
+            logger.exception("Orphan temp sweep failed")
+        try:
+            self._send_expiry_reminders()
+        except Exception:
+            logger.exception("Expiry reminder sweep failed")
 
     def _submit_one(self, gen_id: str) -> None:
         """Upload the stored original to Kie and create the task in the background."""
@@ -1207,6 +1589,18 @@ class GenerationWorker:
                         gen["mode"],
                         bool(result_media_path),
                     )
+                else:
+                    # The row may have timed out/failed while we were saving
+                    # the result; clean up the directory we may have recreated.
+                    try:
+                        with db.db_connection() as check_conn:
+                            current = check_conn.execute(
+                                "SELECT status FROM generations WHERE id = ?", (gen_id,)
+                            ).fetchone()
+                        if current is None or current["status"] != "success":
+                            showcase.delete_generation_temp(gen_id)
+                    except Exception:
+                        logger.debug("Could not clean race-time temp files for %s", gen_id)
                 return
 
             if state == "fail":
@@ -1871,6 +2265,14 @@ def save_generation_edit(gen_id: str):
     unavailable = _generation_available_error(conn, row, gen_id)
     if unavailable:
         return unavailable
+    if row["mode"] == "free":
+        return jsonify({
+            "error": (
+                "Free-trial images are watermarked and can't be cropped or edited. "
+                "Top up tokens to download and edit clean 8K images."
+            ),
+            "code": "free_trial_no_edit",
+        }), 403
     try:
         parsed = _parse_edit_payload(
             request.get_json(silent=True) or {},

@@ -2,7 +2,9 @@
 
 import logging
 import secrets
+import threading
 import time
+from collections import defaultdict, deque
 from datetime import datetime, timezone
 
 from flask import Blueprint, jsonify, request, session
@@ -21,6 +23,16 @@ import two_factor
 logger = logging.getLogger(__name__)
 
 admin_bp = Blueprint("admin", __name__, url_prefix="/api/admin")
+
+# Step-up verification failures (disable 2FA / regenerate recovery codes) are
+# rate-limited per admin account, independent of IP.
+_step_up_failures: dict[int, deque] = defaultdict(deque)
+_step_up_lock = threading.Lock()
+STEP_UP_FAILURE_LIMIT = 10
+STEP_UP_FAILURE_WINDOW = 10 * 60
+STEP_UP_LOCKED_MESSAGE = (
+    "Too many failed verification attempts. Please wait a few minutes and try again."
+)
 
 
 def _require_admin():
@@ -72,9 +84,22 @@ def _consume_recovery_or_totp(conn, user, code: str) -> tuple[bool, str]:
     code = str(code or "").strip()
     digits = "".join(ch for ch in code if ch.isdigit())
     if len(digits) == 6 and len(code.replace(" ", "")) == 6 and user["totp_secret"]:
-        ok, _step = two_factor.verify_totp(user["totp_secret"], digits, last_step=0)
+        last_step = int(user["totp_last_step"] or 0)
+        ok, step = two_factor.verify_totp(
+            user["totp_secret"], digits, last_step=last_step
+        )
         if ok:
-            return True, "totp"
+            with db.transaction(conn):
+                updated = conn.execute(
+                    """
+                    UPDATE users SET totp_last_step = ?
+                    WHERE id = ? AND COALESCE(totp_last_step, 0) < ?
+                    """,
+                    (step, user["id"], step),
+                )
+            if updated.rowcount == 1:
+                return True, "totp"
+            return False, ""
     normalized = two_factor.normalize_recovery_code(code)
     if len(normalized) == 8:
         ts = time.time()
@@ -89,6 +114,41 @@ def _consume_recovery_or_totp(conn, user, code: str) -> tuple[bool, str]:
         if consumed.rowcount == 1:
             return True, "recovery"
     return False, ""
+
+
+def _step_up_rate_limited(admin_id: int) -> bool:
+    now = time.time()
+    with _step_up_lock:
+        q = _step_up_failures.get(admin_id)
+        if not q:
+            return False
+        while q and now - q[0] > STEP_UP_FAILURE_WINDOW:
+            q.popleft()
+        if not q:
+            _step_up_failures.pop(admin_id, None)
+            return False
+        return len(q) >= STEP_UP_FAILURE_LIMIT
+
+
+def _record_step_up_failure(admin_id: int) -> None:
+    now = time.time()
+    with _step_up_lock:
+        if len(_step_up_failures) > 4096:
+            for key in list(_step_up_failures.keys()):
+                q = _step_up_failures[key]
+                while q and now - q[0] > STEP_UP_FAILURE_WINDOW:
+                    q.popleft()
+                if not q:
+                    _step_up_failures.pop(key, None)
+        q = _step_up_failures[admin_id]
+        while q and now - q[0] > STEP_UP_FAILURE_WINDOW:
+            q.popleft()
+        q.append(now)
+
+
+def _clear_step_up_failures(admin_id: int) -> None:
+    with _step_up_lock:
+        _step_up_failures.pop(admin_id, None)
 
 
 @admin_bp.get("/2fa/status")
@@ -155,7 +215,8 @@ def two_factor_enable():
     with db.transaction(conn):
         conn.execute(
             """
-            UPDATE users SET totp_secret = ?, totp_enabled = 1, totp_last_step = 0
+            UPDATE users SET totp_secret = ?, totp_enabled = 1, totp_last_step = 0,
+                session_version = session_version + 1
             WHERE id = ? AND is_admin = 1
             """,
             (secret, admin_user["id"]),
@@ -174,10 +235,14 @@ def two_factor_enable():
         )
     session.pop("totp_setup_secret", None)
     session.pop("totp_setup_ts", None)
-    logger.info("Admin 2FA enabled: id=%s", admin_user["id"])
+    # Enabling 2FA revokes every other session; keep this browser signed in.
+    refreshed = db.get_user_by_id(conn, admin_user["id"])
+    auth.login_session(refreshed["id"], refreshed["session_version"])
+    logger.info("Admin 2FA enabled: id=%s (other sessions revoked)", admin_user["id"])
     return jsonify(
         {
             "ok": True,
+            "csrf_token": session["csrf_token"],
             "recovery_codes": recovery_codes,
             "status": _two_factor_status(conn, admin_user["id"]),
         }
@@ -189,10 +254,13 @@ def two_factor_disable():
     admin_user, error = _require_admin()
     if error:
         return error
+    if _step_up_rate_limited(admin_user["id"]):
+        return jsonify({"error": STEP_UP_LOCKED_MESSAGE, "code": "rate_limited"}), 429
     data = request.get_json(silent=True) or {}
     password = str(data.get("password", ""))
     code = str(data.get("code", ""))
     if not admin_user["password_hash"] or not check_password_hash(admin_user["password_hash"], password):
+        _record_step_up_failure(admin_user["id"])
         return jsonify({
             "error": "Your password is incorrect.",
             "code": "invalid_password",
@@ -203,10 +271,12 @@ def two_factor_disable():
         return jsonify({"error": "Two-factor authentication is not enabled."}), 400
     ok, method = _consume_recovery_or_totp(conn, admin_user, code)
     if not ok:
+        _record_step_up_failure(admin_user["id"])
         return jsonify({
             "error": "Enter a valid authenticator code or recovery code.",
             "code": "invalid_2fa_code",
         }), 400
+    _clear_step_up_failures(admin_user["id"])
     ts = time.time()
     with db.transaction(conn):
         conn.execute(
@@ -238,6 +308,8 @@ def two_factor_regenerate_recovery_codes():
     admin_user, error = _require_admin()
     if error:
         return error
+    if _step_up_rate_limited(admin_user["id"]):
+        return jsonify({"error": STEP_UP_LOCKED_MESSAGE, "code": "rate_limited"}), 429
     conn = db.get_db()
     status = _two_factor_status(conn, admin_user["id"])
     if not status["enabled"]:
@@ -245,10 +317,12 @@ def two_factor_regenerate_recovery_codes():
     data = request.get_json(silent=True) or {}
     ok, method = _consume_recovery_or_totp(conn, admin_user, str(data.get("code", "")))
     if not ok:
+        _record_step_up_failure(admin_user["id"])
         return jsonify({
             "error": "Enter a valid authenticator code or recovery code.",
             "code": "invalid_2fa_code",
         }), 400
+    _clear_step_up_failures(admin_user["id"])
     recovery_codes = two_factor.generate_recovery_codes()
     ts = time.time()
     with db.transaction(conn):
@@ -798,9 +872,17 @@ def set_user_status(user_id: int):
             return jsonify({"error": "User not found."}), 404
         if target["is_admin"]:
             return jsonify({"error": "Admin accounts cannot be disabled from the panel."}), 400
-        conn.execute(
-            "UPDATE users SET is_active = ? WHERE id = ?", (1 if is_active else 0, user_id)
-        )
+        new_active = 1 if is_active else 0
+        if int(target["is_active"] or 0) != new_active:
+            conn.execute(
+                "UPDATE users SET is_active = ?, "
+                "session_version = session_version + 1 WHERE id = ?",
+                (new_active, user_id),
+            )
+        else:
+            conn.execute(
+                "UPDATE users SET is_active = ? WHERE id = ?", (new_active, user_id)
+            )
     logger.info(
         "Admin changed user status: actor=%s target=%s is_active=%s",
         admin_user["id"],
@@ -888,7 +970,7 @@ def purchases():
     rows = conn.execute(
         """
         SELECT p.*, u.email AS user_email, u.name AS user_name
-        FROM purchases p JOIN users u ON u.id = p.user_id
+        FROM purchases p LEFT JOIN users u ON u.id = p.user_id
         ORDER BY p.created_ts DESC LIMIT ? OFFSET ?
         """,
         (limit, offset),
@@ -897,7 +979,11 @@ def purchases():
         {
             "id": row["id"],
             "user_id": row["user_id"],
-            "user_email": row["user_email"],
+            "user_email": (
+                row["user_email"]
+                if row["user_email"] is not None
+                else ("Deleted account" if row["user_id"] is None else "")
+            ),
             "user_name": row["user_name"] or "",
             "pack_id": row["pack_id"],
             "amount_cents": int(row["amount_cents"]),
@@ -1005,7 +1091,7 @@ def refund_purchase(purchase_id: int):
     row = db.get_db().execute(
         """
         SELECT p.*, u.email AS user_email, u.name AS user_name, u.token_balance AS user_token_balance
-        FROM purchases p JOIN users u ON u.id = p.user_id WHERE p.id = ?
+        FROM purchases p LEFT JOIN users u ON u.id = p.user_id WHERE p.id = ?
         """,
         (purchase_id,),
     ).fetchone()
@@ -1024,7 +1110,11 @@ def refund_purchase(purchase_id: int):
             "purchase": {
                 "id": row["id"],
                 "user_id": row["user_id"],
-                "user_email": row["user_email"],
+                "user_email": (
+                    row["user_email"]
+                    if row["user_email"] is not None
+                    else ("Deleted account" if row["user_id"] is None else "")
+                ),
                 "user_name": row["user_name"] or "",
                 "pack_id": row["pack_id"],
                 "amount_cents": int(row["amount_cents"]),

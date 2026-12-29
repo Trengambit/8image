@@ -10,11 +10,36 @@ import {
 import { BrandLockup } from "@/components/Logo";
 import { Button } from "@/components/ui/button";
 import PasswordField from "@/components/PasswordField";
-import { api, navigate } from "@/lib/api";
-import { passwordValid } from "@/lib/password";
+import { api, setCsrfToken, navigate } from "@/lib/api";
+import { PASSWORD_HINT, passwordValid } from "@/lib/password";
 
 const INPUT =
   "w-full rounded-xl border border-border bg-black/50 px-3.5 py-2.5 text-sm text-white placeholder:text-muted-foreground/60 outline-none transition-colors focus:border-orange-500/60 focus:ring-2 focus:ring-orange-500/20";
+
+async function refreshCsrfToken() {
+  try {
+    const data = await api("/api/auth/me");
+    if (data?.csrf_token) {
+      setCsrfToken(data.csrf_token);
+      return data.csrf_token;
+    }
+  } catch {
+    // The original request error is more useful to the user.
+  }
+  return "";
+}
+
+async function postWithCsrfRetry(url, options = {}) {
+  try {
+    return await api(url, options);
+  } catch (err) {
+    if (err?.status === 403 && err?.code === "csrf_failed") {
+      const token = await refreshCsrfToken();
+      if (token) return api(url, options);
+    }
+    throw err;
+  }
+}
 
 export default function ResetPasswordPage({ auth }) {
   const initialToken = useMemo(
@@ -47,7 +72,7 @@ export default function ResetPasswordPage({ auth }) {
     }
     setBusy(true);
     try {
-      const data = await api("/api/auth/password/forgot", {
+      const data = await postWithCsrfRetry("/api/auth/password/forgot", {
         method: "POST",
         body: { email: clean },
       });
@@ -81,7 +106,7 @@ export default function ResetPasswordPage({ auth }) {
     }
     setBusy(true);
     try {
-      const data = await api("/api/auth/password/reset", {
+      const data = await postWithCsrfRetry("/api/auth/password/reset", {
         method: "POST",
         body: { token, new_password: newPassword },
       });
@@ -149,7 +174,11 @@ export default function ResetPasswordPage({ auth }) {
           </div>
         )}
         {message && done && (
-          <div className="mt-4 flex items-start gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/5 px-3 py-2.5 text-xs leading-relaxed text-emerald-300">
+          <div
+            role="status"
+            aria-live="polite"
+            className="mt-4 flex items-start gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/5 px-3 py-2.5 text-xs leading-relaxed text-emerald-300"
+          >
             <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0" />
             <span>{message}</span>
           </div>
@@ -173,6 +202,7 @@ export default function ResetPasswordPage({ auth }) {
               required
               error={newPasswordError}
               showChecklist
+              helper={PASSWORD_HINT}
             />
             <PasswordField
               id="reset-confirm-password"
@@ -270,7 +300,7 @@ export default function ResetPasswordPage({ auth }) {
           <button
             type="button"
             onClick={goToSignIn}
-            className="inline-flex min-h-10 items-center gap-1.5 px-1 text-xs text-muted-foreground transition-colors hover:text-foreground"
+            className="inline-flex min-h-11 items-center gap-1.5 px-1 text-xs text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60 sm:min-h-10"
           >
             <ArrowLeft className="h-3.5 w-3.5" /> Back to sign in
           </button>
@@ -278,7 +308,7 @@ export default function ResetPasswordPage({ auth }) {
             <button
               type="button"
               onClick={requestNewLink}
-              className="inline-flex min-h-10 items-center px-1 text-xs text-orange-400 underline-offset-4 transition-colors hover:underline"
+              className="inline-flex min-h-11 items-center px-1 text-xs text-orange-400 underline-offset-4 transition-colors hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60 sm:min-h-10"
             >
               Request a new link
             </button>

@@ -12,16 +12,15 @@ export function ShowcaseCreditBadge({ user, className }) {
     user.showcase_quarters !== undefined && user.showcase_quarters !== null;
   if (!hasCredit && !hasQuarters) return null;
 
-  const rawCredit = hasCredit
-    ? Number(user.showcase_credit)
-    : Number(user.showcase_quarters) * 0.25;
+  const rawQuarters = hasQuarters
+    ? Number(user.showcase_quarters)
+    : Number(user.showcase_credit) * 4;
+  const quarters = Number.isFinite(rawQuarters) ? Math.max(0, Math.round(rawQuarters)) : 0;
+  const rawCredit = hasCredit ? Number(user.showcase_credit) : quarters * 0.25;
   const credit = Number.isFinite(rawCredit)
     ? Math.max(0, Math.min(1, rawCredit))
     : 0;
-  const quarters = Number.isFinite(Number(user.showcase_quarters))
-    ? Math.max(0, Number(user.showcase_quarters))
-    : Math.round(credit * 4);
-  const filled = Math.min(4, Math.max(0, Math.max(Math.round(credit * 4), quarters)));
+  const filled = Math.min(4, Math.max(0, quarters || Math.round(credit * 4)));
   const approved = Number.isFinite(Number(user.showcase_approved_total))
     ? Math.max(0, Number(user.showcase_approved_total))
     : 0;
@@ -37,7 +36,7 @@ export function ShowcaseCreditBadge({ user, className }) {
         <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-orange-500/30 bg-orange-500/10 text-orange-400">
           <Sparkles className="h-3.5 w-3.5" />
         </span>
-        <p className="text-xs leading-relaxed text-muted-foreground">
+        <p className="min-w-0 break-words text-xs leading-relaxed text-muted-foreground">
           <span className="font-medium text-foreground">Showcase credits: </span>
           <span className="font-display font-semibold tabular-nums text-orange-300">
             {credit.toFixed(2)} / 1.00
@@ -58,11 +57,12 @@ export function ShowcaseCreditBadge({ user, className }) {
         aria-valuemin={0}
         aria-valuemax={4}
         aria-valuenow={filled}
-        aria-valuetext={`${credit.toFixed(2)} of 1.00 credits, every 4 approved results adds 1 free token`}
+        aria-valuetext={`${credit.toFixed(2)} of 1.00 credits; ${filled} of 4 approved results toward 1 free token`}
       >
         {[0, 1, 2, 3].map((i) => (
           <span
             key={i}
+            aria-hidden="true"
             className={cn(
               "h-1.5 w-7 rounded-full transition-colors sm:w-6",
               i < filled ? "bg-orange-500" : "bg-white/10"

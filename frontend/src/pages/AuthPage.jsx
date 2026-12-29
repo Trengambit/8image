@@ -9,6 +9,7 @@ import {
   Check,
   Gift,
   Zap,
+  Mail,
 } from "lucide-react";
 import { BrandLockup } from "@/components/Logo";
 import { CaptchaWidget } from "@/components/CaptchaWidget";
@@ -28,6 +29,31 @@ import { cn } from "@/lib/utils";
 
 const PROVIDERS = ["google", "github", "x", "tiktok", "facebook", "instagram"];
 
+async function refreshCsrfToken() {
+  try {
+    const data = await api("/api/auth/me");
+    if (data?.csrf_token) {
+      setCsrfToken(data.csrf_token);
+      return data.csrf_token;
+    }
+  } catch {
+    // The caller will show a clear error for the original request.
+  }
+  return "";
+}
+
+async function postWithCsrfRetry(url, options = {}) {
+  try {
+    return await api(url, options);
+  } catch (err) {
+    if (err?.status === 403 && err?.code === "csrf_failed") {
+      const token = await refreshCsrfToken();
+      if (token) return api(url, options);
+    }
+    throw err;
+  }
+}
+
 const INPUT_CLASS =
   "w-full rounded-xl border border-border bg-black/50 px-3.5 py-2.5 text-sm text-white placeholder:text-muted-foreground/60 outline-none transition-colors focus:border-orange-500/60 focus:ring-2 focus:ring-orange-500/20";
 
@@ -40,13 +66,14 @@ const FEATURES = [
   {
     icon: InfinityIcon,
     title: "True 8K PNG downloads",
-    body: "Crop for any platform, rotate without black edges and compare before saving. Website previews are downscaled for fast loading — downloads are full-resolution 8K PNGs. Paid and admin results keep the full-resolution original and 8K PNG for 14 days; free trial results stay on Kie.ai and are watermarked.",
+    body: (freeCount, retentionDays) =>
+      `Crop for any platform, rotate without black edges and compare before saving. Website previews are downscaled for fast loading — downloads are full-resolution 8K PNGs. Paid and admin results keep the full-resolution original and 8K PNG for ${retentionDays} days; free trial results stay on Kie.ai and are watermarked.`,
   },
   {
     icon: Zap,
     title: "Pay per image, not per month",
     body: (freeCount) =>
-      `${freeCount} free enhancements to start. Then one token per image, with bigger top-up packs costing less per image — no subscription, no lock-in.`,
+      `Up to ${freeCount} free enhancements to start (limited per account, device and network). Then one token per image, with bigger top-up packs costing less per image — no subscription, no lock-in.`,
   },
 ];
 
@@ -73,12 +100,28 @@ export default function AuthPage({ auth, initialMode = "login", nextPath = "/", 
   const oauth = auth?.oauth || {};
   const anyOAuth = PROVIDERS.some((p) => oauth[p]);
   const configuredProviders = PROVIDERS.filter((p) => oauth[p]);
+  const retentionDays = auth?.historyRetentionDays ?? 14;
   const features = FEATURES.map((feature) => ({
     ...feature,
-    body: typeof feature.body === "function" ? feature.body(freeCount) : feature.body,
+    body:
+      typeof feature.body === "function"
+        ? feature.body(freeCount, retentionDays)
+        : feature.body,
   }));
   const captcha = auth?.captcha || {};
   const captchaRequired = !!captcha.enabled && !!captcha.site_key;
+  const verificationRequired =
+    !!auth?.emailVerificationRequired && auth?.emailEnabled !== false;
+
+  const finishAuth = (data) => {
+    try {
+      if (typeof onAuthed === "function") onAuthed(data);
+    } catch {
+      // Authentication itself succeeded; fall back to a clean page load.
+      const target = nextPath && nextPath.startsWith("/") ? nextPath : "/";
+      window.location.assign(target);
+    }
+  };
 
   useEffect(() => {
     if (auth?.twoFactorPending) setMode("2fa");
@@ -125,12 +168,13 @@ export default function AuthPage({ auth, initialMode = "login", nextPath = "/", 
       }
       setSubmitting(true);
       try {
-        const data = await api("/api/auth/2fa/verify", {
+        if (!auth?.csrfToken) await refreshCsrfToken();
+        const data = await postWithCsrfRetry("/api/auth/2fa/verify", {
           method: "POST",
           body: { code },
         });
         setCsrfToken(data.csrf_token);
-        onAuthed(data);
+        finishAuth(data);
       } catch (err) {
         setError(err.message || "Could not verify that code.");
         if (err.code === "two_factor_expired" || err.code === "two_factor_locked") {
@@ -177,6 +221,7 @@ export default function AuthPage({ auth, initialMode = "login", nextPath = "/", 
     }
     setSubmitting(true);
     try {
+      if (!auth?.csrfToken) await refreshCsrfToken();
       const deviceToken = mode === "register" ? await getDeviceToken() : null;
       const body =
         mode === "login"
@@ -190,10 +235,13 @@ export default function AuthPage({ auth, initialMode = "login", nextPath = "/", 
               ...(deviceToken ? { device_token: deviceToken } : {}),
               ...(captchaRequired ? { captcha_token: captchaToken } : {}),
             };
-      const data = await api(mode === "login" ? "/api/auth/login" : "/api/auth/register", {
-        method: "POST",
-        body,
-      });
+      const data = await postWithCsrfRetry(
+        mode === "login" ? "/api/auth/login" : "/api/auth/register",
+        {
+          method: "POST",
+          body,
+        }
+      );
       setCsrfToken(data.csrf_token);
       if (data.two_factor_required) {
         setMode("2fa");
@@ -204,7 +252,7 @@ export default function AuthPage({ auth, initialMode = "login", nextPath = "/", 
         setTwoFactorCode("");
         return;
       }
-      onAuthed(data);
+      finishAuth(data);
     } catch (err) {
       setError(err.message || "Something went wrong. Please try again.");
       if (mode === "register" && captchaRequired) {
@@ -218,7 +266,7 @@ export default function AuthPage({ auth, initialMode = "login", nextPath = "/", 
 
   const cancelTwoFactor = async () => {
     try {
-      await api("/api/auth/logout", { method: "POST" });
+      await postWithCsrfRetry("/api/auth/logout", { method: "POST" });
     } catch {
       // ignore
     }
@@ -227,11 +275,15 @@ export default function AuthPage({ auth, initialMode = "login", nextPath = "/", 
 
   const startOAuth = async (provider) => {
     if (!oauth[provider]) return;
+    track(mode === "register" ? "signup_start" : "login_start", {
+      path: window.location.pathname,
+      meta: { source: "oauth", provider },
+    });
     const target = nextPath && nextPath.startsWith("/") ? nextPath : "/";
     try {
       const deviceToken = await getDeviceToken();
       if (deviceToken) {
-        await api("/api/auth/oauth/device", {
+        await postWithCsrfRetry("/api/auth/oauth/device", {
           method: "POST",
           body: { device_token: deviceToken },
         });
@@ -348,7 +400,8 @@ export default function AuthPage({ auth, initialMode = "login", nextPath = "/", 
               <span className="text-orange-500">8K.</span>
             </h1>
             <p className="mt-1.5 max-w-sm text-xs text-muted-foreground sm:mt-2 sm:text-sm">
-              {freeCount} free enhancements. No credit card required.
+              Up to {freeCount} free enhancements (limited per account, device and network). No
+              credit card required.
             </p>
           </div>
 
@@ -364,7 +417,7 @@ export default function AuthPage({ auth, initialMode = "login", nextPath = "/", 
                     type="button"
                     onClick={() => switchMode(value)}
                     className={cn(
-                      "min-h-10 flex-1 rounded-lg px-3 py-2.5 text-sm font-medium transition-all sm:min-h-0 sm:text-xs",
+                      "min-h-11 flex-1 rounded-lg px-3 py-2.5 text-sm font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 sm:min-h-10 sm:text-xs",
                       mode === value
                         ? "bg-orange-500 text-black shadow-[0_0_20px_rgba(249,115,22,0.25)]"
                         : "text-muted-foreground hover:text-foreground"
@@ -389,9 +442,25 @@ export default function AuthPage({ auth, initialMode = "login", nextPath = "/", 
                   ? "Enter the 6-digit code from your authenticator app, or one of your recovery codes."
                   : mode === "login"
                   ? "Sign in to enhance photos and access your history."
-                  : `Start with ${freeCount} free enhancements — no card required.`}
+                  : `Start with up to ${freeCount} free enhancements — no card required. Free trials are limited per account, device and network.`}
               </p>
             </div>
+
+            {mode === "register" && verificationRequired && (
+              <div
+                role="note"
+                className="mt-4 flex items-start gap-2 rounded-xl border border-orange-500/30 bg-orange-500/[0.07] px-3 py-2.5 text-xs leading-relaxed text-orange-100"
+              >
+                <Mail className="mt-0.5 h-3.5 w-3.5 shrink-0 text-orange-400" aria-hidden="true" />
+                <span className="min-w-0 break-words">
+                  After creating your account we&apos;ll email a verification link.{" "}
+                  <strong className="font-semibold text-orange-200">
+                    Verify your email to unlock your free trial enhancements.
+                  </strong>{" "}
+                  Paid top-ups work without verification.
+                </span>
+              </div>
+            )}
 
             {error && (
               <div
@@ -494,11 +563,7 @@ export default function AuthPage({ auth, initialMode = "login", nextPath = "/", 
                   showChecklist={mode === "register"}
                   helper={
                     mode === "register"
-                      ? `${PASSWORD_HINT} Free trial enhancements include a watermark. Free trials are limited per account, device and network.${
-                          auth?.emailVerificationRequired
-                            ? " We'll email a verification link to unlock your free trial."
-                            : ""
-                        }`
+                      ? `${PASSWORD_HINT} Free trial enhancements include a watermark and are limited per account, device and network.`
                       : ""
                   }
                 />
@@ -507,7 +572,7 @@ export default function AuthPage({ auth, initialMode = "login", nextPath = "/", 
                     <button
                       type="button"
                       onClick={() => navigate("/reset-password")}
-                      className="inline-flex min-h-9 items-center px-1 text-xs text-orange-400/90 underline-offset-4 transition-colors hover:text-orange-300 hover:underline"
+                      className="inline-flex min-h-11 items-center px-1 text-xs text-orange-400/90 underline-offset-4 transition-colors hover:text-orange-300 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60 sm:min-h-9"
                     >
                       Forgot password?
                     </button>
@@ -602,7 +667,7 @@ export default function AuthPage({ auth, initialMode = "login", nextPath = "/", 
                         title={`Continue with ${label}`}
                         className={cn(
                           "inline-flex h-11 items-center justify-center gap-2 rounded-xl border border-border bg-black/40 px-3 text-xs font-medium text-foreground transition-colors",
-                          "hover:border-orange-500/50 hover:bg-card"
+                          "hover:border-orange-500/50 hover:bg-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60"
                         )}
                       >
                         <Icon className="h-4 w-4" />
@@ -616,7 +681,7 @@ export default function AuthPage({ auth, initialMode = "login", nextPath = "/", 
 
             <p className="mt-4 flex items-center justify-center gap-1.5 text-center font-display text-xs text-muted-foreground sm:mt-5">
               <Gift className="h-3.5 w-3.5 text-orange-400" />
-              {freeCount} free enhancements · then 1 token per image · top-up packs from $
+              Up to {freeCount} free enhancements · then 1 token per image · top-up packs from $
               {entryAmount}
             </p>
           </div>

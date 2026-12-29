@@ -124,8 +124,12 @@ def _builtin_public_payload(row) -> dict | None:
         "note": row["note"] or "",
         "before": f"/samples/{sample['sample_id']}-before.webp",
         "after": f"/samples/{sample['sample_id']}-after.webp",
-        "before_thumb": f"/samples/{sample['sample_id']}-before.webp",
-        "after_thumb": f"/samples/{sample['sample_id']}-after.webp",
+        # Lightweight derivatives for the landing page. The original files stay
+        # available as the full-size display fallback for existing clients.
+        "before_thumb": f"/samples/thumbs/{sample['sample_id']}-before.webp",
+        "after_thumb": f"/samples/thumbs/{sample['sample_id']}-after.webp",
+        "before_display": f"/samples/display/{sample['sample_id']}-before.webp",
+        "after_display": f"/samples/display/{sample['sample_id']}-after.webp",
     }
 
 
@@ -133,17 +137,41 @@ def _showcase_public_payload(row) -> dict | None:
     entry_id = row["showcase_entry_id"]
     if not entry_id or row["showcase_status"] != "published":
         return None
+    version = _showcase_version(row)
     return {
         "id": row["id"],
         "kind": "showcase",
         "showcase_entry_id": entry_id,
         "label": row["label"] or "Customer result",
         "note": row["note"] or "",
-        "before": f"/api/showcase/{entry_id}/media/before/display",
-        "after": f"/api/showcase/{entry_id}/media/after/display",
-        "before_thumb": f"/api/showcase/{entry_id}/media/before/thumb",
-        "after_thumb": f"/api/showcase/{entry_id}/media/after/thumb",
+        "before": _versioned_media(entry_id, "before/display", version),
+        "after": _versioned_media(entry_id, "after/display", version),
+        "before_thumb": _versioned_media(entry_id, "before/thumb", version),
+        "after_thumb": _versioned_media(entry_id, "after/thumb", version),
     }
+
+
+def _showcase_version(row) -> str:
+    """Cache-busting version matching showcase.entry_media_version."""
+    keys = row.keys() if hasattr(row, "keys") else ()
+    for col in (
+        "showcase_updated_ts",
+        "showcase_published_ts",
+        "updated_ts",
+        "published_ts",
+        "created_ts",
+    ):
+        if col in keys and row[col] is not None:
+            try:
+                return str(int(round(float(row[col]) * 1000)))
+            except (TypeError, ValueError):
+                return str(row[col])
+    return ""
+
+
+def _versioned_media(entry_id: str, suffix: str, version: str) -> str:
+    url = f"/api/showcase/{entry_id}/media/{suffix}"
+    return f"{url}?v={version}" if version else url
 
 
 def _joined_rows(conn):
@@ -153,7 +181,10 @@ def _joined_rows(conn):
                e.status AS showcase_status,
                e.display_name AS showcase_display_name,
                e.caption AS showcase_caption,
-               e.featured AS showcase_featured
+               e.featured AS showcase_featured,
+               e.updated_ts AS showcase_updated_ts,
+               e.published_ts AS showcase_published_ts,
+               e.created_ts AS showcase_created_ts
         FROM landing_demo_items d
         LEFT JOIN showcase_entries e ON e.id = d.showcase_entry_id
         ORDER BY d.sort_order ASC, d.created_ts ASC, d.rowid ASC
@@ -179,6 +210,7 @@ def _showcase_entry_payload(entry) -> dict:
     entry_id = entry["id"]
     status = entry["status"]
     in_demo = bool(entry["in_demo"])
+    version = _showcase_version(entry)
     return {
         "id": entry_id,
         "display_name": entry["display_name"] or "",
@@ -188,12 +220,12 @@ def _showcase_entry_payload(entry) -> dict:
         "status": status,
         "in_demo": in_demo,
         "before": {
-            "display_url": f"/api/showcase/{entry_id}/media/before/display",
-            "thumb_url": f"/api/showcase/{entry_id}/media/before/thumb",
+            "display_url": _versioned_media(entry_id, "before/display", version),
+            "thumb_url": _versioned_media(entry_id, "before/thumb", version),
         },
         "after": {
-            "display_url": f"/api/showcase/{entry_id}/media/after/display",
-            "thumb_url": f"/api/showcase/{entry_id}/media/after/thumb",
+            "display_url": _versioned_media(entry_id, "after/display", version),
+            "thumb_url": _versioned_media(entry_id, "after/thumb", version),
         },
     }
 
@@ -225,10 +257,11 @@ def admin_payload(conn) -> dict:
             status = row["showcase_status"]
             available = status == "published" and bool(entry_id)
             if entry_id:
-                before_url = f"/api/showcase/{entry_id}/media/before/display"
-                after_url = f"/api/showcase/{entry_id}/media/after/display"
-                before_thumb = f"/api/showcase/{entry_id}/media/before/thumb"
-                after_thumb = f"/api/showcase/{entry_id}/media/after/thumb"
+                version = _showcase_version(row)
+                before_url = _versioned_media(entry_id, "before/display", version)
+                after_url = _versioned_media(entry_id, "after/display", version)
+                before_thumb = _versioned_media(entry_id, "before/thumb", version)
+                after_thumb = _versioned_media(entry_id, "after/thumb", version)
             else:
                 before_url = after_url = before_thumb = after_thumb = ""
             reason = None

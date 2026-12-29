@@ -41,12 +41,14 @@ import {
   downloadBlob,
   fetchJsonUpload,
   fetchGenerationBytes,
+  materializeUploadFile,
   optimizeImageForUpload,
   xhrUpload,
 } from "@/lib/media";
 import {
   ORIGINAL_PRESET,
   defaultEdit,
+  formatUnitPrice,
   normalizeAngle,
   renderEditedCanvas,
 } from "@/lib/editor";
@@ -99,6 +101,40 @@ const INITIAL_DIAG = {
 };
 
 const MAX_BASE64_UPLOAD_BYTES = 25 * 1024 * 1024;
+const SAMPLE_PHOTO_URL = "/samples/street-before.webp";
+
+const EXPORT_FORMATS = {
+  png: {
+    id: "png",
+    label: "PNG",
+    mime: "image/png",
+    ext: "png",
+    quality: undefined,
+    note: "Lossless · largest file",
+  },
+  jpg: {
+    id: "jpg",
+    label: "JPG",
+    mime: "image/jpeg",
+    ext: "jpg",
+    quality: 0.92,
+    note: "Smaller file · great for sharing",
+  },
+  webp: {
+    id: "webp",
+    label: "WebP",
+    mime: "image/webp",
+    ext: "webp",
+    quality: 0.92,
+    note: "Smallest file · modern browsers",
+  },
+};
+
+function formatUsd(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return "$1";
+  return Number.isInteger(n) ? `$${n}` : `$${n.toFixed(2)}`;
+}
 
 async function fileToBase64(file) {
   try {
@@ -110,9 +146,11 @@ async function fileToBase64(file) {
       binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunkSize));
     }
     return btoa(binary);
-  } catch {
-    const err = new Error("Could not read the photo.");
+  } catch (cause) {
+    const err = new Error("Could not read that photo — please pick it again.");
+    err.name = "FileReadError";
     err.code = "base64_encode_failed";
+    err.cause = cause;
     throw err;
   }
 }
@@ -207,6 +245,10 @@ export default function GeneratorPage({ user, refreshUser, config }) {
   const photoNoticeTimerRef = useRef(null);
   const highlightTimerRef = useRef(null);
   const processingRef = useRef(false);
+  const filePrepRef = useRef(false);
+  const selectedFileOwnedRef = useRef(false);
+  const originalUrlRef = useRef(null);
+  const outputUrlRef = useRef(null);
   const csrfTokenRef = useRef("");
   const wakeLockRef = useRef(null);
   const wakeLockWantedRef = useRef(false);
@@ -222,6 +264,9 @@ export default function GeneratorPage({ user, refreshUser, config }) {
   const [diag, setDiag] = useState(initialDiag);
   const [showcaseOpen, setShowcaseOpen] = useState(false);
   const [braveHelp, setBraveHelp] = useState(false);
+  const [isPreparingPhoto, setIsPreparingPhoto] = useState(false);
+  const [sampleLoading, setSampleLoading] = useState(false);
+  const [exportFormat, setExportFormat] = useState("png");
 
   const isAdmin = !!user?.is_admin;
   const tokenBalance = user?.token_balance ?? 0;
@@ -239,6 +284,28 @@ export default function GeneratorPage({ user, refreshUser, config }) {
   const freeUnavailable = quotaMode === "free" && freeBlocked;
   const freeCaptchaRequired =
     quotaMode === "free" && !freeBlocked && !!captcha.enabled && !!captcha.site_key;
+  const isPhotoBusy = isConverting || isOptimizing || isPreparingPhoto;
+  const uploadBusy = isPhotoBusy || isProcessing || isExporting || sampleLoading;
+  const tokenPacks = Array.isArray(config?.tokenPacks) ? config.tokenPacks : [];
+  const entryPack = tokenPacks.reduce((best, pack) => {
+    if (!pack || !Number.isFinite(Number(pack.amount_usd))) return best;
+    if (!best || Number(pack.amount_usd) < Number(best.amount_usd)) return pack;
+    return best;
+  }, null);
+  const entryPriceLabel = entryPack ? formatUsd(entryPack.amount_usd) : "$1";
+  const entryPackLabel = entryPack
+    ? `${formatUsd(entryPack.amount_usd)} for ${entryPack.tokens} image${entryPack.tokens === 1 ? "" : "s"}`
+    : "from $1 for 2 images";
+  const bestUnitPrice = Number(config?.bestUnitPriceUsd);
+  const bestPerImage = Number.isFinite(bestUnitPrice) && bestUnitPrice > 0
+    ? formatUnitPrice(bestUnitPrice)
+    : null;
+  const emailVerificationPending = !!(config?.emailEnabled && user?.email_verified === false);
+  const readyEmailEnabled = !!(
+    config?.emailEnabled &&
+    user?.email &&
+    !String(user.email).toLowerCase().endsWith("@oauth.local")
+  );
   // Free trial generations always carry a watermark; paid/admin generations
   // default to watermark off (the user can still switch it on).
   const [watermarkOn, setWatermarkOn] = useState(quotaMode === "free");
@@ -249,13 +316,39 @@ export default function GeneratorPage({ user, refreshUser, config }) {
   const [promoModalOpen, setPromoModalOpen] = useState(false);
   const [promoPreviewSrc, setPromoPreviewSrc] = useState("");
   const promoActive = isAdmin && !!promoWatermark.enabled;
+  // Free-trial results are watermarked and must not be cropped/rotated
+  // client-side (which could crop the watermark away). Paid and admin results
+  // remain fully editable. Fall back to the watermark flag when mode is
+  // missing on older payloads.
+  const freeTrialResult = !!currentGeneration && !isAdmin && (
+    currentGeneration.mode === "free" ||
+    ((!currentGeneration.mode || currentGeneration.mode === "free") &&
+      !!currentGeneration.watermark)
+  );
+  const exportSpec = EXPORT_FORMATS[exportFormat] || EXPORT_FORMATS.png;
 
   useEffect(() => {
     aliveRef.current = true;
     return () => {
       aliveRef.current = false;
+      if (originalUrlRef.current) {
+        URL.revokeObjectURL(originalUrlRef.current);
+        originalUrlRef.current = null;
+      }
+      if (outputUrlRef.current) {
+        URL.revokeObjectURL(outputUrlRef.current);
+        outputUrlRef.current = null;
+      }
     };
   }, []);
+
+  useEffect(() => {
+    originalUrlRef.current = originalUrl;
+  }, [originalUrl]);
+
+  useEffect(() => {
+    outputUrlRef.current = outputUrl;
+  }, [outputUrl]);
 
   // ── Diagnostics helpers ──────────────────────────────────────────────
   const patchDiag = (patch) => {
@@ -478,7 +571,10 @@ export default function GeneratorPage({ user, refreshUser, config }) {
     img.onload = () => {
       if (cancelled) return;
       setBaseImage(img);
-      setEdit(defaultEdit(img.naturalWidth, img.naturalHeight));
+      setEdit({
+        ...defaultEdit(img.naturalWidth, img.naturalHeight),
+        exportMode: "max",
+      });
       setEditorOpen(false);
     };
     img.onerror = () => {
@@ -531,6 +627,16 @@ export default function GeneratorPage({ user, refreshUser, config }) {
       setEditedDims(null);
       return;
     }
+    if (freeTrialResult) {
+      // Never re-render a free-trial result: show the full watermarked PNG
+      // exactly as served so the user cannot produce an edited/clean preview.
+      setEditedPreviewUrl(null);
+      setEditedDims({
+        w: Math.max(1, baseImage.naturalWidth),
+        h: Math.max(1, baseImage.naturalHeight),
+      });
+      return undefined;
+    }
     let cancelled = false;
     const render = async () => {
       if (promoActive) {
@@ -553,16 +659,20 @@ export default function GeneratorPage({ user, refreshUser, config }) {
     return () => {
       cancelled = true;
     };
-  }, [baseImage, edit, promoActive, promoWatermark]);
+  }, [baseImage, edit, promoActive, promoWatermark, freeTrialResult]);
 
   const resetOutput = () => {
-    if (outputUrl) URL.revokeObjectURL(outputUrl);
+    if (outputUrlRef.current) {
+      URL.revokeObjectURL(outputUrlRef.current);
+      outputUrlRef.current = null;
+    }
     setOutputUrl(null);
     setOutputBlob(null);
   };
 
   const handleFile = async (file) => {
     if (!file) return;
+    if (processingRef.current || filePrepRef.current) return;
     patchDiag({
       stage: "selecting",
       attempt: 0,
@@ -601,130 +711,215 @@ export default function GeneratorPage({ user, refreshUser, config }) {
     }
 
     dismissPhotoNotice();
-    let readyFile = file;
-    if (isHeic) {
-      setIsConverting(true);
-      setStatus({ type: "loading", message: "Converting HEIC photo to JPEG…" });
+    filePrepRef.current = true;
+    setIsPreparingPhoto(true);
+    setStatus({ type: "loading", message: "Preparing photo…" });
+    try {
+      // Android Chrome/Brave can hand out a content-URI File whose read
+      // permission expires when the tab is backgrounded or the picker is
+      // reclaimed. Read the bytes once now and use the owned in-memory File
+      // for preview, HEIC conversion, optimisation and every upload transport.
+      let ownedFile;
       try {
-        const { default: heic2any } = await import("heic2any");
-        const converted = await heic2any({ blob: file, toType: "image/jpeg", quality: 0.92 });
-        const blob = Array.isArray(converted) ? converted[0] : converted;
-        const baseName = (file.name || "photo").replace(/\.(heic|heif)$/i, "");
-        readyFile = new File([blob], `${baseName}.jpg`, {
-          type: "image/jpeg",
-          lastModified: Date.now(),
-        });
-      } catch (err) {
-        console.error(err);
-        clientLog("error", `heic conversion failed: ${err?.message || err}`);
+        ownedFile = await materializeUploadFile(file);
+      } catch (readErr) {
+        if (!aliveRef.current) return;
+        const errInfo = {
+          name: readErr?.name || "FileReadError",
+          message:
+            readErr?.message || "Could not read that photo — please pick it again.",
+          status: null,
+          code: readErr?.code || "file_read_failed",
+        };
+        patchDiag({ stage: "failed", error: errInfo });
+        enhanceLog(
+          "error",
+          "photo read failed",
+          `during=read file="${file.name || "photo"}" size=${file.size || 0}`
+        );
         setStatus({
           type: "error",
-          message:
-            "Could not convert that HEIC photo. Try exporting it as JPEG from your phone or Photos app.",
+          message: errInfo.message,
+          reselect: true,
+          retry: false,
+          diag: true,
         });
-        setIsConverting(false);
-        patchDiag({ stage: "idle" });
         return;
       }
-      setIsConverting(false);
       if (!aliveRef.current) return;
-    }
 
-    // Downscale only genuinely huge photos: longest edge > 4096 px or > 8 MB.
-    let meta = {
-      width: null,
-      height: null,
-      optimized: false,
-      originalBytes: file.size,
-      originalWidth: null,
-      originalHeight: null,
-    };
-    setIsOptimizing(true);
-    patchDiag({ stage: "optimizing", fileName: readyFile.name || "photo", fileSize: readyFile.size });
-    try {
-      const result = await optimizeImageForUpload(readyFile, {
-        onOptimizing: ({ width, height, originalBytes }) => {
-          if (!aliveRef.current) return;
+      let readyFile = ownedFile;
+      if (isHeic) {
+        setIsConverting(true);
+        setStatus({ type: "loading", message: "Converting HEIC photo to JPEG…" });
+        try {
+          const { default: heic2any } = await import("heic2any");
+          const converted = await heic2any({
+            blob: ownedFile,
+            toType: "image/jpeg",
+            quality: 0.92,
+          });
+          const blob = Array.isArray(converted) ? converted[0] : converted;
+          const baseName = (ownedFile.name || "photo").replace(/\.(heic|heif)$/i, "");
+          readyFile = new File([blob], `${baseName}.jpg`, {
+            type: "image/jpeg",
+            lastModified: Date.now(),
+          });
+        } catch (err) {
+          console.error(err);
+          clientLog("error", `heic conversion failed: ${err?.message || err}`);
+          patchDiag({ stage: "idle" });
+          setStatus({
+            type: "error",
+            message:
+              "Could not convert that HEIC photo. Try exporting it as JPEG from your phone or Photos app.",
+            reselect: true,
+            retry: false,
+          });
+          return;
+        } finally {
+          if (aliveRef.current) setIsConverting(false);
+        }
+        if (!aliveRef.current) return;
+      }
+
+      // Downscale only genuinely huge photos: longest edge > 4096 px or > 8 MB.
+      let meta = {
+        width: null,
+        height: null,
+        optimized: false,
+        originalBytes: ownedFile.size,
+        originalWidth: null,
+        originalHeight: null,
+      };
+      patchDiag({
+        stage: "optimizing",
+        fileName: readyFile.name || "photo",
+        fileSize: readyFile.size,
+      });
+      try {
+        const result = await optimizeImageForUpload(readyFile, {
+          onOptimizing: ({ width, height, originalBytes }) => {
+            if (!aliveRef.current) return;
+            setIsOptimizing(true);
+            clientLog(
+              "info",
+              `photo optimizing "${ownedFile.name || "photo"}": ${width}x${height} size=${originalBytes}`
+            );
+            setStatus({ type: "loading", message: "Optimizing large photo…" });
+          },
+        });
+        if (!aliveRef.current) return;
+        readyFile = result.file;
+        meta = result;
+        if (result.optimized) {
           clientLog(
             "info",
-            `photo optimizing "${file.name || "photo"}": ${width}x${height} size=${originalBytes}`
+            `photo optimized "${ownedFile.name || "photo"}": ${result.originalWidth}x${result.originalHeight} ` +
+              `${result.originalBytes}B -> ${result.width}x${result.height} ${readyFile.size}B`
           );
-          setStatus({ type: "loading", message: "Optimizing large photo…" });
-        },
-      });
-      if (!aliveRef.current) return;
-      readyFile = result.file;
-      meta = result;
-      if (result.optimized) {
-        clientLog(
-          "info",
-          `photo optimized "${file.name || "photo"}": ${result.originalWidth}x${result.originalHeight} ` +
-            `${result.originalBytes}B -> ${result.width}x${result.height} ${readyFile.size}B`
-        );
+        }
+      } catch (err) {
+        // optimizeImageForUpload already falls back to the original; keep going.
+        clientLog("warn", `photo optimize failed: ${err?.message || err}`);
+      } finally {
+        if (aliveRef.current) setIsOptimizing(false);
       }
-    } catch (err) {
-      // optimizeImageForUpload already falls back to the original; keep going.
-      clientLog("warn", `photo optimize failed: ${err?.message || err}`);
-    } finally {
-      setIsOptimizing(false);
-    }
-    if (!aliveRef.current) return;
+      if (!aliveRef.current) return;
 
-    if (readyFile.size > maxUploadMb * 1024 * 1024) {
-      patchDiag({ stage: "idle" });
+      if (readyFile.size > maxUploadMb * 1024 * 1024) {
+        patchDiag({ stage: "idle" });
+        setStatus({
+          type: "error",
+          message: `That image is too large after conversion. Maximum size is ${maxUploadMb} MB.`,
+        });
+        return;
+      }
+
+      const nextUrl = URL.createObjectURL(readyFile);
+      if (originalUrlRef.current) URL.revokeObjectURL(originalUrlRef.current);
+      originalUrlRef.current = nextUrl;
+      selectedFileOwnedRef.current = true;
+      setSelectedFile(readyFile);
+      setOriginalUrl(nextUrl);
+      setPhotoMeta(meta);
+      setLightbox(null);
+      resetOutput();
+      setCurrentGeneration(null);
+      setShowcaseOpen(false);
+      setUploadProgress(null);
+      setExportFormat("png");
+      failedNetworkKeyRef.current = null;
+      failedNetworkFileRef.current = null;
+      setStatus({ type: "", message: "" });
+      patchDiag({
+        stage: "ready",
+        attempt: 0,
+        key: "",
+        startedAt: 0,
+        elapsed: 0,
+        error: null,
+        fileName: readyFile.name || "photo",
+        fileSize: readyFile.size,
+        width: meta.width || null,
+        height: meta.height || null,
+      });
+
+      // Toast + "View photo" action; auto-scroll the preview card into view only
+      // after the file is fully prepared (never for rejected files).
+      setPhotoNotice({
+        fileName: readyFile.name || "photo",
+        fileSize: readyFile.size,
+      });
+      if (photoNoticeTimerRef.current) clearTimeout(photoNoticeTimerRef.current);
+      photoNoticeTimerRef.current = setTimeout(() => {
+        photoNoticeTimerRef.current = null;
+        setPhotoNotice(null);
+      }, PHOTO_NOTICE_MS);
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          if (aliveRef.current) scrollToPreview({ highlight: true });
+        });
+      });
+    } finally {
+      filePrepRef.current = false;
+      if (aliveRef.current) {
+        setIsPreparingPhoto(false);
+        setIsConverting(false);
+        setIsOptimizing(false);
+      }
+    }
+  };
+
+  const loadSamplePhoto = async () => {
+    if (processingRef.current || uploadBusy) return;
+    if (filePrepRef.current) return;
+    setSampleLoading(true);
+    try {
+      const res = await fetch(SAMPLE_PHOTO_URL, { cache: "force-cache" });
+      if (!res.ok) throw new Error("Could not load the sample photo. Please upload your own instead.");
+      const blob = await res.blob();
+      if (!aliveRef.current) return;
+      const file = new File([blob], "sample-photo.webp", {
+        type: blob.type || "image/webp",
+        lastModified: Date.now(),
+      });
+      await handleFile(file);
+    } catch (err) {
+      if (!aliveRef.current) return;
       setStatus({
         type: "error",
-        message: `That image is too large after conversion. Maximum size is ${maxUploadMb} MB.`,
+        message: err?.message || "Could not load the sample photo. Please upload your own instead.",
       });
-      return;
+    } finally {
+      if (aliveRef.current) setSampleLoading(false);
     }
-    if (originalUrl) URL.revokeObjectURL(originalUrl);
-    setSelectedFile(readyFile);
-    setOriginalUrl(URL.createObjectURL(readyFile));
-    setPhotoMeta(meta);
-    setLightbox(null);
-    resetOutput();
-    setCurrentGeneration(null);
-    setShowcaseOpen(false);
-    setUploadProgress(null);
-    failedNetworkKeyRef.current = null;
-    failedNetworkFileRef.current = null;
-    setStatus({ type: "", message: "" });
-    patchDiag({
-      stage: "ready",
-      attempt: 0,
-      key: "",
-      startedAt: 0,
-      elapsed: 0,
-      error: null,
-      fileName: readyFile.name || "photo",
-      fileSize: readyFile.size,
-      width: meta.width || null,
-      height: meta.height || null,
-    });
-
-    // Toast + "View photo" action; auto-scroll the preview card into view only
-    // after the file is fully prepared (never for rejected files).
-    setPhotoNotice({
-      fileName: readyFile.name || "photo",
-      fileSize: readyFile.size,
-    });
-    if (photoNoticeTimerRef.current) clearTimeout(photoNoticeTimerRef.current);
-    photoNoticeTimerRef.current = setTimeout(() => {
-      photoNoticeTimerRef.current = null;
-      setPhotoNotice(null);
-    }, PHOTO_NOTICE_MS);
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        if (aliveRef.current) scrollToPreview({ highlight: true });
-      });
-    });
   };
 
   const handleDrop = (e) => {
     e.preventDefault();
     setIsDragging(false);
-    if (isConverting || isOptimizing) return;
+    if (processingRef.current || uploadBusy || filePrepRef.current) return;
     handleFile(e.dataTransfer.files?.[0]);
   };
 
@@ -761,6 +956,38 @@ export default function GeneratorPage({ user, refreshUser, config }) {
       return;
     }
 
+    // Defensive fallback for pre-existing state created before owned-file
+    // materialisation existed: read the bytes again before uploading so a
+    // picker content URI cannot expire mid-flight.
+    let ownedForRun = selectedFile;
+    if (!selectedFileOwnedRef.current) {
+      try {
+        ownedForRun = await materializeUploadFile(selectedFile);
+        selectedFileOwnedRef.current = true;
+        if (!aliveRef.current) return;
+        setSelectedFile(ownedForRun);
+      } catch (readErr) {
+        if (!aliveRef.current) return;
+        const errInfo = {
+          name: readErr?.name || "FileReadError",
+          message:
+            readErr?.message || "Could not read that photo — please pick it again.",
+          status: null,
+          code: readErr?.code || "file_read_failed",
+        };
+        patchDiag({ stage: "failed", error: errInfo });
+        enhanceLog("error", "photo read failed", "during=preflight");
+        setStatus({
+          type: "error",
+          message: errInfo.message,
+          reselect: true,
+          retry: false,
+          diag: true,
+        });
+        return;
+      }
+    }
+
     processingRef.current = true;
     setIsProcessing(true);
     setLightbox(null);
@@ -770,7 +997,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
     setUploadProgress(0);
     setBraveHelp(false);
 
-    const fileForRun = selectedFile;
+    const fileForRun = ownedForRun;
     const online = typeof navigator !== "undefined" ? navigator.onLine : true;
     lastProgressLogRef.current = -1;
     setStatus({ type: "loading", message: "Preparing upload…" });
@@ -805,6 +1032,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
       { includeUa: true }
     );
     acquireWakeLock();
+    let fileReadError = null;
 
     try {
       const deviceToken = await getDeviceToken();
@@ -923,21 +1151,22 @@ export default function GeneratorPage({ user, refreshUser, config }) {
           const isNetwork = !!err?.isNetworkError || err?.status === 0;
           const base64EncodeFailed =
             transport === "base64" && err?.code === "base64_encode_failed";
+          if (base64EncodeFailed) fileReadError = err;
           if (base64EncodeFailed && attempt < MAX_ATTEMPTS && aliveRef.current) {
             patchDiag({
               attempt,
               transport,
               error: {
                 name: err.name || "Error",
-                message: err.message || "Could not read the photo.",
-                status: 0,
+                message: err.message || "Could not read that photo.",
+                status: null,
                 code: err.code,
               },
             });
             enhanceLog(
               "warn",
               "base64 encode failed",
-              `transport=${transport} after=${((Date.now() - attemptStarted) / 1000).toFixed(1)}s`
+              `transport=${transport} after=${((Date.now() - attemptStarted) / 1000).toFixed(1)}s message="${err.message || "Could not read that photo."}"`
             );
             patchDiag({ stage: "retrying", error: null });
             await sleep(300);
@@ -1000,9 +1229,14 @@ export default function GeneratorPage({ user, refreshUser, config }) {
         }`
       );
       patchDiag({ stage: "polling" });
+      const readyHint = readyEmailEnabled
+        ? "We'll email you when it's ready."
+        : "Your result will appear in History.";
       setStatus({
         type: "loading",
-        message: "Queued — rendering 8K PNG… this usually takes 30–90 seconds.",
+        message:
+          "Queued — rendering 8K PNG… this usually takes 30–90 seconds. " +
+          `You can close or refresh this tab; rendering continues on our servers. ${readyHint}`,
       });
 
       const gen = await waitForGeneration(data.generation.id, aliveRef);
@@ -1036,16 +1270,23 @@ export default function GeneratorPage({ user, refreshUser, config }) {
       if (!aliveRef.current) throw new Error("__cancelled__");
 
       setOutputBlob(blob);
-      setOutputUrl(URL.createObjectURL(blob));
+      const nextOutputUrl = URL.createObjectURL(blob);
+      if (outputUrlRef.current) URL.revokeObjectURL(outputUrlRef.current);
+      outputUrlRef.current = nextOutputUrl;
+      setOutputUrl(nextOutputUrl);
       const retentionDays = config?.historyRetentionDays ?? 14;
       const doneElapsed = diagRef.current.startedAt
         ? (Date.now() - diagRef.current.startedAt) / 1000
         : 0;
       patchDiag({ stage: "done", elapsed: doneElapsed, error: null });
       enhanceLog("info", "success", `gen=${gen.id} bytes=${blob.size}`);
+      const freeRun =
+        !isAdmin && (gen.mode === "free" || (!gen.mode && !!gen.watermark));
       setStatus({
         type: "success",
-        message: `Enhanced at 8K. Compare, edit, crop, or download — in History for ${retentionDays} days.`,
+        message: freeRun
+          ? `Enhanced at 8K with the free-trial watermark. Download your PNG — it stays in History for ${retentionDays} days.`
+          : `Enhanced at 8K. Compare, edit, crop, or download — in History for ${retentionDays} days.`,
       });
       requestAnimationFrame(() => {
         requestAnimationFrame(() => {
@@ -1060,12 +1301,26 @@ export default function GeneratorPage({ user, refreshUser, config }) {
         setCaptchaKey((k) => k + 1);
       }
       console.error(err);
-      const isNetwork = !!err?.isNetworkError || err?.status === 0;
+      const rawIsNetwork = !!err?.isNetworkError || err?.status === 0;
+      const fileReadFailed =
+        !!fileReadError &&
+        (rawIsNetwork || err?.code === "base64_encode_failed");
+      const effectiveErr = fileReadFailed
+        ? Object.assign(new Error("Could not read that photo — please pick it again."), {
+            name: "FileReadError",
+            code: "file_read_failed",
+            status: null,
+            isNetworkError: false,
+          })
+        : err;
+      const isNetwork =
+        !fileReadFailed &&
+        (!!effectiveErr?.isNetworkError || effectiveErr?.status === 0);
       if (isNetwork && braveBrowser) setBraveHelp(true);
       // Network errors, poll timeouts and post-generation fetch failures are
       // ambiguous: the server may already have (or still be) processing this
       // attempt, so keep the key. Definitive failures get a fresh key next time.
-      if (isNetwork || err?.ambiguous || err?.keepKey) {
+      if (isNetwork || effectiveErr?.ambiguous || effectiveErr?.keepKey) {
         // Keep the key so manual Retry replays the same server-side attempt.
         failedNetworkKeyRef.current = idemKey;
         failedNetworkFileRef.current = fileForRun;
@@ -1073,7 +1328,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
         failedNetworkKeyRef.current = null;
         failedNetworkFileRef.current = null;
       }
-      if (err?.code === "free_trial_unavailable") setFreeBlocked(true);
+      if (effectiveErr?.code === "free_trial_unavailable") setFreeBlocked(true);
       const failedStage = diagRef.current.stage;
       const elapsed = diagRef.current.startedAt
         ? (Date.now() - diagRef.current.startedAt) / 1000
@@ -1083,21 +1338,33 @@ export default function GeneratorPage({ user, refreshUser, config }) {
         elapsed,
         online: typeof navigator !== "undefined" ? navigator.onLine : true,
         error: {
-          name: err?.name || "Error",
-          message: err?.message || "Enhancement failed.",
-          status: typeof err?.status === "number" ? err.status : null,
-          code: err?.code || null,
+          name: effectiveErr?.name || "Error",
+          message: effectiveErr?.message || "Enhancement failed.",
+          status:
+            typeof effectiveErr?.status === "number" ? effectiveErr.status : null,
+          code: effectiveErr?.code || null,
           stage: failedStage,
         },
       });
+      if (fileReadFailed) {
+        enhanceLog(
+          "error",
+          "photo read failed",
+          `during=upload file="${fileForRun.name || "photo"}"`
+        );
+      }
       enhanceLog("error", "failed", `during=${failedStage}`, { includeUa: true });
       refreshUser();
       if (!aliveRef.current) return;
+      const reselect = effectiveErr?.code === "file_read_failed";
+      const topup = effectiveErr?.code === "free_trial_unavailable";
       setStatus({
         type: "error",
-        message: err?.message || "Enhancement failed.",
+        message: effectiveErr?.message || "Enhancement failed.",
         diag: true,
-        retry: true,
+        retry: !reselect && !topup,
+        reselect,
+        topup,
       });
     } finally {
       processingRef.current = false;
@@ -1110,12 +1377,14 @@ export default function GeneratorPage({ user, refreshUser, config }) {
   };
 
   const rotateBy = (delta) => {
+    if (freeTrialResult) return;
     setEdit((prev) =>
       prev ? { ...prev, rotation: normalizeAngle(prev.rotation + delta) } : prev
     );
   };
 
   const openEditor = () => {
+    if (freeTrialResult) return;
     if (baseImage && edit) {
       dismissPhotoNotice();
       setEditorOpen(true);
@@ -1147,7 +1416,11 @@ export default function GeneratorPage({ user, refreshUser, config }) {
   };
 
   const applyEditor = (next) => {
-    setEdit(next);
+    if (freeTrialResult) return;
+    setEdit({
+      ...next,
+      exportMode: next?.exportMode || "max",
+    });
     setEditorOpen(false);
     patchDiag({ stage: "done" });
   };
@@ -1158,16 +1431,35 @@ export default function GeneratorPage({ user, refreshUser, config }) {
   };
 
   const resetEdits = () => {
+    if (freeTrialResult) return;
     if (baseImage) {
-      setEdit(defaultEdit(baseImage.naturalWidth, baseImage.naturalHeight));
+      setEdit({
+        ...defaultEdit(baseImage.naturalWidth, baseImage.naturalHeight),
+        exportMode: "max",
+      });
     }
     setPromoWatermark((prev) => ({ ...prev, enabled: false }));
   };
 
   const handleDownload = async () => {
-    if (!baseImage || !edit || !outputBlob || isExporting) return;
+    if (!baseImage || !edit || isExporting) return;
     setIsExporting(true);
     try {
+      if (freeTrialResult) {
+        // Free-trial results are served pre-watermarked. Download the exact
+        // server bytes without re-rendering so nothing can drop the watermark.
+        const blob =
+          outputBlob ||
+          (currentGeneration ? await fetchGenerationBytes(currentGeneration) : null);
+        if (!blob) throw new Error("The watermarked image is not available yet. Try again in a moment.");
+        const base = (selectedFile?.name || "image").replace(/\.[^.]+$/, "");
+        downloadBlob(blob, `${base}-8image-watermarked.png`);
+        setStatus({
+          type: "success",
+          message: `Watermarked 8K PNG downloaded (${formatBytes(blob.size)}).`,
+        });
+        return;
+      }
       if (promoActive) {
         await ensureWatermarkFont(promoWatermark.font, promoWatermark.weight);
       }
@@ -1177,25 +1469,47 @@ export default function GeneratorPage({ user, refreshUser, config }) {
         null,
         promoActive ? promoWatermark : null
       );
-      const blob = await new Promise((resolve, reject) => {
-        canvas.toBlob(
-          (b) => (b ? resolve(b) : reject(new Error("Could not build PNG."))),
-          "image/png"
-        );
-      });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
+      let blob;
+      try {
+        blob = await new Promise((resolve, reject) => {
+          canvas.toBlob(
+            (b) =>
+              b
+                ? resolve(b)
+                : reject(new Error(`Could not build the ${exportSpec.label} file.`)),
+            exportSpec.mime,
+            exportSpec.quality
+          );
+        });
+      } finally {
+        // Release the full-resolution canvas backing store promptly (mobile).
+        canvas.width = 0;
+        canvas.height = 0;
+      }
+      const actualMime = (blob.type || exportSpec.mime).toLowerCase();
+      const actualExt =
+        actualMime === "image/jpeg" ? "jpg" : actualMime === "image/webp" ? "webp" : "png";
+      const actualLabel =
+        actualExt === "jpg" ? "JPG" : actualExt === "webp" ? "WebP" : "PNG";
+      const fellBack = actualExt !== exportSpec.ext;
       const base = (selectedFile?.name || "image").replace(/\.[^.]+$/, "");
-      a.href = url;
       const outW = Math.max(1, Math.round(edit.outW));
       const outH = Math.max(1, Math.round(edit.outH));
       const suffix =
         edit.presetId === ORIGINAL_PRESET ? "8k" : `${edit.presetId}-${outW}x${outH}`;
-      a.download = `${base}-8image-${suffix}${promoActive ? "-promo" : ""}.png`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 1500);
+      downloadBlob(
+        blob,
+        `${base}-8image-${suffix}${promoActive ? "-promo" : ""}.${actualExt}`
+      );
+      setStatus({
+        type: "success",
+        message:
+          `Downloaded ${actualLabel} · ${formatBytes(blob.size)} · ${outW}×${outH} px` +
+          `${promoActive ? " · promo watermark" : ""}.` +
+          (fellBack
+            ? ` This browser can't encode ${exportSpec.label}, so PNG was used instead.`
+            : ""),
+      });
     } catch (err) {
       console.error(err);
       clientLog("warn", `canvas export failed: ${err.message || err}`);
@@ -1211,7 +1525,8 @@ export default function GeneratorPage({ user, refreshUser, config }) {
             type: "success",
             message:
               "Your browser couldn't render the edit at full resolution (common on mobile), so the full-resolution image was downloaded instead. Save the edit and re-export on desktop if needed." +
-              (promoActive ? " The promo watermark was not included in this fallback download." : ""),
+              (promoActive ? " The promo watermark was not included in this fallback download." : "") +
+              (exportSpec.id !== "png" ? " The requested format was not applied." : ""),
           });
           return;
         } catch (fallbackErr) {
@@ -1228,7 +1543,10 @@ export default function GeneratorPage({ user, refreshUser, config }) {
   };
 
   const handleReset = () => {
-    if (originalUrl) URL.revokeObjectURL(originalUrl);
+    if (originalUrlRef.current) {
+      URL.revokeObjectURL(originalUrlRef.current);
+      originalUrlRef.current = null;
+    }
     if (highlightTimerRef.current) {
       clearTimeout(highlightTimerRef.current);
       highlightTimerRef.current = null;
@@ -1243,9 +1561,13 @@ export default function GeneratorPage({ user, refreshUser, config }) {
     setPromoPreviewSrc("");
     setPromoWatermark((prev) => ({ ...prev, enabled: false }));
     setSelectedFile(null);
+    selectedFileOwnedRef.current = false;
     setOriginalUrl(null);
     setPhotoMeta(null);
     setUploadProgress(null);
+    setIsDragging(false);
+    setBraveHelp(false);
+    setExportFormat("png");
     failedNetworkKeyRef.current = null;
     failedNetworkFileRef.current = null;
     patchDiag(initialDiag());
@@ -1254,6 +1576,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
   };
 
   const saveEdit = async () => {
+    if (freeTrialResult) return;
     if (!currentGeneration?.id || !baseImage || !edit || savingEdit) return;
     setSavingEdit(true);
     try {
@@ -1264,14 +1587,16 @@ export default function GeneratorPage({ user, refreshUser, config }) {
           preset_id: edit.presetId || "custom",
           rotation: Number(edit.rotation || 0),
           crop: edit.crop,
+          export_mode: edit.exportMode || "max",
           out_w: Math.max(1, Math.round(edit.outW)),
           out_h: Math.max(1, Math.round(edit.outH)),
           watermark: promoActive ? promoWatermark : null,
         },
       });
+      const retentionDays = config?.historyRetentionDays ?? 14;
       setStatus({
         type: "success",
-        message: `Saved “${data.edit.label}” (${data.edit.out_w}×${data.edit.out_h} px) to History. You can download it there anytime before the 14-day expiry.`,
+        message: `Saved “${data.edit.label}” (${data.edit.out_w}×${data.edit.out_h} px) to History. You can download it there anytime before the ${retentionDays}-day expiry.`,
       });
     } catch (err) {
       setStatus({
@@ -1284,7 +1609,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
   };
 
   const enhancedSrc = editedPreviewUrl || outputUrl;
-  const hasEdits = !!edit && !!baseImage && (
+  const hasEdits = !freeTrialResult && !!edit && !!baseImage && (
     edit.rotation !== 0 ||
     edit.presetId !== ORIGINAL_PRESET ||
     edit.crop.x !== 0 ||
@@ -1295,7 +1620,6 @@ export default function GeneratorPage({ user, refreshUser, config }) {
     edit.outH !== baseImage.naturalHeight ||
     promoActive
   );
-  const isPhotoBusy = isConverting || isOptimizing;
   const showcaseInfo = currentGeneration?.showcase || null;
   const showcaseSubmitted = !!showcaseInfo?.status;
   const showShowcase =
@@ -1365,20 +1689,21 @@ export default function GeneratorPage({ user, refreshUser, config }) {
           role="button"
           tabIndex={0}
           aria-label={selectedFile ? "Change photo" : "Upload a photo"}
-          aria-busy={isPhotoBusy || undefined}
+          aria-busy={isPhotoBusy || isProcessing || sampleLoading || undefined}
+          aria-disabled={uploadBusy || undefined}
           onClick={() => {
-            if (!isPhotoBusy) fileInputRef.current?.click();
+            if (!uploadBusy) fileInputRef.current?.click();
           }}
           onKeyDown={(e) => {
             if (e.target !== e.currentTarget) return;
             if (e.key === "Enter" || e.key === " ") {
               e.preventDefault();
-              if (!isPhotoBusy) fileInputRef.current?.click();
+              if (!uploadBusy) fileInputRef.current?.click();
             }
           }}
           onDragOver={(e) => {
             e.preventDefault();
-            setIsDragging(true);
+            if (!uploadBusy) setIsDragging(true);
           }}
           onDragLeave={() => setIsDragging(false)}
           onDrop={handleDrop}
@@ -1388,7 +1713,8 @@ export default function GeneratorPage({ user, refreshUser, config }) {
               ? "p-3 text-left sm:p-6"
               : "p-6 text-center sm:p-10",
             "bg-card/40 hover:bg-card/70",
-            isPhotoBusy && "cursor-wait",
+            uploadBusy && "cursor-wait",
+            uploadBusy && "hover:border-border",
             isDragging
               ? "border-orange-500 bg-orange-500/5 shadow-[0_0_40px_rgba(249,115,22,0.15)]"
               : "border-border hover:border-orange-500/50"
@@ -1399,10 +1725,12 @@ export default function GeneratorPage({ user, refreshUser, config }) {
             type="file"
             accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif"
             className="hidden"
+            disabled={uploadBusy}
             onChange={(e) => {
               const picked = e.target.files?.[0];
               // Allow picking the same file again after a failure/reset.
               e.target.value = "";
+              if (uploadBusy || processingRef.current) return;
               handleFile(picked);
             }}
           />
@@ -1410,7 +1738,11 @@ export default function GeneratorPage({ user, refreshUser, config }) {
             <div className="flex flex-col items-center gap-2.5 py-2">
               <Loader2 className="h-6 w-6 animate-spin text-orange-500" />
               <p className="text-sm font-medium text-foreground">
-                {isConverting ? "Converting HEIC photo…" : "Optimizing large photo…"}
+                {isConverting
+                  ? "Converting HEIC photo…"
+                  : isOptimizing
+                  ? "Optimizing large photo…"
+                  : "Preparing photo…"}
               </p>
               <p className="text-xs text-muted-foreground">Hang tight — this only takes a moment.</p>
             </div>
@@ -1449,17 +1781,22 @@ export default function GeneratorPage({ user, refreshUser, config }) {
                   size="sm"
                   onClick={(e) => {
                     e.stopPropagation();
-                    fileInputRef.current?.click();
+                    if (!uploadBusy) fileInputRef.current?.click();
                   }}
                   onKeyDown={(e) => e.stopPropagation()}
-                  disabled={isPhotoBusy}
+                  disabled={uploadBusy}
+                  title={
+                    isProcessing
+                      ? "Wait for the current enhancement to finish before changing the photo."
+                      : undefined
+                  }
                   className="px-2.5 sm:px-3.5"
                 >
                   <ImagePlus className="h-3.5 w-3.5" />
                   Change photo
                 </Button>
                 <span className="hidden text-[11px] text-muted-foreground sm:inline">
-                  or drop a new photo here
+                  {isProcessing ? "Wait for this enhancement to finish" : "or drop a new photo here"}
                 </span>
               </div>
             </div>
@@ -1480,6 +1817,43 @@ export default function GeneratorPage({ user, refreshUser, config }) {
               </p>
               <p className="mt-1.5 text-xs text-muted-foreground">
                 JPEG, PNG, WebP, or HEIC · up to {maxUploadMb} MB
+              </p>
+              <p className="mx-auto mt-1.5 max-w-sm text-[11px] leading-relaxed text-muted-foreground">
+                Sharp, well-lit photos work best · avoid screenshots
+              </p>
+              <div className="mt-3 flex flex-col items-center gap-1.5">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  data-testid="try-sample-photo"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    loadSamplePhoto();
+                  }}
+                  onKeyDown={(e) => e.stopPropagation()}
+                  disabled={uploadBusy}
+                  className="min-h-11 px-4"
+                >
+                  {sampleLoading ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <ImageIcon className="h-3.5 w-3.5" />
+                  )}
+                  {sampleLoading ? "Loading sample…" : "Try a sample photo"}
+                </Button>
+                <span className="text-[10px] text-muted-foreground/80">
+                  No photo handy? Start with a real sample.
+                </span>
+              </div>
+              <p className="mx-auto mt-3 flex max-w-md items-start justify-center gap-1.5 text-[11px] leading-relaxed text-muted-foreground/90">
+                <Clock className="mt-0.5 h-3 w-3 shrink-0 text-orange-400/80" />
+                <span>
+                  Rendering continues if you close or refresh this tab —{" "}
+                  {readyEmailEnabled
+                    ? "we'll email you when your result is ready, and it will also appear in History."
+                    : "your result will appear in History."}
+                </span>
               </p>
             </>
           )}
@@ -1521,12 +1895,16 @@ export default function GeneratorPage({ user, refreshUser, config }) {
             {quotaMode === "admin" && <ShieldCheck className="h-3.5 w-3.5" />}
             {quotaMode === "none" && <AlertCircle className="h-3.5 w-3.5" />}
           </span>
-          <div className="leading-relaxed">
+          <div className="min-w-0 flex-1 leading-relaxed">
             {quotaMode === "free" && !freeBlocked && (
               <p>
                 <strong className="font-semibold text-orange-200">Free trial</strong> —{" "}
-                {freeLeft} of {freePerAccount} enhancements left. Watermark is required on
-                free enhancements; top up to remove it.
+                {freeLeft} of {freePerAccount} enhancements left.{" "}
+                {emailVerificationPending
+                  ? "Verify your email address to unlock them. "
+                  : ""}
+                Free trial images include a watermark and can&apos;t be cropped or rotated;
+                top up for clean 8K images you can crop and resize.
               </p>
             )}
             {quotaMode === "free" && freeBlocked && (
@@ -1534,8 +1912,9 @@ export default function GeneratorPage({ user, refreshUser, config }) {
                 <strong className="font-semibold text-amber-200">
                   Free trial unavailable
                 </strong>{" "}
-                — the free trial isn&apos;t available for this account or network. You can still
-                enhance images from $1 per 2 images.
+                — the free-trial limit was reached for this account, device, or network. You
+                can still enhance photos with prepaid tokens: {entryPackLabel}
+                {bestPerImage ? `, down to ${bestPerImage}/image` : ""}. No subscription.
               </p>
             )}
             {quotaMode === "paid" && (
@@ -1557,7 +1936,9 @@ export default function GeneratorPage({ user, refreshUser, config }) {
             {quotaMode === "none" && (
               <p>
                 <strong className="font-semibold text-red-200">You&apos;re out of credits.</strong>{" "}
-                Top up from $1 to keep enhancing — 1 token per image.
+                Your free trial has been used or isn&apos;t available for this account, device,
+                or network. Top up to keep enhancing: {entryPackLabel}
+                {bestPerImage ? `, down to ${bestPerImage}/image` : ""}. No subscription.
               </p>
             )}
           </div>
@@ -1575,9 +1956,9 @@ export default function GeneratorPage({ user, refreshUser, config }) {
             className="w-full shrink-0 sm:w-auto"
           >
             {quotaMode === "none"
-              ? "Top up tokens"
+              ? `Top up from ${entryPriceLabel}`
               : quotaMode === "free" && freeBlocked
-              ? "Top up from $1"
+              ? `Top up from ${entryPriceLabel}`
               : quotaMode === "free"
               ? "Remove watermark"
               : "Add tokens"}
@@ -1615,14 +1996,48 @@ export default function GeneratorPage({ user, refreshUser, config }) {
             ) : (
               <Download className="h-4 w-4" />
             )}
-            {isExporting ? "Exporting…" : "Download PNG"}
+            {isExporting
+              ? "Exporting…"
+              : `Download ${freeTrialResult ? "PNG" : exportSpec.label}`}
           </Button>
+        )}
+
+        {baseImage && !freeTrialResult && (
+          <div className="flex h-11 w-full items-center justify-between gap-2 rounded-xl border border-border bg-card/60 px-3 sm:h-10 sm:w-auto">
+            <label
+              htmlFor="export-format"
+              className="font-display text-[10px] font-medium uppercase tracking-[0.16em] text-muted-foreground"
+            >
+              Format
+            </label>
+            <select
+              id="export-format"
+              data-testid="export-format"
+              aria-label="Download format"
+              value={exportFormat}
+              disabled={isProcessing || isExporting}
+              onChange={(e) => setExportFormat(e.target.value)}
+              title={exportSpec.note}
+              className="bg-transparent text-xs font-medium text-foreground outline-none disabled:opacity-50"
+            >
+              {Object.values(EXPORT_FORMATS).map((format) => (
+                <option key={format.id} value={format.id} className="bg-[#0b0b0c]">
+                  {format.label}
+                </option>
+              ))}
+            </select>
+          </div>
         )}
 
         <Button
           onClick={() => runEnhance()}
           disabled={
-            !selectedFile || isProcessing || isPhotoBusy || quotaMode === "none" || freeUnavailable
+            !selectedFile ||
+            isProcessing ||
+            isPhotoBusy ||
+            isExporting ||
+            quotaMode === "none" ||
+            freeUnavailable
           }
           size="lg"
           variant={baseImage ? "outline" : "default"}
@@ -1649,23 +2064,15 @@ export default function GeneratorPage({ user, refreshUser, config }) {
               ? `Enhancing ${uploadProgress}%…`
               : "Enhancing…"
             : baseImage
-            ? "Enhance again"
+            ? quotaMode === "paid"
+              ? "Enhance again — 1 token"
+              : quotaMode === "free"
+              ? "Enhance again — 1 free credit"
+              : "Enhance again"
             : "Enhance to 8K"}
         </Button>
 
-        <Button
-          variant="outline"
-          onClick={() => runEnhance()}
-          disabled={
-            !selectedFile || isProcessing || isPhotoBusy || quotaMode === "none" || freeUnavailable
-          }
-          className="hidden w-full sm:inline-flex sm:w-auto"
-        >
-          <RefreshCw className={cn("h-4 w-4", isProcessing && "animate-spin")} />
-          Retry Same Image
-        </Button>
-
-        {baseImage && (hasEdits || savingEdit) && (
+        {baseImage && !freeTrialResult && (hasEdits || savingEdit) && (
           <Button
             variant="outline"
             onClick={saveEdit}
@@ -1694,7 +2101,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
             variant="ghost"
             size="sm"
             onClick={handleReset}
-            disabled={isProcessing || isExporting}
+            disabled={uploadBusy || isExporting}
             className="w-full text-red-300/80 hover:bg-red-500/10 hover:text-red-200 sm:w-auto"
           >
             <RotateCcw className="h-4 w-4" />
@@ -1713,7 +2120,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
               setWatermarkOn((v) => !v);
             }
           }}
-          disabled={isProcessing || quotaMode === "free" || quotaMode === "none"}
+          disabled={isProcessing || isExporting || quotaMode === "free" || quotaMode === "none"}
           title={
             quotaMode === "free"
               ? "Free trial images always include the image.8thfloorhq.com watermark. Top up to turn it off."
@@ -1784,7 +2191,36 @@ export default function GeneratorPage({ user, refreshUser, config }) {
                 <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
               )}
               <span className="min-w-0 flex-1 break-words">{status.message}</span>
-              {status.type === "error" && status.retry && selectedFile && (
+              {status.type === "error" && status.topup && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => navigate("/billing")}
+                  className="shrink-0 border-red-500/30 bg-transparent text-red-300 hover:border-red-400/60 hover:bg-red-500/10 hover:text-red-200"
+                >
+                  Top up tokens
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </Button>
+              )}
+              {status.type === "error" && status.reselect && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={uploadBusy}
+                  className="shrink-0 border-red-500/30 bg-transparent text-red-300 hover:border-red-400/60 hover:bg-red-500/10 hover:text-red-200"
+                >
+                  <ImagePlus className="h-3.5 w-3.5" />
+                  Pick another photo
+                </Button>
+              )}
+              {status.type === "error" &&
+                status.retry &&
+                selectedFile &&
+                !status.topup &&
+                !status.reselect && (
                 <Button
                   type="button"
                   size="sm"
@@ -2002,7 +2438,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
                 onClick={handleDownload}
                 disabled={!baseImage || isProcessing || isExporting}
                 aria-label="Download enhanced image"
-                title="Download PNG"
+                title={`Download ${freeTrialResult ? "PNG" : exportSpec.label}`}
                 className="h-10 w-10 p-0 sm:h-9 sm:w-9"
               >
                 {isExporting ? (
@@ -2057,6 +2493,12 @@ export default function GeneratorPage({ user, refreshUser, config }) {
                         ? status.message
                         : "Processing 8K output…"}
                     </span>
+                    <span className="max-w-[280px] px-4 text-center text-[11px] leading-relaxed text-muted-foreground/80">
+                      You can close or refresh this tab — rendering continues on our servers.
+                      {readyEmailEnabled
+                        ? " We'll email you when it's ready."
+                        : " Your result will appear in History."}
+                    </span>
                     {uploadProgress !== null && uploadProgress > 0 && uploadProgress < 100 && (
                       <div
                         role="progressbar"
@@ -2103,7 +2545,27 @@ export default function GeneratorPage({ user, refreshUser, config }) {
               </AnimatePresence>
             </div>
 
-            {!isProcessing && baseImage && edit && (
+            {!isProcessing && baseImage && edit && freeTrialResult && (
+              <div className="flex flex-col gap-2.5 rounded-xl border border-orange-500/30 bg-orange-500/[0.06] p-3 text-xs leading-relaxed text-orange-100 sm:flex-row sm:items-center sm:justify-between">
+                <p className="min-w-0 flex-1">
+                  <span className="font-semibold text-orange-200">
+                    Free trial images are watermarked and can&apos;t be cropped or rotated.
+                  </span>{" "}
+                  Upgrade for clean 8K images you can crop and resize.
+                </p>
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => navigate("/billing")}
+                  disabled={isExporting}
+                  className="w-full shrink-0 sm:w-auto"
+                >
+                  Upgrade for clean 8K
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </Button>
+              </div>
+            )}
+            {!isProcessing && baseImage && edit && !freeTrialResult && (
               <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
                 <Button
                   type="button"
@@ -2166,6 +2628,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
                     {edit.label || "Original"} · {editedDims.w} × {editedDims.h} px
                     {edit.rotation ? ` · ${Math.round(edit.rotation)}°` : ""}
                     {promoActive ? " · promo watermark" : ""}
+                    {!freeTrialResult ? ` · ${exportSpec.label}` : ""}
                   </span>
                 )}
               </div>
@@ -2241,7 +2704,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
       </AnimatePresence>
 
       <ImageEditor
-        open={editorOpen}
+        open={editorOpen && !freeTrialResult}
         image={baseImage}
         value={edit}
         onApply={applyEditor}

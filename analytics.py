@@ -217,9 +217,15 @@ def admin_overview(conn, days: int) -> dict:
             (SELECT COUNT(*) FROM generations g
              WHERE g.user_id = u.id AND g.mode != 'admin') AS attempts,
             (SELECT COUNT(*) FROM purchases p
-             WHERE p.user_id = u.id AND p.status = 'paid') AS paid_count,
-            (SELECT COALESCE(SUM(p.amount_cents - p.refunded_cents), 0) FROM purchases p
-             WHERE p.user_id = u.id AND p.status = 'paid') AS net_revenue_cents
+             WHERE p.user_id = u.id AND p.paid_ts IS NOT NULL) AS paid_count,
+            (SELECT COALESCE(SUM(p.amount_cents), 0) FROM purchases p
+             WHERE p.user_id = u.id AND p.paid_ts IS NOT NULL) AS gross_revenue_cents,
+            (SELECT COALESCE(SUM(CASE
+                    WHEN p.amount_cents - p.refunded_cents > 0
+                    THEN p.amount_cents - p.refunded_cents ELSE 0 END), 0) FROM purchases p
+             WHERE p.user_id = u.id AND p.paid_ts IS NOT NULL) AS net_revenue_cents,
+            (SELECT COALESCE(SUM(p.refunded_cents), 0) FROM purchases p
+             WHERE p.user_id = u.id AND p.paid_ts IS NOT NULL) AS refunded_cents
         FROM users u
         WHERE u.is_admin = 0 AND u.created_ts >= ?
         """,
@@ -230,7 +236,9 @@ def admin_overview(conn, days: int) -> dict:
     generated = sum(1 for row in cohort if int(row["successes"] or 0) > 0)
     tried = sum(1 for row in cohort if int(row["attempts"] or 0) > 0)
     paid = sum(1 for row in cohort if int(row["paid_count"] or 0) > 0)
+    gross_revenue_cents = sum(int(row["gross_revenue_cents"] or 0) for row in cohort)
     revenue_cents = sum(int(row["net_revenue_cents"] or 0) for row in cohort)
+    refunded_cents = sum(int(row["refunded_cents"] or 0) for row in cohort)
 
     # Daily series (UTC dates), zero-filled.
     start_day = datetime.fromtimestamp(start, tz=timezone.utc).replace(
@@ -251,6 +259,7 @@ def admin_overview(conn, days: int) -> dict:
             "generation_attempts": 0,
             "generations": 0,
             "purchases": 0,
+            "gross_revenue_cents": 0,
             "revenue_cents": 0,
             "refunded_cents": 0,
         }
@@ -296,14 +305,18 @@ def admin_overview(conn, days: int) -> dict:
         """
         SELECT date(paid_ts, 'unixepoch') AS d,
                COUNT(*) AS purchases,
-               COALESCE(SUM(amount_cents), 0) AS revenue_cents,
+               COALESCE(SUM(amount_cents), 0) AS gross_revenue_cents,
+               COALESCE(SUM(CASE
+                   WHEN amount_cents - refunded_cents > 0
+                   THEN amount_cents - refunded_cents ELSE 0 END), 0) AS revenue_cents,
                COALESCE(SUM(refunded_cents), 0) AS refunded_cents
         FROM purchases
-        WHERE status = 'paid' AND paid_ts IS NOT NULL AND paid_ts >= ?
+        WHERE paid_ts IS NOT NULL AND paid_ts >= ?
         GROUP BY d
         """,
         {
             "purchases": "purchases",
+            "gross_revenue_cents": "gross_revenue_cents",
             "revenue_cents": "revenue_cents",
             "refunded_cents": "refunded_cents",
         },
@@ -320,12 +333,23 @@ def admin_overview(conn, days: int) -> dict:
                 WHERE g.user_id = u.id AND g.status = 'success' AND g.mode != 'admin'
             ) THEN 1 ELSE 0 END), 0) AS generated,
             COALESCE(SUM(CASE WHEN EXISTS (
-                SELECT 1 FROM purchases p WHERE p.user_id = u.id AND p.status = 'paid'
+                SELECT 1 FROM purchases p
+                WHERE p.user_id = u.id AND p.paid_ts IS NOT NULL
             ) THEN 1 ELSE 0 END), 0) AS paid,
             COALESCE(SUM((
-                SELECT COALESCE(SUM(p.amount_cents - p.refunded_cents), 0)
-                FROM purchases p WHERE p.user_id = u.id AND p.status = 'paid'
-            )), 0) AS revenue_cents
+                SELECT COALESCE(SUM(p.amount_cents), 0)
+                FROM purchases p WHERE p.user_id = u.id AND p.paid_ts IS NOT NULL
+            )), 0) AS gross_revenue_cents,
+            COALESCE(SUM((
+                SELECT COALESCE(SUM(CASE
+                    WHEN p.amount_cents - p.refunded_cents > 0
+                    THEN p.amount_cents - p.refunded_cents ELSE 0 END), 0)
+                FROM purchases p WHERE p.user_id = u.id AND p.paid_ts IS NOT NULL
+            )), 0) AS revenue_cents,
+            COALESCE(SUM((
+                SELECT COALESCE(SUM(p.refunded_cents), 0)
+                FROM purchases p WHERE p.user_id = u.id AND p.paid_ts IS NOT NULL
+            )), 0) AS refunded_cents
         FROM users u
         WHERE u.is_admin = 0 AND u.created_ts >= ?
         GROUP BY source
@@ -340,7 +364,9 @@ def admin_overview(conn, days: int) -> dict:
             "signups": int(row["signups"]),
             "generated": int(row["generated"]),
             "paid": int(row["paid"]),
+            "gross_revenue_cents": int(row["gross_revenue_cents"] or 0),
             "revenue_cents": int(row["revenue_cents"] or 0),
+            "refunded_cents": int(row["refunded_cents"] or 0),
             "signup_to_paid_pct": _pct(int(row["paid"]), int(row["signups"])),
         }
         for row in source_rows
@@ -383,7 +409,9 @@ def admin_overview(conn, days: int) -> dict:
             "tried_generation": tried,
             "generated": generated,
             "paid": paid,
+            "gross_revenue_cents": gross_revenue_cents,
             "revenue_cents": revenue_cents,
+            "refunded_cents": refunded_cents,
             "signup_to_generated_pct": _pct(generated, signups),
             "generated_to_paid_pct": _pct(paid, generated),
             "signup_to_paid_pct": _pct(paid, signups),
