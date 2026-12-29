@@ -888,6 +888,8 @@ def search_fonts(
     return {
         "items": filtered[offset_int : offset_int + limit_int],
         "total": total,
+        "offset": offset_int,
+        "limit": limit_int,
         "categories": present_categories,
     }
 

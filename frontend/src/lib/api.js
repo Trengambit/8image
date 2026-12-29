@@ -75,6 +75,82 @@ export async function api(url, options = {}) {
   return data;
 }
 
+function filenameFromDisposition(header) {
+  if (!header) return "";
+  const utf8 = /filename\*\s*=\s*UTF-8''([^;]+)/i.exec(header);
+  if (utf8) {
+    try {
+      return decodeURIComponent(utf8[1].trim().replace(/^"|"$/g, ""));
+    } catch {
+      // Fall through to the plain filename parameter.
+    }
+  }
+  const plain = /filename\s*=\s*"?([^";\r\n]+)"?/i.exec(header);
+  return plain ? plain[1].trim() : "";
+}
+
+/**
+ * Fetch a binary response with the same CSRF/error handling as `api()`.
+ * Returns `{ blob, filename }` (filename parsed from Content-Disposition).
+ */
+export async function apiBlob(url, options = {}) {
+  const { method = "POST", body, headers: extraHeaders = {}, ...rest } = options;
+  const upper = method.toUpperCase();
+  const headers = { ...extraHeaders };
+  let payload = body;
+  const isRawBody =
+    body instanceof FormData ||
+    body instanceof Blob ||
+    body instanceof ArrayBuffer ||
+    body instanceof URLSearchParams;
+  if (body !== undefined && body !== null && !isRawBody) {
+    if (typeof body !== "string") {
+      headers["Content-Type"] = headers["Content-Type"] || "application/json";
+      payload = JSON.stringify(body);
+    }
+  }
+  if (!["GET", "HEAD", "OPTIONS"].includes(upper) && csrfToken) {
+    headers["X-CSRF-Token"] = csrfToken;
+  }
+
+  let res;
+  try {
+    res = await fetch(url, {
+      method: upper,
+      credentials: "same-origin",
+      headers,
+      body: upper === "GET" || upper === "HEAD" ? undefined : payload,
+      ...rest,
+    });
+  } catch {
+    throw new ApiError("Network error — check your connection and try again.", 0, "network_error", null);
+  }
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    let data = null;
+    if (text) {
+      try {
+        data = JSON.parse(text);
+      } catch {
+        data = null;
+      }
+    }
+    if (res.status === 401 && data?.code === "auth_required" && typeof window !== "undefined") {
+      window.dispatchEvent(new Event("8image:unauthorized"));
+    }
+    const message =
+      (data && (data.error || data.message)) ||
+      (res.status === 413
+        ? "That file is too large."
+        : `Request failed (HTTP ${res.status}). Please try again.`);
+    throw new ApiError(message, res.status, data?.code || null, data);
+  }
+  return {
+    blob: await res.blob(),
+    filename: filenameFromDisposition(res.headers.get("Content-Disposition") || ""),
+  };
+}
+
 export function navigate(path, { replace = false } = {}) {
   if (!path) return;
   const current = window.location.pathname + window.location.search;

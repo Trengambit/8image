@@ -13,6 +13,7 @@ import {
   RefreshCw,
   ShieldCheck,
   Sparkles,
+  Stamp,
 } from "lucide-react";
 import { PageHeading } from "@/components/Shell";
 import { Modal } from "@/components/Modal";
@@ -22,8 +23,15 @@ import {
   BeforeAfterViewer,
   beforeAfterItemFromEntry,
 } from "@/components/BeforeAfterViewer";
+import { ImageEditor } from "@/components/ImageEditor";
 import { LoadingImage } from "@/components/LoadingImage";
-import { api, formatBytes, navigate } from "@/lib/api";
+import { api, apiBlob, formatBytes, navigate } from "@/lib/api";
+import { FULL_CROP } from "@/lib/editor";
+import { loadImageFromBlob } from "@/lib/media";
+import {
+  WATERMARK_DEFAULTS,
+  normalizeWatermarkConfig,
+} from "@/lib/watermark";
 import { cn } from "@/lib/utils";
 
 const PUBLIC_LABEL = "Customer result";
@@ -61,7 +69,14 @@ function fallbackImage(event, fallback) {
   }
 }
 
-function ShowcaseCard({ entry, index, onOpen, onReport }) {
+function ShowcaseCard({
+  entry,
+  index,
+  onOpen,
+  onReport,
+  onMarketingCopy,
+  marketingBusy = false,
+}) {
   const before = entry.before || {};
   const after = entry.after || {};
   // Larger display derivatives for the bigger gallery cards.
@@ -151,7 +166,7 @@ function ShowcaseCard({ entry, index, onOpen, onReport }) {
       </button>
 
       <div className="mt-auto flex flex-col gap-1.5 px-3.5 pb-3.5 pt-3">
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
           <a
             href={before.download_url}
             download
@@ -161,7 +176,7 @@ function ShowcaseCard({ entry, index, onOpen, onReport }) {
                 ? `Download the original photo · ${originalMeta}`
                 : "Download the original photo"
             }
-            className="inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-lg border border-border bg-black/40 px-2.5 text-[11px] font-medium text-foreground transition-colors hover:border-orange-500/50 hover:text-orange-300 sm:h-9"
+            className="inline-flex h-10 items-center justify-center gap-1.5 rounded-lg border border-border bg-black/40 px-2.5 text-[11px] font-medium text-foreground transition-colors hover:border-orange-500/50 hover:text-orange-300 sm:h-9"
           >
             <Download className="h-3.5 w-3.5" />
             Download Original
@@ -175,11 +190,28 @@ function ShowcaseCard({ entry, index, onOpen, onReport }) {
                 ? `Download the full-resolution 8K PNG · ${afterMeta}`
                 : "Download the full-resolution 8K PNG"
             }
-            className="inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-lg bg-orange-500 px-2.5 text-[11px] font-semibold text-black transition-colors hover:bg-orange-400 sm:h-9"
+            className="inline-flex h-10 items-center justify-center gap-1.5 rounded-lg bg-orange-500 px-2.5 text-[11px] font-semibold text-black transition-colors hover:bg-orange-400 sm:h-9"
           >
             <Download className="h-3.5 w-3.5" />
             Download 8K
           </a>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onMarketingCopy?.(entry);
+            }}
+            disabled={marketingBusy}
+            title="Crop and watermark this showcase image — download a ready-to-post PNG"
+            className="col-span-2 inline-flex h-10 items-center justify-center gap-1.5 rounded-lg border border-border bg-black/40 px-2.5 text-[11px] font-medium text-foreground transition-colors hover:border-orange-500/50 hover:text-orange-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/50 disabled:cursor-wait disabled:opacity-60 sm:col-span-1 sm:h-9"
+          >
+            {marketingBusy ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Stamp className="h-3.5 w-3.5" />
+            )}
+            Marketing copy
+          </button>
         </div>
         <button
           type="button"
@@ -242,6 +274,11 @@ export default function TestimonialsPage({ user, auth } = {}) {
   const [reportSubmitting, setReportSubmitting] = useState(false);
   const [reportError, setReportError] = useState("");
   const [reportDone, setReportDone] = useState(false);
+  const [marketingTarget, setMarketingTarget] = useState(null);
+  const [marketingOpeningId, setMarketingOpeningId] = useState(null);
+  const [marketingSaving, setMarketingSaving] = useState(false);
+  const [marketingError, setMarketingError] = useState("");
+  const [marketingOpenError, setMarketingOpenError] = useState("");
 
   useEffect(() => {
     let cancelled = false;
@@ -375,6 +412,91 @@ export default function TestimonialsPage({ user, auth } = {}) {
     }
   };
 
+  const openMarketingCopy = async (entry) => {
+    if (!entry || marketingOpeningId) return;
+    setMarketingOpeningId(entry.id);
+    setMarketingOpenError("");
+    try {
+      const src = entry.after?.display_url || entry.after?.download_url || "";
+      if (!src) throw new Error("This showcase image is unavailable.");
+      const response = await fetch(src, {
+        credentials: "same-origin",
+        headers: { Accept: "image/*" },
+      });
+      if (!response.ok) throw new Error("Could not load this showcase image.");
+      const blob = await response.blob();
+      const image = await loadImageFromBlob(blob);
+      const wm = normalizeWatermarkConfig(WATERMARK_DEFAULTS);
+      setMarketingTarget({
+        entry,
+        image,
+        sourceWidth: image.naturalWidth,
+        sourceHeight: image.naturalHeight,
+        value: {
+          rotation: 0,
+          crop: { ...FULL_CROP },
+          presetId: "original",
+          outW: image.naturalWidth,
+          outH: image.naturalHeight,
+          label: "Full image",
+          watermark: wm,
+        },
+        promoConfig: wm,
+      });
+      setMarketingError("");
+    } catch (err) {
+      setMarketingOpenError(err?.message || "Could not load this showcase image.");
+    } finally {
+      setMarketingOpeningId(null);
+    }
+  };
+
+  const downloadMarketingCopy = async (nextEdit) => {
+    if (!marketingTarget?.entry || marketingSaving) return;
+    setMarketingSaving(true);
+    setMarketingError("");
+    try {
+      const base =
+        marketingTarget.promoConfig ||
+        normalizeWatermarkConfig(WATERMARK_DEFAULTS);
+      const nextWatermark = nextEdit?.watermark || base;
+      const cfg = normalizeWatermarkConfig({
+        ...base,
+        ...nextWatermark,
+        enabled: !!nextWatermark.enabled,
+        crop: nextEdit?.crop || null,
+      });
+      const { blob, filename } = await apiBlob(
+        `/api/showcase/${marketingTarget.entry.id}/marketing-copy`,
+        { method: "POST", body: { config: cfg } }
+      );
+      const objectUrl = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = objectUrl;
+      link.download =
+        filename ||
+        `8image-marketing-${String(marketingTarget.entry.id).slice(0, 8)}.png`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 10000);
+      setMarketingTarget(null);
+    } catch (err) {
+      setMarketingError(
+        err?.message || "Could not create the marketing copy. Please try again."
+      );
+    } finally {
+      setMarketingSaving(false);
+    }
+  };
+
+  const openViewerMarketingCopy = () => {
+    if (selectedIndex === null) return;
+    const entry = items[selectedIndex];
+    closeViewer();
+    if (entry) openMarketingCopy(entry);
+  };
+
   const currentUser = user || auth?.user || null;
   const signedIn = !!currentUser;
 
@@ -383,7 +505,7 @@ export default function TestimonialsPage({ user, auth } = {}) {
       <PageHeading
         eyebrow="Public gallery"
         title="Showcase — real before & after results"
-        description="Before-and-after enhancements created with 8image and shared publicly by their owners. Every showcase entry is public — anyone can download both the original and the full-resolution 8K result, free, with no login, and use it commercially with no attribution."
+        description="Before-and-after enhancements created with 8image and shared publicly by their owners. Every showcase entry is public — anyone can download both the original and the full-resolution 8K result, or make a cropped/watermarked marketing copy, free, with no login, and use it commercially with no attribution."
         actions={
           <Button
             type="button"
@@ -412,6 +534,10 @@ export default function TestimonialsPage({ user, auth } = {}) {
           Both full-resolution files are free to download — no login needed.
         </span>
         <span className="inline-flex items-start gap-1.5 sm:items-center">
+          <Stamp className="mt-0.5 h-3.5 w-3.5 shrink-0 text-orange-400 sm:mt-0" />
+          Make a cropped, watermarked marketing copy of any entry — free, no login.
+        </span>
+        <span className="inline-flex items-start gap-1.5 sm:items-center">
           <BadgeCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-orange-400 sm:mt-0" />
           Use them for any purpose, including commercially, with no attribution.
         </span>
@@ -420,6 +546,24 @@ export default function TestimonialsPage({ user, auth } = {}) {
           <InlineLink href="/privacy">Privacy Policy</InlineLink>.
         </span>
       </div>
+
+      {marketingOpenError && (
+        <div
+          role="alert"
+          className="flex items-center gap-2 rounded-xl border border-red-500/30 bg-red-500/5 px-3.5 py-2.5 text-sm text-red-300"
+        >
+          <AlertCircle className="h-4 w-4 shrink-0" />
+          <span className="flex-1">{marketingOpenError}</span>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => setMarketingOpenError("")}
+          >
+            Dismiss
+          </Button>
+        </div>
+      )}
 
       {loading && items.length === 0 ? (
         <SkeletonGrid />
@@ -529,6 +673,8 @@ export default function TestimonialsPage({ user, auth } = {}) {
                 index={index}
                 onOpen={setSelectedIndex}
                 onReport={openReport}
+                onMarketingCopy={openMarketingCopy}
+                marketingBusy={marketingOpeningId === entry.id}
               />
             ))}
           </div>
@@ -589,6 +735,36 @@ export default function TestimonialsPage({ user, auth } = {}) {
           onIndexChange={setSelectedIndex}
           onClose={closeViewer}
           showDownloads
+          onMarketingCopy={openViewerMarketingCopy}
+        />
+      )}
+
+      {marketingTarget && (
+        <ImageEditor
+          open={!!marketingTarget}
+          image={marketingTarget.image}
+          value={marketingTarget.value}
+          sourceWidth={marketingTarget.sourceWidth}
+          sourceHeight={marketingTarget.sourceHeight}
+          cropOnly
+          allowWatermark
+          promoConfig={marketingTarget.promoConfig}
+          title="Marketing copy"
+          subtitle={`Crop and watermark ${
+            marketingTarget.entry.display_name || "this showcase result"
+          }, then download a ready-to-post PNG. The watermark text defaults to powered by image.8thfloorhq.com and can be changed.`}
+          applyLabel="Download marketing copy"
+          applyingLabel="Preparing PNG…"
+          watermarkTitle="Watermark"
+          cropHint="Crop this image for your marketing copy — drag the orange frame or a corner to choose the framing."
+          onApply={downloadMarketingCopy}
+          onCancel={() => {
+            if (marketingSaving) return;
+            setMarketingTarget(null);
+            setMarketingError("");
+          }}
+          applying={marketingSaving}
+          errorMessage={marketingError}
         />
       )}
 

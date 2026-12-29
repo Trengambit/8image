@@ -293,6 +293,8 @@ function EntryCard({
 
   return (
     <Card
+      data-testid="showcase-admin-card"
+      data-entry-id={entry.id}
       className={cn(
         "overflow-hidden rounded-2xl",
         pending && "border-orange-500/40 bg-orange-500/[0.03]"
@@ -331,7 +333,7 @@ function EntryCard({
                 Featured
               </Pill>
             )}
-            {entry.is_admin_generated && marketingAvailable && (
+            {marketingAvailable && (
               <Pill className="border-sky-500/30 bg-sky-500/10 text-sky-300">
                 <Stamp className="h-3 w-3" />
                 Marketing copy
@@ -484,24 +486,22 @@ function EntryCard({
                   <X className="h-3.5 w-3.5" />
                   Reject
                 </Button>
-            {entry.is_admin_generated && (
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={() => onEditImage(entry)}
-                disabled={busy || imageEditLoading}
-                data-testid="showcase-image-editor"
-                title="Make a cropped/watermarked marketing copy — the public showcase stays clean original → generated"
-              >
-                {imageEditLoading ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <Crop className="h-3.5 w-3.5" />
-                )}
-                Marketing copy
-              </Button>
-            )}
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => onEditImage(entry)}
+              disabled={busy || imageEditLoading}
+              data-testid="showcase-image-editor"
+              title="Make a cropped/watermarked marketing copy — the public showcase stays clean original → generated"
+            >
+              {imageEditLoading ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Crop className="h-3.5 w-3.5" />
+              )}
+              Marketing copy
+            </Button>
                 <Button
                   type="button"
                   size="sm"
@@ -559,25 +559,23 @@ function EntryCard({
                     {entry.featured ? "Unfeature" : "Feature"}
                   </Button>
                 </span>
-                {entry.is_admin_generated && (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={() => onEditImage(entry)}
-                    disabled={busy || imageEditLoading}
-                    data-testid="showcase-image-editor"
-                    title="Make a cropped/watermarked marketing copy — the public showcase stays clean original → generated"
-                  >
-                    {imageEditLoading ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <Crop className="h-3.5 w-3.5" />
-                    )}
-                    Marketing copy
-                  </Button>
-                )}
-                {entry.is_admin_generated && marketingAvailable && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => onEditImage(entry)}
+                  disabled={busy || imageEditLoading}
+                  data-testid="showcase-image-editor"
+                  title="Make a cropped/watermarked marketing copy — the public showcase stays clean original → generated"
+                >
+                  {imageEditLoading ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Crop className="h-3.5 w-3.5" />
+                  )}
+                  Marketing copy
+                </Button>
+                {marketingAvailable && (
                   <Button
                     type="button"
                     size="sm"
@@ -1295,7 +1293,7 @@ export function ShowcaseAdminPanel({ onPendingCountChange }) {
           isAdmin
           promoConfig={imageEditTarget.promoConfig}
           title="Marketing copy — crop & watermark"
-          subtitle="Creates a separate cropped/watermarked marketing copy for admin-generated images. The public showcase always stays clean original → generated."
+          subtitle="Creates a separate cropped/watermarked marketing copy for any showcase image. The public showcase always stays clean original → generated."
           applyLabel="Save marketing copy"
           onApply={saveImageEditor}
           onCancel={() => {

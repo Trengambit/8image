@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
   AlignCenter,
@@ -32,6 +32,7 @@ import {
   nearestWatermarkWeight,
   normalizeHexColor,
   normalizeWatermarkConfig,
+  registerWatermarkFontMeta,
   round4,
   watermarkFontOption,
   watermarkTextFor,
@@ -52,6 +53,9 @@ function weightLabel(weight) {
   if (weight <= 850) return "ExtraBold";
   return "Black";
 }
+
+const FONT_PAGE_SIZE = 24;
+const FONT_PREVIEW_WEIGHT = 400;
 
 function Toggle({ checked, onChange, label, disabled = false }) {
   return (
@@ -299,8 +303,14 @@ export function PromoWatermarkModal({
   const [fontResults, setFontResults] = useState([]);
   const [fontTotal, setFontTotal] = useState(0);
   const [fontLoading, setFontLoading] = useState(false);
+  const [fontLoadingMore, setFontLoadingMore] = useState(false);
   const [fontLoadError, setFontLoadError] = useState("");
   const [fontTick, setFontTick] = useState(0);
+  const fontGenerationRef = useRef(0);
+  const fontLoadingMoreRef = useRef(false);
+  const fontListRef = useRef(null);
+  const fontSentinelRef = useRef(null);
+  const fontPreviewRequestedRef = useRef(new Set());
   const [mobileTab, setMobileTab] = useState("text");
   const wrapRef = useRef(null);
   const previewRef = useRef(null);
@@ -432,17 +442,34 @@ export function PromoWatermarkModal({
     };
   }, [open, cfg.font, cfg.weight]);
 
-  // Searchable Fontsource catalog (admin API) for the "more fonts" picker.
+  const preloadDynamicFont = useCallback((fontId) => {
+    const id = String(fontId || "").trim();
+    if (!id || fontPreviewRequestedRef.current.has(id)) return;
+    fontPreviewRequestedRef.current.add(id);
+    ensureWatermarkFont(id, FONT_PREVIEW_WEIGHT).then(() => {
+      setReadyFonts((prev) => (prev[id] ? prev : { ...prev, [id]: true }));
+    });
+  }, []);
+
+  // Searchable Fontsource catalog (public API) for the "more fonts" picker.
+  // Loads pages of FONT_PAGE_SIZE; more pages arrive on scroll/button.
   useEffect(() => {
     if (!open) return undefined;
-    let cancelled = false;
+    const generation = fontGenerationRef.current + 1;
+    fontGenerationRef.current = generation;
+    fontLoadingMoreRef.current = false;
     setFontLoading(true);
+    setFontLoadingMore(false);
+    setFontResults([]);
+    setFontTotal(0);
+    setFontLoadError("");
+    const query = fontSearch.trim();
     const timer = window.setTimeout(
       () => {
-        const params = new URLSearchParams({ limit: "36" });
-        if (fontSearch.trim()) params.set("q", fontSearch.trim());
+        const params = new URLSearchParams({ limit: String(FONT_PAGE_SIZE) });
+        if (query) params.set("q", query);
         if (fontCategory) params.set("category", fontCategory);
-        fetch(`/api/admin/watermark/fonts?${params.toString()}`, {
+        fetch(`/api/watermark/fonts?${params.toString()}`, {
           headers: { Accept: "application/json" },
         })
           .then((response) => {
@@ -450,28 +477,157 @@ export function PromoWatermarkModal({
             return response.json();
           })
           .then((data) => {
-            if (cancelled) return;
+            if (fontGenerationRef.current !== generation) return;
             const items = Array.isArray(data?.items) ? data.items : [];
+            items.forEach((item) => {
+              if (item && !item.builtin) registerWatermarkFontMeta(item);
+            });
             setFontResults(items);
             setFontTotal(Number(data?.total) || items.length);
             setFontLoadError("");
           })
           .catch(() => {
-            if (!cancelled) {
+            if (fontGenerationRef.current === generation) {
               setFontLoadError("Could not load the font catalog. Built-in fonts still work.");
             }
           })
           .finally(() => {
-            if (!cancelled) setFontLoading(false);
+            if (fontGenerationRef.current === generation) setFontLoading(false);
           });
       },
-      fontSearch.trim() ? 220 : 0
+      query ? 220 : 0
     );
     return () => {
-      cancelled = true;
       window.clearTimeout(timer);
     };
   }, [open, fontSearch, fontCategory]);
+
+  const loadMoreFonts = useCallback(async () => {
+    if (!open || fontLoading || fontLoadingMoreRef.current) return;
+    if (!fontTotal || fontResults.length >= fontTotal) return;
+    const generation = fontGenerationRef.current;
+    const offset = fontResults.length;
+    const query = fontSearch.trim();
+    fontLoadingMoreRef.current = true;
+    setFontLoadingMore(true);
+    try {
+      const params = new URLSearchParams({
+        limit: String(FONT_PAGE_SIZE),
+        offset: String(offset),
+      });
+      if (query) params.set("q", query);
+      if (fontCategory) params.set("category", fontCategory);
+      const response = await fetch(`/api/watermark/fonts?${params.toString()}`, {
+        headers: { Accept: "application/json" },
+      });
+      if (!response.ok) throw new Error("Could not load the font catalog.");
+      const data = await response.json();
+      if (fontGenerationRef.current !== generation) return;
+      const items = Array.isArray(data?.items) ? data.items : [];
+      items.forEach((item) => {
+        if (item && !item.builtin) registerWatermarkFontMeta(item);
+      });
+      if (!items.length) {
+        setFontTotal(offset);
+        setFontLoadError("");
+        return;
+      }
+      setFontResults((prev) => {
+        const seen = new Set(prev.map((item) => item.id));
+        const next = [...prev];
+        for (const item of items) {
+          if (item && item.id && !seen.has(item.id)) {
+            seen.add(item.id);
+            next.push(item);
+          }
+        }
+        return next;
+      });
+      setFontTotal(Number(data?.total) || offset + items.length);
+      setFontLoadError("");
+    } catch {
+      if (fontGenerationRef.current === generation) {
+        setFontLoadError("Could not load more fonts. Try again or search by name.");
+      }
+    } finally {
+      if (fontGenerationRef.current === generation) {
+        fontLoadingMoreRef.current = false;
+        setFontLoadingMore(false);
+      }
+    }
+  }, [
+    open,
+    fontLoading,
+    fontResults.length,
+    fontTotal,
+    fontSearch,
+    fontCategory,
+  ]);
+
+  // Auto-load the next font page when the bottom sentinel scrolls into view.
+  useEffect(() => {
+    if (!open) return undefined;
+    const sentinel = fontSentinelRef.current;
+    const list = fontListRef.current;
+    if (!sentinel || !list || typeof IntersectionObserver === "undefined") return undefined;
+    if (fontLoading || fontLoadingMore || !fontTotal || fontResults.length >= fontTotal) {
+      return undefined;
+    }
+    const style = window.getComputedStyle(list);
+    const scrollable =
+      /(auto|scroll)/.test(style.overflowY) && list.scrollHeight > list.clientHeight + 1;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          loadMoreFonts();
+        }
+      },
+      { root: scrollable ? list : null, rootMargin: "140px 0px" }
+    );
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [
+    open,
+    fontLoading,
+    fontLoadingMore,
+    fontResults.length,
+    fontTotal,
+    loadMoreFonts,
+  ]);
+
+  // Preview each visible Fontsource font in its own typeface automatically.
+  useEffect(() => {
+    if (!open) return undefined;
+    const list = fontListRef.current;
+    if (!list) return undefined;
+    const nodes = Array.from(list.querySelectorAll("[data-font-preview-id]")).filter(
+      (node) => {
+        const id = node.getAttribute("data-font-preview-id") || "";
+        return id && !fontPreviewRequestedRef.current.has(id);
+      }
+    );
+    if (!nodes.length) return undefined;
+    if (typeof IntersectionObserver === "undefined") {
+      nodes.forEach((node) => preloadDynamicFont(node.getAttribute("data-font-preview-id")));
+      return undefined;
+    }
+    const style = window.getComputedStyle(list);
+    const scrollable =
+      /(auto|scroll)/.test(style.overflowY) && list.scrollHeight > list.clientHeight + 1;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          const id = entry.target.getAttribute("data-font-preview-id") || "";
+          observer.unobserve(entry.target);
+          if (id) preloadDynamicFont(id);
+        }
+      },
+      { root: scrollable ? list : null, rootMargin: "100px 0px" }
+    );
+    nodes.forEach((node) => observer.observe(node));
+    return () => observer.disconnect();
+  }, [open, fontResults, preloadDynamicFont]);
 
   const preloadFontOption = (fontValue) => {
     const opt = watermarkFontOption(fontValue);
@@ -692,6 +848,7 @@ export function PromoWatermarkModal({
       return;
     }
     setCfg((prev) => ({ ...prev, font: id }));
+    preloadDynamicFont(id);
     (async () => {
       try {
         await fetchWatermarkFontMeta(id);
@@ -1029,7 +1186,10 @@ export function PromoWatermarkModal({
             </div>
 
         <div className={tabClass("font")}>
-        <SectionCard title="Font" hint="Built-in fonts + searchable Fontsource catalog">
+        <SectionCard
+          title="Font"
+          hint="All fonts preview in their own typeface · scroll for more"
+        >
           <div
             data-testid="watermark-font"
             className="grid grid-cols-2 gap-1.5 sm:grid-cols-3"
@@ -1044,7 +1204,7 @@ export function PromoWatermarkModal({
                 onFocus={() => preloadFontOption(font.value)}
                 disabled={busy}
                 style={{
-                  fontFamily: readyFonts[font.value] ? font.stack : undefined,
+                  fontFamily: font.stack,
                   fontWeight: Math.min(font.maxWeight, Math.max(font.minWeight, cfg.weight)),
                 }}
                 className={cn(
@@ -1119,7 +1279,11 @@ export function PromoWatermarkModal({
             {fontLoadError && (
               <p className="mt-2 text-[11px] leading-relaxed text-amber-300">{fontLoadError}</p>
             )}
-            <div className="mt-2 pr-1 lg:max-h-56 lg:overflow-y-auto">
+            <div
+              ref={fontListRef}
+              data-testid="watermark-font-catalog"
+              className="mt-2 pr-1 lg:max-h-56 lg:overflow-y-auto"
+            >
               {fontLoading && dynamicFontResults.length === 0 ? (
                 <div className="flex items-center justify-center gap-2 py-4 text-xs text-muted-foreground">
                   <Loader2 className="h-3.5 w-3.5 animate-spin text-orange-400" />
@@ -1136,6 +1300,7 @@ export function PromoWatermarkModal({
                       <button
                         key={font.id}
                         type="button"
+                        data-font-preview-id={font.id}
                         aria-label={`Use font ${font.family}`}
                         aria-pressed={selected}
                         disabled={busy}
@@ -1143,7 +1308,7 @@ export function PromoWatermarkModal({
                         style={{
                           fontFamily: loaded ? option.stack : undefined,
                           fontWeight: loaded
-                            ? nearestWatermarkWeight(font.id, cfg.weight)
+                            ? nearestWatermarkWeight(font.id, FONT_PREVIEW_WEIGHT)
                             : undefined,
                         }}
                         className={cn(
@@ -1165,14 +1330,42 @@ export function PromoWatermarkModal({
                 <p className="py-3 text-center text-xs text-muted-foreground">
                   {fontSearch.trim()
                     ? "No fonts match that search."
-                    : "No additional fonts in this category."}
+                  : "No additional fonts in this category."}
+                </p>
+              )}
+              {fontResults.length < fontTotal && (
+                <div ref={fontSentinelRef} className="pt-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={loadMoreFonts}
+                    disabled={busy || fontLoadingMore}
+                    className="min-h-10 w-full"
+                  >
+                    {fontLoadingMore ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : null}
+                    {fontLoadingMore
+                      ? "Loading more fonts…"
+                      : `Load more fonts (${Math.max(0, fontTotal - fontResults.length)} left)`}
+                  </Button>
+                </div>
+              )}
+              {fontTotal > 0 && fontResults.length >= fontTotal && dynamicFontResults.length > 0 && (
+                <p className="mt-2 text-center text-[10px] text-muted-foreground/70">
+                  All {fontTotal} catalog fonts loaded
                 </p>
               )}
             </div>
-            {fontTotal > dynamicFontResults.length && (
+            {fontTotal > 0 && (
               <p className="mt-2 text-[10px] leading-relaxed text-muted-foreground/70">
-                Showing {dynamicFontResults.length} of {fontTotal} fonts — type a name to narrow the
-                catalog.
+                Showing {dynamicFontResults.length} additional font
+                {dynamicFontResults.length === 1 ? "" : "s"} · {fontTotal} catalog font
+                {fontTotal === 1 ? "" : "s"} total
+                {fontResults.length < fontTotal
+                  ? " — scroll or load more to browse the rest."
+                  : "."}
               </p>
             )}
           </div>

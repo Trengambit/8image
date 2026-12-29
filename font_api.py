@@ -1,9 +1,9 @@
-"""Public watermark-font metadata and cached TTF file endpoints.
+"""Public watermark-font catalog, metadata and cached TTF file endpoints.
 
-The admin font catalog search lives on the admin blueprint
-(``GET /api/admin/watermark/fonts``). These public routes let the browser load
-preview/export fonts (including saved admin edits) from the same cached files
-used for server-side Pillow baking.
+Anyone can browse the Fontsource catalog and load preview/export fonts (the
+public showcase marketing-copy editor needs them without signing in). The
+admin blueprint also exposes ``GET /api/admin/watermark/fonts`` for the admin
+panel; both use the same catalog cache and server-side Pillow bake files.
 """
 
 from __future__ import annotations
@@ -11,23 +11,13 @@ from __future__ import annotations
 import logging
 import os
 
-from flask import Blueprint, jsonify, send_file
+from flask import Blueprint, jsonify, request, send_file
 
-import auth
 import watermark_fonts
 
 logger = logging.getLogger(__name__)
 
 font_api_bp = Blueprint("watermark_fonts_api", __name__, url_prefix="/api/watermark/fonts")
-
-
-def _require_admin_api():
-    user = auth.get_current_user()
-    if user is None:
-        return None, (jsonify({"error": "Please sign in to continue.", "code": "auth_required"}), 401)
-    if not user["is_admin"]:
-        return None, (jsonify({"error": "Admin access required.", "code": "forbidden"}), 403)
-    return user, None
 
 
 def _font_error_response(exc: watermark_fonts.FontError):
@@ -38,11 +28,33 @@ def _font_error_response(exc: watermark_fonts.FontError):
     return jsonify({"error": str(exc), "code": code}), status
 
 
+@font_api_bp.get("")
+@font_api_bp.get("/")
+def watermark_font_catalog():
+    query = request.args.get("q", "")
+    category = request.args.get("category", "")
+    try:
+        limit = int(request.args.get("limit", 60))
+    except (TypeError, ValueError):
+        limit = 60
+    try:
+        offset = int(request.args.get("offset", 0))
+    except (TypeError, ValueError):
+        offset = 0
+    try:
+        result = watermark_fonts.search_fonts(
+            query=query, category=category, limit=limit, offset=offset
+        )
+    except Exception:
+        logger.exception("Public watermark font catalog search failed")
+        return jsonify({"items": [], "total": 0, "categories": []}), 503
+    response = jsonify(result)
+    response.headers["Cache-Control"] = "public, max-age=300"
+    return response
+
+
 @font_api_bp.get("/<font_id>")
 def watermark_font_meta(font_id: str):
-    _admin, error = _require_admin_api()
-    if error:
-        return error
     try:
         payload = watermark_fonts.font_public_payload(font_id)
     except watermark_fonts.FontError as exc:
@@ -54,9 +66,6 @@ def watermark_font_meta(font_id: str):
 
 @font_api_bp.get("/<font_id>/<int:weight>.ttf")
 def watermark_font_file(font_id: str, weight: int):
-    _admin, error = _require_admin_api()
-    if error:
-        return error
     try:
         path, effective_weight = watermark_fonts.font_file_path(font_id, weight)
     except watermark_fonts.FontError as exc:

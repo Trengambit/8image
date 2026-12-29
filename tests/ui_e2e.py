@@ -343,6 +343,162 @@ def test_public_pages(browser):
         "showcase calls out that on-page previews are downscaled",
         "downscaled previews" in showcase_text and "download-only" in showcase_text,
     )
+    check(
+        "showcase cards expose a Marketing copy button",
+        page.get_by_role("button", name="Marketing copy", exact=True).count() >= 1,
+        page.get_by_role("button", name="Marketing copy", exact=True).count(),
+    )
+
+    # Public marketing-copy editor (no login): crop + watermark, editable text,
+    # typeface previews, and paged font catalog (mocked for a deterministic test).
+    with open(
+        os.path.join(ROOT, "assets", "fonts", "Inter-Variable.ttf"), "rb"
+    ) as font_fh:
+        ttf_bytes = font_fh.read()
+    catalog_offsets = []
+
+    def fake_font_catalog(route):
+        qs = parse_qs(urlparse(route.request.url).query)
+        try:
+            offset = int((qs.get("offset") or ["0"])[0])
+        except ValueError:
+            offset = 0
+        catalog_offsets.append(offset)
+        total = 30
+        items = []
+        for idx in range(offset, min(total, offset + 24)):
+            num = idx + 1
+            items.append(
+                {
+                    "id": f"e2e-font-{num:02d}",
+                    "family": f"E2E Font {num:02d}",
+                    "category": "display",
+                    "weights": [400],
+                    "variable": False,
+                    "license": "OFL-1.1",
+                    "builtin": False,
+                }
+            )
+        route.fulfill(
+            status=200,
+            content_type="application/json",
+            body=json.dumps(
+                {
+                    "items": items,
+                    "total": total,
+                    "offset": offset,
+                    "limit": 24,
+                    "categories": ["display"],
+                }
+            ),
+        )
+
+    font_meta_re = re.compile(r".*/api/watermark/fonts/e2e-font-\d+$")
+    font_ttf_re = re.compile(r".*/api/watermark/fonts/e2e-font-\d+/\d+\.ttf$")
+
+    def fake_font_meta(route):
+        num = urlparse(route.request.url).path.rsplit("-", 1)[-1]
+        route.fulfill(
+            status=200,
+            content_type="application/json",
+            body=json.dumps(
+                {
+                    "id": f"e2e-font-{num}",
+                    "family": f"E2E Font {num}",
+                    "category": "display",
+                    "weights": [400],
+                    "variable": False,
+                    "builtin": False,
+                }
+            ),
+        )
+
+    def fake_font_ttf(route):
+        route.fulfill(status=200, content_type="font/ttf", body=ttf_bytes)
+
+    page.route("**/api/watermark/fonts?*", fake_font_catalog)
+    page.route(font_meta_re, fake_font_meta)
+    page.route(font_ttf_re, fake_font_ttf)
+    page.get_by_role("button", name="Marketing copy", exact=True).first.click()
+    marketing_editor = page.get_by_role("dialog", name="Edit and crop image")
+    marketing_editor.wait_for(state="visible", timeout=8000)
+    check(
+        "public marketing copy opens crop + watermark editor",
+        marketing_editor.get_by_test_id("editor-preset").count() == 1
+        and marketing_editor.get_by_test_id("editor-promo-watermark").count() == 1
+        and marketing_editor.get_by_text(
+            "Crop this image for your marketing copy", exact=False
+        ).count()
+        >= 1,
+    )
+    marketing_editor.get_by_test_id("editor-promo-watermark").click()
+    watermark_modal = page.get_by_role("dialog", name="Watermark")
+    watermark_modal.wait_for(state="visible", timeout=5000)
+    check(
+        "public marketing copy watermark prefilled and editable",
+        watermark_modal.get_by_test_id("watermark-text").input_value()
+        == "powered by image.8thfloorhq.com",
+        watermark_modal.get_by_test_id("watermark-text").input_value(),
+    )
+    oswald_family = watermark_modal.get_by_role(
+        "button", name="Oswald", exact=True
+    ).evaluate("el => getComputedStyle(el).fontFamily")
+    check(
+        "font buttons preview typefaces before selection",
+        "WM Oswald" in oswald_family,
+        oswald_family,
+    )
+    font_catalog = watermark_modal.get_by_test_id("watermark-font-catalog")
+    font_catalog.scroll_into_view_if_needed()
+    page.wait_for_function(
+        """() => {
+            const btn = document.querySelector('button[aria-label="Use font E2E Font 01"]');
+            return btn && getComputedStyle(btn).fontFamily.includes("WM Font e2e-font-01");
+        }""",
+        timeout=8000,
+    )
+    check("dynamic font previews load in their own typeface automatically", True)
+    if (
+        watermark_modal.get_by_role("button", name="Use font E2E Font 30").count()
+        == 0
+    ):
+        load_more = watermark_modal.get_by_role(
+            "button", name=re.compile("Load more fonts")
+        )
+        if load_more.count():
+            load_more.click()
+    watermark_modal.get_by_role("button", name="Use font E2E Font 30").wait_for(
+        timeout=8000
+    )
+    dynamic_font_count = watermark_modal.get_by_role(
+        "button", name=re.compile("Use font E2E Font ")
+    ).count()
+    check(
+        "font catalog loads additional pages via offset paging",
+        24 in catalog_offsets and dynamic_font_count == 30,
+        (catalog_offsets, dynamic_font_count),
+    )
+    watermark_modal.get_by_test_id("watermark-text").fill("E2E public marketing")
+    watermark_modal.get_by_test_id("watermark-text").blur()
+    watermark_modal.get_by_role("button", name=re.compile("Save watermark")).click()
+    marketing_editor.wait_for(state="visible", timeout=5000)
+    marketing_editor.get_by_test_id("editor-preset").select_option("instagram-post")
+    with page.expect_download(timeout=30000) as download_info:
+        marketing_editor.get_by_test_id("editor-apply").click()
+    download = download_info.value
+    with Image.open(download.path()) as promo_img:
+        promo_fmt, promo_size = promo_img.format, promo_img.size
+    check(
+        "public marketing copy downloads a cropped PNG",
+        promo_fmt == "PNG"
+        and promo_size[0] == promo_size[1]
+        and promo_size[0] > 0
+        and "8image-marketing-" in (download.suggested_filename or ""),
+        (promo_fmt, promo_size, download.suggested_filename),
+    )
+    page.unroute("**/api/watermark/fonts?*", fake_font_catalog)
+    page.unroute(font_meta_re, fake_font_meta)
+    page.unroute(font_ttf_re, fake_font_ttf)
 
     # Logged-out visitor hitting a protected route gets the sign-in form.
     page.goto(BASE + "/history", wait_until="domcontentloaded")
@@ -1026,9 +1182,20 @@ def test_admin_ui(browser):
     page.goto(BASE + "/admin", wait_until="networkidle")
     page.locator("main").get_by_role("button", name=re.compile("^Showcase")).first.click()
     page.get_by_text("Showcase moderation", exact=False).wait_for(timeout=8000)
-    wm_btn = page.get_by_test_id("showcase-image-editor")
-    page.get_by_text("Golden Buddha", exact=False).first.wait_for(timeout=10000)
+    golden_card = page.locator('[data-testid="showcase-admin-card"]').filter(
+        has_text="Golden Buddha"
+    ).first
+    golden_card.wait_for(state="attached", timeout=10000)
+    wm_btn = golden_card.get_by_test_id("showcase-image-editor")
     check("admin marketing copy button exists", wm_btn.count() >= 1)
+    jamie_card = page.locator('[data-testid="showcase-admin-card"]').filter(
+        has_text="Jamie"
+    ).first
+    check(
+        "admin marketing copy is available on customer showcase entries",
+        jamie_card.count() == 1
+        and jamie_card.get_by_test_id("showcase-image-editor").count() >= 1,
+    )
     check(
         "showcase uses position numbers instead of move arrows",
         page.locator('select[aria-label^="Move "][aria-label$="to position"]').count() >= 1,

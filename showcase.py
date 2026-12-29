@@ -5,7 +5,7 @@ Storage layout (under config.MEDIA_DIR, default <DATA_DIR>/media):
   temp/<generation_id>/result.png       raw 8K PNG returned by Kie (paid/admin)
   showcase/<entry_id>/before.<ext>      permanent copy of the original
   showcase/<entry_id>/after-master.png  clean 8K master (admin re-editing)
-  showcase/<entry_id>/marketing.png     optional cropped/watermarked marketing copy (admin only)
+  showcase/<entry_id>/marketing.png     optional admin-saved cropped/watermarked marketing copy
   showcase/<entry_id>/*-display.webp    ~2560px public display image
   showcase/<entry_id>/*-thumb.webp      ~800px grid thumbnail
 
@@ -1556,6 +1556,10 @@ _REPORT_RATE_WINDOW_SECONDS = 3600
 _SHOWCASE_REPORT_REASONS = ("copyright", "privacy", "other")
 _report_attempts: dict[str, deque] = {}
 _report_attempts_lock = threading.Lock()
+_MARKETING_RATE_LIMIT = 40
+_MARKETING_RATE_WINDOW_SECONDS = 3600
+_marketing_attempts: dict[str, deque] = {}
+_marketing_attempts_lock = threading.Lock()
 
 
 def _report_rate_allowed(ip_key: str) -> bool:
@@ -1580,6 +1584,31 @@ def _report_rate_allowed(ip_key: str) -> bool:
             ]
             for old_key in stale:
                 _report_attempts.pop(old_key, None)
+        return True
+
+
+def _marketing_rate_allowed(ip_key: str) -> bool:
+    now = time.time()
+    cutoff = now - _MARKETING_RATE_WINDOW_SECONDS
+    key = str(ip_key or "unknown")[:128]
+    with _marketing_attempts_lock:
+        bucket = _marketing_attempts.get(key)
+        if bucket is None:
+            bucket = deque()
+            _marketing_attempts[key] = bucket
+        while bucket and bucket[0] <= cutoff:
+            bucket.popleft()
+        if len(bucket) >= _MARKETING_RATE_LIMIT:
+            return False
+        bucket.append(now)
+        if len(_marketing_attempts) > 5000:
+            stale = [
+                old_key
+                for old_key, values in _marketing_attempts.items()
+                if not values or values[-1] <= cutoff
+            ]
+            for old_key in stale:
+                _marketing_attempts.pop(old_key, None)
         return True
 
 
@@ -1726,6 +1755,105 @@ def report_showcase_entry(entry_id: str):
             "message": "Thanks — our team will review this report.",
         }
     )
+
+
+def bake_public_marketing_copy(entry_id: str, raw_config: dict | None) -> tuple[bytes, str]:
+    """Bake a cropped/watermarked marketing copy PNG for any published entry.
+
+    Anyone may download a marketing copy of a public showcase image. The bake
+    always starts from the clean generated master, never modifies stored files,
+    and returns the PNG bytes plus a download filename.
+    """
+    conn = db.get_db()
+    entry = _get_entry(conn, entry_id)
+    if entry is None or entry["status"] != "published":
+        raise ShowcaseError("Showcase entry not found.", "not_found", 404)
+    master_abs = safe_media_path(entry["after_master_path"])
+    if not master_abs or not os.path.isfile(master_abs):
+        master_abs = safe_media_path(entry["after_full_path"])
+    if not master_abs or not os.path.isfile(master_abs):
+        raise ShowcaseError("This showcase image file is unavailable.", "image_missing", 404)
+    cfg = normalize_watermark_config(raw_config)
+    out_dir = os.path.join(media_root(), "temp")
+    os.makedirs(out_dir, exist_ok=True)
+    out_abs = os.path.join(out_dir, f"marketing-{uuid.uuid4().hex}.png")
+    try:
+        bake_watermark_file(master_abs, out_abs, cfg)
+        with open(out_abs, "rb") as fh:
+            data = fh.read()
+    except watermark_fonts.FontError as exc:
+        logger.warning(
+            "Could not load watermark font for public marketing copy %s: %s",
+            entry_id,
+            exc,
+        )
+        raise ShowcaseError(
+            f"Could not load the selected watermark font: {exc}",
+            "font_failed",
+            502,
+        ) from exc
+    except ShowcaseError:
+        raise
+    except Exception:
+        logger.exception("Could not bake public marketing copy for %s", entry_id)
+        raise ShowcaseError("Could not create the marketing copy.", "marketing_failed", 500)
+    finally:
+        try:
+            if os.path.isfile(out_abs):
+                os.remove(out_abs)
+        except OSError:
+            pass
+    filename = f"8image-marketing-{str(entry_id)[:8]}.png"
+    logger.info(
+        "Public showcase marketing copy generated: entry=%s enabled=%s crop=%s",
+        entry_id,
+        cfg["enabled"],
+        bool(cfg.get("crop")),
+    )
+    return data, filename
+
+
+@showcase_bp.post("/<entry_id>/marketing-copy")
+def public_showcase_marketing_copy(entry_id: str):
+    """Public download: bake a cropped/watermarked marketing copy of an entry."""
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({"error": "Invalid request.", "code": "invalid_body"}), 400
+    raw_config = data.get("config")
+    if not isinstance(raw_config, dict):
+        return (
+            jsonify(
+                {
+                    "error": "Provide a watermark and crop configuration.",
+                    "code": "invalid_config",
+                }
+            ),
+            400,
+        )
+    ip = abuse.client_ip(request) or "unknown"
+    if not _marketing_rate_allowed(ip):
+        return (
+            jsonify(
+                {
+                    "error": "Too many marketing copies from this connection. Please try again later.",
+                    "code": "rate_limited",
+                }
+            ),
+            429,
+        )
+    try:
+        image_bytes, filename = bake_public_marketing_copy(entry_id, raw_config)
+    except ShowcaseError as exc:
+        return jsonify({"error": str(exc), "code": exc.code}), exc.status
+    response = send_file(
+        io.BytesIO(image_bytes),
+        mimetype="image/png",
+        as_attachment=True,
+        download_name=filename,
+        max_age=0,
+    )
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 @showcase_bp.get("/admin/<entry_id>/media/clean")
@@ -2236,20 +2364,13 @@ def admin_update_watermark(entry_id: str, raw_config: dict | None) -> dict:
 
     The public showcase always displays the clean original -> generated pair, so
     this never changes ``after_full_path`` or the public derivatives; it only
-    updates the admin-only ``marketing.png`` file and its saved config.
+    updates the admin-only ``marketing.png`` file and its saved config. Any
+    showcase entry (admin- or customer-generated) can have a marketing copy.
     """
     conn = db.get_db()
     entry = admin_get(conn, entry_id)
     if entry is None:
         raise ShowcaseError("Showcase entry not found.", "not_found", 404)
-    gen_mode = entry["generation_mode"]
-    # Admin promo watermark is only for images generated by an admin on-site.
-    if gen_mode != "admin":
-        raise ShowcaseError(
-            "Marketing copies can only be made for admin-generated images.",
-            "admin_generated_only",
-            403,
-        )
     master_abs = safe_media_path(entry["after_master_path"])
     if not master_abs or not os.path.isfile(master_abs):
         raise ShowcaseError("The clean master file is missing.", "master_missing", 410)

@@ -5324,6 +5324,68 @@ class SaasBackendTest(unittest.TestCase):
             self.assertIn("8k", dl_after.headers.get("Content-Disposition", "").lower())
             dl_after.close()
 
+            # 6b) Anyone can bake a cropped/watermarked marketing copy without login.
+            anon_headers = {
+                "X-CSRF-Token": anon.get("/api/auth/me").get_json()["csrf_token"]
+            }
+            with Image.open(io.BytesIO(result_png)) as base_img:
+                base_w, base_h = base_img.size
+            crop_cfg = {"x": 0.1, "y": 0.1, "w": 0.5, "h": 0.5}
+            r = anon.post(
+                f"/api/showcase/{entry1_id}/marketing-copy",
+                json={
+                    "config": {
+                        "enabled": True,
+                        "text": "Public promo",
+                        "font": "space-grotesk",
+                        "weight": 700,
+                        "crop": crop_cfg,
+                    }
+                },
+                headers=anon_headers,
+            )
+            self.assertEqual(r.status_code, 200)
+            self.assertEqual(r.mimetype, "image/png")
+            self.assertIn("attachment", r.headers.get("Content-Disposition", ""))
+            self.assertIn(
+                "8image-marketing-", r.headers.get("Content-Disposition", "")
+            )
+            self.assertEqual(r.headers.get("Cache-Control"), "no-store")
+            watermarked_bytes = r.data
+            with Image.open(io.BytesIO(watermarked_bytes)) as promo_img:
+                self.assertEqual(promo_img.format, "PNG")
+                self.assertEqual(
+                    promo_img.size,
+                    (int(round(base_w * 0.5)), int(round(base_h * 0.5))),
+                )
+            r.close()
+            r = anon.post(
+                f"/api/showcase/{entry1_id}/marketing-copy",
+                json={"config": {"enabled": False, "crop": crop_cfg}},
+                headers=anon_headers,
+            )
+            self.assertEqual(r.status_code, 200)
+            self.assertNotEqual(r.data, watermarked_bytes)
+            r.close()
+            # The public showcase files stay unchanged after marketing bakes.
+            after_again = anon.get(f"/api/showcase/{entry1_id}/download/after")
+            self.assertEqual(after_again.data, result_png)
+            after_again.close()
+            r = anon.post(
+                f"/api/showcase/{entry1_id}/marketing-copy",
+                json={},
+                headers=anon_headers,
+            )
+            self.assertEqual(r.status_code, 400, r.get_json())
+            self.assertEqual(r.get_json()["code"], "invalid_config")
+            r = anon.post(
+                "/api/showcase/missing-entry/marketing-copy",
+                json={"config": {"enabled": True}},
+                headers=anon_headers,
+            )
+            self.assertEqual(r.status_code, 404, r.get_json())
+            self.assertEqual(r.get_json()["code"], "not_found")
+
             # 7) Feature, unpublish/republish (no double credit) and reorder.
             r = self.client.post(
                 f"/api/admin/showcase/{entry1_id}/feature",
@@ -5344,6 +5406,12 @@ class SaasBackendTest(unittest.TestCase):
             self.assertNotIn(
                 entry1_id, [x["id"] for x in anon.get("/api/showcase").get_json()["items"]]
             )
+            r = anon.post(
+                f"/api/showcase/{entry1_id}/marketing-copy",
+                json={"config": {"enabled": True}},
+                headers=anon_headers,
+            )
+            self.assertEqual(r.status_code, 404, r.get_json())
             r = self.client.post(
                 f"/api/admin/showcase/{entry1_id}/publish",
                 json={"published": True},
@@ -5416,14 +5484,19 @@ class SaasBackendTest(unittest.TestCase):
             )
             self.assertEqual(r.status_code, 200, r.get_json())
 
-            # 9) Admin promo watermark only applies to admin-generated images.
+            # 9) Marketing copies can be made for any showcase entry (customer or admin).
             r = self.client.post(
                 f"/api/admin/showcase/{entry1_id}/watermark",
-                json={"config": {"enabled": True}},
+                json={"config": {"enabled": True, "text": "customer promo"}},
                 headers=self.headers(),
             )
-            self.assertEqual(r.status_code, 403, r.get_json())
-            self.assertEqual(r.get_json()["code"], "admin_generated_only")
+            self.assertEqual(r.status_code, 200, r.get_json())
+            customer_marketing = r.get_json()["entry"]
+            self.assertTrue(customer_marketing["marketing"]["available"])
+            self.assertFalse(customer_marketing["after"]["is_modified"])
+            clean_after = anon.get(f"/api/showcase/{entry1_id}/download/after")
+            self.assertEqual(clean_after.data, result_png)
+            clean_after.close()
 
             admin_gen_resp = self.enhance(
                 watermark="off", raw=make_png(size=(320, 240))
@@ -6936,6 +7009,22 @@ class SaasBackendTest(unittest.TestCase):
         orig_catalog_raw = wf._get_catalog_raw
         wf._get_catalog_raw = lambda: fake_raw
         try:
+            # Public catalog endpoint works without login and supports paging.
+            r = anon.get("/api/watermark/fonts?q=bebas")
+            self.assertEqual(r.status_code, 200, r.get_json())
+            self.assertIn(
+                "bebas-neue", {item["id"] for item in r.get_json()["items"]}
+            )
+            page_one = anon.get("/api/watermark/fonts?limit=2&offset=0").get_json()
+            page_two = anon.get("/api/watermark/fonts?limit=2&offset=2").get_json()
+            self.assertEqual(len(page_one["items"]), 2)
+            self.assertEqual(len(page_two["items"]), 2)
+            self.assertEqual(page_one["total"], page_two["total"])
+            self.assertTrue(
+                set(item["id"] for item in page_one["items"]).isdisjoint(
+                    item["id"] for item in page_two["items"]
+                )
+            )
             r = self.client.get("/api/admin/watermark/fonts?q=bebas")
             self.assertEqual(r.status_code, 200, r.get_json())
             data = r.get_json()
@@ -6957,10 +7046,6 @@ class SaasBackendTest(unittest.TestCase):
         finally:
             wf._get_catalog_raw = orig_catalog_raw
 
-        self.assertEqual(anon.get("/api/watermark/fonts/bebas-neue").status_code, 401)
-        self.assertEqual(
-            anon.get("/api/watermark/fonts/bebas-neue/400.ttf").status_code, 401
-        )
         r = self.client.get("/api/watermark/fonts/Bad_Slug")
         self.assertEqual(r.status_code, 400, r.get_json())
 
@@ -7012,7 +7097,7 @@ class SaasBackendTest(unittest.TestCase):
         master_path = os.path.join(TMP_DATA, "detail-bake-master.png")
         out_path = os.path.join(TMP_DATA, "detail-bake-out.png")
         try:
-            r = self.client.get("/api/watermark/fonts/bebas-neue")
+            r = anon.get("/api/watermark/fonts/bebas-neue")
             self.assertEqual(r.status_code, 200, r.get_json())
             self.assertEqual(r.get_json()["family"], "Bebas Neue")
             self.assertEqual(r.get_json()["weights"], [400])
@@ -7034,7 +7119,7 @@ class SaasBackendTest(unittest.TestCase):
             self.assertEqual(baked["weight"], 400)
             self.assertTrue(os.path.isfile(out_path))
 
-            r = self.client.get("/api/watermark/fonts/bebas-neue/700.ttf")
+            r = anon.get("/api/watermark/fonts/bebas-neue/700.ttf")
             self.assertEqual(r.status_code, 200)
             self.assertEqual(r.headers.get("X-Watermark-Font-Weight"), "400")
             self.assertEqual(r.data, ttf_bytes)

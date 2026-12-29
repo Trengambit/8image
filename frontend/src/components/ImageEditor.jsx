@@ -63,10 +63,14 @@ export function ImageEditor({
   sourceHeight,
   isAdmin = false,
   cropOnly = false,
+  allowWatermark = isAdmin,
   promoConfig = null,
   title,
   subtitle,
   applyLabel,
+  applyingLabel = "Saving…",
+  cropHint = "",
+  watermarkTitle = "Promo watermark",
   errorMessage = "",
 }) {
   const [rotation, setRotation] = useState(0);
@@ -433,7 +437,7 @@ export function ImageEditor({
   };
 
   const openPromoWatermark = () => {
-    if (!isAdmin || !image) return;
+    if (!allowWatermark || !image) return;
     const canvas = renderEditedCanvas(
       image,
       {
@@ -476,7 +480,7 @@ export function ImageEditor({
       customW: String(targetW),
       customH: String(targetH),
       label,
-      watermark: isAdmin ? watermarkCfg : null,
+      watermark: allowWatermark ? watermarkCfg : null,
     });
   };
 
@@ -486,9 +490,8 @@ export function ImageEditor({
     (cropOnly
       ? "Crop this showcase image — the public before/after uses the cropped result."
       : "Rotate freely with automatic zoom — no black edges — and crop to exact platform dimensions.");
-  const primaryActionLabel = applying
-    ? "Saving…"
-    : applyLabel || (cropOnly ? "Apply crop" : "Apply crop & rotation");
+  const primaryActionLabel =
+    applyLabel || (cropOnly ? "Apply crop" : "Apply crop & rotation");
 
   return (
     <div
@@ -606,12 +609,12 @@ export function ImageEditor({
               </div>
             )}
 
-            {isAdmin && (
+            {allowWatermark && (
               <section className="rounded-xl border border-orange-500/30 bg-orange-500/[0.06] p-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="min-w-0">
                     <p className="text-xs font-semibold text-orange-200">
-                      Admin promo watermark
+                      {isAdmin ? "Admin promo watermark" : "Marketing watermark"}
                     </p>
                     <p className="mt-0.5 text-[11px] leading-relaxed text-muted-foreground">
                       {promoActive
@@ -629,7 +632,8 @@ export function ImageEditor({
                     className="min-h-11 shrink-0"
                   >
                     <Stamp className="h-3.5 w-3.5" />
-                    Promo watermark{promoActive ? " · On" : ""}
+                    {isAdmin ? "Promo watermark" : "Watermark"}
+                    {promoActive ? " · On" : ""}
                   </Button>
                 </div>
                 {promoActive && (
@@ -864,10 +868,14 @@ export function ImageEditor({
               <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-orange-400/80" />
               <span>
                 {cropOnly ? (
-                  <>
-                    <strong className="font-medium text-foreground">Crop showcase image:</strong>{" "}
-                    drag the orange frame or a corner to choose the public before/after framing.
-                  </>
+                  cropHint ? (
+                    <>{cropHint}</>
+                  ) : (
+                    <>
+                      <strong className="font-medium text-foreground">Crop showcase image:</strong>{" "}
+                      drag the orange frame or a corner to choose the public before/after framing.
+                    </>
+                  )
                 ) : (
                   <>
                     <strong className="font-medium text-foreground">No black edges:</strong> the
@@ -918,7 +926,7 @@ export function ImageEditor({
             {applying ? (
               <>
                 <Loader2 className="h-4 w-4 animate-spin" />
-                Saving…
+                {applyingLabel}
               </>
             ) : (
               <>
@@ -933,11 +941,11 @@ export function ImageEditor({
         </div>
       </div>
 
-      {isAdmin && promoOpen && (
+      {allowWatermark && promoOpen && (
         <PromoWatermarkModal
           open={promoOpen}
           imageSrc={promoPreviewSrc}
-          title="Promo watermark"
+          title={watermarkTitle}
           subtitle="Applied to this crop whenever you save or download it."
           config={{
             ...(watermarkCfg || {}),
