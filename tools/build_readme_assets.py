@@ -4,11 +4,12 @@ Usage:
     python tools/build_readme_assets.py hero
     python tools/build_readme_assets.py workflow <frames_dir> [--out assets/readme/workflow.gif]
 
-`hero` builds a looping before/after wipe animation from the sample pairs in
-frontend/public/samples/ (street, mountain, coffee) and writes two files:
+`hero` builds a looping before/after wipe animation from the public showcase
+preview pairs in assets/readme/ (showcase-shores, showcase-statue,
+showcase-clouds) and writes two files:
 
-    assets/readme/hero-before-after.webp  (960x640, higher quality, ~1 MB)
-    assets/readme/hero-before-after.gif   (720x480, broad compatibility, ~5 MB)
+    assets/readme/hero-before-after.webp  (480x640 animated WebP)
+    assets/readme/hero-before-after.gif   (480x640 animated GIF fallback)
 
 `workflow` stitches numbered PNG frames (001.png, 002.png, ...) captured from
 the running app into a palette-optimized GIF. If a `durations.txt` file sits
@@ -26,15 +27,15 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
 ROOT = Path(__file__).resolve().parent.parent
-SAMPLES = ROOT / "frontend" / "public" / "samples"
 README_ASSETS = ROOT / "assets" / "readme"
+SHOWCASE_ASSETS = README_ASSETS
 FONT_PATH = ROOT / "assets" / "fonts" / "SpaceGrotesk-Variable.ttf"
 
 # Hero wipe GIF layout and timing
-WEBP_SIZE = (960, 640)
-GIF_SIZE = (720, 480)
+WEBP_SIZE = (480, 640)
+GIF_SIZE = (480, 640)
 FPS = 10
-PAIRS = ("street", "mountain", "coffee")
+PAIRS = ("shores", "statue", "clouds")
 TIMING = {"hold_before": 0.45, "wipe": 1.15, "hold_after": 0.75, "fade": 0.35}
 ORANGE = (249, 115, 22)
 INK = (12, 12, 14)
@@ -180,8 +181,12 @@ def build_hero(out_dir: Path = README_ASSETS, size: tuple[int, int] | None = Non
     n_fade = round(TIMING["fade"] / dt)
 
     for index, name in enumerate(PAIRS):
-        before = cover(Image.open(SAMPLES / f"{name}-before.jpg"), width, height)
-        after = cover(Image.open(SAMPLES / f"{name}-after.jpg"), width, height)
+        before = cover(
+            Image.open(SHOWCASE_ASSETS / f"showcase-{name}-before.webp"), width, height
+        )
+        after = cover(
+            Image.open(SHOWCASE_ASSETS / f"showcase-{name}-after.webp"), width, height
+        )
 
         for _ in range(n_hold_before):
             frames.append(compose_frame(before, after, 0, 0, 255, label_font, (width, height)))
@@ -197,7 +202,11 @@ def build_hero(out_dir: Path = README_ASSETS, size: tuple[int, int] | None = Non
 
         # Crossfade to the next pair's untouched "before" frame.
         next_name = PAIRS[(index + 1) % len(PAIRS)]
-        next_before = cover(Image.open(SAMPLES / f"{next_name}-before.jpg"), width, height)
+        next_before = cover(
+            Image.open(SHOWCASE_ASSETS / f"showcase-{next_name}-before.webp"),
+            width,
+            height,
+        )
         start = frames[-1]
         for step in range(1, n_fade + 1):
             frames.append(Image.blend(start, next_before, step / (n_fade + 1)))
@@ -211,7 +220,11 @@ def build_hero(out_dir: Path = README_ASSETS, size: tuple[int, int] | None = Non
     save_shared_palette_gif(gif_frames, gif_path)
 
     for path in (webp_path, gif_path):
-        print(f"wrote {path.relative_to(ROOT)} ({len(frames)} frames, {path.stat().st_size / 1048576:.2f} MB)")
+        try:
+            shown = path.relative_to(ROOT)
+        except ValueError:
+            shown = path
+        print(f"wrote {shown} ({len(frames)} frames, {path.stat().st_size / 1048576:.2f} MB)")
 
 
 def build_workflow(frames_dir: Path, out_path: Path) -> None:

@@ -22,7 +22,7 @@
 <p align="center">
   <picture>
     <source type="image/webp" srcset="assets/readme/hero-before-after.webp" />
-    <img src="assets/readme/hero-before-after.gif" alt="Before and after: a phone street photo turned into a richer 8K image by 8image" width="780" />
+    <img src="assets/readme/hero-before-after.gif" alt="Before and after: real public showcase photos (Shores of Limassol, a masked statue and clouds over the city) enhanced by 8image" width="480" />
   </picture>
 </p>
 
@@ -74,12 +74,23 @@ Key product rules:
   credits or block free-trial generations, while paid tokens and paid generations are never subject
   to free-trial limits. Optional pre-upload OpenAI image moderation and Kie content-policy failure
   classification with automatic refunds complete the moderation stack.
-- **Marketing site & growth basics:** a public landing page at `/` for logged-out visitors with
-  real before/after samples, live pricing table and FAQ; Open Graph/Twitter tags, a 1200×630 share
+- **Marketing site & growth basics:** a public landing page at `/` for logged-out visitors with an
+  admin-curated before/after hero demo (nine built-in samples plus published public showcase
+  entries; the ordered demo is inlined into the SPA shell so the hero paints the first curated
+  result immediately instead of flashing the built-in fallback), a public showcase section,
+  how-it-works, features, live pricing table and FAQ; Open Graph/Twitter tags, a 1200×630 share
   image, canonical URLs, JSON-LD, `robots.txt`, `sitemap.xml` and web manifest; privacy-friendly
   first-party analytics (cookie-less, no raw IPs, Do Not Track respected); and public
   `/contact` + `/report-abuse` pages backed by a stored contact form that notifies support by
   email when configured and confirms receipt in the UI (plus report actions on showcase entries).
+- **Public showcase & credits:** `/showcase` (legacy `/testimonials` 301-redirects there) lists
+  approved entries with downscaled previews and free, no-login downloads of the full-resolution
+  original and 8K PNG (public permanently, commercial use allowed, no attribution). Eligible
+  paid/admin results can be submitted from the Generator or History; free-trial results are not
+  eligible. Each approved non-admin customer entry earns **0.25 showcase credit** (four credits add
+  1 token; ledgered as `showcase_reward`); admin-generated entries publish immediately and earn no
+  credit. Admins moderate submissions, edit public display names/captions, feature/reorder them,
+  resolve reports, and curate the landing hero demo.
 - **Admin panel:** live revenue/Kie cost/margin, per-tier margin table, users (tokens, enable/
   disable, ledger), generations (moderation filter), purchases (Stripe refunds), **Analytics**
   (visitor → signup → generated → paid funnel, sources and daily activity), TOTP **2FA** with
@@ -106,32 +117,34 @@ Key product rules:
 
 ## Demo
 
-From phone photo to finished 8K PNG:
+Real public showcase entries and the live site flow:
 
 <p align="center">
   <picture>
     <source type="image/webp" srcset="assets/readme/workflow.webp" />
-    <img src="assets/readme/workflow.gif" alt="8image workflow: pick a photo, enhance it at 8K, compare before and after, and download the PNG" width="820" />
+    <img src="assets/readme/workflow.gif" alt="8image live flow: the landing page with a real public showcase demo, the public showcase gallery, and the before/after viewer with free original and 8K downloads" width="820" />
   </picture>
 </p>
 
 ### Before & after
 
-Real 8image outputs. Source photos are from Unsplash; the
-[live landing page](https://image.8thfloorhq.com) has an interactive slider for
-the same pairs.
+Real approved public showcase entries from the
+[live showcase](https://image.8thfloorhq.com/showcase), shown as downscaled previews; the
+full-resolution original and 8K PNG are free to download there with no login. The landing page's
+built-in Unsplash samples remain available too, and admins can mix built-in samples with published
+showcase entries via **Admin → Landing demo**.
 
 | Before | After |
 | --- | --- |
-| <img src="frontend/public/samples/street-before.webp" alt="City street photo before enhancement" width="420" /> | <img src="frontend/public/samples/street-after.webp" alt="City street photo after 8image enhancement" width="420" /> |
-| <img src="frontend/public/samples/mountain-before.webp" alt="Mountain sunrise photo before enhancement" width="420" /> | <img src="frontend/public/samples/mountain-after.webp" alt="Mountain sunrise photo after 8image enhancement" width="420" /> |
-| <img src="frontend/public/samples/coffee-before.webp" alt="Coffee cups photo before enhancement" width="420" /> | <img src="frontend/public/samples/coffee-after.webp" alt="Coffee cups photo after 8image enhancement" width="420" /> |
+| <img src="assets/readme/showcase-shores-before.webp" alt="Shores of Limassol before enhancement (public showcase entry)" width="260" /> | <img src="assets/readme/showcase-shores-after.webp" alt="Shores of Limassol after 8image enhancement (public showcase entry)" width="260" /> |
+| <img src="assets/readme/showcase-statue-before.webp" alt="Masked statue before enhancement (featured public showcase entry)" width="260" /> | <img src="assets/readme/showcase-statue-after.webp" alt="Masked statue after 8image enhancement (featured public showcase entry)" width="260" /> |
+| <img src="assets/readme/showcase-clouds-before.webp" alt="Clouds over the city before enhancement (public showcase entry)" width="260" /> | <img src="assets/readme/showcase-clouds-after.webp" alt="Clouds over the city after 8image enhancement (public showcase entry)" width="260" /> |
 
 ### Screenshots
 
-| Landing page | Result view |
+| Landing page | Public showcase before/after viewer |
 | --- | --- |
-| <img src="assets/readme/screenshot-landing.jpg" alt="8image landing page with before/after slider" width="420" /> | <img src="assets/readme/screenshot-result.jpg" alt="8image generator showing the original and enhanced 8K result side by side" width="420" /> |
+| <img src="assets/readme/screenshot-landing.jpg" alt="8image landing page showing the curated before/after hero with the public showcase entry Shores of Limassol" width="420" /> | <img src="assets/readme/screenshot-showcase.jpg" alt="8image public showcase before/after viewer with slider controls and free original/8K download buttons" width="420" /> |
 
 ---
 
@@ -328,13 +341,20 @@ Prices and token quantities never come from the browser or from Stripe metadata.
   downloads 120 MB PNGs. If a thumbnail is missing (e.g. the tab was closed early), the first
   request with `?generate=1` fetches the result once from Kie, stores the preview, and subsequent
   requests are fast. Thumbnails are deleted on expiry and account deletion.
+- **Original & compare:** paid/admin generations also keep the EXIF-stripped source original; the
+  owner (or an admin) can view/download it at `GET /api/generations/<id>/original` and History's
+  **Compare** button opens the before/after viewer with the original and the enhanced result.
+- **Showcase status & credits:** eligible paid/admin results show **Add to showcase** (and a
+  pending/published/unpublished status chip) in History and on the Generator result; History also
+  displays the owner's quarter-credit progress (`showcase_credit` / `showcase_approved_total`).
 - **Saved edits:** `POST /api/generations/<id>/edits` stores `{label, preset_id, rotation, crop,
   out_w, out_h}` as a recipe (max 20 per paid/admin generation). History shows each saved edit with
   a client-rendered preview and its own **Download PNG** (renders the full affine transform from
   the original full result) and delete button; recipes do not contain extra image bytes.
   Free-trial results cannot be cropped or rotated in the app and do not expose saved edits.
 - `/history` lists the last 14 days newest-first: thumbnails, saved edits, status, mode, watermark
-  badge, duration, refunds, lightbox and **Download PNG**. Processing items auto-refresh. Expired
+  badge, duration, refunds, showcase status, lightbox, **Compare**, **Edit**, **Add to showcase**,
+  **Download PNG** and the showcase-credit progress badge. Processing items auto-refresh. Expired
   or unavailable images are excluded; a cleanup task marks old success rows `file_expired=1`,
   deletes their thumbnails, and keeps accounting metadata (`cost_usd`, credits) for admin
   reporting.
@@ -404,14 +424,21 @@ Only `is_admin` accounts can load admin APIs; everyone else sees "Admins only".
   stages come from the database, so they remain accurate when visitors block analytics.
 - **Security:** enable/disable TOTP 2FA, QR code + setup key, 8 copyable recovery codes, regenerate
   codes, status/remaining count; a warning banner appears while admin 2FA is off.
-- **Showcase moderation:** approve, reject, publish/unpublish, feature, reorder and delete showcase
-  entries; edit an entry's public display name/caption; review reports on entries; and manage the
-  **promo watermark** on admin-generated images. The promo watermark editor supports enable/disable,
+- **Showcase moderation:** approve (awarding 0.25 showcase credit for non-admin customer entries),
+  reject, publish/unpublish, feature, reorder and delete showcase entries; edit an entry's public
+  display name/caption; review and resolve reports on entries; and manage the **promo watermark**
+  on admin-generated images. Pending submissions are badged on the tab. The promo watermark editor
+  supports enable/disable,
   clean-master preview (so replacing a saved watermark does not ghost the old one), custom
   text/multiline, 7 fonts, weight, size, letter spacing, line height, opacity, rotation, text/
   background/outline colors, background opacity, padding, corner radius, alignment, guide snapping
   and 3×3 quick positions. Saving re-bakes the showcase image server-side (Pillow) from the clean
   master with matching layout and composites.
+- **Landing demo:** curate the ordered landing-page hero demo: move items up/down, remove items
+  (without deleting the source built-in sample or showcase entry), edit each item's label/note, and
+  add removed built-in samples back or add any published showcase entry. Unpublished showcase
+  entries are hidden publicly until republished; deleting/rejecting an entry automatically removes
+  its demo link. The panel shows demo/showcase/built-in counts and the built-in/showcase catalogs.
 - Admin actions are ledgered with the acting admin id and reason.
 
 ### Generator & editor
@@ -438,6 +465,9 @@ Only `is_admin` accounts can load admin APIs; everyone else sees "Admins only".
   dimensions, with high-quality smoothing; downloaded filenames include the preset and dimensions.
 - **Save edit to History** stores the current crop/rotation recipe; saved edits can be re-downloaded
   or deleted from History (they expire with the source image at 14 days).
+- Eligible paid/admin results show **Add to showcase** (same consent/caption modal as History) and
+  a live status chip (pending/published/unpublished) after submission; free-trial results are never
+  eligible.
 - When Turnstile is configured, the Generator shows a human check for free-trial generations only.
 - Watermark toggle with trial/paid rules described above.
 - **Admin promo watermark:** admin accounts can add the customizable promo watermark after
@@ -447,35 +477,55 @@ Only `is_admin` accounts can load admin APIs; everyone else sees "Admins only".
 - Responsive layouts on desktop and 390px mobile with no horizontal overflow.
 
 ### Public showcase
-- `/showcase` lists approved entries (newest/featured first) with pagination (`limit`/`offset`,
-  `has_more`), WebP display thumbnails and public full-resolution original/8K downloads. Media URLs
-  include a version (`?v=updated_ts`) so browser/CDN caches invalidate when an admin re-bakes a
-  watermark, edits metadata or republishes; published media does not touch the session, so shared
-  caches can store it (30 days for versioned URLs, 24h unversioned). Deleting/rejecting an entry
-  removes its files.
-- Eligible submissions are successful paid-mode generations (including accounts whose tokens were
-  granted by an admin) with available temporary files — no active-purchase gate; free-trial
-  results are not eligible. Admins approve, publish, feature, reorder, edit display name/caption
-  and delete entries from **Admin → Showcase**; each card can be reported publicly
-  (`copyright`/`privacy`/`other`), and admins can mark reports resolved. The promo watermark editor
-  previews the clean master and supports enable/disable; saving re-bakes server-side.
+- `/showcase` (legacy `/testimonials` 301-redirects here) lists approved entries (featured first,
+  then admin order/publish time) with pagination (`limit`/`offset`, `has_more`), WebP display
+  thumbnails and public full-resolution original/8K downloads. It is public with no login; page
+  previews are downscaled and the complete files are download-only (use them for any purpose
+  including commercially, no attribution). Media URLs include a version (`?v=updated_ts`) so
+  browser/CDN caches invalidate when an admin re-bakes a watermark, edits metadata or republishes;
+  published media does not touch the session, so shared caches can store it (30 days for versioned
+  URLs, 1 hour unversioned). Deleting an entry removes its files and reports.
+- Submissions: a result is eligible when it is a successful `paid` or `admin` generation with
+  available temporary full-resolution files — no active-purchase gate (accounts granted tokens by
+  an admin are eligible); free-trial results are not eligible. Owners submit from the Generator
+  result (**Add to showcase**) or History with an explicit consent checkbox, optional display name
+  (60 chars) and optional caption (240 chars). Customer submissions enter `pending`; admin-generated
+  submissions are published immediately. Pending submissions older than `MEDIA_RETENTION_DAYS` (or
+  whose temp files expired) are cleaned up automatically.
+- Credits & moderation: the first approval of a non-admin customer entry awards **0.25 showcase
+  credit** to its owner; four credits add 1 token to the balance (`showcase_reward` ledger entry).
+  History shows the credit progress badge (`showcase_credit` / `showcase_approved_total`), and
+  approved entries remain public if the account is later deleted. Admin-generated entries are not
+  eligible for credit. Admins approve, reject, publish/unpublish, feature, reorder, edit public
+  display name/caption, edit the promo watermark on admin-generated images, resolve reports and
+  permanently delete entries from **Admin → Showcase**; each public card has a Report action
+  (`copyright`/`privacy`/`other`, rate-limited). The promo watermark editor previews the clean
+  master and supports enable/disable; saving re-bakes server-side from the clean master.
+- The landing page showcase grid loads up to six featured entries and falls back to the latest six
+  when none are featured. The hero demo is curated separately in **Admin → Landing demo** (see
+  below) and is inlined into the SPA shell so the first curated image paints synchronously.
+- Reporting/removal: public reports are stored with the entry, resolved by admins, and deleted with
+  the entry; support can remove a listed entry, which stops future listing but cannot recall copies
+  already downloaded.
 
 ### Legal pages & compliance scaffolding
 - Public pages: `/terms`, `/privacy`, `/refunds`, `/acceptable-use`, plus `/contact` and
   `/report-abuse`, linked from the footer and landing page. They reflect the real product behavior:
   free-trial tiled watermarking and Kie-only full-resolution media, temporary 14-day
   full-resolution storage for paid/admin generations, permanent public showcase copies (with
-  reporting and admin metadata editing), lifecycle emails, small preview thumbnails and edit
-  recipes in the DB, Kie.ai 14-day media retention, Stripe processing + tax + refunds, token packs,
+  submission consent, reporting, admin metadata editing and 0.25-credit rewards), lifecycle emails,
+  small preview thumbnails and edit recipes in the DB, Kie.ai 14-day media retention, Stripe
+  processing + tax + refunds, token packs,
   Cloudflare/Kie.ai/SMTP/OAuth/Turnstile processors, 2FA, email verification, first-party
   cookie-less analytics, anonymized financial records after account deletion, governing law and
   data-controller/rights sections, and self-service export/delete/report abuse.
-- `/` is a public landing page for logged-out visitors (before/after slider using real sample
-  results, how-it-works, features, live pricing from the server pack catalog, FAQ, final CTA);
-  logged-in users see the Generator at `/`. `/login` and `/signup` host the auth screens.
-  `/contact` and `/report-abuse` submit through the server-side contact form (stored in SQLite
-  and forwarded/notified to support when email is configured, with UI confirmation) as well as
-  offering the support email `support@8thfloorhq.com`.
+- `/` is a public landing page for logged-out visitors (admin-curated before/after hero demo with
+  built-in samples and real public showcase entries, public showcase grid, how-it-works, features,
+  live pricing from the server pack catalog, FAQ, final CTA); logged-in users see the Generator at
+  `/`. `/showcase` is the public gallery (`/testimonials` redirects there); `/login` and `/signup`
+  host the auth screens. `/contact` and `/report-abuse` submit through the server-side contact form
+  (stored in SQLite and forwarded/notified to support when email is configured, with UI
+  confirmation) as well as offering the support email `support@8thfloorhq.com`.
 - **These policies are complete plain-English drafts, but the operator must still fill in the
   registered business address, company registration details and governing-law jurisdiction, and
   have a qualified lawyer review them (and complete Google/Meta app review where applicable)
@@ -597,11 +647,12 @@ recipes and small preview thumbnail BLOBs).
 ├── kie_service.py          # Kie upload/createTask/recordInfo/stream; prompt
 ├── generation.py           # quota/refunds, worker, on-demand stream/watermark, thumbnails, direct CDN, saved edits
 ├── billing.py              # Checkout, Customers, Tax, Portal, refunds, webhook, fulfilment, transactions
-├── admin.py                # stats/economics/analytics/users/tokens/status/generations/purchases/refunds/2FA/ledger/showcase/reports
-├── showcase.py             # public showcase, submissions, permanent media, reports, admin meta edit, promo watermark bake
-├── landing_demo.py         # curated landing-page before/after gallery
+├── admin.py                # stats/economics/analytics/users/tokens/status/generations/purchases/refunds/2FA/ledger/showcase/landing-demo/reports
+├── showcase.py             # public showcase, submissions, quarter-credit rewards, permanent media, reports, admin meta edit, promo watermark bake
+├── landing_demo.py         # curated landing-page hero before/after gallery + public /api/landing/demo
 ├── tools/generate_logo.py  # Nano Banana 3 logo-candidate generator
 ├── tools/generate_landing_samples.py  # enhanced real landing samples via Kie (one-off)
+├── tools/build_readme_assets.py  # rebuilds README hero GIF/WebP + stitches workflow frames
 ├── tools/make_og_image.py  # builds frontend/public/og-image.png (1200×630 share image)
 ├── make_icon.py            # derives .ico/.png/favicons from assets/logo.png
 ├── tests/test_saas_backend.py
@@ -609,7 +660,7 @@ recipes and small preview thumbnail BLOBs).
 ├── assets/                 # logo.png, logo-candidates/, bundled fonts + OFL
 ├── instance/               # SQLite DB, app log, media/ (git-ignored; temporary + showcase media)
 ├── frontend/
-│   ├── public/             # logo/favicon assets, samples/*.webp, fonts/*.ttf, og-image.png, site.webmanifest
+│   ├── public/             # logo/favicon assets, samples/*.webp (+ display/ and thumbs/ derivatives), fonts/*.ttf, og-image.png, site.webmanifest
 │   └── src/
 │       ├── App.jsx         # auth state, SPA routing, public landing/auth/legal/contact routes, analytics page views
 │       ├── lib/analytics.js      # fire-and-forget first-party event helper (respects Do Not Track)
@@ -620,8 +671,8 @@ recipes and small preview thumbnail BLOBs).
 │       ├── lib/media.js    # direct-CDN/proxy fetch, image blob loading, downloads, edit mapping
 │       ├── lib/editor.js   # presets + rotation/crop math (auto-zoom, affine render, fit/resize)
 │       ├── lib/watermark.js # shared promo-watermark config, layout and canvas renderer (preview/export parity)
-│       ├── components/     # ImageEditor, PromoWatermarkModal, ShowcaseAdminPanel, CaptchaWidget, Shell, Modal, ui primitives
-│       └── pages/          # Landing, Auth, VerifyEmail, Contact, Generator, History, Billing, Account, Admin, Legal, ResetPassword
+│       ├── components/     # ImageEditor, BeforeAfterViewer, PromoWatermarkModal, ShowcaseAdminPanel, ShowcaseSubmitModal, ShowcaseCreditBadge, LandingDemoAdminPanel, CaptchaWidget, Shell, Modal, ui primitives
+│       └── pages/          # Landing, Auth, VerifyEmail, Contact, Generator, History, Billing, Account, Admin, Legal, ResetPassword, Testimonials (public showcase)
 ├── .env.example
 ├── start.bat / start.sh / start.command / launch.vbs / stop.bat
 └── README.md
@@ -690,6 +741,7 @@ cd frontend && npm run dev  # Vite on :5173, proxies /api, /heartbeat, /bye, /cl
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `KIE_API_KEY` | _(required)_ | Kie.ai API key. Missing key blocks generation with a clear error. |
+| `KIE_RESOLUTION` | `8K` | Resolution requested from Kie for Nano Banana 3 generations. |
 | `SECRET_KEY` | dev fallback | Signs Flask session cookies/CSRF tokens. Use a long random value (32+ chars); in `SAAS_MODE=1` production fails startup if it is missing, a placeholder, or shorter than 32 characters. |
 | `PUBLIC_BASE_URL` | request host | Public origin used for OAuth callback URLs, verification/reset links, Stripe redirects, canonical URLs, `robots.txt`, `sitemap.xml` and social share images. **Set this in production** (e.g. `https://8image.example.com`). |
 | `SAAS_MODE` | `1` | **1 (on):** SaaS mode — background jobs, polling and Stripe webhooks keep running when no browser tab is open. **0 (off):** local-only mode — the server shuts down ~8s after the last browser tab closes (plus a 15-minute heartbeat fallback). Use `0` only for local desktop use. |
@@ -734,8 +786,11 @@ cd frontend && npm run dev  # Vite on :5173, proxies /api, /heartbeat, /bye, /cl
 | `PASSWORD_RESET_TTL_MINUTES` | `30` | One-time reset link lifetime. |
 | `DATA_DIR` | `./instance` | SQLite DB, app log, and default `media/` location (temporary paid/admin full-res media for 14 days plus permanent showcase media). Use an absolute writable path in production and include it in backups. |
 | `MEDIA_DIR` | `DATA_DIR/media` | Override for stored original/8K media and permanent showcase files; must be writable. |
+| `MEDIA_RETENTION_DAYS` | `14` | Lifetime of temporary paid/admin full-resolution media and pending showcase submissions before cleanup; keep at 14 to match Kie. History visibility itself stays fixed at 14 days. |
 | `LOG_FILE` | `DATA_DIR/8image-log.txt` | App log path (rotated at 5 MB, 3 backups). |
 | `THUMBNAIL_MAX_DIM` | `1280` | Long-edge limit for stored History preview thumbnails. |
+| `SHOWCASE_DISPLAY_MAX_DIM` | `2560` | Long-edge limit for WebP showcase display previews. |
+| `SHOWCASE_THUMB_MAX_DIM` | `800` | Long-edge limit for WebP showcase card thumbnails. |
 | `MAX_UPLOAD_MB` | `50` | Upload size limit (Kie accepts up to 50 MB per reference image). Images are also limited to 20,000 px per side and 80 MP (checked from headers before decoding). |
 | `MAX_ACTIVE_GENERATIONS` | `100` | Global in-flight generation ceiling. |
 | `MAX_ACTIVE_PER_USER` | `2` | Per-user in-flight ceiling (admins bypass per-user, not global). |
@@ -750,8 +805,9 @@ cd frontend && npm run dev  # Vite on :5173, proxies /api, /heartbeat, /bye, /cl
 | `OPEN_BROWSER` | `1` | Set `0` to stop local browser auto-open. |
 | `SESSION_DAYS` | `30` | Session cookie lifetime. |
 
-**Image retention** is fixed at **14 days** to match Kie's media retention; there is no
-`HISTORY_RETENTION_DAYS` override.
+**History visibility** is fixed at **14 days** to match Kie's media retention; there is no
+`HISTORY_RETENTION_DAYS` override. `MEDIA_RETENTION_DAYS` (default 14) controls temporary
+paid/admin media and pending showcase submission cleanup.
 
 ---
 
@@ -875,7 +931,7 @@ valid session return `401 auth_required`; non-admin admin calls return `403 forb
 ### Auth
 | Method | Path | Purpose |
 | --- | --- | --- |
-| GET | `/api/auth/me` | Current user, CSRF token, OAuth availability, Turnstile config, email-verification requirement, analytics flag, SaaS/auto-shutdown flags, 2FA-pending flag, public token packs, public config. |
+| GET | `/api/auth/me` | Current user (including token/free-trial balances and showcase credit progress), CSRF token, OAuth availability, Turnstile config, email-verification requirement, analytics flag, SaaS/auto-shutdown flags, 2FA-pending flag, public token packs, public config. |
 | POST | `/api/auth/register` | `{email, password, name?, device_token?, captcha_token?, attribution?, visitor_id?}` → account + up to 2 free credits, logs in. Sends a verification email when SMTP is configured. Blocks disposable domains, CAPTCHA failures, canonical-email duplicates and rate limits, but **never refuses account creation because of free-trial abuse signals**: accounts over a rolling IP/device/subnet cap are still created with 0 free-trial credits. Missing/invalid `device_token` also grants 0 free credits. |
 | POST | `/api/auth/login` | `{email, password}` → auth payload, or `{two_factor_required:true, csrf_token}` for a 2FA admin challenge. |
 | POST | `/api/auth/2fa/verify` | `{code}` (TOTP or recovery code) completes the pending admin login challenge. |
@@ -894,28 +950,27 @@ valid session return `401 auth_required`; non-admin admin calls return `403 forb
 | Method | Path | Purpose |
 | --- | --- | --- |
 | POST | `/api/enhance` | Multipart `image` + `watermark=on\|off` + `device_token` (+ `captcha_token` for free trial when configured). Returns `202 {generation, user}`. Supports HEIC/HEIF up to 50 MB, max 20,000 px per side / 80 MP, and optional moderation pre-check. Free-trial generations require a matching device token and are checked against rolling IP/device/subnet caps (`403 free_trial_unavailable` with generic support message); free-trial results get the tiled/repeated watermark and cannot be cropped/rotated in the app. Paid generations ignore free-trial gates. |
-| GET | `/api/generations/<id>` | Owner/admin status incl. `file_available`, `thumb_url`, `direct_available`, `edits`, `expires_at`, refund, `moderation_status`. |
+| GET | `/api/generations/<id>` | Owner/admin status incl. `file_available`, `thumb_url`, `direct_available`, `original_url`, `original_download_url`, `compare_available`, `edits`, `expires_at`, refund, `moderation_status`, `showcase` eligibility/status. |
 | GET | `/api/generations/<id>/file` | Owner/admin image proxied from Kie (`?download=1` attachment). `410 image_expired` after 14 days. |
+| GET | `/api/generations/<id>/original` | Owner/admin stored source original (paid/admin only; `?download=1` attachment). Free-trial originals return `404 original_unavailable`. |
 | GET | `/api/generations/<id>/source` | Owner/admin clean (unwatermarked) result: returns Kie CDN URL for direct download; `409 watermark_required` for watermarked results. |
 | GET | `/api/generations/<id>/thumb` | Owner/admin preview JPEG from SQLite; `?generate=1` builds and caches it from Kie if missing. |
 | POST | `/api/generations/<id>/thumb` | Owner/admin uploads a small JPEG/PNG/WebP preview (≤2 MB); server re-encodes to ≤1,280 px JPEG in SQLite. |
 | POST | `/api/generations/<id>/edits` | Save an edit recipe `{label, preset_id, rotation, crop{x,y,w,h}, out_w, out_h}` (max 20 per paid/admin generation; admin requests may also include the normalized promo `watermark` config). Free-trial results return `403 free_trial_no_edit`. |
 | DELETE | `/api/generations/<id>/edits/<edit_id>` | Delete a saved edit recipe. |
-| GET | `/api/history?limit=24&offset=0` | Current user's last-14-days generations newest-first, including `edits`. |
-| GET | `/api/account/export` | Download a JSON export of the current user's profile, OAuth links, generations, edits, purchases and token ledger. |
+| GET | `/api/history?limit=24&offset=0` | Current user's last-14-days generations newest-first, including `edits`, original/compare URLs and showcase eligibility/status. |
+| GET | `/api/account/export` | Download a JSON export of the current user's profile, OAuth links, showcase entries, generations, edits, purchases and token ledger. |
 | POST | `/api/account/delete` | `{password}` (or `{confirm:"DELETE"}` for OAuth-only users) permanently deletes the account (non-admin), including temp media, thumbnails, edits and pending showcase submissions; buys/ledger rows are detached (`user_id = NULL`) and retained anonymously for accounting/refund reconciliation, and approved showcase entries remain public. Returns `409 pending_checkout` if a recent Stripe Checkout is still pending. |
 
 ### Showcase, contact & reports
 | Method | Path | Purpose |
 | --- | --- | --- |
-| GET | `/api/showcase?featured=&limit=&offset=` | Published entries paginated (default limit 100, max 200) newest/featured first; returns `items`, `total`, `offset`, `limit`, `has_more` and `published_count`. Media/download URLs are versioned with the entry's `updated_ts`. |
-| GET | `/api/showcase/<id>/media/<side>/<display\|thumb>` | Public derivative media; does not touch the session so shared caches/CDNs can cache it (30 days with `?v=`, 24h without; unpublished entries admin-only). |
+| GET | `/api/landing/demo` | Public admin-curated landing hero demo: `{items, total}` with built-in and published showcase pairs and display/thumbnail URLs. `Cache-Control: no-store`; the same payload is inlined into the SPA HTML as `<script id="landing-demo-bootstrap">`. |
+| GET | `/api/showcase?featured=&limit=&offset=` | Published entries paginated (default limit 100, max 200), featured first then admin order/publish time; returns `items`, `total`, `offset`, `limit`, `has_more` and `published_count`. Media/download URLs are versioned with the entry's `updated_ts`. The landing page requests `featured=1&limit=6` and falls back to `limit=6` when none are featured. |
+| GET | `/api/showcase/<id>/media/<side>/<display\|thumb>` | Public derivative media; does not touch the session so shared caches/CDNs can cache it (30 days with `?v=`, 1 hour without; unpublished entries admin-only). |
 | GET | `/api/showcase/<id>/download/<side>` | Public full-resolution showcase original/8K download. |
 | POST | `/api/showcase/<id>/report` | Public `{reason: copyright\|privacy\|other, details?}` report; stored in `showcase_reports`, rate-limited (8/hour/IP). Admins resolve reports via the admin endpoint. |
-| POST | `/api/showcase/submissions` | Signed-in owner submits a successful `paid` (or admin-generated) result with available temporary files: `{generation_id, display_name?, caption?, consent:true}`. Eligibility is based on generation mode/files — no active-purchase gate (accounts granted tokens by an admin are eligible); free-trial results are not. |
-| GET | `/api/showcase/admin/<id>/media/clean` | Admin-only clean 8K master, used as the promo-watermark editor preview source. |
-| POST | `/api/showcase/admin/<id>/meta` | Admin-only edit of public `display_name` and/or `caption`. |
-| POST | `/api/showcase/admin/reports/<report_id>/resolve` | Admin-only `{resolved:bool}`. |
+| POST | `/api/showcase/submissions` | Signed-in owner submits a successful `paid` (or admin-generated) result with available temporary files: `{generation_id, display_name?, caption?, consent:true}` (display name ≤60 chars, caption ≤240 chars). Eligibility is based on generation mode/files — no active-purchase gate (accounts granted tokens by an admin are eligible); free-trial results are not. Customer submissions are `pending`; admin submissions publish immediately. Returns `{entry, user, message}`. |
 | POST | `/api/contact` | Public contact / report-abuse form `{name, email, topic, message}`; validated, rate-limited (5/hour/IP), stored in `contact_messages` with IP/timestamp, and emailed to `CONTACT_EMAIL` when SMTP is configured. Returns `{ok, email_sent}` (the UI confirms receipt and shows a direct-email fallback). |
 
 ### Billing
@@ -941,24 +996,37 @@ valid session return `401 auth_required`; non-admin admin calls return `403 forb
 | GET | `/api/admin/purchases?page=&limit=` | Purchase audit trail incl. tax/refunds/token clawback state. |
 | POST | `/api/admin/purchases/<id>/refund` | `{reason?, revoke_tokens:bool}` → Stripe refund of remaining amount + local ledger update. |
 | GET | `/api/admin/showcase` | List showcase entries (incl. watermark config and report summaries/counts) for moderation. |
-| POST | `/api/admin/showcase/<id>/approve` | Approve an entry, publish it and award showcase credit (0.25). |
+| GET | `/api/admin/showcase/<id>/media/clean` | Clean 8K master for the promo-watermark editor preview. |
+| POST | `/api/admin/showcase/<id>/meta` | Edit public `display_name` and/or `caption`. |
+| POST | `/api/admin/showcase/<id>/approve` | Approve a pending entry, publish it and award 0.25 showcase credit to the owner (non-admin customer entries only; four credits add 1 token as `showcase_reward`). |
 | POST | `/api/admin/showcase/<id>/reject` | Reject a submission and delete its files. |
 | POST | `/api/admin/showcase/<id>/publish` | `{published:bool}` publish/unpublish. |
-| POST | `/api/admin/showcase/<id>/feature` | `{featured:bool}` toggle the landing showcase slot. |
+| POST | `/api/admin/showcase/<id>/feature` | `{featured:bool}` toggle the landing showcase featured slot (only published entries; setting one unsets others). |
 | POST | `/api/admin/showcase/reorder` | `{ids:[...]}` reorder showcase entries. |
+| POST | `/api/admin/showcase/reports/<report_id>/resolve` | `{resolved:bool}` mark a showcase report resolved. |
 | DELETE | `/api/admin/showcase/<id>` | Delete an entry and its files permanently. |
 | POST | `/api/admin/showcase/<id>/watermark` | `{config:{...}}` re-bake/disable the promo watermark on an admin-generated entry from its clean master; `enabled:false` restores the clean master. |
+| GET | `/api/admin/landing-demo` | Landing hero demo items, built-in catalog, published showcase catalog and counts. |
+| POST | `/api/admin/landing-demo/reorder` | `{ids:[...]}` reorder landing demo items. |
+| POST | `/api/admin/landing-demo/from-showcase` | `{showcase_entry_id}` append a published showcase entry to the landing demo. |
+| POST | `/api/admin/landing-demo/builtin` | `{sample_id}` append a removed built-in sample to the landing demo. |
+| POST | `/api/admin/landing-demo/<item_id>` | `{label, note}` edit a landing demo item's label/note. |
+| DELETE | `/api/admin/landing-demo/<item_id>` | Remove an item from the landing demo (the built-in sample or showcase entry is untouched). |
 | GET | `/api/admin/2fa/status` | `{enabled, recovery_codes_remaining}`. |
 | POST | `/api/admin/2fa/setup` | Generates a pending TOTP secret, otpauth URI and QR data URL. |
 | POST | `/api/admin/2fa/enable` | `{code}` → enables 2FA, returns 8 recovery codes once and revokes other sessions (current browser stays signed in). |
 | POST | `/api/admin/2fa/disable` | `{password, code}` → disables 2FA; replay-protected, rate-limited; revokes other sessions. |
 | POST | `/api/admin/2fa/recovery-codes` | `{code}` → replaces recovery codes (replay-protected, rate-limited) and returns the new set once. |
 
+The showcase admin helper routes (`media/clean`, `meta`, `reports/<report_id>/resolve`) are also
+reachable under `/api/showcase/admin/...` as compatibility aliases.
+
 ### Utility
 | Method | Path | Purpose |
 | --- | --- | --- |
 | GET | `/robots.txt` | Dynamic crawler rules (private app/API paths disallowed) + sitemap URL. |
 | GET | `/sitemap.xml` | Public pages sitemap using `PUBLIC_BASE_URL`. |
+| GET | `/testimonials` | 301 legacy redirect to `/showcase` (query string preserved). |
 | POST | `/api/analytics/event` | Public first-party event beacon (`page_view`, `cta_click`, `pricing_view`, `signup_start`, `login_start`, `checkout_click`, `contact_click`, `faq_open`); CSRF-protected and IP-rate-limited. |
 | GET | `/api/health` | Liveness check. |
 | POST | `/heartbeat`, `/bye` | Browser heartbeat for local auto-shutdown (`SAAS_MODE=0`); no-op 204 in SaaS mode. |
@@ -971,16 +1039,19 @@ valid session return `401 auth_required`; non-admin admin calls return `403 forb
 SQLite `instance/8image.db` (WAL, foreign keys on, `BEGIN IMMEDIATE` for writes):
 
 - `users` — email (unique, case-insensitive), optional scrypt password hash, name, avatar,
-  `is_admin`, `is_active`, `token_balance`, `free_generations_remaining`, **`session_version`**,
-  `signup_ip`, `signup_source`/`signup_medium`/`signup_campaign`/`signup_referrer`,
+  `is_admin`, `is_active`, `token_balance`, `free_generations_remaining`,
+  `showcase_quarters`/`showcase_approved_total` (0.25-credit progress toward 1 token),
+  **`session_version`**, `signup_ip`/`signup_subnet`/`signup_device`, `email_canonical`,
+  `signup_source`/`signup_medium`/`signup_campaign`/`signup_referrer`,
   `email_verified`/`email_verified_at`, `stripe_customer_id`, `totp_secret`, `totp_enabled`,
   `totp_last_step`, timestamps.
 - `oauth_accounts` — `(provider, provider_user_id)` unique → `user_id`; provider email/username.
 - `generations` — id (uuid), user, Kie **`task_id`**, status, mode (`free`/`paid`/`admin`),
   `tokens_charged`, `refunded`, watermark, original filename, error, timestamps/duration,
-  `credits_consumed`, `cost_usd`, `file_expired`, `ip`, `moderation_status`, `moderation_reason`,
-  local media paths (`original_media_path`, `result_media_path`), media expiry timestamps,
-  `expiry_reminder_sent`, and showcase eligibility/credit fields.
+  `credits_consumed`, `cost_usd`, `file_expired`, `ip`, `device_hash`, `idempotency_key`,
+  `moderation_status`, `moderation_reason`, local media paths (`original_media_path`,
+  `result_media_path`), `media_expires_ts`/`media_deleted`, `expiry_reminder_sent`, and showcase
+  eligibility/credit fields.
   Legacy `input_url`/`output_url`/`file_name`/`file_size` columns are kept for migration but are
   **never populated** by current code.
 - `purchases` — Stripe session id (unique), payment intent, pack, amount cents, tokens, currency,
@@ -988,9 +1059,9 @@ SQLite `instance/8image.db` (WAL, foreign keys on, `BEGIN IMMEDIATE` for writes)
   `tokens_clawed`, timestamps. `user_id` is nullable with `ON DELETE SET NULL`, so financial rows
   survive account deletion for accounting/refund reconciliation.
 - `token_transactions` — append-only ledger: delta, type (`purchase`, `admin_credit`,
-  `admin_debit`, `generation`, `refund`, `free_generation`, `free_refund`), reason, generation,
-  purchase, actor admin, Stripe session, balance after, timestamp. `user_id` is nullable with
-  `ON DELETE SET NULL` for the same reason.
+  `admin_debit`, `generation`, `refund`, `free_generation`, `free_refund`, `showcase_reward`),
+  reason, generation, purchase, actor admin, Stripe session, balance after, timestamp. `user_id`
+  is nullable with `ON DELETE SET NULL` for the same reason.
 - `password_resets` — user, SHA-256 token hash, expiry, used flag, timestamps.
 - `email_verifications` — user, SHA-256 token hash, expiry, used flag, timestamps.
 - `analytics_events` — event name, optional user id (set null on account deletion), anonymous
@@ -1002,12 +1073,19 @@ SQLite `instance/8image.db` (WAL, foreign keys on, `BEGIN IMMEDIATE` for writes)
   optional admin watermark config, generation/user ids, timestamps; cascade-deleted; free-trial
   generations do not expose edits.
 - `showcase_entries` — public/submitted showcase metadata: owner (detached on account deletion),
-  generation, status, optional display name/caption, promo watermark config, media paths,
-  dimensions/bytes, featured/order flags and timestamps.
+  generation, status, optional display name/caption, `is_admin`, promo watermark config, media
+  paths, dimensions/bytes, `credit_awarded`, `approved_by_user_id`, featured/order flags and
+  timestamps.
 - `showcase_reports` — public showcase reports: entry id, reason (`copyright`/`privacy`/`other`),
   details, reporter IP, resolved flag and timestamp; deleted when the entry is deleted.
+- `landing_demo_items` — curated landing hero demo: `kind` (`builtin`/`showcase`), `sample_id` or
+  `showcase_entry_id`, label, note and sort order; seeded once with the nine built-in samples and
+  managed from **Admin → Landing demo**.
 - `contact_messages` — contact/report-abuse form submissions: name, email, topic, message, IP,
   `email_sent` flag and timestamps.
+- `abuse_events` — persistent free-trial/sign-up counters (kind, scope, hashed key, amount, user
+  and generation references, timestamp); retained across account deletion and pruned after
+  `ABUSE_EVENT_RETENTION_DAYS`.
 - `admin_recovery_codes` — admin user, SHA-256 hash of each single-use code, used flag/time.
 - `app_meta` — reserved key/value metadata.
 
@@ -1015,8 +1093,10 @@ Existing databases are migrated automatically (all new columns/tables added, leg
 `DATA_DIR/generations` files purged, legacy rows without a task ID marked expired, and the
 `purchases`/`token_transactions` tables rebuilt with nullable `SET NULL` user foreign keys).
 A background maintenance thread (every 6 hours) prunes expired abuse/analytics rows and old
-password-reset/verification tokens and runs showcase cleanup. Temporary paid/admin media and
-permanent showcase media live under the media directory instead.
+password-reset/verification tokens, cleans expired temporary media, expires pending showcase
+submissions older than `MEDIA_RETENTION_DAYS`, and removes showcase entries whose files are
+missing. Temporary paid/admin media and permanent showcase media live under the media directory
+instead.
 
 ---
 
@@ -1058,19 +1138,24 @@ regenerate/disable/non-admin denial, thumbnails (upload, ETag/304, Kie fallback)
 recipes + ownership + limits, direct-CDN source URLs for clean images, account JSON export +
 self-delete guard, moderation pre-check + Kie policy failure classification/filter/stats,
 Stripe Customer/Tax/Portal/admin refund + token clawback + idempotent refund record, public
-landing SEO meta/JSON-LD/robots/sitemap/OG assets, first-party analytics events + admin
-funnel/source/daily aggregation + analytics disable switch, email verification (gate, resend
-invalidation, single-use token, unlock), pending-checkout deletion guard and tax-inclusive receipt
-formatting. The suite sets an isolated temporary `DATA_DIR` before importing the app, and
-`config.py` loads `.env` without overriding process environment variables so tests stay isolated.
+landing SEO meta/JSON-LD/robots/sitemap/OG assets + inlined landing-demo bootstrap (JSON and CSP
+nonce), landing demo admin controls, full showcase flow (submission, approval, 0.25-credit
+rewards/`showcase_reward` ledger, metadata editing, reports, clean-master preview, promo
+watermark, permanent downloads and deletion), stored-original downloads, first-party analytics
+events + admin funnel/source/daily aggregation + analytics disable switch, email verification
+(gate, resend invalidation, single-use token, unlock), pending-checkout deletion guard and
+tax-inclusive receipt formatting. The suite sets an isolated temporary `DATA_DIR` before importing
+the app, and `config.py` loads `.env` without overriding process environment variables so tests
+stay isolated.
 
 **Automated Playwright E2E (`tests/ui_e2e.py`)** runs against `tests/e2e_server.py`, which uses an
 isolated temp DB, mocked Kie responses, captured email (no real SMTP), fake Stripe checkout/portal
 redirects, and fake OAuth credentials. The suite runs in both Chromium and Firefox covering:
 public/legal/contact/report-abuse pages, copy-email, generic password-reset request messaging,
 invalid verification links, OAuth provider buttons and start redirect, Do Not Track analytics
-suppression, public showcase API/media, sign-up validation, email verification banner + resend +
-single-use verify link + free-trial unlock and watermark enforcement (including unverified
+suppression, landing hero demo ordering/thumbnails and delayed-demo API no-flash behavior, public
+showcase gallery/API/media/viewer downloads and credits, sign-up validation, email verification
+banner + resend + single-use verify link + free-trial unlock and watermark enforcement (including unverified
 free-trial blocking and watermarked PNG download), full password reset (weak/mismatch/single-use/
 old-password-rejected/new-password-login), paid generation + watermark toggles, compare lightbox,
 editor rotation (37°), crop presets, custom-size validation, 1080×1080 export with no black corners,
@@ -1084,7 +1169,7 @@ pages, and basic alt-text/accessible-name checks. `tests/desktop_walkthrough.py`
 a headed Firefox walkthrough in the 2/3-screen layout with a `CURRENT STEP` banner in the 1/3 panel.
 
 **Existing quick UI smoke (`tools/ui_check.py`)**: passing checks against
-`tools/playwright_server.py` (public landing/viewer/testimonials, auth sign-up/login controls,
+`tools/playwright_server.py` (public landing/viewer/showcase, auth sign-up/login controls,
 mobile upload retry + Brave fallback, showcase submission/admin approval/watermark/feature, Firefox
 anchors/no overflow). Earlier editor checks also verified 37°/90°/−27° rotations with zero dark
 border pixels, presets, custom dimensions and Cancel.
@@ -1109,9 +1194,11 @@ cost ~$0.09 per image.
   generations are deleted immediately and free-trial uploads are deleted once Kie accepts them.
   Free-trial results carry a tiled/repeated watermark and cannot be cropped or rotated in the app.
   8image keeps Kie task IDs, metadata, saved crop/rotation recipes, and a small JPEG preview
-  thumbnail BLOB in SQLite. Approved showcase entries are copied into permanent showcase storage
-  and published under the showcase terms. When SMTP is configured, lifecycle emails can notify
-  users when an image is ready and shortly before a paid/admin file expires.
+  thumbnail BLOB in SQLite. Public showcase entries are submitted with an explicit consent
+  checkbox (both files become public permanently for reuse) and copied into permanent showcase
+  storage; approved non-admin entries earn 0.25 showcase credit. When SMTP is configured,
+  lifecycle emails can notify users when an image is ready and shortly before a paid/admin file
+  expires.
 - **History ends after 14 days**, matching Kie. Users are told to download anything they want to
   keep. Thumbnails are deleted on expiry; saved edit recipes become unusable with the source.
   Deleting an account removes account data, temporary media, thumbnails, saved edits and pending
@@ -1172,10 +1259,12 @@ cost ~$0.09 per image.
 
 Implemented in the latest pass:
 
-- **Public landing page** at `/` for logged-out visitors: real before/after slider samples
-  (generated with Kie from Unsplash photos), how-it-works, features, live pricing table with pack
-  CTAs that carry the chosen pack through sign-up to Billing, FAQ, final CTA and footer links to
-  Contact / Report abuse / legal pages.
+- **Public landing page** at `/` for logged-out visitors: an admin-curated before/after hero demo
+  mixing the nine built-in 8image-enhanced Unsplash samples with published public showcase entries
+  (server-inlined into the SPA shell so refresh never flashes the built-in fallback), a public
+  showcase grid with before/after sliders and a fullscreen viewer, how-it-works, features, live
+  pricing table with pack CTAs that carry the chosen pack through sign-up to Billing, FAQ, final
+  CTA and footer links to Showcase / Contact / Report abuse / legal pages.
 - **SEO & social basics:** server-rendered per-route titles, descriptions, OG/Twitter metadata and
   JSON-LD (`WebSite`, `SoftwareApplication` + pack offers, `FAQPage`), 1200×630 share image
   (`/og-image.png`), route-aware canonical URLs, `noindex` for app/unknown routes with a real 404
@@ -1199,7 +1288,11 @@ Implemented in the latest pass:
   preview, deep style controls (text, 7 bundled fonts, weight, spacing, line height, opacity,
   rotation, colors, outline, background box/padding/radius/alignment, guide snapping and quick
   positions) with matching server-side Pillow bake; public showcase has thumbnails, pagination
-  and reporting.
+  and reporting; customers can submit eligible results from Generator or History with optional
+  display name/caption and explicit consent; approved non-admin entries earn 0.25 showcase credit
+  (four credits = 1 token, `showcase_reward` ledger), shown as progress in History; admins curate
+  the landing hero demo (reorder/remove/edit/add built-in or published showcase items) from
+  **Admin → Landing demo**.
 - **Lifecycle & retention:** optional email readiness/expiry notifications when SMTP is
   configured; retention pruning for abuse/analytics events and expired tokens, plus anonymized
   purchase/token-ledger retention after account deletion.
@@ -1246,11 +1339,12 @@ Implemented in the latest pass:
    show your production domain (they come from `PUBLIC_BASE_URL`). Share UTM-tagged links
    (`?utm_source=...&utm_medium=...&utm_campaign=...`) so Admin → Analytics shows which channel
    produces signups and payments.
-5. **First-customer conversion assets (should, cheap):** once you have real customers, add short
-   testimonials and more real before/after examples (the landing page ships nine built-in
-   before/after samples, genuine Kie outputs from Unsplash photos, plus curated real showcase
-   entries); publish 2–3 short before/after clips or a launch post; consider a simple share button
-   on the landing page. Don't fabricate testimonials or usage counts.
+5. **First-customer conversion assets (should, cheap):** the landing page already supports a
+   curated hero demo mixing the nine built-in samples with real published showcase entries and this
+   README features approved public showcase pairs. Keep curating stronger real entries via
+   **Admin → Landing demo**; add short testimonials as genuine quotes become available and publish
+   2–3 short before/after clips or a launch post; consider a simple share button on the landing
+   page. Don't fabricate testimonials or usage counts.
 6. **Only if the funnel shows demand:** launch promo codes/coupons (Checkout currently
    `allow_promotion_codes=False` because fulfilment validates the pack subtotal), email-capture
    list, referral credits, paid ads. Check Admin → Analytics first to see visitor → signup →
@@ -1427,6 +1521,7 @@ Operational notes:
 - Space Grotesk font included under the SIL Open Font License (`assets/fonts/OFL.txt`).
 - Logo artwork generated with Nano Banana 3 via `tools/generate_logo.py`; see
   `assets/logo-candidates/manifest.json` for prompts and task IDs.
-- Landing sample source photos are from Unsplash and were enhanced with 8image; several
-  README images are demo recordings of the running app.
+- Built-in landing sample source photos are from Unsplash and were enhanced with 8image; the
+  README before/after media shows real approved public showcase entries, and several README images
+  are captures of the running site.
 - Brand: [8thfloorhq.com](https://8thfloorhq.com).
