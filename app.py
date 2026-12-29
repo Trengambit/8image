@@ -1038,9 +1038,16 @@ def _render_index(
             .replace("{{OG_IMAGE_URL}}", html_escape(f"{base}/og-image.png", quote=True))
             .replace("{{ROBOTS_META}}", f'<meta name="robots" content="{robots}" />')
             .replace("{{JSON_LD}}", json_ld)
-            .replace("{{CSP_NONCE}}", html_escape(nonce, quote=True))
-            .replace("{{LANDING_DEMO_JSON}}", landing_demo_json)
         )
+        if landing_demo_json:
+            bootstrap = (
+                '<script id="landing-demo-bootstrap" type="application/json" '
+                f'nonce="{html_escape(nonce, quote=True)}">{landing_demo_json}</script>\n'
+            )
+            if "</body>" in document:
+                document = document.replace("</body>", bootstrap + "</body>", 1)
+            else:
+                document += bootstrap
         response = Response(document, status=status_code, mimetype="text/html")
         response.headers["Cache-Control"] = "no-cache"
         response.headers["Content-Security-Policy"] = _content_security_policy(nonce)
