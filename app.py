@@ -33,6 +33,7 @@ import analytics
 import admin
 import account
 import billing
+import branding
 import generation
 import email_service
 import font_api
@@ -264,6 +265,7 @@ app.register_blueprint(landing_demo.landing_demo_bp)
 app.register_blueprint(landing_details.landing_details_bp)
 app.register_blueprint(landing_pipeline.landing_pipeline_bp)
 app.register_blueprint(font_api.font_api_bp)
+app.register_blueprint(branding.branding_bp)
 
 
 # ── Request hooks ─────────────────────────────────────────────────────
@@ -621,12 +623,12 @@ _LANDING_DESCRIPTION = (
     "Turn phone photos into DSLR-quality 8K PNGs with 8image. 2 free watermarked "
     "enhancements (limited per account, device and network), no credit card, no "
     "subscription — then prepaid packs from $1. Browse the public before/after "
-    "showcase and download full-resolution results."
+    "public gallery and download full-resolution results."
 )
 _LANDING_OG_DESCRIPTION = (
     "Upload a phone photo and get a DSLR-quality 8K PNG in minutes. 2 free "
     "watermarked enhancements, no credit card, no subscription — prepaid packs "
-    "from $1. See real customer results in the public showcase."
+    "from $1. See real customer results in the public gallery."
 )
 
 ROUTE_META = {
@@ -643,10 +645,10 @@ ROUTE_META = {
         "og_description": _LANDING_OG_DESCRIPTION,
     },
     "/showcase": {
-        "title": "Public showcase — Real 8image before & after results",
-        "description": "Browse real 8image before/after results from approved public showcase entries. View and download the full-resolution results.",
-        "og_title": "Public showcase — 8image before & after results",
-        "og_description": "See real before/after results enhanced with 8image and view the public showcase.",
+        "title": "Public gallery — Real 8image before & after results",
+        "description": "Browse real 8image before/after results from approved public gallery entries. View and download the full-resolution results.",
+        "og_title": "Public gallery — 8image before & after results",
+        "og_description": "See real before/after results enhanced with 8image and view the public gallery.",
     },
     "/login": {
         "title": "Sign in — 8image",
@@ -668,7 +670,7 @@ ROUTE_META = {
     },
     "/report-abuse": {
         "title": "Report abuse — 8image",
-        "description": "Report abuse, infringing content or safety concerns about 8image or its public showcase.",
+        "description": "Report abuse, infringing content or safety concerns about 8image or its public gallery.",
         "og_title": "Report abuse — 8image",
         "og_description": "Report abuse or safety concerns about 8image.",
     },
@@ -692,7 +694,7 @@ ROUTE_META = {
     },
     "/acceptable-use": {
         "title": "Acceptable Use Policy — 8image",
-        "description": "Acceptable Use Policy for 8image photo enhancement and the public showcase.",
+        "description": "Acceptable Use Policy for 8image photo enhancement and the public gallery.",
         "og_title": "Acceptable Use Policy — 8image",
         "og_description": "Acceptable Use Policy for 8image.",
     },
@@ -721,9 +723,9 @@ ROUTE_META = {
         "description": "Reset your 8image account password.",
     },
     "/testimonials": {
-        "title": "Public showcase — Real 8image before & after results",
-        "description": "Browse real 8image before/after results from approved public showcase entries.",
-        "og_title": "Public showcase — 8image before & after results",
+        "title": "Public gallery — Real 8image before & after results",
+        "description": "Browse real 8image before/after results from approved public gallery entries.",
+        "og_title": "Public gallery — 8image before & after results",
         "og_description": "See real before/after results enhanced with 8image.",
     },
     "__not_found__": {
@@ -801,7 +803,7 @@ def _faq_items() -> list[tuple[str, str]]:
             f"{trial_start} After that, each successful image costs 1 token. Prepaid "
             f"packs start at {entry_price} for {entry_tokens} {entry_tokens_word}, with "
             f"lower per-image prices in larger packs (down to {best_price} per image). "
-            "There is no subscription. Approved customer showcase entries also earn a "
+            "There is no subscription. Approved customer public gallery entries also earn a "
             "quarter credit each, and 4 credits add 1 token to your account."
         )
     else:
@@ -864,19 +866,19 @@ def _faq_items() -> list[tuple[str, str]]:
             "What resolution and file format do I get?",
             f"Paid generations are delivered as 8K PNG files, and paid/admin full-resolution "
             f"files stay downloadable from your History for {retention} days. Images shown "
-            "on the website (demo images and showcase previews) are downscaled compressed "
+            "on the website (demo images and public gallery previews) are downscaled compressed "
             "previews so pages load quickly; full 8K resolution is available through Download "
             "only. You can crop and rotate downloads for Instagram, YouTube, Shorts, stories "
             "and other formats.",
         ),
         (
             "Are the images displayed on the website full resolution?",
-            "No. Demo images and showcase previews are downscaled so the site loads quickly "
+            "No. Demo images and public gallery previews are downscaled so the site loads quickly "
             "— displaying full 8K files directly would be too heavy for normal browsing. "
-            "Full 8K resolution is download-only: use the Download buttons in the showcase "
+            "Full 8K resolution is download-only: use the Download buttons in the public gallery "
             "viewer or in your History to get the original and the 8K PNG. Built-in demo "
             "images are illustrative previews; download real 8K results from the public "
-            "showcase or your own History.",
+            "gallery or your own History.",
         ),
         (
             "Will 8image change my face or the scene?",
@@ -885,7 +887,7 @@ def _faq_items() -> list[tuple[str, str]]:
             "can still be imperfect, so always check your result before using it.",
         ),
         (
-            "What is the public showcase?",
+            "What is the public gallery?",
             "It's a gallery of real 8image results that customers chose to submit and our "
             "team approved. Successful paid or admin results can be submitted while their "
             "full-resolution files are still available; free trial results aren't eligible. "
@@ -894,8 +896,8 @@ def _faq_items() -> list[tuple[str, str]]:
             "on 8image, but copies already downloaded can't be recalled.",
         ),
         (
-            "Can I use images from the showcase?",
-            "Yes. Approved showcase entries are public and permanent: anyone can view, "
+            "Can I use images from the public gallery?",
+            "Yes. Approved public gallery entries are public and permanent: anyone can view, "
             "download the full-resolution original and 8K result, share, modify and use them "
             "for any purpose including commercially, with no attribution. Only submit photos "
             "you own or have the rights to use.",
@@ -905,8 +907,8 @@ def _faq_items() -> list[tuple[str, str]]:
             f"Paid and admin results keep the full-resolution original and 8K PNG on 8image "
             f"for {retention} days, so you can re-crop and download them in that window (free "
             "trial results are not stored at full resolution). After that, those files are "
-            "deleted and can no longer be downloaded. Approved public showcase entries are "
-            "kept permanently under the showcase terms.",
+            "deleted and can no longer be downloaded. Approved public gallery entries are "
+            "kept permanently under the public gallery terms.",
         ),
         (
             "Is 8image private?",
@@ -914,7 +916,7 @@ def _faq_items() -> list[tuple[str, str]]:
             "Kie.ai for processing. Paid and admin full-resolution files are stored temporarily "
             f"on 8image for {retention} days and deleted automatically; free trial results are "
             "not stored at full resolution. Files only become public if you submit an eligible "
-            "result and it is approved for the showcase. Approved entries stay public permanently "
+            "result and it is approved for the public gallery. Approved entries stay public permanently "
             "— removal via support stops future listing on 8image, but copies already downloaded "
             "can't be recalled. We use first-party, cookie-less analytics. Read the Privacy "
             "Policy for details.",

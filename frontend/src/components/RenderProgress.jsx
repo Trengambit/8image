@@ -60,17 +60,18 @@ export function recordRenderSeconds(seconds) {
   }
 }
 
-/** Returns 0–100; reaches 90% at the average and 100% after a grace window. */
+/** Returns 0–100; reaches ~78% at the average and 100% only after a long grace window. */
 export function progressForElapsed(elapsedSeconds, averageSeconds) {
   const elapsed = Number(elapsedSeconds);
   if (!Number.isFinite(elapsed) || elapsed <= 0) return 0;
   const average = clampAverage(averageSeconds);
   if (elapsed <= average) {
     const ratio = elapsed / average;
-    return Math.min(90, 3 + 87 * Math.pow(ratio, 0.9));
+    return Math.min(78, 4 + 74 * Math.pow(ratio, 0.92));
   }
-  const over = (elapsed - average) / (average * 0.35);
-  return Math.min(100, 90 + 10 * over);
+  const grace = average; // completes at ~2x the average duration
+  const over = (elapsed - average) / grace;
+  return Math.min(100, 78 + 22 * over);
 }
 
 export function useRenderProgress(startedAt, averageSeconds, active = true) {

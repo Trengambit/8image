@@ -3,10 +3,11 @@ import {
   AlertCircle,
   ArrowLeft,
   CheckCircle2,
-  Loader2,
+
   Mail,
   Send,
 } from "lucide-react";
+import { InlineProgress } from "@/components/ProgressBar";
 import { BrandLockup } from "@/components/Logo";
 import { Button } from "@/components/ui/button";
 import { api, setCsrfToken, navigate } from "@/lib/api";
@@ -143,7 +144,7 @@ export default function VerifyEmailPage({ auth, onVerified }) {
             }`}
           >
             {state.status === "verifying" ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
+              <InlineProgress active estimateMs={1800} />
             ) : state.status === "success" ? (
               <CheckCircle2 className="h-4 w-4" />
             ) : (
@@ -219,7 +220,7 @@ export default function VerifyEmailPage({ auth, onVerified }) {
               disabled={resendState.busy || cooldownSeconds > 0}
             >
               {resendState.busy ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
+                <InlineProgress active estimateMs={1800} />
               ) : (
                 <Send className="h-4 w-4" />
               )}

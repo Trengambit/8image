@@ -9,11 +9,12 @@ import {
   Flag,
   HelpCircle,
   LifeBuoy,
-  Loader2,
+
   Mail,
   Send,
   ShieldCheck,
 } from "lucide-react";
+import { InlineProgress } from "@/components/ProgressBar";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { API_SUPPORT_EMAIL } from "@/lib/constants";
@@ -549,7 +550,7 @@ export default function ContactPage({ forcedTopic = "general" }) {
               }}
               placeholder={
                 topicId === "abuse"
-                  ? "Describe the content or account, and include the showcase link or generation ID if available…"
+                  ? "Describe the content or account, and include the public gallery link or generation ID if available…"
                   : topicId === "billing"
                   ? "Tell us what happened, including your account email and approximate charge date…"
                   : topicId === "privacy"
@@ -601,7 +602,7 @@ export default function ContactPage({ forcedTopic = "general" }) {
               className="min-h-12 w-full sm:w-auto"
             >
               {submitting ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
+                <InlineProgress active estimateMs={1800} />
               ) : (
                 <Send className="h-4 w-4" />
               )}

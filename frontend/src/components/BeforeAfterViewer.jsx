@@ -4,6 +4,7 @@ import {
   ChevronRight,
   Columns2,
   Download,
+  Pencil,
   Info,
   Infinity as InfinityIcon,
   MoveHorizontal,
@@ -16,7 +17,7 @@ import { cn } from "@/lib/utils";
 
 /**
  * Shared before/after components used by the landing page, the public
- * testimonials gallery and the admin showcase preview.
+ * testimonials gallery and the admin the public gallery preview.
  *
  * `item` shape:
  *   {
@@ -158,7 +159,7 @@ export function BeforeAfterViewer({
   onIndexChange,
   onClose,
   showDownloads = true,
-  onMarketingCopy = null,
+  onEditingMode = null,
   className,
 }) {
   const safeEntries = useMemo(() => entries.filter(Boolean), [entries]);
@@ -648,14 +649,14 @@ export function BeforeAfterViewer({
               )}
             </>
           )}
-          {onMarketingCopy && (
+          {onEditingMode && (
             <button
               type="button"
-              onClick={onMarketingCopy}
+              onClick={onEditingMode}
               className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-border bg-card/70 px-3.5 py-2 font-display text-[11px] font-semibold text-white transition-colors hover:border-orange-500/60 hover:text-orange-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
             >
-              <Stamp className="h-3.5 w-3.5" />
-              Marketing copy
+              <Pencil className="h-3.5 w-3.5" />
+              Editing mode
             </button>
           )}
         </div>

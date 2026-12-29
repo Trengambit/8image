@@ -10,7 +10,7 @@ import {
   EyeOff,
   Flag,
   Images,
-  Loader2,
+
   Maximize2,
   Pencil,
   RefreshCw,
@@ -20,6 +20,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import { InlineProgress } from "@/components/ProgressBar";
 import { PageHeading } from "@/components/Shell";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -54,7 +55,7 @@ const STATUS_META = {
 
 const EMPTY_COPY = {
   all: {
-    title: "No showcase submissions yet.",
+    title: "No public gallery submissions yet.",
     hint: "Customer submissions and admin-generated entries will appear here for review.",
   },
   pending: {
@@ -153,9 +154,9 @@ function buildAwardMessage(award, action) {
   if (award?.quarter_awarded) {
     const quarters = Number(award.quarters);
     const balance = Number.isFinite(quarters) ? ` (now ${(quarters * 0.25).toFixed(2)})` : "";
-    return `${prefix} — 0.25 showcase credit added to the customer${balance}.`;
+    return `${prefix} — 0.25 public gallery credit added to the customer${balance}.`;
   }
-  return `${prefix} — now visible on the public showcase.`;
+  return `${prefix} — now visible on the public gallery.`;
 }
 
 function sortByOrder(list) {
@@ -199,7 +200,7 @@ function ErrorBanner({ message, onRetry }) {
 function LoadingBlock({ label = "Loading…" }) {
   return (
     <div className="flex items-center justify-center gap-2 rounded-2xl border border-border bg-card/50 px-4 py-14 text-sm text-muted-foreground">
-      <Loader2 className="h-4 w-4 animate-spin text-orange-500" />
+      <InlineProgress active estimateMs={1800} />
       {label}
     </div>
   );
@@ -279,14 +280,14 @@ function EntryCard({
   const reports = Array.isArray(entry.reports) ? entry.reports : [];
   const featureDisabled = !isPublished && !entry.featured;
   const featureTitle = featureDisabled
-    ? "Publish this entry before featuring it in the public showcase."
+    ? "Publish this entry before featuring it in the public gallery."
     : entry.featured
-    ? "Remove this entry from the featured group at the top of the showcase."
-    : "Feature this entry so it appears first in the public showcase and landing showcase grid.";
+    ? "Remove this entry from the featured group at the top of the public gallery."
+    : "Feature this entry so it appears first in the public gallery and landing public gallery grid.";
 
   const renderIcon = (action, Icon) =>
     busyAction === action ? (
-      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+      <InlineProgress active estimateMs={1800} />
     ) : (
       <Icon className="h-3.5 w-3.5" />
     );
@@ -336,7 +337,7 @@ function EntryCard({
             {marketingAvailable && (
               <Pill className="border-sky-500/30 bg-sky-500/10 text-sky-300">
                 <Stamp className="h-3 w-3" />
-                Marketing copy
+                Edited copy
               </Pill>
             )}
             {reportCount > 0 && (
@@ -446,7 +447,7 @@ function EntryCard({
                         className="min-h-9 shrink-0"
                       >
                         {busyAction === `report-${report.id}` ? (
-                          <Loader2 className="h-3 w-3 animate-spin" />
+                          <InlineProgress active estimateMs={1800} />
                         ) : (
                           <Check className="h-3 w-3" />
                         )}
@@ -493,14 +494,14 @@ function EntryCard({
               onClick={() => onEditImage(entry)}
               disabled={busy || imageEditLoading}
               data-testid="showcase-image-editor"
-              title="Make a cropped/watermarked marketing copy — the public showcase stays clean original → generated"
+              title="Make a cropped/watermarked edited copy — the public gallery stays clean original → generated"
             >
               {imageEditLoading ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                <InlineProgress active estimateMs={1800} />
               ) : (
                 <Crop className="h-3.5 w-3.5" />
               )}
-              Marketing copy
+              Edited copy
             </Button>
                 <Button
                   type="button"
@@ -552,7 +553,7 @@ function EntryCard({
                     )}
                   >
                     {busyAction === "feature" ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      <InlineProgress active estimateMs={1800} />
                     ) : (
                       <Star className={cn("h-3.5 w-3.5", entry.featured && "fill-current")} />
                     )}
@@ -566,14 +567,14 @@ function EntryCard({
                   onClick={() => onEditImage(entry)}
                   disabled={busy || imageEditLoading}
                   data-testid="showcase-image-editor"
-                  title="Make a cropped/watermarked marketing copy — the public showcase stays clean original → generated"
+                  title="Make a cropped/watermarked edited copy — the public gallery stays clean original → generated"
                 >
                   {imageEditLoading ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    <InlineProgress active estimateMs={1800} />
                   ) : (
                     <Crop className="h-3.5 w-3.5" />
                   )}
-                  Marketing copy
+                  Edited copy
                 </Button>
                 {marketingAvailable && (
                   <Button
@@ -582,7 +583,7 @@ function EntryCard({
                     variant="outline"
                     onClick={() => onDownloadMarketing(entry)}
                     disabled={busy}
-                    title="Download the cropped/watermarked marketing copy"
+                    title="Download the cropped/watermarked edited copy"
                   >
                     <Download className="h-3.5 w-3.5" />
                     Download copy
@@ -595,10 +596,10 @@ function EntryCard({
                     variant="outline"
                     onClick={() => onRestoreClean(entry)}
                     disabled={busy}
-                    title="Restore the clean generated image as the public showcase image"
+                    title="Restore the clean generated image as the public gallery image"
                   >
                     {busyAction === "restore" ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      <InlineProgress active estimateMs={1800} />
                     ) : (
                       <RotateCcw className="h-3.5 w-3.5" />
                     )}
@@ -680,7 +681,7 @@ export function ShowcaseAdminPanel({ onPendingCountChange }) {
       setHasLoaded(true);
       setError("");
     } catch (err) {
-      setError(err.message || "Could not load showcase submissions.");
+      setError(err.message || "Could not load public gallery submissions.");
     } finally {
       if (silent) setRefreshing(false);
       else setLoading(false);
@@ -771,7 +772,7 @@ export function ShowcaseAdminPanel({ onPendingCountChange }) {
       if (published) {
         showNotice("success", buildAwardMessage(data?.award, "Published"));
       } else {
-        showNotice("success", "Unpublished — hidden from the public showcase.");
+        showNotice("success", "Unpublished — hidden from the public gallery.");
       }
       await load({ silent: true });
     } catch (err) {
@@ -798,7 +799,7 @@ export function ShowcaseAdminPanel({ onPendingCountChange }) {
       showNotice(
         "success",
         data?.entry?.featured
-          ? "Featured — now shown first in the public showcase and landing grid."
+          ? "Featured — now shown first in the public gallery and landing grid."
           : "Removed from the featured group."
       );
       await load({ silent: true });
@@ -840,7 +841,7 @@ export function ShowcaseAdminPanel({ onPendingCountChange }) {
       await load({ silent: true });
       showNotice("success", `Moved "${entry.display_name || entry.label || "entry"}" to position ${to + 1}.`);
     } catch (err) {
-      showNotice("error", err.message || "Could not save the new showcase order.");
+      showNotice("error", err.message || "Could not save the new public gallery order.");
     } finally {
       setBusy(null);
     }
@@ -950,12 +951,12 @@ export function ShowcaseAdminPanel({ onPendingCountChange }) {
       showNotice(
         "success",
         updated.marketing?.available
-          ? "Marketing copy saved — the public showcase stays clean original → generated."
-          : "Marketing copy cleared — the public showcase stays clean original → generated."
+          ? "Edited copy saved — the public gallery stays clean original → generated."
+          : "Edited copy cleared — the public gallery stays clean original → generated."
       );
       load({ silent: true });
     } catch (err) {
-      setImageEditError(err.message || "Could not save the marketing copy.");
+      setImageEditError(err.message || "Could not save the edited copy.");
     } finally {
       setImageEditSaving(false);
     }
@@ -972,7 +973,7 @@ export function ShowcaseAdminPanel({ onPendingCountChange }) {
       if (data?.entry) applyEntry(data.entry);
       setMediaVersions((prev) => ({ ...prev, [entry.id]: Date.now() }));
       await load({ silent: true });
-      showNotice("success", "Showcase restored to the clean generated image.");
+      showNotice("success", "Public gallery restored to the clean generated image.");
     } catch (err) {
       showNotice("error", err.message || "Could not restore the clean generated image.");
     } finally {
@@ -1018,9 +1019,9 @@ export function ShowcaseAdminPanel({ onPendingCountChange }) {
       if (data?.entry) applyEntry(data.entry);
       else await load({ silent: true });
       setMetaEditor(null);
-      showNotice("success", "Showcase details updated.");
+      showNotice("success", "Public gallery details updated.");
     } catch (err) {
-      setMetaError(err.message || "Could not update the showcase details.");
+      setMetaError(err.message || "Could not update the public gallery details.");
     } finally {
       setMetaSaving(false);
     }
@@ -1131,9 +1132,9 @@ export function ShowcaseAdminPanel({ onPendingCountChange }) {
   return (
     <div className="flex flex-col gap-4">
       <PageHeading
-        eyebrow="Showcase"
-        title="Showcase moderation"
-        description="Approve customer submissions, curate the public gallery order and featured slot, edit public names and captions, and review reports. The showcase always displays the clean original → generated pair; optional crop/watermark marketing copies are kept separate and never replace the showcase images."
+        eyebrow="Public gallery"
+        title="Public gallery moderation"
+        description="Approve customer submissions, curate the public gallery order and featured slot, edit public names and captions, and review reports. The public gallery always displays the clean original → generated pair; optional crop/watermark edited copies are kept separate and never replace the public gallery images."
         actions={
           <Button
             type="button"
@@ -1142,7 +1143,7 @@ export function ShowcaseAdminPanel({ onPendingCountChange }) {
             onClick={() => load({ silent: true })}
             disabled={loading || refreshing}
           >
-            <RefreshCw className={cn("h-3.5 w-3.5", refreshing && "animate-spin")} />
+            {refreshing ? <InlineProgress active estimateMs={1800} /> : <RefreshCw className="h-3.5 w-3.5" />}
             {refreshing ? "Refreshing…" : "Refresh"}
           </Button>
         }
@@ -1194,7 +1195,7 @@ export function ShowcaseAdminPanel({ onPendingCountChange }) {
       />
 
       {loading && !hasLoaded ? (
-        <LoadingBlock label="Loading showcase submissions…" />
+        <LoadingBlock label="Loading public gallery submissions…" />
       ) : hasLoaded ? (
         <>
           {showPending && pendingEntries.length > 0 && (
@@ -1204,7 +1205,7 @@ export function ShowcaseAdminPanel({ onPendingCountChange }) {
                 tone="amber"
                 title="Pending approval"
                 count={pendingEntries.length}
-                hint="Review each before/after preview. Approving publishes the entry and awards showcase credit automatically; rejecting permanently deletes the entry and its files."
+                hint="Review each before/after preview. Approving publishes the entry and awards public gallery credit automatically; rejecting permanently deletes the entry and its files."
               />
               {pendingEntries.map((entry) => renderCard(entry, true))}
             </section>
@@ -1224,10 +1225,10 @@ export function ShowcaseAdminPanel({ onPendingCountChange }) {
                 count={managedList.length}
                 hint={
                   filter === "published"
-                    ? "Live on the public showcase in display order. Feature entries to move them to the front of the showcase and landing grid (multiple entries can be featured)."
+                    ? "Live on the public gallery in display order. Feature entries to move them to the front of the public gallery and landing grid (multiple entries can be featured)."
                     : filter === "unpublished"
-                    ? "Hidden from the public showcase. Publish to re-list; republishing does not award showcase credit again."
-                    : "Published and unpublished entries in public showcase order. Set a position number to move an entry within the current view; unpublished entries keep their place for later."
+                    ? "Hidden from the public gallery. Publish to re-list; republishing does not award public gallery credit again."
+                    : "Published and unpublished entries in public gallery order. Set a position number to move an entry within the current view; unpublished entries keep their place for later."
                 }
               />
               {managedList.map((entry) => renderCard(entry, false))}
@@ -1281,7 +1282,7 @@ export function ShowcaseAdminPanel({ onPendingCountChange }) {
         </div>
       )}
 
-      {/* Separate marketing-copy editor (never changes the public showcase) */}
+      {/* Separate branding-copy editor (never changes the public gallery) */}
       {imageEditTarget && (
         <ImageEditor
           open={!!imageEditTarget}
@@ -1292,9 +1293,9 @@ export function ShowcaseAdminPanel({ onPendingCountChange }) {
           cropOnly
           isAdmin
           promoConfig={imageEditTarget.promoConfig}
-          title="Marketing copy — crop & watermark"
-          subtitle="Creates a separate cropped/watermarked marketing copy for any showcase image. The public showcase always stays clean original → generated."
-          applyLabel="Save marketing copy"
+          title="Edited copy — crop & branding"
+          subtitle="Creates a separate cropped/branded edited copy for any public gallery image. The public gallery always stays clean original → generated."
+          applyLabel="Save edited copy"
           onApply={saveImageEditor}
           onCancel={() => {
             if (imageEditSaving) return;
@@ -1310,11 +1311,11 @@ export function ShowcaseAdminPanel({ onPendingCountChange }) {
       <Modal
         open={!!metaEditor}
         onClose={metaSaving ? undefined : () => setMetaEditor(null)}
-        title="Edit showcase details"
+        title="Edit public gallery details"
         subtitle={
           metaEntryRow
             ? `Public card for ${metaEntryRow.display_name || metaEntryRow.label || "Customer result"} · #${String(metaEntryRow.id).slice(0, 8)}`
-            : "Changes appear on the public showcase immediately."
+            : "Changes appear on the public gallery immediately."
         }
       >
         {metaEditor && (
@@ -1374,7 +1375,7 @@ export function ShowcaseAdminPanel({ onPendingCountChange }) {
             </label>
             <p className="text-[11px] leading-relaxed text-muted-foreground">
               Leave either field blank to remove it from the public card. The updated values
-              are shown on the showcase immediately.
+              are shown on the public gallery immediately.
             </p>
             <div className="flex flex-col-reverse gap-2 pt-1 sm:flex-row sm:items-center sm:justify-end">
               <Button
@@ -1387,7 +1388,7 @@ export function ShowcaseAdminPanel({ onPendingCountChange }) {
               </Button>
               <Button type="submit" disabled={metaSaving}>
                 {metaSaving ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <InlineProgress active estimateMs={1800} />
                 ) : (
                   <Pencil className="h-4 w-4" />
                 )}
@@ -1428,14 +1429,14 @@ export function ShowcaseAdminPanel({ onPendingCountChange }) {
               <span>
                 {confirm.type === "reject" ? (
                   <>
-                    Rejecting permanently deletes this showcase entry and its before/after image
-                    files. This cannot be undone, and the customer will not receive showcase
+                    Rejecting permanently deletes this public gallery entry and its before/after image
+                    files. This cannot be undone, and the customer will not receive public gallery
                     credit.
                   </>
                 ) : (
                   <>
-                    This permanently removes the showcase entry and its before/after image files.
-                    If the entry is published, it disappears from the public showcase immediately.
+                    This permanently removes the public gallery entry and its before/after image files.
+                    If the entry is published, it disappears from the public gallery immediately.
                     Copies already downloaded or shared by visitors cannot be recalled.
                   </>
                 )}
@@ -1457,7 +1458,7 @@ export function ShowcaseAdminPanel({ onPendingCountChange }) {
                 disabled={confirmBusy}
               >
                 {confirmBusy ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <InlineProgress active estimateMs={1800} />
                 ) : (
                   <Trash2 className="h-4 w-4" />
                 )}

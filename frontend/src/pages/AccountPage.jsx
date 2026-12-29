@@ -4,7 +4,7 @@ import {
   CheckCircle2,
   Coins,
   KeyRound,
-  Loader2,
+
   LogOut,
   MonitorSmartphone,
   ReceiptText,
@@ -14,6 +14,7 @@ import {
   Trash2,
   AlertTriangle,
 } from "lucide-react";
+import { InlineProgress } from "@/components/ProgressBar";
 import { PageHeading } from "@/components/Shell";
 import { Modal } from "@/components/Modal";
 import PasswordField from "@/components/PasswordField";
@@ -71,7 +72,7 @@ const TX_LABELS = {
   admin_credit: "Admin credit",
   admin_debit: "Admin debit",
   purchase: "Token top-up",
-  showcase_reward: "Showcase reward",
+  showcase_reward: "Public gallery reward",
 };
 
 function TxAmount({ tx }) {
@@ -477,7 +478,7 @@ export default function AccountPage({ user, config, refreshUser }) {
                     className="min-h-11 sm:min-h-10"
                   >
                     {pwBusy ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      <InlineProgress active estimateMs={1800} />
                     ) : (
                       <KeyRound className="h-3.5 w-3.5" />
                     )}
@@ -523,7 +524,7 @@ export default function AccountPage({ user, config, refreshUser }) {
               disabled={revoking}
             >
               {revoking ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                <InlineProgress active estimateMs={1800} />
               ) : (
                 <LogOut className="h-3.5 w-3.5" />
               )}
@@ -538,7 +539,7 @@ export default function AccountPage({ user, config, refreshUser }) {
             </div>
             <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
               Download a JSON copy of your account details, linked sign-in accounts, generation
-              metadata, saved edits, showcase entries, purchases and token history — or
+              metadata, saved edits, public gallery entries, purchases and token history — or
               permanently delete your account.
             </p>
             {dataError && (
@@ -564,7 +565,7 @@ export default function AccountPage({ user, config, refreshUser }) {
                 className="min-h-11 sm:min-h-10"
               >
                 {exporting ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  <InlineProgress active estimateMs={1800} />
                 ) : (
                   <Download className="h-3.5 w-3.5" />
                 )}
@@ -612,7 +613,7 @@ export default function AccountPage({ user, config, refreshUser }) {
             </div>
           ) : ledgerLoading && ledger.length === 0 ? (
             <div className="flex flex-1 items-center justify-center gap-2 px-4 py-14 text-sm text-muted-foreground">
-              <Loader2 className="h-4 w-4 animate-spin text-orange-500" />
+              <InlineProgress active estimateMs={1800} />
               Loading your token history…
             </div>
           ) : ledgerError ? (
@@ -674,7 +675,7 @@ export default function AccountPage({ user, config, refreshUser }) {
                     disabled={ledgerMoreLoading}
                     className="min-h-11 sm:min-h-10"
                   >
-                    {ledgerMoreLoading && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                    {ledgerMoreLoading && <InlineProgress active estimateMs={1800} />}
                     Load more
                   </Button>
                 </div>
@@ -695,12 +696,12 @@ export default function AccountPage({ user, config, refreshUser }) {
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-red-400" />
             <span>
               This deletes your profile, linked sign-in accounts, generation history, saved
-              edits, preview thumbnails, temporary full-resolution files, pending showcase
+              edits, preview thumbnails, temporary full-resolution files, pending public gallery
               submissions and remaining tokens. Anonymized purchase and token-ledger records are
               kept for tax, accounting, refund and dispute reconciliation. Stripe keeps payment
               records as required by law, and Kie.ai images remain subject to Kie&apos;s{" "}
-              {retentionDays}-day retention. Approved public showcase entries remain public under
-              the showcase terms — contact support to request removal from future listing.
+              {retentionDays}-day retention. Approved public gallery entries remain public under
+              the public gallery terms — contact support to request removal from future listing.
             </span>
           </div>
           {deleteError && (
@@ -769,7 +770,7 @@ export default function AccountPage({ user, config, refreshUser }) {
               className="min-h-11 sm:min-h-10"
             >
               {deleting ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
+                <InlineProgress active estimateMs={1800} />
               ) : (
                 <Trash2 className="h-4 w-4" />
               )}

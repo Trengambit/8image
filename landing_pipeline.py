@@ -1,7 +1,7 @@
 """Admin-customizable images for the landing page "How it works" pipeline.
 
 The public landing page shows an original → enhanced visual pair in its
-three-step pipeline. Admins can pick any published showcase entry as the source
+three-step pipeline. Admins can pick any published public gallery entry as the source
 pair (its original and enhanced display images are referenced directly) or
 upload their own photo pair; uploads are stored under
 ``MEDIA_DIR/landing/how-it-works`` as optimized WebP display images and the
@@ -121,7 +121,7 @@ def _showcase_side_payload(conn, side: str, entry_id: str) -> dict | None:
         "custom": True,
         "source": "showcase",
         "showcase_entry_id": entry_id,
-        "label": row["display_name"] or "Showcase result",
+            "label": row["display_name"] or "Public gallery result",
     }
 
 
@@ -152,7 +152,7 @@ def _side_payload(side: str, meta: dict, conn) -> dict:
             "source": "upload",
         }
     if entry_id:
-        # The chosen showcase entry was unpublished or deleted; keep the
+        # The chosen public gallery entry was unpublished or deleted; keep the
         # public page working with the default sample until the admin picks
         # another source.
         return {
@@ -270,19 +270,19 @@ def update_images(before_file=None, after_file=None) -> dict:
 
 
 def update_from_showcase(data) -> dict:
-    """Use a published showcase entry's before/after pair for the pipeline.
+    """Use a published public gallery entry's before/after pair for the pipeline.
 
     Accepts ``showcase_entry_id`` (applies to both sides) and/or the per-side
     keys ``before_showcase_entry_id`` / ``after_showcase_entry_id``.
     """
     if not isinstance(data, dict):
-        raise LandingPipelineError("Choose a showcase entry.", "invalid_body", 400)
+        raise LandingPipelineError("Choose a public gallery entry.", "invalid_body", 400)
     pair_id = str(data.get("showcase_entry_id") or "").strip()
     before_id = str(data.get("before_showcase_entry_id") or pair_id or "").strip()
     after_id = str(data.get("after_showcase_entry_id") or pair_id or "").strip()
     if not before_id and not after_id:
         raise LandingPipelineError(
-            "Choose a published showcase entry to use for the pipeline.",
+            "Choose a published public gallery entry to use for the pipeline.",
             "missing_showcase",
             400,
         )
@@ -295,10 +295,10 @@ def update_from_showcase(data) -> dict:
             "SELECT id, status FROM showcase_entries WHERE id = ?", (entry_id,)
         ).fetchone()
         if entry is None:
-            raise LandingPipelineError("Showcase entry not found.", "not_found", 404)
+            raise LandingPipelineError("Public gallery entry not found.", "not_found", 404)
         if entry["status"] != "published":
             raise LandingPipelineError(
-                "Only published showcase entries can be used for How it works images.",
+                "Only published public gallery entries can be used for How it works images.",
                 "not_published",
                 409,
             )
@@ -319,7 +319,7 @@ def update_from_showcase(data) -> dict:
     with db.transaction(conn):
         _save_meta(conn, meta)
     logger.info(
-        "Landing pipeline images selected from showcase: before=%s after=%s",
+        "Landing pipeline images selected from the public gallery: before=%s after=%s",
         before_id or "-",
         after_id or "-",
     )

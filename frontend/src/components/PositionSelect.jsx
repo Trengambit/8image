@@ -1,4 +1,4 @@
-import { Loader2 } from "lucide-react";
+import { InlineProgress } from "@/components/ProgressBar";
 import { cn } from "@/lib/utils";
 
 /**
@@ -43,7 +43,7 @@ export function PositionSelect({
         ))}
       </select>
       <span className="whitespace-nowrap">of {count}</span>
-      {busy && <Loader2 className="h-3.5 w-3.5 animate-spin text-orange-400" />}
+      {busy && <InlineProgress active estimateMs={1800} />}
     </label>
   );
 }

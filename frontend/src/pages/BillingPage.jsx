@@ -3,7 +3,7 @@ import {
   Coins,
   Gift,
   ShieldCheck,
-  Loader2,
+
   AlertCircle,
   AlertTriangle,
   CreditCard,
@@ -14,6 +14,7 @@ import {
   Stamp,
   Sparkles,
 } from "lucide-react";
+import { InlineProgress } from "@/components/ProgressBar";
 import { PageHeading } from "@/components/Shell";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -206,7 +207,7 @@ export default function BillingPage({ user, config, refreshUser }) {
               className="min-h-11 w-full sm:min-h-10 sm:w-auto"
             >
               {portalBusy ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                <InlineProgress active estimateMs={1800} />
               ) : (
                 <ReceiptText className="h-3.5 w-3.5" />
               )}
@@ -451,7 +452,7 @@ export default function BillingPage({ user, config, refreshUser }) {
                         }
                       >
                         {buying ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          <InlineProgress active estimateMs={1800} />
                         ) : (
                           <CreditCard className="h-3.5 w-3.5" />
                         )}
@@ -495,7 +496,7 @@ export default function BillingPage({ user, config, refreshUser }) {
               {
                 icon: Clock,
                 title: `Images available for ${retentionDays} days`,
-                body: `Paid and admin results keep the full-resolution original and 8K PNG on 8image for ${retentionDays} days, then they are deleted automatically (free trial results stay on Kie only). Approved public showcase entries are kept permanently.`,
+                body: `Paid and admin results keep the full-resolution original and 8K PNG on 8image for ${retentionDays} days, then they are deleted automatically (free trial results stay on Kie only). Approved public gallery entries are kept permanently.`,
               },
             ].map((item) => {
               const Icon = item.icon;

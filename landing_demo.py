@@ -3,7 +3,7 @@
 The landing-page hero demo is a curated, ordered list stored in SQLite. It
 starts with the nine built-in sample pairs (seeded once, preserving the
 original landing page) and admins can remove, reorder, add built-in samples
-back, or add any published public showcase entry.
+back, or add any published public gallery entry.
 
 Public read route:  GET /api/landing/demo
 Admin routes live in admin.py under /api/admin/landing-demo.
@@ -267,16 +267,16 @@ def admin_payload(conn) -> dict:
                 before_url = after_url = before_thumb = after_thumb = ""
             reason = None
             if status is None:
-                reason = "The showcase entry was deleted — remove this demo item."
+                reason = "The public gallery entry was deleted — remove this demo item."
             elif status != "published":
-                reason = "Hidden until the showcase entry is published again."
+                reason = "Hidden until the public gallery entry is published again."
             payload = {
                 "id": row["id"],
                 "kind": "showcase",
                 "showcase_entry_id": entry_id,
                 "label": row["label"] or "Customer result",
                 "note": row["note"] or "",
-                "source": "Showcase",
+                "source": "Public gallery",
                 "showcase_status": status,
                 "showcase_display_name": row["showcase_display_name"] or "",
                 "showcase_caption": row["showcase_caption"] or "",
@@ -408,17 +408,17 @@ def add_builtin(sample_id: str) -> dict:
 def add_from_showcase(entry_id: str) -> dict:
     entry_id = str(entry_id or "").strip()
     if not entry_id:
-        raise LandingDemoError("Choose a showcase entry to add.", "missing_entry", 400)
+        raise LandingDemoError("Choose a public gallery entry to add.", "missing_entry", 400)
     conn = db.get_db()
     with db.transaction(conn):
         entry = conn.execute(
             "SELECT * FROM showcase_entries WHERE id = ?", (entry_id,)
         ).fetchone()
         if entry is None:
-            raise LandingDemoError("Showcase entry not found.", "not_found", 404)
+            raise LandingDemoError("Public gallery entry not found.", "not_found", 404)
         if entry["status"] != "published":
             raise LandingDemoError(
-                "Only published showcase entries can be added to the landing demo.",
+                "Only published public gallery entries can be added to the landing demo.",
                 "not_published",
                 409,
             )
@@ -431,7 +431,7 @@ def add_from_showcase(entry_id: str) -> dict:
         ).fetchone()
         if existing is not None:
             raise LandingDemoError(
-                "That showcase entry is already in the landing demo.",
+                "That public gallery entry is already in the landing demo.",
                 "already_in_demo",
                 409,
             )
@@ -458,7 +458,7 @@ def add_from_showcase(entry_id: str) -> dict:
                 ts,
             ),
         )
-    logger.info("Landing demo: added showcase entry %s", entry_id)
+    logger.info("Landing demo: added public gallery entry %s", entry_id)
     return admin_payload(conn)
 
 
@@ -533,7 +533,7 @@ def reorder_items(ids) -> dict:
 
 
 def remove_for_showcase_entry(entry_id: str) -> None:
-    """Remove demo links when a showcase entry is permanently deleted/rejected."""
+    """Remove demo links when a public gallery entry is permanently deleted/rejected."""
     try:
         conn = db.get_db()
         with db.transaction(conn):
@@ -547,7 +547,7 @@ def remove_for_showcase_entry(entry_id: str) -> None:
             if deleted.rowcount:
                 _normalize_order(conn)
     except Exception:
-        logger.exception("Could not clean landing demo link for showcase entry %s", entry_id)
+        logger.exception("Could not clean landing demo link for public gallery entry %s", entry_id)
 
 
 # ── Public route ──────────────────────────────────────────────────────

@@ -1,14 +1,14 @@
 /**
  * Shared promo-watermark configuration, text, layout and canvas drawing.
  *
- * The same config shape is stored on showcase entries and saved edits, drawn
+ * The same config shape is stored on public gallery entries and saved edits, drawn
  * client-side for admin previews/exports and baked server-side for showcase
  * images. `drawPromoWatermark` is the single source of truth for the frontend:
  * the modal preview and the exported PNG use the exact same renderer so what
  * you build is what you get.
  */
 
-export const WATERMARK_BASE_TEXT = "powered by image.8thfloorhq.com";
+export const WATERMARK_BASE_TEXT = "image.8thfloorhq.com";
 export const WATERMARK_ORANGE = "#f97316";
 export const WATERMARK_BLACK = "#000000";
 export const WATERMARK_WHITE = "#ffffff";
@@ -172,8 +172,9 @@ export function nearestWatermarkWeight(fontKey, weight) {
 export const WATERMARK_DEFAULTS = {
   enabled: true,
   text: WATERMARK_BASE_TEXT,
-  case: "lower",
-  mark: true,
+  case: "original",
+  mark: false,
+  logo: false,
   font: "space-grotesk",
   weight: 700,
   color: WATERMARK_ORANGE,
@@ -242,6 +243,8 @@ const MARK_WIDTH_EM = 0.90;
 const MARK_HEIGHT_EM = 0.34;
 const MARK_GAP_EM = 0.36;
 const MARK_STROKE_EM = 0.12;
+const LOGO_HEIGHT_EM = 0.88;
+const LOGO_MAX_WIDTH_EM = 2.4;
 
 const LEGACY_COLOR_MAP = {
   black: WATERMARK_BLACK,
@@ -340,6 +343,7 @@ export function normalizeWatermarkConfig(raw) {
     text: normalizeWatermarkText(src.text),
     case: WATERMARK_CASE_VALUES.includes(caseValue) ? caseValue : WATERMARK_DEFAULTS.case,
     mark: typeof src.mark === "boolean" ? src.mark : WATERMARK_DEFAULTS.mark,
+    logo: typeof src.logo === "boolean" ? src.logo : WATERMARK_DEFAULTS.logo,
     font,
     weight,
     color: normalizeColor(src.color, WATERMARK_DEFAULTS.color),
@@ -537,18 +541,37 @@ function measureChars(ctx, line) {
  * relative to the image width/font size so a small preview and an 8K export
  * share the exact same proportions.
  */
-export function computeWatermarkLayout(ctx, width, height, rawConfig) {
+export function computeWatermarkLayout(ctx, width, height, rawConfig, options = {}) {
   const cfg = normalizeWatermarkConfig(rawConfig);
   if (!ctx || !(width > 0) || !(height > 0)) return null;
   const fontOpt = watermarkFontOption(cfg.font);
   const effectiveWeight = nearestWatermarkWeight(cfg.font, cfg.weight);
   const text = watermarkTextFor(cfg);
   const rawLines = watermarkBodyTextFor(cfg).split("\n").slice(0, 6);
+  const useMark = !!cfg.mark;
+  const logoImage = options?.logoImage;
+
+  function logoSizeFor(fontSize) {
+    const imgW = Math.max(1, Number(logoImage?.naturalWidth || logoImage?.width) || 1);
+    const imgH = Math.max(1, Number(logoImage?.naturalHeight || logoImage?.height) || 1);
+    const scale = Math.min(
+      (fontSize * LOGO_HEIGHT_EM) / imgH,
+      (fontSize * LOGO_MAX_WIDTH_EM) / imgW
+    );
+    return { width: imgW * scale, height: imgH * scale };
+  }
+  const useLogo = !!cfg.logo && !!logoImage && !useMark;
+  const hasIcon = useMark || useLogo;
 
   ctx.save();
   ctx.font = `${effectiveWeight} 100px ${fontOpt.stack}`;
   const baseLines = rawLines.map((line) => measureChars(ctx, line));
-  const markBaseWidth = cfg.mark ? (MARK_WIDTH_EM + MARK_GAP_EM) * 100 : 0;
+  const iconBaseWidth = useMark
+    ? MARK_WIDTH_EM * 100
+    : useLogo
+    ? logoSizeFor(100).width
+    : 0;
+  const markBaseWidth = hasIcon ? iconBaseWidth + MARK_GAP_EM * 100 : 0;
   const baseLineWidths = baseLines.map(
     (line, index) => line.glyphWidth + (index === 0 ? markBaseWidth : 0)
   );
@@ -556,13 +579,24 @@ export function computeWatermarkLayout(ctx, width, height, rawConfig) {
   const targetGlyphWidth = Math.max(4, width * cfg.scale);
   const fontSize = Math.max(1, (targetGlyphWidth / maxBaseGlyph) * 100);
   const letterSpacingPx = fontSize * cfg.letter_spacing;
-  const mark = cfg.mark
-    ? {
+  const logoSize = useLogo ? logoSizeFor(fontSize) : null;
+  const mark = hasIcon
+    ? useMark
+      ? {
+        kind: "mark",
         width: fontSize * MARK_WIDTH_EM,
         height: fontSize * MARK_HEIGHT_EM,
         gap: fontSize * MARK_GAP_EM,
         strokeWidth: Math.max(0.25, fontSize * MARK_STROKE_EM),
       }
+      : {
+          kind: "logo",
+          width: logoSize.width,
+          height: logoSize.height,
+          gap: fontSize * MARK_GAP_EM,
+          strokeWidth: 0,
+          image: logoImage,
+        }
     : null;
 
   ctx.font = `${effectiveWeight} ${fontSize}px ${fontOpt.stack}`;
@@ -660,13 +694,13 @@ function traceInfinityPath(ctx, cx, cy, width, height) {
 }
 
 /**
- * Draw the promo watermark on a 2D canvas. Coordinates are relative to the
+ * Draw the branding on a 2D canvas. Coordinates are relative to the
  * output canvas so the overlay stays centered/correctly placed after crop or
  * rotation, and at any export resolution. Returns the layout (including the
  * background/outline box size) or null when the watermark is disabled.
  */
-export function drawPromoWatermark(ctx, width, height, rawConfig) {
-  const layout = computeWatermarkLayout(ctx, width, height, rawConfig);
+export function drawPromoWatermark(ctx, width, height, rawConfig, options = {}) {
+  const layout = computeWatermarkLayout(ctx, width, height, rawConfig, options);
   if (!layout) return null;
   const { cfg } = layout;
   if (!cfg.enabled) return null;
@@ -723,9 +757,11 @@ export function drawPromoWatermark(ctx, width, height, rawConfig) {
       ctx.lineJoin = "round";
       ctx.lineCap = "round";
       if (showMark) {
-        traceInfinityPath(ctx, markCx, markCy, layout.mark.width, layout.mark.height);
-        ctx.lineWidth = layout.mark.strokeWidth + layout.outlineWidthPx * 2;
-        ctx.stroke();
+        if (layout.mark.kind === "mark") {
+          traceInfinityPath(ctx, markCx, markCy, layout.mark.width, layout.mark.height);
+          ctx.lineWidth = layout.mark.strokeWidth + layout.outlineWidthPx * 2;
+          ctx.stroke();
+        }
       }
       // Canvas strokes are centered on the glyph edge; double the width so
       // the visible outside outline thickness matches the server bake.
@@ -742,12 +778,25 @@ export function drawPromoWatermark(ctx, width, height, rawConfig) {
     ctx.globalAlpha = cfg.opacity;
     ctx.fillStyle = cfg.color;
     if (showMark) {
-      ctx.strokeStyle = cfg.color;
-      ctx.lineJoin = "round";
-      ctx.lineCap = "round";
-      ctx.lineWidth = layout.mark.strokeWidth;
-      traceInfinityPath(ctx, markCx, markCy, layout.mark.width, layout.mark.height);
-      ctx.stroke();
+      if (layout.mark.kind === "mark") {
+        ctx.strokeStyle = cfg.color;
+        ctx.lineJoin = "round";
+        ctx.lineCap = "round";
+        ctx.lineWidth = layout.mark.strokeWidth;
+        traceInfinityPath(ctx, markCx, markCy, layout.mark.width, layout.mark.height);
+        ctx.stroke();
+      } else {
+        ctx.save();
+        ctx.globalAlpha = cfg.opacity;
+        ctx.drawImage(
+          layout.mark.image,
+          markCx - layout.mark.width / 2,
+          markCy - layout.mark.height / 2,
+          layout.mark.width,
+          layout.mark.height
+        );
+        ctx.restore();
+      }
     }
     let x = textStartX;
     for (let j = 0; j < line.chars.length; j += 1) {

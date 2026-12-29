@@ -151,6 +151,8 @@ export function resizeCrop(startCrop, handle, dx, dy, normAspect, minSize = 0.04
 export function defaultEdit(width, height) {
   return {
     rotation: 0,
+    zoom: 1,
+    tilt: 0,
     crop: { ...FULL_CROP },
     presetId: ORIGINAL_PRESET,
     outW: width,
@@ -178,7 +180,171 @@ export function capCustomDimensions(width, height) {
  * `edit`: { rotation, crop, outW, outH }
  * `maxDimension`: optional preview cap; export passes null for full resolution.
  */
-export function renderEditedCanvas(image, edit, maxDimension = null, watermark = null) {
+function matMul(a, b) {
+  return a.map((row) =>
+    [0, 1, 2].map((j) => row[0] * b[0][j] + row[1] * b[1][j] + row[2] * b[2][j])
+  );
+}
+
+function applyH(h, x, y) {
+  const w = h[2][0] * x + h[2][1] * y + h[2][2] || 1;
+  return {
+    x: (h[0][0] * x + h[0][1] * y + h[0][2]) / w,
+    y: (h[1][0] * x + h[1][1] * y + h[1][2]) / w,
+  };
+}
+
+function editHomography(W, H, edit, outW, outH) {
+  const crop = edit?.crop || FULL_CROP;
+  const cw = Math.max(0.0001, crop.w);
+  const ch = Math.max(0.0001, crop.h);
+  const rotation = Number(edit?.rotation || 0);
+  const zoom = Math.max(1, Number(edit?.zoom || 1));
+  const tilt = Number(edit?.tilt || 0);
+  const rad = (rotation * Math.PI) / 180;
+  const cosR = Math.cos(rad);
+  const sinR = Math.sin(rad);
+  const cover = coverScale(rotation, W, H) * zoom;
+  const k = 1 / Math.max(0.0001, cover);
+  const hCrop = [
+    [(W * cw) / outW, 0, W * crop.x],
+    [0, (H * ch) / outH, H * crop.y],
+    [0, 0, 1],
+  ];
+  const norm = [
+    [2 / W, 0, -1],
+    [0, 2 / H, -1],
+    [0, 0, 1],
+  ];
+  const theta = (tilt * Math.PI) / 180;
+  let tiltM;
+  if (Math.abs(tilt) > 1e-6) {
+    const c = Math.cos(theta);
+    const s = Math.sin(theta);
+    const d = 3;
+    const z = (1 + Math.abs(s) / d) / Math.max(0.0001, c);
+    tiltM = [
+      [c, 0, 0],
+      [0, 1, 0],
+      [0, -s / d, z * c],
+    ];
+  } else {
+    tiltM = [
+      [1, 0, 0],
+      [0, 1, 0],
+      [0, 0, 1],
+    ];
+  }
+  const unnorm = [
+    [W / 2, 0, W / 2],
+    [0, H / 2, H / 2],
+    [0, 0, 1],
+  ];
+  const invRot = [
+    [
+      k * cosR,
+      k * sinR,
+      W / 2 - k * cosR * (W / 2) - k * sinR * (H / 2),
+    ],
+    [
+      -k * sinR,
+      k * cosR,
+      H / 2 + k * sinR * (W / 2) - k * cosR * (H / 2),
+    ],
+    [0, 0, 1],
+  ];
+  const preTilt = matMul(unnorm, matMul(tiltM, matMul(norm, hCrop)));
+  const total = matMul(invRot, preTilt);
+  const denom = Math.abs(total[2][2]) < 1e-12 ? 1 : total[2][2];
+  const normalized = total.map((row) => row.map((v) => v / denom));
+  return { total: normalized, preTilt };
+}
+
+function renderTiltedCanvas(image, edit, outW, outH, W, H) {
+  const zoom = Math.max(1, Number(edit?.zoom || 1));
+  const rotation = Number(edit?.rotation || 0);
+  const rad = (rotation * Math.PI) / 180;
+  const cosR = Math.cos(rad);
+  const sinR = Math.sin(rad);
+  const z = coverScale(rotation, W, H) * zoom;
+  const { preTilt } = editHomography(W, H, edit, outW, outH);
+
+  // Bounding box of the output rectangle in pre-tilt stage pixels.
+  const corners = [
+    applyH(preTilt, 0, 0),
+    applyH(preTilt, outW, 0),
+    applyH(preTilt, 0, outH),
+    applyH(preTilt, outW, outH),
+  ];
+  let minX = Math.min(...corners.map((c) => c.x));
+  let maxX = Math.max(...corners.map((c) => c.x));
+  let minY = Math.min(...corners.map((c) => c.y));
+  let maxY = Math.max(...corners.map((c) => c.y));
+  const pad = Math.max(1, Math.max(maxX - minX, maxY - minY) * 0.004);
+  minX = Math.max(-2, minX - pad);
+  maxX = Math.min(W + 2, maxX + pad);
+  minY = Math.max(-2, minY - pad);
+  maxY = Math.min(H + 2, maxY + pad);
+  const bboxW = Math.max(1, maxX - minX);
+  const bboxH = Math.max(1, maxY - minY);
+  // Intermediate stage image resolution: enough to cover the preview output,
+  // never larger than the source's own detail for the selected region.
+  const targetMax = Math.max(outW, outH);
+  const density = Math.min(1, Math.max(0.05, (targetMax * 1.05) / Math.max(bboxW, bboxH)));
+  const midW = Math.max(2, Math.ceil(bboxW * density));
+  const midH = Math.max(2, Math.ceil(bboxH * density));
+  const mid = document.createElement("canvas");
+  mid.width = midW;
+  mid.height = midH;
+  const mctx = mid.getContext("2d");
+  mctx.imageSmoothingEnabled = true;
+  mctx.imageSmoothingQuality = "high";
+  const a = density * z * cosR;
+  const c = -density * z * sinR;
+  const e =
+    density * (W / 2 - minX - z * cosR * (W / 2) + z * sinR * (H / 2));
+  const b = density * z * sinR;
+  const d = density * z * cosR;
+  const f =
+    density * (H / 2 - minY - z * sinR * (W / 2) - z * cosR * (H / 2));
+  mctx.setTransform(a, b, c, d, e, f);
+  mctx.drawImage(image, 0, 0);
+  mctx.setTransform(1, 0, 0, 1, 0, 0);
+
+  const out = document.createElement("canvas");
+  out.width = outW;
+  out.height = outH;
+  const ctx = out.getContext("2d");
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+  const stripH = Math.max(1, Math.round(outH / 520));
+  const toMid = (p) => ({ x: (p.x - minX) * density, y: (p.y - minY) * density });
+  for (let y = 0; y < outH; y += stripH) {
+    const yNext = Math.min(outH, y + stripH);
+    const ym = (y + yNext) / 2;
+    const left = toMid(applyH(preTilt, 0, ym));
+    const right = toMid(applyH(preTilt, outW, ym));
+    const top = toMid(applyH(preTilt, outW / 2, y));
+    const bottom = toMid(applyH(preTilt, outW / 2, yNext));
+    const sx0 = Math.max(0, Math.min(midW - 1, left.x));
+    const sx1 = Math.max(sx0 + 0.01, Math.min(midW, right.x));
+    const sy0 = Math.max(0, Math.min(midH - 1, top.y));
+    const sy1 = Math.max(sy0 + 0.01, Math.min(midH, bottom.y));
+    // drawImage accepts fractional source rects in modern browsers; fall back
+    // safely if the strip is degenerate.
+    if (!(sx1 > sx0) || !(sy1 > sy0)) continue;
+    ctx.drawImage(mid, sx0, sy0, sx1 - sx0, sy1 - sy0, 0, y, outW, yNext - y);
+  }
+  return out;
+}
+
+export function renderEditedCanvas(
+  image,
+  edit,
+  maxDimension = null,
+  watermark = null,
+  options = {}
+) {
   const W = image.naturalWidth;
   const H = image.naturalHeight;
   const targetW = Math.max(1, Math.round(edit?.outW || W));
@@ -186,6 +352,21 @@ export function renderEditedCanvas(image, edit, maxDimension = null, watermark =
   const scale = maxDimension ? Math.min(1, maxDimension / Math.max(targetW, targetH)) : 1;
   const outW = Math.max(1, Math.round(targetW * scale));
   const outH = Math.max(1, Math.round(targetH * scale));
+
+  const tilt = Number(edit?.tilt || 0);
+  if (Math.abs(tilt) > 1e-6) {
+    const tilted = renderTiltedCanvas(image, edit, outW, outH, W, H);
+    if (watermark && watermark.enabled) {
+      try {
+        drawPromoWatermark(tilted.getContext("2d"), outW, outH, watermark, {
+          logoImage: options?.logoImage || null,
+        });
+      } catch {
+        // A watermark drawing failure must not lose the edited image preview.
+      }
+    }
+    return tilted;
+  }
 
   const canvas = document.createElement("canvas");
   canvas.width = outW;
@@ -198,10 +379,11 @@ export function renderEditedCanvas(image, edit, maxDimension = null, watermark =
   const cw = Math.max(0.0001, crop.w);
   const ch = Math.max(0.0001, crop.h);
   const rotation = Number(edit?.rotation || 0);
+  const zoom = Math.max(1, Number(edit?.zoom || 1));
   const rad = (rotation * Math.PI) / 180;
   const cos = Math.cos(rad);
   const sin = Math.sin(rad);
-  const scaleCover = coverScale(rotation, W, H);
+  const scaleCover = coverScale(rotation, W, H) * zoom;
 
   // Source (u,v) -> output (ox,oy), derived in editor.js header comments.
   const kx = outW / (cw * W);
@@ -224,7 +406,9 @@ export function renderEditedCanvas(image, edit, maxDimension = null, watermark =
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   if (watermark) {
     try {
-      drawPromoWatermark(ctx, outW, outH, watermark);
+      drawPromoWatermark(ctx, outW, outH, watermark, {
+        logoImage: options?.logoImage || null,
+      });
     } catch {
       // A watermark drawing failure must not lose the edited image export.
     }

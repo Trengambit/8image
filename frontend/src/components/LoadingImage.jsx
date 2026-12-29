@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Loader2 } from "lucide-react";
+import { useOperationProgress } from "@/components/ProgressBar";
 import { cn } from "@/lib/utils";
 
 /**
@@ -34,6 +34,10 @@ export function LoadingImage({
   const [showSpinner, setShowSpinner] = useState(false);
   const imgRef = useRef(null);
   const loadedRef = useRef(false);
+  const barPercent = useOperationProgress(showSpinner && !loaded && !failed, {
+    estimateMs: 1800,
+    hold: 80,
+  });
 
   useEffect(() => {
     loadedRef.current = false;
@@ -101,7 +105,19 @@ export function LoadingImage({
           )}
         >
           <div className="absolute inset-0 animate-pulse bg-gradient-to-br from-white/[0.03] via-white/[0.08] to-white/[0.03]" />
-          <Loader2 className="relative h-5 w-5 animate-spin text-orange-400/90" />
+          <span
+            role="progressbar"
+            aria-label="Loading image"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={barPercent}
+            className="relative h-1.5 w-28 overflow-hidden rounded-full bg-white/15"
+          >
+            <span
+              className="absolute inset-y-0 left-0 rounded-full bg-gradient-to-r from-orange-500 to-orange-300 transition-[width] duration-150"
+              style={{ width: `${Math.max(6, barPercent)}%` }}
+            />
+          </span>
         </div>
       )}
       {failed && (

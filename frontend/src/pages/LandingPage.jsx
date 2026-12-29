@@ -299,7 +299,7 @@ function buildProofStats({ retentionDays }) {
     {
       icon: Images,
       value: "¼",
-      label: "Showcase credit",
+      label: "Public gallery credit",
       detail: "Opt in. 4 approved entries add 1 token.",
     },
   ];
@@ -326,11 +326,11 @@ function buildFaqs({
     },
     {
       q: "How much does it cost?",
-      a: `${trialStart} After that, each successful image costs 1 token. Prepaid packs start at ${entryPrice} for ${entryTokens} ${entryTokens === 1 ? "image" : "images"}, with lower per-image prices in larger packs (down to ${bestPrice} per image). There is no subscription. Approved customer showcase entries also earn a quarter credit each, and 4 credits add 1 token to your account.`,
+      a: `${trialStart} After that, each successful image costs 1 token. Prepaid packs start at ${entryPrice} for ${entryTokens} ${entryTokens === 1 ? "image" : "images"}, with lower per-image prices in larger packs (down to ${bestPrice} per image). There is no subscription. Approved customer public gallery entries also earn a quarter credit each, and 4 credits add 1 token to your account.`,
     },
     {
       q: "Do the free trial images have a watermark?",
-      a: "Yes. Free trial results include an image.8thfloorhq.com watermark. Paid generations default to clean, unwatermarked 8K PNGs.",
+      a: "Yes. Free trial results always include an image.8thfloorhq.com watermark. Paid and admin generations are always clean, unwatermarked 8K PNGs.",
     },
     {
       q: "Is the free trial limited?",
@@ -338,31 +338,31 @@ function buildFaqs({
     },
     {
       q: "What resolution and file format do I get?",
-      a: `Paid generations are delivered as 8K PNG files, and paid/admin full-resolution files stay downloadable from your History for ${retentionDays} days. Images shown on the website (demo images and showcase previews) are downscaled compressed previews so pages load quickly; full 8K resolution is available through Download only. You can crop and rotate downloads for Instagram, YouTube, Shorts, stories and other formats.`,
+      a: `Paid generations are delivered as 8K PNG files, and paid/admin full-resolution files stay downloadable from your History for ${retentionDays} days. Images shown on the website (demo images and public gallery previews) are downscaled compressed previews so pages load quickly; full 8K resolution is available through Download only. Editing mode lets you crop, resize, rotate, straighten, lean and brand for Instagram, YouTube, Shorts, stories and other formats — the original and clean 8K stay untouched.`,
     },
     {
       q: "Are the images displayed on the website full resolution?",
-      a: "No. Demo images and showcase previews are downscaled so the site loads quickly — displaying full 8K files directly would be too heavy for normal browsing. Full 8K resolution is download-only: use the Download buttons in the showcase viewer or in your History to get the original and the 8K PNG. Built-in demo images are illustrative previews; download real 8K results from the public showcase or your own History.",
+      a: "No. Demo images and public gallery previews are downscaled so the site loads quickly — displaying full 8K files directly would be too heavy for normal browsing. Full 8K resolution is download-only: use the Download buttons in the public gallery viewer or in your History to get the original and the 8K PNG. Built-in demo images are illustrative previews; download real 8K results from the public gallery or your own History.",
     },
     {
       q: "Will 8image change my face or the scene?",
       a: "No. The enhancement prompt is constrained to lighting, color, clarity and texture while preserving identity, objects, text and composition. AI output can still be imperfect, so always check your result before using it.",
     },
     {
-      q: "What is the public showcase?",
+      q: "What is the public gallery?",
       a: "It's a gallery of real 8image results that customers chose to submit and our team approved. Successful paid or admin results can be submitted while their full-resolution files are still available; free trial results aren't eligible. Approved customer entries earn a quarter credit, and 4 credits add 1 token to your account. You can ask support to remove an entry: that stops future listing on 8image, but copies already downloaded can't be recalled.",
     },
     {
-      q: "Can I use images from the showcase?",
-      a: "Yes. Approved showcase entries are public and permanent: anyone can view, download the full-resolution original and 8K result, share, modify and use them for any purpose including commercially, with no attribution. Only submit photos you own or have the rights to use.",
+      q: "Can I use images from the public gallery?",
+      a: "Yes. Approved public gallery entries are public and permanent: anyone can view, download the full-resolution original and 8K result, share, modify and use them for any purpose including commercially, with no attribution. Only submit photos you own or have the rights to use.",
     },
     {
       q: "How long are my images kept?",
-      a: `Paid and admin results keep the full-resolution original and 8K PNG on 8image for ${retentionDays} days, so you can re-crop and download them in that window (free trial results are not stored at full resolution). After ${retentionDays} days those files are deleted and can no longer be downloaded. Approved public showcase entries are kept permanently under the showcase terms.`,
+      a: `Paid and admin results keep the full-resolution original and 8K PNG on 8image for ${retentionDays} days, so you can edit, re-crop and download them in that window (free trial results are not stored at full resolution). After ${retentionDays} days those files are deleted and can no longer be downloaded. Approved public gallery entries are kept permanently under the public gallery terms.`,
     },
     {
       q: "Is 8image private?",
-      a: `Your images stay private unless you choose to share them. Images are sent to Kie.ai for processing. Paid and admin full-resolution files are stored temporarily on 8image for ${retentionDays} days and deleted automatically; free trial results are not stored at full resolution. Files only become public if you submit an eligible result and it is approved for the showcase. Approved entries stay public permanently — removal via support stops future listing on 8image, but copies already downloaded can't be recalled. We use first-party, cookie-less analytics. Read the Privacy Policy for details.`,
+      a: `Your images stay private unless you choose to share them. Images are sent to Kie.ai for processing. Paid and admin full-resolution files are stored temporarily on 8image for ${retentionDays} days and deleted automatically; free trial results are not stored at full resolution. Files only become public if you submit an eligible result to the public gallery and it is approved. Approved entries stay public permanently — removal via support stops future listing on 8image, but copies already downloaded can't be recalled. We use first-party, cookie-less analytics. Read the Privacy Policy for details.`,
     },
     {
       q: emailVerificationRequired
@@ -708,7 +708,7 @@ export default function LandingPage({ auth }) {
     };
   }, []);
 
-  // Featured entries sort first, followed by the curated showcase order. Showing
+  // Featured entries sort first, followed by the curated public gallery order. Showing
   // all published entries (not just the featured ones) lets the landing showcase
   // render a full multi-card grid; an empty response falls back to the CTA state.
   useEffect(() => {
@@ -733,7 +733,7 @@ export default function LandingPage({ auth }) {
     };
   }, []);
 
-  // The showcase grid changes height once it settles. If a deep link to a lower
+  // The public gallery grid changes height once it settles. If a deep link to a lower
   // section was scrolled before that happened, re-align it unless the visitor
   // has already scrolled away on their own.
   useEffect(() => {
@@ -833,7 +833,7 @@ export default function LandingPage({ auth }) {
       <main>
         {/* ── Hero ─────────────────────────────────────────────── */}
         <section id="samples" className="scroll-mt-24">
-        <div className="mx-auto grid w-full max-w-7xl grid-cols-1 items-center gap-8 px-4 pb-12 pt-7 sm:gap-10 sm:px-6 sm:pb-14 sm:pt-14 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] lg:gap-12 lg:pb-20 lg:pt-16 xl:gap-16">
+        <div className="grid w-full grid-cols-1 items-center gap-8 px-4 pb-12 pt-7 sm:gap-10 sm:px-6 sm:pb-14 sm:pt-14 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] lg:gap-12 lg:px-8 lg:pb-20 lg:pt-16 xl:gap-16 xl:px-10">
             <div className="min-w-0">
               <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-orange-500/25 bg-orange-500/10 px-3 py-1 font-display text-[10px] uppercase tracking-[0.2em] text-orange-300">
                 <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-orange-500" />
@@ -845,7 +845,7 @@ export default function LandingPage({ auth }) {
               <p className="mt-5 max-w-xl text-[15px] leading-relaxed text-muted-foreground sm:text-base">
                 Upload an everyday shot and get DSLR-quality lighting, color and detail — with
                 every face, object and detail exactly where you left it. Clean 8K PNG downloads
-                on paid packs, no subscription, plus a public showcase where approved customer
+                on paid packs, no subscription, plus a public gallery where approved customer
                 results are free to view and download in full resolution.
               </p>
 
@@ -881,7 +881,7 @@ export default function LandingPage({ auth }) {
                 onClick={scrollToResults}
                 className="group mt-2 inline-flex min-h-11 items-center gap-1.5 rounded py-2 text-xs font-medium text-orange-300 underline-offset-4 transition-colors hover:text-orange-200 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60"
               >
-                Explore the public showcase
+                Explore the public gallery
                 <ArrowDown className="h-3.5 w-3.5 transition-transform group-hover:translate-y-0.5" />
               </button>
 
@@ -975,7 +975,7 @@ export default function LandingPage({ auth }) {
                     Fresh demo images are being curated
                   </p>
                   <p className="max-w-sm text-xs leading-relaxed text-muted-foreground">
-                    Check back soon, or try 8image with your own photo — the public showcase is
+                    Check back soon, or try 8image with your own photo — the public gallery is
                     open below.
                   </p>
                 </div>
@@ -989,7 +989,7 @@ export default function LandingPage({ auth }) {
 
         {/* ── How it works (visual pipeline) + Why 8image (proof band) ─ */}
         <section className="border-y border-border/50 bg-card/25">
-          <div className="mx-auto w-full max-w-6xl px-4 py-14 sm:px-6 sm:py-16">
+          <div className="w-full px-4 py-14 sm:px-6 sm:py-16 lg:px-8 xl:px-10">
             <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
               <div>
                 <p className="font-display text-[10px] font-medium uppercase tracking-[0.24em] text-orange-400">
@@ -1171,14 +1171,14 @@ export default function LandingPage({ auth }) {
 
         {/* ── Showcase (public gallery) ────────────────────────── */}
         <section id="showcase" className="scroll-mt-24">
-          <div className="mx-auto w-full max-w-7xl px-4 py-14 sm:px-6 sm:py-16">
+          <div className="w-full px-4 py-14 sm:px-6 sm:py-16 lg:px-8 xl:px-10">
             <div className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
               <div className="max-w-3xl">
                 <p className="font-display text-[10px] font-medium uppercase tracking-[0.24em] text-orange-400">
-                  Public showcase
+                  Public gallery
                 </p>
                 <h2 className="mt-2 font-display text-2xl font-bold tracking-tight text-white sm:text-3xl lg:text-4xl">
-                  Real results in the public showcase
+                  Real results in the public gallery
                 </h2>
                 <p className="mt-3 text-sm leading-relaxed text-muted-foreground sm:text-[15px]">
                   Customers can submit eligible paid results for review, and every entry here
@@ -1194,7 +1194,7 @@ export default function LandingPage({ auth }) {
                   onClick={() => goAllResults("showcase")}
                   className="shrink-0 self-start sm:self-auto"
                 >
-                  View the showcase
+                  View the public gallery
                   <ArrowRight className="h-4 w-4" />
                 </Button>
               )}
@@ -1224,7 +1224,7 @@ export default function LandingPage({ auth }) {
             <div
               className={cn(
                 "mt-8 grid grid-cols-1 gap-5 lg:gap-6",
-                results.length === 1 ? "mx-auto max-w-3xl" : "md:grid-cols-2"
+                "md:grid-cols-2"
               )}
             >
                 {results.map((entry, index) => {
@@ -1303,7 +1303,7 @@ export default function LandingPage({ auth }) {
                   <Images className="h-5 w-5" />
                 </span>
                 <h3 className="mt-4 font-display text-xl font-semibold text-white sm:text-2xl">
-                  Fresh showcase entries are being curated
+                  Fresh public gallery entries are being curated
                 </h3>
                 <p className="mx-auto mt-2 max-w-xl text-sm leading-relaxed text-muted-foreground">
                   Approved customer enhancements will appear here, publicly viewable and
@@ -1316,7 +1316,7 @@ export default function LandingPage({ auth }) {
                     variant="outline"
                     onClick={() => goAllResults("results_empty")}
                   >
-                    View the showcase
+                    View the public gallery
                     <ArrowRight className="h-4 w-4" />
                   </Button>
                   <Button type="button" onClick={() => goSignup("results_empty")}>
@@ -1331,8 +1331,8 @@ export default function LandingPage({ auth }) {
 
         {/* ── Pricing ──────────────────────────────────────────── */}
         <section id="pricing" className="scroll-mt-24 border-y border-border/50 bg-card/25">
-          <div className="mx-auto w-full max-w-6xl px-4 py-14 sm:px-6 sm:py-16">
-            <div className="mx-auto max-w-2xl text-center">
+          <div className="w-full px-4 py-14 sm:px-6 sm:py-16 lg:px-8 xl:px-10">
+            <div className="max-w-3xl">
               <p className="font-display text-[10px] font-medium uppercase tracking-[0.24em] text-orange-400">
                 Simple pricing
               </p>
@@ -1457,8 +1457,8 @@ export default function LandingPage({ auth }) {
 
         {/* ── FAQ ──────────────────────────────────────────────── */}
         <section id="faq" className="scroll-mt-24">
-          <div className="mx-auto w-full max-w-3xl px-4 py-14 sm:px-6 sm:py-16">
-            <div className="text-center">
+          <div className="w-full px-4 py-14 sm:px-6 sm:py-16 lg:px-8 xl:px-10">
+            <div className="max-w-3xl">
               <p className="font-display text-[10px] font-medium uppercase tracking-[0.24em] text-orange-400">
                 FAQ
               </p>
@@ -1524,7 +1524,7 @@ export default function LandingPage({ auth }) {
         </section>
 
         {/* ── Final CTA ────────────────────────────────────────── */}
-        <section className="mx-auto w-full max-w-6xl px-4 pb-16 sm:px-6 sm:pb-20">
+        <section className="w-full px-4 pb-16 sm:px-6 sm:pb-20 lg:px-8 xl:px-10">
           <div className="relative overflow-hidden rounded-3xl border border-orange-500/25 bg-gradient-to-br from-orange-500/[0.12] via-card/70 to-black px-6 py-10 text-center sm:px-10 sm:py-12">
             <div className="pointer-events-none absolute left-1/2 top-0 h-40 w-72 -translate-x-1/2 rounded-full bg-orange-500/20 blur-3xl" />
             <h2 className="relative font-display text-2xl font-bold tracking-tight text-white sm:text-3xl">

@@ -14,7 +14,7 @@ import {
   Ban,
   CheckCircle2,
   X,
-  Loader2,
+
   AlertCircle,
   RefreshCw,
   Download,
@@ -40,6 +40,7 @@ import {
   GalleryHorizontal,
   ZoomIn,
 } from "lucide-react";
+import { InlineProgress } from "@/components/ProgressBar";
 import { PageHeading } from "@/components/Shell";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -67,7 +68,7 @@ const TABS = [
   { id: "overview", label: "Overview", icon: BarChart3 },
   { id: "users", label: "Users", icon: Users },
   { id: "generations", label: "Generations", icon: ImageIcon },
-  { id: "showcase", label: "Showcase", icon: Images },
+  { id: "showcase", label: "Public gallery", icon: Images },
   { id: "landing-demo", label: "Landing demo", icon: GalleryHorizontal },
   { id: "landing-details", label: "Detail spotlights", icon: ZoomIn },
   { id: "purchases", label: "Purchases", icon: ReceiptText },
@@ -200,7 +201,7 @@ function ErrorBar({ message, onRetry }) {
 function LoadingBlock({ label = "Loading…" }) {
   return (
     <div className="flex items-center justify-center gap-2 rounded-2xl border border-border bg-card/50 px-4 py-14 text-sm text-muted-foreground">
-      <Loader2 className="h-4 w-4 animate-spin text-orange-500" />
+      <InlineProgress active estimateMs={1800} />
       {label}
     </div>
   );
@@ -340,7 +341,7 @@ function TokenModal({ state, currentBalance, onClose, onSaved }) {
               disabled={!valid || tooMany || submitting}
             >
               {submitting ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
+                <InlineProgress active estimateMs={1800} />
               ) : isAdd ? (
                 <Plus className="h-4 w-4" />
               ) : (
@@ -440,7 +441,7 @@ const TX_LABELS = {
   admin_credit: "Admin credit",
   admin_debit: "Admin debit",
   purchase: "Token top-up",
-  showcase_reward: "Showcase reward",
+  showcase_reward: "Public gallery reward",
 };
 
 function UserLedgerModal({ target, onClose }) {
@@ -511,7 +512,7 @@ function UserLedgerModal({ target, onClose }) {
           )}
           {loading && !data ? (
             <div className="flex items-center justify-center gap-2 px-4 py-12 text-sm text-muted-foreground">
-              <Loader2 className="h-4 w-4 animate-spin text-orange-500" /> Loading ledger…
+              <InlineProgress active estimateMs={1800} /> Loading ledger…
             </div>
           ) : data?.transactions?.length ? (
             <>
@@ -692,7 +693,7 @@ function RefundModal({ target, onClose, onDone }) {
           </Button>
           <Button type="submit" variant="destructive" disabled={submitting || remaining <= 0}>
             {submitting ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
+              <InlineProgress active estimateMs={1800} />
             ) : (
               <RotateCcw className="h-4 w-4" />
             )}
@@ -1339,7 +1340,7 @@ function AdminSecurity({ onStatusChange }) {
                 autoComplete="one-time-code"
               />
               <Button type="submit" variant="outline" disabled={busy || !regenCode.trim()}>
-                {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
+                {busy ? <InlineProgress active estimateMs={1800} /> : null}
                 New codes
               </Button>
             </form>
@@ -1379,7 +1380,7 @@ function AdminSecurity({ onStatusChange }) {
                 size="sm"
                 disabled={busy || !disablePassword || !disableCode.trim()}
               >
-                {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
+                {busy ? <InlineProgress active estimateMs={1800} /> : null}
                 Disable two-factor authentication
               </Button>
             </form>
@@ -1461,7 +1462,7 @@ function AdminSecurity({ onStatusChange }) {
                 Cancel
               </Button>
               <Button type="submit" disabled={busy || enableCode.trim().length !== 6}>
-                {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <KeyRound className="h-3.5 w-3.5" />}
+                {busy ? <InlineProgress active estimateMs={1800} /> : <KeyRound className="h-3.5 w-3.5" />}
                 Enable 2FA
               </Button>
             </div>
@@ -1474,7 +1475,7 @@ function AdminSecurity({ onStatusChange }) {
             recommend enabling it before sharing the admin password or launching publicly.
           </p>
           <Button type="button" className="mt-3" onClick={startSetup} disabled={busy}>
-            {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <KeyRound className="h-4 w-4" />}
+            {busy ? <InlineProgress active estimateMs={1800} /> : <KeyRound className="h-4 w-4" />}
             Set up two-factor authentication
           </Button>
         </Card>
@@ -2118,10 +2119,10 @@ export default function AdminPage({ user }) {
                 <span>
                   Image storage on 8image:{" "}
                   <strong className="font-medium text-emerald-300">
-                    temporary full-res + public showcase
+                    temporary full-res + public gallery
                   </strong>{" "}
                   — paid/admin originals and 8K masters are deleted after{" "}
-                  {stats.revenue.image_retention_days} days; approved showcase entries are kept
+                  {stats.revenue.image_retention_days} days; approved public gallery entries are kept
                   permanently. Task IDs and preview thumbnails expire after{" "}
                   {stats.revenue.image_retention_days} days.
                 </span>
@@ -2168,7 +2169,7 @@ export default function AdminPage({ user }) {
                 disabled={usersLoading}
                 aria-label="Refresh users"
               >
-                <RefreshCw className={cn("h-3.5 w-3.5", usersLoading && "animate-spin")} />
+                {usersLoading ? <InlineProgress active estimateMs={1800} /> : <RefreshCw className="h-3.5 w-3.5" />}
               </Button>
             </div>
           </div>
@@ -2366,7 +2367,7 @@ export default function AdminPage({ user }) {
                                   onClick={() => askToggleUserStatus(u)}
                                 >
                                   {busy ? (
-                                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                    <InlineProgress active estimateMs={1800} />
                                   ) : u.is_active ? (
                                     <Ban className="h-3.5 w-3.5" />
                                   ) : (
@@ -2471,7 +2472,7 @@ export default function AdminPage({ user }) {
                 disabled={genLoading}
                 aria-label="Refresh generations"
               >
-                <RefreshCw className={cn("h-3.5 w-3.5", genLoading && "animate-spin")} />
+                {genLoading ? <InlineProgress active estimateMs={1800} /> : <RefreshCw className="h-3.5 w-3.5" />}
               </Button>
             </div>
           </form>
@@ -2536,7 +2537,7 @@ export default function AdminPage({ user }) {
                             ) : (
                               <div className="flex h-14 w-14 items-center justify-center rounded-lg border border-border bg-black/50">
                                 {g.status === "processing" ? (
-                                  <Loader2 className="h-4 w-4 animate-spin text-orange-500" />
+                                  <InlineProgress active estimateMs={1800} />
                                 ) : g.file_expired ? (
                                   <Clock className="h-4 w-4 text-muted-foreground/60" />
                                 ) : (
@@ -2602,7 +2603,7 @@ export default function AdminPage({ user }) {
                               {g.status === "success" && <CheckCircle2 className="h-3 w-3" />}
                               {g.status === "failed" && <AlertCircle className="h-3 w-3" />}
                               {g.status === "processing" && (
-                                <Loader2 className="h-3 w-3 animate-spin" />
+                                <InlineProgress active estimateMs={1800} />
                               )}
                               {g.status}
                             </Pill>
@@ -2684,7 +2685,7 @@ export default function AdminPage({ user }) {
 
           {anyGenProcessing && (
             <p className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
-              <Loader2 className="h-3 w-3 animate-spin text-orange-500" />
+              <InlineProgress active estimateMs={1800} />
               Some generations are still processing — auto-refreshing every 8 seconds.
             </p>
           )}
@@ -2707,7 +2708,7 @@ export default function AdminPage({ user }) {
               disabled={purchasesLoading}
               aria-label="Refresh purchases"
             >
-              <RefreshCw className={cn("h-3.5 w-3.5", purchasesLoading && "animate-spin")} />
+              {purchasesLoading ? <InlineProgress active estimateMs={1800} /> : <RefreshCw className="h-3.5 w-3.5" />}
             </Button>
           </div>
           <ErrorBar message={purchasesError} onRetry={() => loadPurchases(purchasePage)} />
@@ -2922,7 +2923,7 @@ export default function AdminPage({ user }) {
               onClick={confirmToggleUserStatus}
               disabled={statusBusy}
             >
-              {statusBusy && <Loader2 className="h-4 w-4 animate-spin" />}
+              {statusBusy && <InlineProgress active estimateMs={1800} />}
               {statusTarget?.is_active ? "Disable account" : "Enable account"}
             </Button>
           </div>

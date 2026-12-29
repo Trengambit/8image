@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import {
-  Loader2,
+
   AlertCircle,
   Sparkles,
   Infinity as InfinityIcon,
@@ -11,6 +11,7 @@ import {
   Zap,
   Mail,
 } from "lucide-react";
+import { InlineProgress } from "@/components/ProgressBar";
 import { BrandLockup } from "@/components/Logo";
 import { CaptchaWidget } from "@/components/CaptchaWidget";
 import PasswordField from "@/components/PasswordField";
@@ -615,7 +616,7 @@ export default function AuthPage({ auth, initialMode = "login", nextPath = "/", 
 
               <Button type="submit" size="lg" className="mt-1 w-full" disabled={submitting}>
                 {submitting ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <InlineProgress active estimateMs={1800} />
                 ) : (
                   <ArrowRight className="h-4 w-4" />
                 )}

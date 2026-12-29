@@ -121,7 +121,7 @@ def export_data():
                 "Free trial generations are not stored at full resolution. Paid and "
                 "admin generations keep the full-resolution original (EXIF/GPS stripped) "
                 "and the generated 8K PNG on 8image for 14 days. Approved public "
-                "showcase entries are kept permanently under the showcase terms."
+                "public gallery entries are kept permanently under the public gallery terms."
             ),
         },
         "showcase_entries": showcase_entries,
@@ -219,7 +219,7 @@ def delete_account():
             (user_id,),
         )
         conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
-    # Approved showcase entries survive account deletion (user_id set NULL).
+    # Approved public gallery entries survive account deletion (user_id set NULL).
     # Pending entries and all temporary generation media are removed now.
     for entry in pending_showcase:
         showcase.delete_showcase_entry_paths(entry)

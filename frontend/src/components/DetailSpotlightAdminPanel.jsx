@@ -5,7 +5,7 @@ import {
   Image as ImageIcon,
   Images,
   Layers,
-  Loader2,
+
   Move,
   Pencil,
   Plus,
@@ -14,6 +14,7 @@ import {
   X,
   ZoomIn,
 } from "lucide-react";
+import { InlineProgress } from "@/components/ProgressBar";
 import { PageHeading } from "@/components/Shell";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -146,7 +147,7 @@ function closestAspect(crop, dims) {
 function LoadingBlock({ label = "Loading…" }) {
   return (
     <div className="flex items-center justify-center gap-2 rounded-2xl border border-border bg-card/50 px-4 py-14 text-sm text-muted-foreground">
-      <Loader2 className="h-4 w-4 animate-spin text-orange-500" />
+      <InlineProgress active estimateMs={1800} />
       {label}
     </div>
   );
@@ -174,7 +175,7 @@ function SourcePicker({ sources, onPick, onCancel }) {
     <div className="flex flex-col gap-4">
       <div className="flex w-fit max-w-full gap-1 overflow-x-auto rounded-xl border border-border bg-card/50 p-1">
         {[
-          { id: "showcase", label: "Published showcase", count: showcase.length, icon: Images },
+          { id: "showcase", label: "Published public gallery", count: showcase.length, icon: Images },
           { id: "builtin", label: "Built-in samples", count: builtin.length, icon: Layers },
         ].map((item) => {
           const Icon = item.icon;
@@ -227,7 +228,7 @@ function SourcePicker({ sources, onPick, onCancel }) {
                   ) : (
                     <Layers className="h-3 w-3" />
                   )}
-                  {source.kind === "showcase" ? "Showcase" : "Built-in"}
+                  {source.kind === "showcase" ? "Public gallery" : "Built-in"}
                 </span>
               </div>
             </button>
@@ -238,7 +239,7 @@ function SourcePicker({ sources, onPick, onCancel }) {
           <Images className="mx-auto h-6 w-6 text-muted-foreground/50" />
           <p className="mt-2 text-sm text-muted-foreground">
             {tab === "showcase"
-              ? "No published showcase entries yet."
+              ? "No published public gallery entries yet."
               : "No built-in samples available."}
           </p>
         </div>
@@ -868,7 +869,7 @@ function SpotlightEditorModal({ open, item, sources, onClose, onSave }) {
             </Button>
             <Button type="submit" disabled={saving}>
               {saving ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
+                <InlineProgress active estimateMs={1800} />
               ) : (
                 <CheckCircle2 className="h-4 w-4" />
               )}
@@ -900,7 +901,7 @@ function SpotlightCard({
   });
   const renderIcon = (action, Icon) =>
     busyAction === action ? (
-      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+      <InlineProgress active estimateMs={1800} />
     ) : (
       <Icon className="h-3.5 w-3.5" />
     );
@@ -958,7 +959,7 @@ function SpotlightCard({
               ) : (
                 <Layers className="h-3 w-3" />
               )}
-              {item.kind === "showcase" ? "Showcase" : "Built-in"} · {item.source_label}
+              {item.kind === "showcase" ? "Public gallery" : "Built-in"} · {item.source_label}
             </span>
             <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-border bg-black/40 px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
               {item.crop_mode === "free" ? "Free crop" : "Tracking crop"}
@@ -1123,7 +1124,7 @@ export function DetailSpotlightAdminPanel() {
               onClick={() => load({ silent: true })}
               disabled={loading || refreshing}
             >
-              <RefreshCw className={cn("h-3.5 w-3.5", refreshing && "animate-spin")} />
+              {refreshing ? <InlineProgress active estimateMs={1800} /> : <RefreshCw className="h-3.5 w-3.5" />}
               {refreshing ? "Refreshing…" : "Refresh"}
             </Button>
             <Button
@@ -1152,7 +1153,7 @@ export function DetailSpotlightAdminPanel() {
       <p className="rounded-xl border border-border/60 bg-card/30 px-3.5 py-2.5 text-[11px] leading-relaxed text-muted-foreground">
         <ZoomIn className="mr-1 inline h-3.5 w-3.5 align-[-3px] text-orange-400" />
         Spotlights appear on the public landing page in this order (all active spotlights are
-        shown) and are hidden automatically if their showcase entry is unpublished or deleted.
+        shown) and are hidden automatically if their public gallery entry is unpublished or deleted.
         Blank-title
         spotlights stay hidden until copy is added; use the position number to move one directly.
       </p>

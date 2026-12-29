@@ -3,7 +3,7 @@ import { cn } from "@/lib/utils";
 
 /**
  * Compact quarter-credit progress banner for the History page.
- * Hidden when the user payload does not include showcase credit fields.
+ * Hidden when the user payload does not include public gallery credit fields.
  */
 export function ShowcaseCreditBadge({ user, className }) {
   if (!user) return null;
@@ -37,7 +37,7 @@ export function ShowcaseCreditBadge({ user, className }) {
           <Sparkles className="h-3.5 w-3.5" />
         </span>
         <p className="min-w-0 break-words text-xs leading-relaxed text-muted-foreground">
-          <span className="font-medium text-foreground">Showcase credits: </span>
+          <span className="font-medium text-foreground">Public gallery credits: </span>
           <span className="font-display font-semibold tabular-nums text-orange-300">
             {credit.toFixed(2)} / 1.00
           </span>{" "}
@@ -53,7 +53,7 @@ export function ShowcaseCreditBadge({ user, className }) {
       <div
         className="flex shrink-0 items-center gap-1.5"
         role="progressbar"
-        aria-label="Showcase credit progress"
+        aria-label="Public gallery credit progress"
         aria-valuemin={0}
         aria-valuemax={4}
         aria-valuenow={filled}

@@ -1,6 +1,7 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Loader2, ShieldAlert } from "lucide-react";
+import { ShieldAlert } from "lucide-react";
 import { Header, Footer, Notice, PublicHeader } from "@/components/Shell";
+import { BusyProgress } from "@/components/ProgressBar";
 import { Button } from "@/components/ui/button";
 import EmailVerifyBanner from "@/components/EmailVerifyBanner";
 import LandingPage from "@/pages/LandingPage";
@@ -114,10 +115,12 @@ function FullPageLoading() {
   return (
     <div className="flex min-h-dvh flex-col items-center justify-center gap-4">
       <Logo size={68} />
-      <div className="flex items-center gap-2 font-display text-xs text-muted-foreground">
-        <Loader2 className="h-3.5 w-3.5 animate-spin text-orange-500" />
-        Loading 8image…
-      </div>
+      <BusyProgress
+        active
+        label="Loading 8image"
+        estimateMs={2400}
+        className="w-64"
+      />
     </div>
   );
 }
@@ -127,9 +130,9 @@ function InlineLoading({ label = "Loading…" }) {
     <div
       role="status"
       aria-live="polite"
-      className="flex min-h-[45vh] items-center justify-center gap-2 font-display text-xs text-muted-foreground"
+      className="flex min-h-[45vh] w-full flex-col items-center justify-center gap-3 font-display text-xs text-muted-foreground"
     >
-      <Loader2 className="h-4 w-4 animate-spin text-orange-500" />
+      <BusyProgress active label={label} estimateMs={2200} className="w-72" />
       {label}
     </div>
   );
@@ -580,9 +583,9 @@ export default function App() {
         <Notice notice={notice} onDismiss={() => setNotice(null)} />
         <div className="flex min-h-dvh flex-col">
           <PublicHeader />
-          <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:px-6 sm:py-10">
-            <Suspense fallback={<InlineLoading label="Loading showcase…" />}>
-              <TestimonialsPage auth={auth} />
+          <main className="w-full flex-1 px-4 py-8 sm:px-6 sm:py-10 lg:px-8">
+            <Suspense fallback={<InlineLoading label="Loading public gallery…" />}>
+              <TestimonialsPage auth={auth} refreshUser={refreshUser} />
             </Suspense>
           </main>
           <Footer />
@@ -632,7 +635,7 @@ export default function App() {
           <Notice notice={notice} onDismiss={() => setNotice(null)} />
           <div className="flex min-h-dvh flex-col">
             <PublicHeader />
-            <main className="mx-auto w-full max-w-4xl flex-1 px-4 py-8 sm:px-6 sm:py-10">
+            <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:px-6 sm:py-10">
               <Suspense fallback={<InlineLoading label="Loading contact…" />}>
                 <ContactPage
                   key={path}
@@ -713,7 +716,7 @@ export default function App() {
   if (AUTH_PATHS.has(path)) {
     return (
       <div className="flex min-h-dvh items-center justify-center">
-        <Loader2 className="h-5 w-5 animate-spin text-orange-500" />
+        <BusyProgress active label="Signing you in" estimateMs={2000} className="w-64" />
       </div>
     );
   }
@@ -736,7 +739,7 @@ export default function App() {
         !auth.user.is_admin && (
           <EmailVerifyBanner user={auth.user} refreshAuth={refreshAuth} />
         )}
-      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-5 sm:px-6 sm:py-8">
+      <main className="w-full flex-1 px-4 py-5 sm:px-6 sm:py-8 lg:px-8">
         <Suspense fallback={<InlineLoading />}>
           {path === "/" && (
             <GeneratorPage user={auth.user} refreshUser={refreshUser} config={config} />
@@ -755,7 +758,7 @@ export default function App() {
             <AccountPage user={auth.user} config={config} refreshUser={refreshUser} />
           )}
           {SHOWCASE_PATHS.has(path) && (
-            <TestimonialsPage user={auth.user} auth={auth} />
+            <TestimonialsPage user={auth.user} auth={auth} refreshUser={refreshUser} />
           )}
           {path === "/admin" &&
             (auth.user.is_admin ? <AdminPage user={auth.user} /> : <AdminDenied />)}

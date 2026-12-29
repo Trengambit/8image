@@ -8,7 +8,7 @@ import {
   Image as ImageIcon,
   Images,
   Layers,
-  Loader2,
+
   Pencil,
   Plus,
   RefreshCw,
@@ -17,6 +17,7 @@ import {
   Upload,
   X,
 } from "lucide-react";
+import { InlineProgress } from "@/components/ProgressBar";
 import { PageHeading } from "@/components/Shell";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -31,7 +32,7 @@ const INPUT =
 function LoadingBlock({ label = "Loading…" }) {
   return (
     <div className="flex items-center justify-center gap-2 rounded-2xl border border-border bg-card/50 px-4 py-14 text-sm text-muted-foreground">
-      <Loader2 className="h-4 w-4 animate-spin text-orange-500" />
+      <InlineProgress active estimateMs={1800} />
       {label}
     </div>
   );
@@ -49,7 +50,7 @@ function SourcePill({ kind, unavailable }) {
       )}
     >
       {isShowcase ? <Images className="h-3 w-3" /> : <Layers className="h-3 w-3" />}
-      {isShowcase ? "Showcase" : "Built-in"}
+      {isShowcase ? "Public gallery" : "Built-in"}
       {unavailable ? " · hidden" : ""}
     </span>
   );
@@ -89,7 +90,7 @@ function DemoItemCard({
   const busy = Boolean(busyAction);
   const renderIcon = (action, Icon) =>
     busyAction === action ? (
-      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+      <InlineProgress active estimateMs={1800} />
     ) : (
       <Icon className="h-3.5 w-3.5" />
     );
@@ -132,7 +133,7 @@ function DemoItemCard({
             <SourcePill kind={item.kind} unavailable={!item.available} />
             {item.kind === "showcase" && item.showcase_status && (
               <span className="text-[10px] uppercase tracking-wider text-muted-foreground">
-                Showcase: {item.showcase_status}
+                Public gallery: {item.showcase_status}
               </span>
             )}
           </div>
@@ -196,14 +197,14 @@ function AddImagesModal({ open, data, busyId, onClose, onAddShowcase, onAddBuilt
       open={open}
       onClose={onClose}
       title="Add images to the landing demo"
-      subtitle="Pick a published showcase result or re-add a built-in sample."
+      subtitle="Pick a published public gallery result or re-add a built-in sample."
       className="flex max-h-[calc(100dvh-2rem)] max-w-3xl flex-col"
       bodyClassName="min-h-0 overflow-y-auto p-4 sm:p-5"
     >
       <div className="flex flex-col gap-4">
         <div className="flex w-fit max-w-full gap-1 overflow-x-auto rounded-xl border border-border bg-card/50 p-1">
           {[
-            { id: "showcase", label: "From showcase", count: showcase.length, icon: Images },
+            { id: "showcase", label: "From public gallery", count: showcase.length, icon: Images },
             { id: "builtin", label: "Built-in samples", count: builtin.length, icon: Layers },
           ].map((item) => {
             const Icon = item.icon;
@@ -234,8 +235,8 @@ function AddImagesModal({ open, data, busyId, onClose, onAddShowcase, onAddBuilt
           showcase.length > 0 ? (
             <div className="flex flex-col gap-2">
               <p className="text-[11px] leading-relaxed text-muted-foreground">
-                Only published showcase entries appear here. Adding one puts its before/after pair
-                on the landing hero demo; removing it from the demo does not affect the showcase.
+                Only published public gallery entries appear here. Adding one puts its before/after pair
+                on the landing hero demo; removing it from the demo does not affect the public gallery.
               </p>
               {showcase.map((entry) => {
                 const busy = busyId === entry.id;
@@ -246,7 +247,7 @@ function AddImagesModal({ open, data, busyId, onClose, onAddShowcase, onAddBuilt
                   >
                     <Thumb
                       src={entry.after?.thumb_url || entry.after?.display_url}
-                      alt={entry.display_name || "Showcase result"}
+                      alt={entry.display_name || "Public gallery result"}
                     />
                     <div className="min-w-0 flex-1">
                       <p className="truncate font-display text-sm font-semibold text-white">
@@ -265,7 +266,7 @@ function AddImagesModal({ open, data, busyId, onClose, onAddShowcase, onAddBuilt
                       className="min-h-10 shrink-0"
                     >
                       {busy ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        <InlineProgress active estimateMs={1800} />
                       ) : entry.in_demo ? (
                         <CheckCircle2 className="h-3.5 w-3.5" />
                       ) : (
@@ -281,10 +282,10 @@ function AddImagesModal({ open, data, busyId, onClose, onAddShowcase, onAddBuilt
             <div className="rounded-2xl border border-dashed border-border px-4 py-10 text-center">
               <Images className="mx-auto h-6 w-6 text-muted-foreground/50" />
               <p className="mt-2 text-sm text-muted-foreground">
-                No published showcase entries yet.
+                No published public gallery entries yet.
               </p>
               <p className="mx-auto mt-1 max-w-md text-xs leading-relaxed text-muted-foreground/70">
-                Approve a customer submission or publish an entry in the Showcase tab, then come
+                Approve a customer submission or publish an entry in the Public gallery tab, then come
                 back here to add it to the landing demo.
               </p>
             </div>
@@ -320,7 +321,7 @@ function AddImagesModal({ open, data, busyId, onClose, onAddShowcase, onAddBuilt
                     className="min-h-10 shrink-0"
                   >
                     {busy ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      <InlineProgress active estimateMs={1800} />
                     ) : sample.in_demo ? (
                       <CheckCircle2 className="h-3.5 w-3.5" />
                     ) : (
@@ -421,7 +422,7 @@ function EditTextModal({ item, onClose, onSave }) {
               Cancel
             </Button>
             <Button type="submit" disabled={saving || !label.trim()}>
-              {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Pencil className="h-4 w-4" />}
+              {saving ? <InlineProgress active estimateMs={1800} /> : <Pencil className="h-4 w-4" />}
               {saving ? "Saving…" : "Save text"}
             </Button>
           </div>
@@ -449,15 +450,15 @@ function ChoosePipelineShowcaseModal({
   const side = target === "before" || target === "after" ? target : null;
   const isPair = !side;
   const title = isPair
-    ? "Choose a showcase image pair"
+    ? "Choose a public gallery image pair"
     : side === "before"
-      ? "Choose an original from showcase"
-      : "Choose an enhanced image from showcase";
+      ? "Choose an original from public gallery"
+      : "Choose an enhanced image from public gallery";
   const subtitle = isPair
-    ? "Use the clean original → enhanced pair from a published showcase entry for the How it works pipeline."
+    ? "Use the clean original → enhanced pair from a published public gallery entry for the How it works pipeline."
     : side === "before"
-      ? "Use the original photo from a published showcase entry as step 1."
-      : "Use the enhanced photo from a published showcase entry for steps 2 and 3.";
+      ? "Use the original photo from a published public gallery entry as step 1."
+      : "Use the enhanced photo from a published public gallery entry for steps 2 and 3.";
   const currentId = side
     ? current?.[side]?.source === "showcase"
       ? current?.[side]?.showcase_entry_id || ""
@@ -497,10 +498,10 @@ function ChoosePipelineShowcaseModal({
         <div className="rounded-2xl border border-dashed border-border px-4 py-10 text-center">
           <Images className="mx-auto h-6 w-6 text-muted-foreground/50" />
           <p className="mt-2 text-sm text-muted-foreground">
-            No published showcase entries yet.
+            No published public gallery entries yet.
           </p>
           <p className="mx-auto mt-1 max-w-md text-xs leading-relaxed text-muted-foreground/70">
-            Approve or publish an entry in the Showcase tab, then come back here to choose it for
+            Approve or publish an entry in the Public gallery tab, then come back here to choose it for
             the How it works images.
           </p>
         </div>
@@ -508,7 +509,7 @@ function ChoosePipelineShowcaseModal({
         <div className="flex flex-col gap-2">
           {isPair && (
             <p className="text-[11px] leading-relaxed text-muted-foreground">
-              Only published showcase entries appear here. Choosing one uses its original and
+              Only published public gallery entries appear here. Choosing one uses its original and
               enhanced images directly — no upload needed.
             </p>
           )}
@@ -567,7 +568,7 @@ function ChoosePipelineShowcaseModal({
                   className="min-h-10 shrink-0"
                 >
                   {pending ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    <InlineProgress active estimateMs={1800} />
                   ) : selected ? (
                     <CheckCircle2 className="h-3.5 w-3.5" />
                   ) : (
@@ -670,7 +671,7 @@ function HowItWorksImagesCard({
               How it works images
             </h2>
             <p className="mt-1 max-w-2xl text-[11px] leading-relaxed text-muted-foreground">
-              Pick a published showcase pair or upload your own original and enhanced photo for the
+              Pick a published public gallery pair or upload your own original and enhanced photo for the
               landing page &ldquo;Three taps to 8K&rdquo; pipeline. Step 1 uses the original; steps
               2 and 3 use the enhanced image. Use your own or client photos — not stock images.
             </p>
@@ -691,7 +692,7 @@ function HowItWorksImagesCard({
               className="min-h-9"
             >
               <Images className="h-3.5 w-3.5" />
-              Choose from showcase
+              Choose from public gallery
             </Button>
           </div>
         </div>
@@ -756,7 +757,7 @@ function HowItWorksImagesCard({
                 )}
                 {!slot.file && slot.custom && (
                   <span className="absolute left-2 top-2 rounded-full border border-white/15 bg-black/70 px-2 py-0.5 font-display text-[9px] font-semibold uppercase tracking-wider text-white backdrop-blur">
-                    {slot.source === "showcase" ? "Showcase" : "Custom"}
+                    {slot.source === "showcase" ? "Public gallery" : "Custom"}
                   </span>
                 )}
               </div>
@@ -774,7 +775,7 @@ function HowItWorksImagesCard({
                   className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-medium text-orange-300 transition-colors hover:bg-orange-500/10 hover:text-orange-200 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <Images className="h-3 w-3" />
-                  From showcase
+                  From public gallery
                 </button>
               </div>
               <input
@@ -795,12 +796,12 @@ function HowItWorksImagesCard({
               )}
               {!slot.file && slot.source === "showcase" && slot.showcaseLabel && (
                 <p className="truncate text-[10px] text-muted-foreground/80">
-                  From showcase: {slot.showcaseLabel}
+                  From public gallery: {slot.showcaseLabel}
                 </p>
               )}
               {!slot.file && slot.showcaseUnavailable && (
                 <p className="rounded-lg border border-amber-500/30 bg-amber-500/5 px-2 py-1.5 text-[10px] leading-relaxed text-amber-300">
-                  That showcase entry is no longer published — showing the default sample instead.
+                  That public gallery entry is no longer published — showing the default sample instead.
                 </p>
               )}
             </div>
@@ -817,7 +818,7 @@ function HowItWorksImagesCard({
             className="min-h-10"
           >
             {busy ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              <InlineProgress active estimateMs={1800} />
             ) : (
               <RotateCcw className="h-3.5 w-3.5" />
             )}
@@ -830,7 +831,7 @@ function HowItWorksImagesCard({
             className="min-h-10"
           >
             {busy ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              <InlineProgress active estimateMs={1800} />
             ) : (
               <Upload className="h-3.5 w-3.5" />
             )}
@@ -838,7 +839,7 @@ function HowItWorksImagesCard({
           </Button>
         </div>
         <p className="text-[10px] leading-relaxed text-muted-foreground/70">
-          Showcase images are applied as soon as you choose them. Uploaded files are optimized to
+          Public gallery images are applied as soon as you choose them. Uploaded files are optimized to
           1600 px WebP for fast loading; leaving one slot unchanged keeps its current image and
           selecting files in both slots replaces both.
         </p>
@@ -944,9 +945,9 @@ export function LandingDemoAdminPanel() {
         body: { showcase_entry_id: entry.id },
       });
       setData((prev) => ({ ...(prev || {}), ...result }));
-      showToast("success", `Added "${entry.label || "showcase result"}" to the landing demo.`);
+      showToast("success", `Added "${entry.label || "public gallery result"}" to the landing demo.`);
     } catch (err) {
-      showToast("error", err.message || "Could not add this showcase entry.");
+      showToast("error", err.message || "Could not add this public gallery entry.");
     } finally {
       setAddBusyId(null);
     }
@@ -1031,15 +1032,15 @@ export function LandingDemoAdminPanel() {
           : null;
       const entryId = payload.showcase_entry_id || (sideKey ? payload[sideKey] : "");
       const entry = (data?.showcase_catalog || []).find((item) => item.id === entryId);
-      const name = entry?.display_name || entry?.label || "showcase result";
+      const name = entry?.display_name || entry?.label || "public gallery result";
       showToast(
         "success",
         sideKey
           ? `How it works ${sideKey === "before_showcase_entry_id" ? "original" : "enhanced"} image updated from "${name}".`
-          : `How it works images now use "${name}" from showcase.`
+          : `How it works images now use "${name}" from public gallery.`
       );
     } catch (err) {
-      showToast("error", err.message || "Could not use that showcase image.");
+      showToast("error", err.message || "Could not use that public gallery image.");
       throw err;
     } finally {
       setPipelineBusy(false);
@@ -1051,7 +1052,7 @@ export function LandingDemoAdminPanel() {
       <PageHeading
         eyebrow="Landing page"
         title="Hero demo images"
-        description="Control the landing page visuals: manage the hero before/after demo (set a position number, remove, edit captions, add published showcase results or built-in samples) and choose showcase images or upload your own for How it works. Changes go live immediately."
+        description="Control the landing page visuals: manage the hero before/after demo (set a position number, remove, edit captions, add published public gallery results or built-in samples) and choose public gallery images or upload your own for How it works. Changes go live immediately."
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <Button
@@ -1061,7 +1062,7 @@ export function LandingDemoAdminPanel() {
               onClick={() => load({ silent: true })}
               disabled={loading || refreshing}
             >
-              <RefreshCw className={cn("h-3.5 w-3.5", refreshing && "animate-spin")} />
+              {refreshing ? <InlineProgress active estimateMs={1800} /> : <RefreshCw className="h-3.5 w-3.5" />}
               {refreshing ? "Refreshing…" : "Refresh"}
             </Button>
             <Button type="button" size="sm" onClick={() => setAddOpen(true)} disabled={loading}>
@@ -1099,7 +1100,7 @@ export function LandingDemoAdminPanel() {
           {counts.demo === 1 ? "" : "s"} in the hero demo
         </span>
         <span>{counts.builtin_in_demo} built-in</span>
-        <span>{counts.showcase_in_demo} from showcase</span>
+        <span>{counts.showcase_in_demo} from public gallery</span>
         <span className="inline-flex items-center gap-1">
           <Clock className="h-3 w-3" />
           Live on the landing page as soon as you save
@@ -1114,7 +1115,7 @@ export function LandingDemoAdminPanel() {
           <div>
             <p className="text-sm text-muted-foreground">The landing demo is empty.</p>
             <p className="mx-auto mt-1 max-w-md text-xs leading-relaxed text-muted-foreground/70">
-              Add a published showcase result or restore a built-in sample. Until then, the landing
+              Add a published public gallery result or restore a built-in sample. Until then, the landing
               hero shows a placeholder instead of the demo comparison.
             </p>
           </div>
@@ -1143,9 +1144,9 @@ export function LandingDemoAdminPanel() {
 
       <p className="rounded-xl border border-border/60 bg-card/30 px-3.5 py-2.5 text-[11px] leading-relaxed text-muted-foreground">
         <EyeOff className="mr-1 inline h-3.5 w-3.5 align-[-3px] text-orange-400" />
-        Showcase-backed demo items are hidden automatically if their showcase entry is unpublished,
-        and removed if the showcase entry is deleted or rejected. Removing a demo item never deletes
-        the source showcase entry or built-in sample file.
+        Public-gallery-backed demo items are hidden automatically if their public gallery entry is unpublished,
+        and removed if the public gallery entry is deleted or rejected. Removing a demo item never deletes
+        the source public gallery entry or built-in sample file.
       </p>
 
       <AddImagesModal

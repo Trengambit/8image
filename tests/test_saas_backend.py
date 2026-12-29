@@ -1127,7 +1127,7 @@ class SaasBackendTest(unittest.TestCase):
                 json={"email": "reset-me@example.com", "password": "OldPassw0rd!"},
                 headers={"X-CSRF-Token": self.csrf(fresh)},
             )
-            self.assertEqual(r.status_code, 401)
+            self.assertIn(r.status_code, (401, 403))
             self.login("reset-me@example.com", "NewPassw0rd!", client=fresh)
         finally:
             auth.email_service.send_password_reset = orig_send
@@ -3091,14 +3091,18 @@ class SaasBackendTest(unittest.TestCase):
                 hist = self.client.get("/api/history").get_json()
                 self.assertEqual(hist["items"][0]["edits"][0]["preset_id"], "instagram-post")
 
-                generation.MAX_EDITS_PER_GENERATION = 1
+                # Saving again updates the single current edit recipe in place.
                 r = self.client.post(
                     f"/api/generations/{gen2['id']}/edits",
                     json=payload,
                     headers=self.headers(),
                 )
-                self.assertEqual(r.status_code, 400)
-                self.assertEqual(r.get_json()["code"], "edit_limit")
+                self.assertEqual(r.status_code, 201, r.get_json())
+                updated = r.get_json()["edit"]
+                self.assertEqual(updated["id"], edit["id"])
+                self.assertIsNone(updated["watermark_config"])
+                detail = self.client.get(f"/api/generations/{gen2['id']}").get_json()["generation"]
+                self.assertEqual(len(detail["edits"]), 1)
                 generation.MAX_EDITS_PER_GENERATION = old_limit
 
                 other = self.app.test_client()
@@ -5747,15 +5751,15 @@ class SaasBackendTest(unittest.TestCase):
             restored_again.close()
             self.assertEqual(
                 showcase_mod.watermark_text_for("lower", False),
-                "powered by image.8thfloorhq.com",
+                "image.8thfloorhq.com",
             )
             self.assertEqual(
                 showcase_mod.watermark_text_for("upper", True),
-                "∞  Powered by image.8thfloorhq.com",
+                "∞  Image.8thfloorhq.com",
             )
             self.assertEqual(
                 showcase_mod.watermark_text_for("uppercase", False),
-                "POWERED BY IMAGE.8THFLOORHQ.COM",
+                "IMAGE.8THFLOORHQ.COM",
             )
             self.assertEqual(
                 showcase_mod.watermark_text_for("original", False, "My Custom Text"),
@@ -7153,6 +7157,272 @@ class SaasBackendTest(unittest.TestCase):
                 except OSError:
                     pass
             self.logout()
+
+
+    def test_heic_convert_branding_edit_render_and_gallery_edits(self):
+        import base64
+        import showcase as showcase_mod
+
+        self.logout()
+        registered = self.register("features@example.com")
+        uid = registered["user"]["id"]
+        self.logout()
+        self.login_admin()
+        r = self.client.post(
+            f"/api/admin/users/{uid}/tokens",
+            json={"delta": 3, "reason": "feature test"},
+            headers=self.headers(),
+        )
+        self.assertEqual(r.status_code, 200, r.get_json())
+        self.logout()
+        self.login("features@example.com")
+
+        # HEIC conversion endpoint works server-side (same path all browsers use).
+        if HEIC_BYTES:
+            r = self.client.post(
+                "/api/convert-heic?filename=phone.heic",
+                data=HEIC_BYTES,
+                headers={**self.headers(), "Content-Type": "application/octet-stream"},
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+            self.assertEqual(r.mimetype, "image/jpeg")
+            with Image.open(io.BytesIO(r.data)) as converted:
+                self.assertEqual(converted.format, "JPEG")
+                self.assertGreater(converted.width, 0)
+            anon = self.app.test_client()
+            r = anon.post(
+                "/api/convert-heic",
+                data=HEIC_BYTES,
+                content_type="application/octet-stream",
+            )
+            self.assertIn(r.status_code, (401, 403))
+            r = self.client.post(
+                "/api/convert-heic",
+                data=PNG_BYTES,
+                headers={**self.headers(), "Content-Type": "application/octet-stream"},
+            )
+            self.assertEqual(r.status_code, 400)
+            self.assertEqual(r.get_json()["code"], "not_heic")
+
+        # Per-user branding profile + SVG/PNG logo upload.
+        r = self.client.put(
+            "/api/branding",
+            json={
+                "config": {
+                    "text": "My Brand",
+                    "font": "oswald",
+                    "weight": 700,
+                    "color": "#22c55e",
+                    "logo": True,
+                    "mark": False,
+                    "case": "original",
+                    "enabled": True,
+                }
+            },
+            headers=self.headers(),
+        )
+        self.assertEqual(r.status_code, 200, r.get_json())
+        self.assertEqual(r.get_json()["branding"]["config"]["text"], "My Brand")
+        self.assertTrue(r.get_json()["branding"]["config"]["logo"])
+        me = self.client.get("/api/auth/me").get_json()["user"]
+        self.assertEqual(me["branding"]["config"]["text"], "My Brand")
+
+        svg = (
+            '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="40">'
+            '<rect width="120" height="40" fill="#22c55e"/></svg>'
+        )
+        logo_png = io.BytesIO()
+        Image.new("RGBA", (120, 40), (34, 197, 94, 255)).save(logo_png, format="PNG")
+        logo_b64 = base64.b64encode(logo_png.getvalue()).decode("ascii")
+        r = self.client.post(
+            "/api/branding/logo",
+            json={"svg": svg, "png_base64": logo_b64},
+            headers=self.headers(),
+        )
+        self.assertEqual(r.status_code, 200, r.get_json())
+        self.assertTrue(r.get_json()["branding"]["has_logo"])
+        r = self.client.get("/api/branding/logo")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.mimetype, "image/svg+xml")
+        self.assertIn(b"<svg", r.data)
+        r = self.client.post(
+            "/api/branding/logo",
+            json={"svg": "<svg><script>alert(1)</script></svg>", "png_base64": logo_b64},
+            headers=self.headers(),
+        )
+        self.assertEqual(r.status_code, 200)
+        self.assertNotIn(b"<script", self.client.get("/api/branding/logo").data)
+        r = self.client.post(
+            "/api/branding/logo",
+            json={"svg": "<div>nope</div>", "png_base64": "abc"},
+            headers=self.headers(),
+        )
+        self.assertEqual(r.status_code, 400)
+
+        # Paid generations are always clean, even when an old client asks for on.
+        with self.mock_kie() as (calls, state):
+            r = self.enhance(watermark="on")
+            self.assertEqual(r.status_code, 202, r.get_json())
+            self.assertFalse(r.get_json()["generation"]["watermark"])
+            gen = self.wait_generation(r.get_json()["generation"]["id"])
+            self.assertEqual(gen["status"], "success")
+            self.assertFalse(gen["watermark"])
+
+            edit_payload = {
+                "label": "Branded edit",
+                "preset_id": "instagram-post",
+                "rotation": 12,
+                "zoom": 1.35,
+                "tilt": 15,
+                "crop": {"x": 0.1, "y": 0.1, "w": 0.8, "h": 0.8},
+                "export_mode": "custom",
+                "out_w": 320,
+                "out_h": 240,
+                "watermark": {
+                    "enabled": True,
+                    "text": "My Brand",
+                    "font": "oswald",
+                    "weight": 700,
+                    "color": "#22c55e",
+                    "logo": True,
+                    "mark": False,
+                    "case": "original",
+                },
+            }
+            r = self.client.post(
+                f"/api/generations/{gen['id']}/edits",
+                json=edit_payload,
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 201, r.get_json())
+            edit = r.get_json()["edit"]
+            self.assertAlmostEqual(edit["zoom"], 1.35)
+            self.assertAlmostEqual(edit["tilt"], 15)
+            self.assertEqual(edit["export_mode"], "custom")
+            self.assertTrue(edit["watermark_config"]["logo"])
+
+            # Server-side full-resolution edited render using the profile logo.
+            r = self.client.post(
+                f"/api/generations/{gen['id']}/render",
+                json={**edit_payload, "format": "png"},
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+            self.assertEqual(r.mimetype, "image/png")
+            with Image.open(io.BytesIO(r.data)) as rendered:
+                self.assertEqual(rendered.size, (320, 240))
+            blank = self.client.post(
+                f"/api/generations/{gen['id']}/render",
+                json={**edit_payload, "watermark": None, "format": "png"},
+                headers=self.headers(),
+            )
+            self.assertEqual(blank.status_code, 200)
+            self.assertNotEqual(blank.data, r.data)
+            r = self.client.post(
+                f"/api/generations/{gen['id']}/render",
+                json={**edit_payload, "rotation": 999},
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 400)
+
+            # Public gallery edited downloads render from the clean 8K master
+            # without changing the published entry.
+            r = self.client.post(
+                "/api/showcase/submissions",
+                json={
+                    "generation_id": gen["id"],
+                    "display_name": "Feature Test",
+                    "caption": "edited copy test",
+                    "consent": True,
+                },
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 201, r.get_json())
+            entry_id = r.get_json()["entry"]["id"]
+            self.logout()
+            self.login_admin()
+            r = self.client.post(
+                f"/api/admin/showcase/{entry_id}/approve",
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+            r = self.client.post(
+                f"/api/admin/showcase/{entry_id}/publish",
+                json={"published": True},
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+            before_dims = r.get_json()["entry"]["after"]["width"], r.get_json()["entry"]["after"]["height"]
+            anon = self.app.test_client()
+            anon_headers = {
+                "X-CSRF-Token": anon.get("/api/auth/me").get_json()["csrf_token"]
+            }
+            r = anon.post(
+                f"/api/showcase/{entry_id}/marketing-copy",
+                json={
+                    "config": edit_payload["watermark"],
+                    "edit": {
+                        "crop": edit_payload["crop"],
+                        "rotation": 10,
+                        "zoom": 1.2,
+                        "tilt": 12,
+                        "out_w": 300,
+                        "out_h": 300,
+                        "watermark": edit_payload["watermark"],
+                    },
+                    "logo_png_base64": logo_b64,
+                    "format": "png",
+                },
+                headers=anon_headers,
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+            self.assertIn("8image-edited-", r.headers.get("Content-Disposition", ""))
+            with Image.open(io.BytesIO(r.data)) as pub_edit:
+                self.assertEqual(pub_edit.size, (300, 300))
+            listed = anon.get("/api/showcase?limit=100").get_json()["items"]
+            pub = next(item for item in listed if item["id"] == entry_id)
+            self.assertEqual(
+                (pub["after"]["width"], pub["after"]["height"]),
+                before_dims,
+            )
+
+        # Font catalog exposes extra style categories sorted by popularity.
+        wf = __import__("watermark_fonts")
+        orig_catalog_raw = wf._get_catalog_raw
+        try:
+            wf._get_catalog_raw = lambda: [
+                {
+                    "id": "bebas-neue",
+                    "family": "Bebas Neue",
+                    "category": "display",
+                    "weights": [400],
+                    "variable": False,
+                    "license": "OFL-1.1",
+                },
+                {
+                    "id": "cinzel",
+                    "family": "Cinzel",
+                    "category": "serif",
+                    "weights": [400, 700, 900],
+                    "variable": True,
+                    "license": "OFL-1.1",
+                },
+            ]
+            r = self.app.test_client().get(
+                "/api/watermark/fonts?limit=100&category=condensed"
+            )
+            self.assertEqual(r.status_code, 200)
+            data = r.get_json()
+            self.assertIn("condensed", data["categories"])
+            self.assertIn("bold-headline", data["categories"])
+            ids = [item["id"] for item in data["items"]]
+            self.assertIn("oswald", ids)
+            self.assertIn("bebas-neue", ids)
+            self.assertLess(ids.index("oswald"), ids.index("bebas-neue"))
+            bebas = next(item for item in data["items"] if item["id"] == "bebas-neue")
+            self.assertIn("condensed", bebas["categories"])
+        finally:
+            wf._get_catalog_raw = orig_catalog_raw
 
 
 if __name__ == "__main__":

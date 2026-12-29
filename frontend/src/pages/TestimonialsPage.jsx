@@ -8,8 +8,8 @@ import {
   Flag,
   Image as ImageIcon,
   Info,
-  Loader2,
   Maximize2,
+  Pencil,
   RefreshCw,
   ShieldCheck,
   Sparkles,
@@ -25,11 +25,15 @@ import {
 } from "@/components/BeforeAfterViewer";
 import { ImageEditor } from "@/components/ImageEditor";
 import { LoadingImage } from "@/components/LoadingImage";
+import { InlineProgress } from "@/components/ProgressBar";
 import { api, apiBlob, formatBytes, navigate } from "@/lib/api";
-import { FULL_CROP } from "@/lib/editor";
+import { defaultEdit } from "@/lib/editor";
 import { loadImageFromBlob } from "@/lib/media";
 import {
-  WATERMARK_DEFAULTS,
+  brandingPrefillFromUser,
+  defaultBrandingConfig,
+} from "@/lib/branding";
+import {
   normalizeWatermarkConfig,
 } from "@/lib/watermark";
 import { cn } from "@/lib/utils";
@@ -74,8 +78,8 @@ function ShowcaseCard({
   index,
   onOpen,
   onReport,
-  onMarketingCopy,
-  marketingBusy = false,
+  onEditingMode,
+  editingBusy = false,
 }) {
   const before = entry.before || {};
   const after = entry.after || {};
@@ -199,18 +203,18 @@ function ShowcaseCard({
             type="button"
             onClick={(e) => {
               e.stopPropagation();
-              onMarketingCopy?.(entry);
+              onEditingMode?.(entry);
             }}
-            disabled={marketingBusy}
-            title="Crop and watermark this showcase image — download a ready-to-post PNG"
+            disabled={editingBusy}
+            title="Open editing mode — crop, adjust and brand this public gallery image"
             className="col-span-2 inline-flex h-10 items-center justify-center gap-1.5 rounded-lg border border-border bg-black/40 px-2.5 text-[11px] font-medium text-foreground transition-colors hover:border-orange-500/50 hover:text-orange-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/50 disabled:cursor-wait disabled:opacity-60 sm:col-span-1 sm:h-9"
           >
-            {marketingBusy ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            {editingBusy ? (
+              <InlineProgress active estimateMs={2200} />
             ) : (
-              <Stamp className="h-3.5 w-3.5" />
+              <Pencil className="h-3.5 w-3.5" />
             )}
-            Marketing copy
+            Editing mode
           </button>
         </div>
         <button
@@ -219,7 +223,7 @@ function ShowcaseCard({
             e.stopPropagation();
             onReport?.(entry);
           }}
-          aria-label={`Report showcase image: ${title}`}
+          aria-label={`Report public gallery image: ${title}`}
           className="inline-flex min-h-10 items-center gap-1.5 self-start rounded-lg px-1.5 text-[11px] font-medium text-muted-foreground transition-colors hover:text-rose-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/50 sm:min-h-8"
         >
           <Flag className="h-3.5 w-3.5" />
@@ -237,7 +241,7 @@ function SkeletonGrid() {
       role="status"
       aria-live="polite"
     >
-            <span className="sr-only">Loading public showcase entries…</span>
+            <span className="sr-only">Loading public gallery entries…</span>
       {Array.from({ length: 6 }).map((_, i) => (
         <div
           key={i}
@@ -259,7 +263,7 @@ function SkeletonGrid() {
   );
 }
 
-export default function TestimonialsPage({ user, auth } = {}) {
+export default function TestimonialsPage({ user, auth, refreshUser } = {}) {
   const [items, setItems] = useState([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -274,12 +278,12 @@ export default function TestimonialsPage({ user, auth } = {}) {
   const [reportSubmitting, setReportSubmitting] = useState(false);
   const [reportError, setReportError] = useState("");
   const [reportDone, setReportDone] = useState(false);
-  const [marketingTarget, setMarketingTarget] = useState(null);
-  const [marketingOpeningId, setMarketingOpeningId] = useState(null);
-  const [marketingSaving, setMarketingSaving] = useState(false);
-  const [marketingProgress, setMarketingProgress] = useState(null);
-  const [marketingError, setMarketingError] = useState("");
-  const [marketingOpenError, setMarketingOpenError] = useState("");
+  const [editingTarget, setEditingTarget] = useState(null);
+  const [editingOpeningId, setEditingOpeningId] = useState(null);
+  const [editingApplying, setEditingApplying] = useState(false);
+  const [editingProgress, setEditingProgress] = useState(null);
+  const [editingError, setEditingError] = useState("");
+  const [editingOpenError, setEditingOpenError] = useState("");
 
   useEffect(() => {
     let cancelled = false;
@@ -305,7 +309,7 @@ export default function TestimonialsPage({ user, auth } = {}) {
       })
       .catch((err) => {
         if (cancelled) return;
-        setError(err?.message || "Could not load the public showcase.");
+        setError(err?.message || "Could not load the public gallery.");
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -315,15 +319,15 @@ export default function TestimonialsPage({ user, auth } = {}) {
     };
   }, [reloadTick]);
 
-  // Keep the tab title / meta description relevant while on the showcase page.
+  // Keep the tab title / meta description relevant while on the public gallery page.
   useEffect(() => {
     const prevTitle = document.title;
     const meta = document.querySelector('meta[name="description"]');
     const prevDescription = meta?.getAttribute("content");
-    document.title = "Public showcase — Real 8image before & after results";
+    document.title = "Public gallery — Real 8image before & after results";
     meta?.setAttribute(
       "content",
-      "Browse real before-and-after results generated with 8image. Every showcase entry is public: download the original photo and the full-resolution 8K PNG free, no login, use commercially with no attribution."
+      "Browse real before-and-after results generated with 8image. Every public gallery entry is public: download the original photo and the full-resolution 8K PNG free, or edit and brand your own copy, no login, use commercially with no attribution."
     );
     return () => {
       document.title = prevTitle;
@@ -373,7 +377,7 @@ export default function TestimonialsPage({ user, auth } = {}) {
           : items.length + next.length < nextTotal
       );
     } catch (err) {
-      setError(err?.message || "Could not load more showcase entries.");
+      setError(err?.message || "Could not load more public gallery entries.");
     } finally {
       setLoadingMore(false);
     }
@@ -413,24 +417,26 @@ export default function TestimonialsPage({ user, auth } = {}) {
     }
   };
 
-  const openMarketingCopy = async (entry) => {
-    if (!entry || marketingOpeningId) return;
-    setMarketingOpeningId(entry.id);
-    setMarketingOpenError("");
+  const currentUser = user || auth?.user || null;
+  const signedIn = !!currentUser;
+
+  const openEditingMode = async (entry) => {
+    if (!entry || editingOpeningId) return;
+    setEditingOpeningId(entry.id);
+    setEditingOpenError("");
     try {
-      // Use the fast display derivative for interactive cropping, but report
-      // the true full-resolution 8K dimensions in the editor. The server bake
-      // always applies the normalized crop to the clean 8K master.
+      // Use the fast display derivative for interactive previews, but keep the
+      // true full-resolution 8K dimensions. The server always renders the
+      // download from the clean 8K master, so the public gallery stays untouched.
       const src = entry.after?.display_url || entry.after?.download_url || "";
-      if (!src) throw new Error("This showcase image is unavailable.");
+      if (!src) throw new Error("This public gallery image is unavailable.");
       const response = await fetch(src, {
         credentials: "same-origin",
         headers: { Accept: "image/*" },
       });
-      if (!response.ok) throw new Error("Could not load this showcase image.");
+      if (!response.ok) throw new Error("Could not load this public gallery image.");
       const blob = await response.blob();
       const image = await loadImageFromBlob(blob);
-      const wm = normalizeWatermarkConfig(WATERMARK_DEFAULTS);
       const fullWidth = Math.max(
         1,
         Math.round(Number(entry.after?.width) || image.naturalWidth)
@@ -439,54 +445,76 @@ export default function TestimonialsPage({ user, auth } = {}) {
         1,
         Math.round(Number(entry.after?.height) || image.naturalHeight)
       );
-      setMarketingTarget({
+      const base = defaultEdit(fullWidth, fullHeight);
+      // Editing mode on the public gallery always starts fresh for this image;
+      // branding settings are prefilled from the signed-in user's last profile
+      // (or image.8thfloorhq.com defaults) but only added when they choose to.
+      const wm = currentUser
+        ? brandingPrefillFromUser(currentUser, { enabled: false })
+        : defaultBrandingConfig();
+      setEditingTarget({
         entry,
         image,
         sourceWidth: fullWidth,
         sourceHeight: fullHeight,
         value: {
-          rotation: 0,
-          crop: { ...FULL_CROP },
-          presetId: "original",
-          outW: fullWidth,
-          outH: fullHeight,
-          label: "Full image",
+          ...base,
           watermark: wm,
         },
-        promoConfig: wm,
       });
-      setMarketingError("");
+      setEditingError("");
     } catch (err) {
-      setMarketingOpenError(err?.message || "Could not load this showcase image.");
+      setEditingOpenError(err?.message || "Could not load this public gallery image.");
     } finally {
-      setMarketingOpeningId(null);
+      setEditingOpeningId(null);
     }
   };
 
-  const downloadMarketingCopy = async (nextEdit) => {
-    if (!marketingTarget?.entry || marketingSaving) return;
+  const downloadPublicEdit = async (nextEdit) => {
+    if (!editingTarget?.entry || editingApplying) return;
     const startedAt = Date.now();
-    setMarketingSaving(true);
-    setMarketingError("");
-    setMarketingProgress({ phase: "preparing", loaded: 0, total: 0, startedAt });
+    setEditingApplying(true);
+    setEditingError("");
+    setEditingProgress({
+      phase: "preparing",
+      loaded: 0,
+      total: 0,
+      startedAt,
+      estimateMs: 7500,
+    });
     try {
-      const base =
-        marketingTarget.promoConfig ||
-        normalizeWatermarkConfig(WATERMARK_DEFAULTS);
-      const nextWatermark = nextEdit?.watermark || base;
       const cfg = normalizeWatermarkConfig({
-        ...base,
-        ...nextWatermark,
-        enabled: !!nextWatermark.enabled,
-        crop: nextEdit?.crop || null,
+        ...(nextEdit?.watermark || {}),
+        case: "original",
+        logo: !!(nextEdit?.watermark?.logo && nextEdit?.watermark?.enabled),
+        enabled: !!nextEdit?.watermark?.enabled,
+        crop: null,
       });
+      const edit = {
+        crop: nextEdit?.crop,
+        rotation: Number(nextEdit?.rotation || 0),
+        zoom: Math.max(1, Number(nextEdit?.zoom || 1)),
+        tilt: Number(nextEdit?.tilt || 0),
+        out_w: Math.max(1, Math.round(nextEdit?.outW || editingTarget.sourceWidth)),
+        out_h: Math.max(1, Math.round(nextEdit?.outH || editingTarget.sourceHeight)),
+        preset_id: nextEdit?.presetId || "original",
+        export_mode: nextEdit?.exportMode || "max",
+        label: nextEdit?.label || "Edited",
+        watermark: cfg,
+      };
+      const body = {
+        config: cfg,
+        edit,
+        format: "png",
+      };
+      if (nextEdit?.logoPngBase64) body.logo_png_base64 = nextEdit.logoPngBase64;
       const { blob, filename } = await apiBlob(
-        `/api/showcase/${marketingTarget.entry.id}/marketing-copy`,
+        `/api/showcase/${editingTarget.entry.id}/marketing-copy`,
         {
           method: "POST",
-          body: { config: cfg },
+          body,
           onProgress: ({ loaded, total }) => {
-            setMarketingProgress((prev) => ({
+            setEditingProgress((prev) => ({
               phase: "downloading",
               loaded: Number(loaded) || 0,
               total: Number(total) || 0,
@@ -495,49 +523,51 @@ export default function TestimonialsPage({ user, auth } = {}) {
           },
         }
       );
-      setMarketingProgress((prev) => ({
+      setEditingProgress((prev) => ({
         phase: "finishing",
         loaded: Number(prev?.loaded) || blob.size || 0,
         total: Number(prev?.total) || blob.size || 0,
         startedAt: prev?.startedAt || startedAt,
       }));
+      const finalName =
+        filename || `8image-edited-${String(editingTarget.entry.id).slice(0, 8)}.png`;
       const objectUrl = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = objectUrl;
-      link.download =
-        filename ||
-        `8image-marketing-${String(marketingTarget.entry.id).slice(0, 8)}.png`;
+      link.download = finalName;
       document.body.appendChild(link);
       link.click();
       link.remove();
       window.setTimeout(() => URL.revokeObjectURL(objectUrl), 10000);
-      setMarketingTarget(null);
+      return {
+        filename: finalName,
+        size: blob.size,
+        width: edit.out_w,
+        height: edit.out_h,
+      };
     } catch (err) {
-      setMarketingError(
-        err?.message || "Could not create the marketing copy. Please try again."
+      throw new Error(
+        err?.message || "Could not create the edited image. Please try again."
       );
     } finally {
-      setMarketingSaving(false);
-      setMarketingProgress(null);
+      setEditingApplying(false);
+      setEditingProgress(null);
     }
   };
 
-  const openViewerMarketingCopy = () => {
+  const openViewerEditingMode = () => {
     if (selectedIndex === null) return;
     const entry = items[selectedIndex];
     closeViewer();
-    if (entry) openMarketingCopy(entry);
+    if (entry) openEditingMode(entry);
   };
-
-  const currentUser = user || auth?.user || null;
-  const signedIn = !!currentUser;
 
   return (
     <div className="flex flex-col gap-5 sm:gap-6">
       <PageHeading
         eyebrow="Public gallery"
-        title="Showcase — real before & after results"
-        description="Before-and-after enhancements created with 8image and shared publicly by their owners. Every showcase entry is public — anyone can download both the original and the full-resolution 8K result, or make a cropped/watermarked marketing copy, free, with no login, and use it commercially with no attribution."
+        title="Public gallery — real before & after results"
+        description="Before-and-after enhancements created with 8image and shared publicly by their owners. Every entry is public — anyone can download the original and full-resolution 8K free, or open Editing mode to crop, adjust and brand their own copy, with no login, and use it commercially with no attribution."
         actions={
           <Button
             type="button"
@@ -559,7 +589,7 @@ export default function TestimonialsPage({ user, auth } = {}) {
         </span>
         <span className="inline-flex items-start gap-1.5 sm:items-center">
           <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-orange-400 sm:mt-0" />
-          Public by design: every showcase entry is visible to everyone.
+          Public by design: every public gallery entry is visible to everyone.
         </span>
         <span className="inline-flex items-start gap-1.5 sm:items-center">
           <Download className="mt-0.5 h-3.5 w-3.5 shrink-0 text-orange-400 sm:mt-0" />
@@ -567,7 +597,7 @@ export default function TestimonialsPage({ user, auth } = {}) {
         </span>
         <span className="inline-flex items-start gap-1.5 sm:items-center">
           <Stamp className="mt-0.5 h-3.5 w-3.5 shrink-0 text-orange-400 sm:mt-0" />
-          Make a cropped, watermarked marketing copy of any entry — free, no login.
+          Open Editing mode on any entry to crop, adjust and brand your own copy — free, no login.
         </span>
         <span className="inline-flex items-start gap-1.5 sm:items-center">
           <BadgeCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-orange-400 sm:mt-0" />
@@ -579,18 +609,18 @@ export default function TestimonialsPage({ user, auth } = {}) {
         </span>
       </div>
 
-      {marketingOpenError && (
+      {editingOpenError && (
         <div
           role="alert"
           className="flex items-center gap-2 rounded-xl border border-red-500/30 bg-red-500/5 px-3.5 py-2.5 text-sm text-red-300"
         >
           <AlertCircle className="h-4 w-4 shrink-0" />
-          <span className="flex-1">{marketingOpenError}</span>
+          <span className="flex-1">{editingOpenError}</span>
           <Button
             type="button"
             variant="ghost"
             size="sm"
-            onClick={() => setMarketingOpenError("")}
+            onClick={() => setEditingOpenError("")}
           >
             Dismiss
           </Button>
@@ -608,7 +638,7 @@ export default function TestimonialsPage({ user, auth } = {}) {
             <AlertCircle className="h-6 w-6" />
           </div>
           <h2 className="font-display text-lg font-semibold text-white">
-          Couldn&apos;t load the showcase
+          Couldn&apos;t load the public gallery
           </h2>
           <p className="mt-1.5 max-w-sm text-sm text-muted-foreground">{error}</p>
           <Button type="button" className="mt-5" onClick={retry} disabled={loading}>
@@ -622,10 +652,10 @@ export default function TestimonialsPage({ user, auth } = {}) {
             <ImageIcon className="h-6 w-6" />
           </div>
           <h2 className="font-display text-lg font-semibold text-white">
-            No public showcase entries yet — be the first
+            No public gallery entries yet — be the first
           </h2>
           <p className="mt-1.5 max-w-md text-sm text-muted-foreground">
-            Enhance a photo with 8image, then choose “Add to showcase” on an
+            Enhance a photo with 8image, then choose “Submit to public gallery” on an
             eligible result in your History. Once an admin approves it, your
             before/after appears here for everyone to view and download.
           </p>
@@ -684,20 +714,20 @@ export default function TestimonialsPage({ user, auth } = {}) {
 
           <div className="flex flex-wrap items-end justify-between gap-2">
             <h2 className="font-display text-sm font-semibold uppercase tracking-[0.18em] text-muted-foreground">
-              Showcase entries
+              Public gallery entries
             </h2>
             <p className="text-xs text-muted-foreground">
               {total > items.length
-                ? `Showing ${items.length} of ${total} public showcase ${
+                ? `Showing ${items.length} of ${total} public gallery ${
                     total === 1 ? "entry" : "entries"
                   }`
-                : `${total || items.length} public showcase ${
+                : `${total || items.length} public gallery ${
                     (total || items.length) === 1 ? "entry" : "entries"
                   }`}
             </p>
           </div>
 
-          <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+          <div className="grid grid-cols-1 gap-5 md:grid-cols-2 2xl:grid-cols-3">
             {items.map((entry, index) => (
               <ShowcaseCard
                 key={entry.id || index}
@@ -705,8 +735,8 @@ export default function TestimonialsPage({ user, auth } = {}) {
                 index={index}
                 onOpen={setSelectedIndex}
                 onReport={openReport}
-                onMarketingCopy={openMarketingCopy}
-                marketingBusy={marketingOpeningId === entry.id}
+                onEditingMode={openEditingMode}
+                editingBusy={editingOpeningId === entry.id}
               />
             ))}
           </div>
@@ -721,7 +751,7 @@ export default function TestimonialsPage({ user, auth } = {}) {
                 className="min-h-11 px-5"
               >
                 {loadingMore ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <InlineProgress active estimateMs={1800} />
                 ) : (
                   <ArrowRight className="h-4 w-4" />
                 )}
@@ -738,11 +768,11 @@ export default function TestimonialsPage({ user, auth } = {}) {
               <p className="mt-1 max-w-2xl text-xs leading-relaxed text-muted-foreground">
                 Open History and choose{" "}
                 <span className="font-medium text-orange-300">
-                  Add to showcase
+                  Submit to public gallery
                 </span>{" "}
                 on any eligible paid result. Every approved submission earns
-                0.25 showcase credit — four approvals add 1 free token. Only
-                submit photos you own or have the rights to; showcase entries
+                0.25 public gallery credit — four approvals add 1 free token. Only
+                submit photos you own or have the rights to; public gallery entries
                 are public and anyone can download and reuse them permanently.
               </p>
             </div>
@@ -767,45 +797,43 @@ export default function TestimonialsPage({ user, auth } = {}) {
           onIndexChange={setSelectedIndex}
           onClose={closeViewer}
           showDownloads
-          onMarketingCopy={openViewerMarketingCopy}
+                  onEditingMode={openViewerEditingMode}
         />
       )}
 
-      {marketingTarget && (
+      {editingTarget && (
         <ImageEditor
-          open={!!marketingTarget}
-          image={marketingTarget.image}
-          value={marketingTarget.value}
-          sourceWidth={marketingTarget.sourceWidth}
-          sourceHeight={marketingTarget.sourceHeight}
-          cropOnly
-          allowWatermark
-          promoConfig={marketingTarget.promoConfig}
-          title="Marketing copy"
-          subtitle={`Crop and watermark ${
-            marketingTarget.entry.display_name || "this showcase result"
-          } — full-resolution 8K (${marketingTarget.sourceWidth} × ${marketingTarget.sourceHeight} px). The preview is downscaled for fast editing; the downloaded PNG is cut from the full-resolution 8K result. The watermark text defaults to powered by image.8thfloorhq.com and can be changed.`}
-          applyLabel="Download marketing copy"
-          applyingLabel="Preparing PNG…"
-          applyingProgressLabel="Baking full-resolution 8K PNG"
-          applyingProgress={marketingProgress}
-          watermarkTitle="Watermark"
-          cropHint="Crop this image for your marketing copy — drag the orange frame or a corner to choose the framing. Download cuts the full-resolution 8K result."
-          onApply={downloadMarketingCopy}
+          open={!!editingTarget}
+          image={editingTarget.image}
+          value={editingTarget.value}
+          sourceWidth={editingTarget.sourceWidth}
+          sourceHeight={editingTarget.sourceHeight}
+          allowBranding
+          user={currentUser}
+          signedIn={signedIn}
+          onUserUpdated={refreshUser}
+          title="Editing mode"
+          subtitle={`Edit ${
+            editingTarget.entry.display_name || "this public gallery image"
+          } — full-resolution 8K (${editingTarget.sourceWidth} × ${editingTarget.sourceHeight} px). The preview is downscaled for speed; the downloaded PNG is rendered from the full-resolution 8K image and never changes the public gallery.`}
+          applyingLabel="Downloading edited PNG…"
+          applyingProgressLabel="Preparing edited 8K PNG"
+          applyingProgress={editingProgress}
+          onDownload={downloadPublicEdit}
           onCancel={() => {
-            if (marketingSaving) return;
-            setMarketingTarget(null);
-            setMarketingError("");
+            if (editingApplying) return;
+            setEditingTarget(null);
+            setEditingError("");
           }}
-          applying={marketingSaving}
-          errorMessage={marketingError}
+          applying={editingApplying}
+          errorMessage={editingError}
         />
       )}
 
       <Modal
         open={!!reportTarget}
         onClose={reportSubmitting ? undefined : closeReport}
-        title="Report this showcase image"
+        title="Report this public gallery image"
         subtitle={
           reportTarget
             ? `Tell us what's wrong with ${reportTarget.display_name || reportTarget.label || "this image"}. Reports are reviewed by a moderator.`
@@ -903,7 +931,7 @@ export default function TestimonialsPage({ user, auth } = {}) {
               </Button>
               <Button type="submit" disabled={reportSubmitting} className="min-h-11 sm:min-h-9">
                 {reportSubmitting ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <InlineProgress active estimateMs={1800} />
                 ) : (
                   <Flag className="h-4 w-4" />
                 )}

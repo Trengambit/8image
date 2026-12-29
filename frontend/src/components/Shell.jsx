@@ -11,13 +11,13 @@ import {
   AlertCircle,
   CheckCircle2,
   Info,
-  Loader2,
   UserRound,
   ArrowRight,
   Image as ImageIcon,
 } from "lucide-react";
 import { BrandLockup } from "@/components/Logo";
 import { Modal } from "@/components/Modal";
+import { InlineProgress } from "@/components/ProgressBar";
 import { Button } from "@/components/ui/button";
 import { navigate, initials } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -25,14 +25,14 @@ import { cn } from "@/lib/utils";
 const NAV_ITEMS = [
   { href: "/", label: "Enhance", icon: Sparkles },
   { href: "/history", label: "History", icon: History },
-  { href: "/showcase", label: "Showcase", icon: ImageIcon },
+  { href: "/showcase", label: "Public gallery", icon: ImageIcon },
   { href: "/billing", label: "Add tokens", icon: CreditCard },
   { href: "/account", label: "Account", icon: UserRound },
 ];
 
 const LANDING_ANCHORS = [
   { id: "samples", label: "Before / after" },
-  { id: "showcase", label: "Showcase" },
+  { id: "showcase", label: "Public gallery" },
   { id: "pricing", label: "Pricing" },
   { id: "faq", label: "FAQ" },
 ];
@@ -49,7 +49,7 @@ export function Header({ user, path, onLogout }) {
   return (
     <>
     <header className="sticky top-0 z-40 border-b border-border/60 bg-black/85 pt-[env(safe-area-inset-top)] backdrop-blur-xl">
-      <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-2 px-3 sm:h-16 sm:gap-3 sm:px-6">
+      <div className="flex h-14 w-full items-center justify-between gap-2 px-3 sm:h-16 sm:gap-3 sm:px-6 lg:px-8">
         <button
           type="button"
           onClick={() => navigate("/landing")}
@@ -218,7 +218,7 @@ export function PublicHeader({ showAnchors = false, signedIn = false }) {
   return (
     <>
     <header className="sticky top-0 z-40 border-b border-border/60 bg-black/80 pt-[env(safe-area-inset-top)] backdrop-blur-xl">
-      <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-2 px-3 sm:h-16 sm:gap-3 sm:px-6">
+      <div className="flex h-14 w-full items-center justify-between gap-2 px-3 sm:h-16 sm:gap-3 sm:px-6 lg:px-8">
         <button
           type="button"
           onClick={goHome}
@@ -242,7 +242,7 @@ export function PublicHeader({ showAnchors = false, signedIn = false }) {
               onClick={(e) => scrollToAnchor(e, "showcase")}
               className="inline-flex min-h-10 items-center transition-colors hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60"
             >
-              Showcase
+              Public gallery
             </a>
             <a
               href="#pricing"
@@ -403,11 +403,11 @@ export function PublicHeader({ showAnchors = false, signedIn = false }) {
 
 export function Footer() {
   return (
-    <footer className="mx-auto mt-auto w-full max-w-6xl space-y-1 px-4 pb-8 pt-10 text-center font-display text-[11px] text-muted-foreground/70 sm:px-6">
+    <footer className="mt-auto w-full space-y-1 px-4 pb-8 pt-10 text-center font-display text-[11px] text-muted-foreground/70 sm:px-6 lg:px-8">
       <p>8image · ∞ quality · non-destructive photography enhancement</p>
       <nav className="flex flex-wrap items-center justify-center gap-x-1 gap-y-0 py-1 text-[11px]">
         {[
-          ["/showcase", "Showcase"],
+          ["/showcase", "Public gallery"],
           ["/terms", "Terms"],
           ["/privacy", "Privacy"],
           ["/refunds", "Refunds"],
@@ -456,8 +456,8 @@ const NOTICE_STYLES = {
     icon: Info,
     className: "border-orange-500/30 bg-[#120b05]/95 text-orange-200",
   },
-  loading: {
-    icon: Loader2,
+loading: {
+    icon: Info,
     className: "border-border bg-card/95 text-foreground",
   },
 };
@@ -475,12 +475,13 @@ export function Notice({ notice, onDismiss }) {
           style.className
         )}
       >
-        <Icon
-          className={cn(
-            "mt-0.5 h-4 w-4 shrink-0",
-            notice.type === "loading" && "animate-spin text-orange-400"
-          )}
-        />
+        {notice.type === "loading" ? (
+          <span className="mt-0.5 shrink-0">
+            <InlineProgress active estimateMs={2200} showPercent />
+          </span>
+        ) : (
+          <Icon className="mt-0.5 h-4 w-4 shrink-0" />
+        )}
         <span className="break-words leading-snug">{notice.message}</span>
         {onDismiss && notice.type !== "loading" && (
           <button

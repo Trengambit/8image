@@ -60,6 +60,113 @@ META_CACHE_TEMPLATE = "meta-{font_id}.json"
 FONT_ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,60}$")
 
 ALLOWED_CATEGORIES = ("sans-serif", "serif", "display", "handwriting", "monospace")
+STYLE_CATEGORIES = (
+    "bold-headline",
+    "condensed",
+    "elegant",
+    "modern",
+    "vintage",
+    "tech",
+    "minimal",
+)
+CATEGORY_ORDER = ALLOWED_CATEGORIES + STYLE_CATEGORIES
+_STYLE_SETS = {
+    "condensed": {
+        "bebas-neue",
+        "anton",
+        "oswald",
+        "barlow-condensed",
+        "archivo-narrow",
+        "saira-condensed",
+        "teko",
+        "fjalla-one",
+        "league-gothic",
+        "pathway-gothic-one",
+        "six-caps",
+        "yatra-one",
+    },
+    "elegant": {
+        "playfair-display",
+        "playfair",
+        "cinzel",
+        "cormorant-garamond",
+        "eb-garamond",
+        "libre-baskerville",
+        "libra-baskerville",
+        "bodoni-moda",
+        "great-vibes",
+        "italianno",
+        "allura",
+        "parisienne",
+        "tangerine",
+        "dm-serif-display",
+        "abril-fatface",
+        "lora",
+        "merriweather",
+    },
+    "modern": {
+        "inter",
+        "poppins",
+        "montserrat",
+        "space-grotesk",
+        "dm-sans",
+        "manrope",
+        "outfit",
+        "plus-jakarta-sans",
+        "sora",
+        "lexend",
+        "figtree",
+        "urbanist",
+        "jost",
+        "rubik",
+        "work-sans",
+    },
+    "vintage": {
+        "bangers",
+        "lobster",
+        "permanent-marker",
+        "righteous",
+        "pacifico",
+        "shrikhand",
+        "alfa-slab-one",
+        "vibes",
+        "satisfy",
+        "cookie",
+        "kaushan-script",
+        "marck-script",
+    },
+    "tech": {
+        "jetbrains-mono",
+        "fira-code",
+        "source-code-pro",
+        "ibm-plex-mono",
+        "space-mono",
+        "roboto-mono",
+        "orbitron",
+        "rajdhani",
+        "chakra-petch",
+        "audiowide",
+        "exo-2",
+        "michroma",
+        "oxanium",
+        "share-tech-mono",
+        "press-start-2p",
+    },
+    "minimal": {
+        "inter",
+        "roboto",
+        "open-sans",
+        "lato",
+        "raleway",
+        "work-sans",
+        "ibm-plex-sans",
+        "source-sans-3",
+        "noto-sans",
+        "dm-sans",
+        "karla",
+        "mulish",
+    },
+}
 _CATEGORY_ALIASES = {
     "sans": "sans-serif",
     "sans serif": "sans-serif",
@@ -152,14 +259,20 @@ _BUILTIN_LICENSE = "OFL-1.1"
 
 # Curated ordering for query-less catalog browsing; unknown ids sort alphabetically.
 POPULAR_FONT_IDS = (
-    "bebas-neue",
-    "anton",
-    "poppins",
-    "raleway",
-    "barlow",
-    "archivo",
     "roboto",
     "open-sans",
+    "lato",
+    "montserrat",
+    "poppins",
+    "inter",
+    "oswald",
+    "raleway",
+    "nunito",
+    "ubuntu",
+    "bebas-neue",
+    "anton",
+    "barlow",
+    "archivo",
     "lora",
     "merriweather",
     "cinzel",
@@ -169,11 +282,62 @@ POPULAR_FONT_IDS = (
     "righteous",
     "permanent-marker",
     "bangers",
+    "roboto-mono",
+    "fira-code",
+    "source-code-pro",
+    "ibm-plex-mono",
+    "space-mono",
+    "dm-sans",
+    "manrope",
+    "outfit",
+    "plus-jakarta-sans",
+    "sora",
+    "lexend",
+    "figtree",
+    "urbanist",
+    "work-sans",
+    "rubik",
+    "noto-sans",
+    "jost",
+    "quicksand",
+    "karla",
+    "mulish",
+    "dancing-script",
+    "cormorant-garamond",
+    "eb-garamond",
+    "libre-baskerville",
+    "bodoni-moda",
+    "dm-serif-display",
+    "abril-fatface",
+    "barlow-condensed",
+    "archivo-narrow",
+    "saira-condensed",
+    "teko",
+    "fjalla-one",
+    "league-gothic",
+    "orbitron",
+    "rajdhani",
+    "chakra-petch",
+    "audiowide",
+    "exo-2",
+    "michroma",
+    "oxanium",
+    "share-tech-mono",
+    "alfa-slab-one",
+    "shrikhand",
+    "satisfy",
+    "cookie",
+    "kaushan-script",
+    "marck-script",
+    "italianno",
+    "allura",
+    "parisienne",
+    "tangerine",
+    "playfair-display",
+    "ibm-plex-sans",
+    "source-sans-3",
     "space-grotesk",
-    "inter",
-    "oswald",
     "playfair",
-    "montserrat",
     "caveat",
     "jetbrains-mono",
 )
@@ -472,15 +636,18 @@ def _catalog_entry_to_item(raw) -> dict | None:
     category = _normalize_category(raw.get("category"))
     if category is None:
         return None
-    return {
+    weights = _extract_weights(raw)
+    item = {
         "id": font_id,
         "family": _clean_family(raw.get("family"), raw.get("label"), font_id),
         "category": category,
-        "weights": _extract_weights(raw),
+        "weights": weights,
         "variable": _coerce_bool(raw.get("variable")),
         "license": _coerce_license(raw.get("license")),
         "builtin": False,
     }
+    item["categories"] = _item_categories(item)
+    return item
 
 
 def _builtin_weights(font_id: str) -> list[int]:
@@ -490,7 +657,7 @@ def _builtin_weights(font_id: str) -> list[int]:
 
 def _builtin_item(font_id: str) -> dict:
     cfg = BUILTIN_FONTS[font_id]
-    return {
+    item = {
         "id": font_id,
         "family": cfg["label"],
         "category": _BUILTIN_CATEGORIES.get(font_id, "sans-serif"),
@@ -499,6 +666,35 @@ def _builtin_item(font_id: str) -> dict:
         "license": _BUILTIN_LICENSE,
         "builtin": True,
     }
+    item["categories"] = _item_categories(item)
+    return item
+
+
+def _item_categories(item: dict) -> list[str]:
+    """Primary Fontsource category plus curated style tags for browsing."""
+    primary = item.get("category") or "sans-serif"
+    font_id = item.get("id") or ""
+    weights = item.get("weights") or []
+    cats = [primary]
+    lowered = font_id.lower()
+    for style in STYLE_CATEGORIES:
+        matched = font_id in _STYLE_SETS.get(style, set())
+        if not matched:
+            if style == "bold-headline":
+                matched = primary == "display" or (
+                    primary in ("sans-serif", "display")
+                    and any(isinstance(w, (int, float)) and w >= 700 for w in weights)
+                )
+            elif style == "condensed":
+                matched = any(
+                    token in lowered
+                    for token in ("condensed", "narrow", "compressed")
+                )
+            elif style == "tech":
+                matched = primary == "monospace"
+        if matched and style not in cats:
+            cats.append(style)
+    return cats
 
 
 def _builtin_meta(font_id: str) -> dict:
@@ -839,13 +1035,14 @@ def search_fonts(
 
     present_categories = [
         name
-        for name in ALLOWED_CATEGORIES
-        if any(item["category"] == name for item in items)
+        for name in CATEGORY_ORDER
+        if any(name in (item.get("categories") or [item.get("category")]) for item in items)
     ]
 
     filtered: list[dict] = []
     for item in items:
-        if cat and item["category"] != cat:
+        item_cats = item.get("categories") or [item.get("category")]
+        if cat and cat not in item_cats:
             continue
         if q and q not in item["id"] and q not in item["family"].lower():
             continue

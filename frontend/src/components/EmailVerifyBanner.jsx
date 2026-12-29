@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { CheckCircle2, Loader2, MailWarning, Send } from "lucide-react";
+import { CheckCircle2, MailWarning, Send } from "lucide-react";
+import { InlineProgress } from "@/components/ProgressBar";
 import { api, setCsrfToken } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 
@@ -115,7 +116,7 @@ export default function EmailVerifyBanner({ user, refreshAuth }) {
             className="min-h-11 flex-1 border-amber-500/30 bg-black/30 text-xs sm:min-h-9 sm:flex-none"
           >
             {busy ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              <InlineProgress active estimateMs={1800} />
             ) : (
               <Send className="h-3.5 w-3.5" />
             )}
@@ -129,7 +130,7 @@ export default function EmailVerifyBanner({ user, refreshAuth }) {
             disabled={checking || busy}
             className="min-h-11 px-3 text-xs text-amber-200 hover:bg-amber-500/10 hover:text-amber-100 sm:min-h-9"
           >
-            {checking && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+            {checking && <InlineProgress active estimateMs={1800} />}
             I&apos;ve verified
           </Button>
         </div>

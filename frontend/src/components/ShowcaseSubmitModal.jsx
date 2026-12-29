@@ -5,16 +5,16 @@ import {
   CheckCircle2,
   Clock,
   Image as ImageIcon,
-  Loader2,
   Sparkles,
 } from "lucide-react";
 import { Modal } from "@/components/Modal";
 import { Button } from "@/components/ui/button";
+import { InlineProgress } from "@/components/ProgressBar";
 import { api, formatDateTime } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 const CONSENT_TEXT =
-  "By submitting this image to the public 8image showcase, you agree that the original photo and the 8K result become public: anyone can view, download both full-resolution files, share, modify and use them for any purpose, including commercially, with no attribution, permanently — even if you delete your account. Only submit photos you own or have the rights to. Removal via support stops future listing but cannot undo copies already downloaded. Your quarter credit is awarded only if an admin approves your submission.";
+  "By submitting this image to the 8image public gallery, you agree that the original photo and the 8K result become public: anyone can view, download both full-resolution files, share, modify and use them for any purpose, including commercially, with no attribution, permanently — even if you delete your account. Only submit photos you own or have the rights to. Removal via support stops future listing but cannot undo copies already downloaded. Your quarter credit is awarded only if an admin approves your submission.";
 
 const AUTO_CLOSE_MS = 2200;
 
@@ -80,7 +80,7 @@ function SubmitForm({ generation, onClose, onSubmitted, busyRef, onCloseRef }) {
       if (!mountedRef.current) return;
       setError(
         err?.message ||
-          "Could not submit this image to the showcase. Please try again."
+          "Could not submit this image to the public gallery. Please try again."
       );
       setErrorCode(err?.code || "");
       setSubmitting(false);
@@ -123,24 +123,24 @@ function SubmitForm({ generation, onClose, onSubmitted, busyRef, onCloseRef }) {
                     {formatDateTime(expiresAt)}
                   </span>
                   . Submit before then — after that this result can no longer
-                  be added to the showcase.
+                  be added to the public gallery.
                 </span>
               </p>
             ) : (
               <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
                 Both the original photo and this 8K result will be copied to the
-                showcase when you submit.
+                public gallery when you submit.
               </p>
             )}
           </div>
         </div>
 
-        {/* Plain-language public showcase consent warning */}
+        {/* Plain-language public gallery consent warning */}
         <div className="flex gap-3 rounded-xl border border-orange-500/40 bg-orange-500/[0.07] p-3.5">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-orange-400" />
           <div className="min-w-0 space-y-2">
             <p className="font-display text-[11px] font-semibold uppercase tracking-[0.14em] text-orange-300">
-              Public showcase — read before submitting
+              Public gallery — read before submitting
             </p>
             <p className="text-[12.5px] leading-relaxed text-orange-50/90">
               {CONSENT_TEXT}
@@ -189,7 +189,7 @@ function SubmitForm({ generation, onClose, onSubmitted, busyRef, onCloseRef }) {
             className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer rounded border-border bg-black accent-orange-500"
           />
           <span className="text-sm font-medium leading-snug text-white">
-            I own this photo and agree to the public showcase terms
+            I own this photo and agree to the public gallery terms
           </span>
         </label>
 
@@ -217,7 +217,7 @@ function SubmitForm({ generation, onClose, onSubmitted, busyRef, onCloseRef }) {
             className="mt-1.5 h-10 w-full rounded-xl border border-border bg-black/50 px-3 text-sm text-white placeholder:text-muted-foreground/50 focus:border-orange-500/60 focus:outline-none focus:ring-2 focus:ring-orange-500/30 disabled:opacity-60"
           />
           <span className="mt-1 block text-[10px] text-muted-foreground/70">
-            Shown on the public showcase next to “Customer result”. Leave blank
+            Shown on the public gallery next to “Customer result”. Leave blank
             to stay anonymous.
           </span>
         </label>
@@ -259,7 +259,7 @@ function SubmitForm({ generation, onClose, onSubmitted, busyRef, onCloseRef }) {
               {error}
               {errorCode === "already_submitted" && (
                 <span className="mt-1 block text-red-200/75">
-                  This result is already in the showcase, so there is nothing
+                  This result is already in the public gallery, so there is nothing
                   else to do — you can close this window.
                 </span>
               )}
@@ -281,11 +281,11 @@ function SubmitForm({ generation, onClose, onSubmitted, busyRef, onCloseRef }) {
             <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
             <div className="min-w-0 flex-1">
               <p className="font-medium">
-                {result.message || "Submitted to the showcase."}
+                {result.message || "Submitted to the public gallery."}
               </p>
               <p className="mt-0.5 text-[11px] leading-relaxed text-emerald-200/70">
                 {result.entry?.status === "published"
-                  ? "Your result is live on the public showcase."
+                  ? "Your result is live on the public gallery."
                   : "An admin will review it before it appears publicly."}{" "}
                 Closing…
               </p>
@@ -317,17 +317,17 @@ function SubmitForm({ generation, onClose, onSubmitted, busyRef, onCloseRef }) {
               disabled={!consent || submitting || !generation?.id}
               title={
                 consent
-                  ? "Submit this result to the public showcase"
+                  ? "Submit this result to the public gallery"
                   : "Tick the consent checkbox to enable submission"
               }
               className="h-11 px-4 sm:h-9"
             >
               {submitting ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                <InlineProgress active estimateMs={2000} />
               ) : (
                 <Sparkles className="h-3.5 w-3.5" />
               )}
-              {submitting ? "Submitting…" : "Submit to showcase"}
+              {submitting ? "Submitting…" : "Submit to public gallery"}
             </Button>
           </div>
         )}
@@ -360,8 +360,8 @@ export default function ShowcaseSubmitModal({
     <Modal
       open={isOpen}
       onClose={requestClose}
-      title="Add to the public showcase"
-      subtitle="Share this before/after with everyone on the 8image showcase."
+      title="Submit to the public gallery"
+      subtitle="Share this before/after with everyone on the 8image public gallery."
       className="flex max-h-[calc(100dvh-2rem)] w-full max-w-lg flex-col"
       bodyClassName="flex min-h-0 flex-1 flex-col p-0"
     >

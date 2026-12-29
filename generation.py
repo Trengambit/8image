@@ -514,7 +514,7 @@ def reserve_generation(
         if user["is_admin"]:
             mode = "admin"
             charged = 0
-            watermark = 1 if watermark_requested else 0
+            watermark = 0
         elif user["token_balance"] > 0:
             cur = conn.execute(
                 "UPDATE users SET token_balance = token_balance - 1 "
@@ -525,7 +525,7 @@ def reserve_generation(
                 raise QuotaError("You are out of tokens. Top up to keep enhancing.", "insufficient_tokens", 402)
             mode = "paid"
             charged = 1
-            watermark = 1 if watermark_requested else 0
+            watermark = 0
             new_balance = int(user["token_balance"]) - 1
             db.record_token_tx(
                 conn,
@@ -891,6 +891,11 @@ def serialize_edit(row) -> dict:
         },
         "out_w": int(row["out_w"]),
         "out_h": int(row["out_h"]),
+        "zoom": float(row["zoom"]) if "zoom" in keys and row["zoom"] is not None else 1.0,
+        "tilt": float(row["tilt"]) if "tilt" in keys and row["tilt"] is not None else 0.0,
+        "export_mode": (
+            row["export_mode"] if "export_mode" in keys and row["export_mode"] else None
+        ),
         "watermark_config": watermark_cfg,
         "created_at": row["created_at"],
     }
@@ -1651,6 +1656,79 @@ def _require_user():
     return user, None
 
 
+@generation_bp.post("/convert-heic")
+def convert_heic():
+    """Convert an uploaded HEIC/HEIF photo to a JPEG preview/upload file.
+
+    Conversion runs on the server with pillow-heif, so it works identically in
+    every browser (including Firefox) without shipping a large WASM decoder.
+    """
+    _user, error = _require_user()
+    if error:
+        return error
+    if request.mimetype == "multipart/form-data":
+        file = request.files.get("image")
+        if file is None:
+            return jsonify({"error": "No image file provided.", "code": "missing_file"}), 400
+        raw = file.read()
+        filename = file.filename or "photo.heic"
+    else:
+        raw = request.get_data(cache=False)
+        filename = request.args.get("filename") or "photo.heic"
+    if not raw:
+        return jsonify({"error": "The uploaded file is empty.", "code": "empty_file"}), 400
+    if len(raw) > config.MAX_UPLOAD_MB * 1024 * 1024:
+        return jsonify({
+            "error": f"Image is too large. Maximum size is {config.MAX_UPLOAD_MB} MB.",
+            "code": "too_large",
+        }), 413
+    _mime, ext = detect_image_type(raw)
+    if ext != "heic":
+        return jsonify({
+            "error": "That file is not a HEIC/HEIF photo.",
+            "code": "not_heic",
+        }), 400
+    if not HEIF_SUPPORTED:
+        return jsonify({
+            "error": "HEIC/HEIF photos aren't supported on this server yet.",
+            "code": "heic_unsupported",
+        }), 501
+    try:
+        validate_image_dimensions(raw, "image/heic")
+        with Image.open(io.BytesIO(raw)) as src:
+            src.load()
+            img = ImageOps.exif_transpose(src)
+            if img.mode in ("RGBA", "LA") or (
+                img.mode == "P" and "transparency" in img.info
+            ):
+                rgba = img.convert("RGBA")
+                background = Image.new("RGB", rgba.size, (255, 255, 255))
+                background.paste(rgba, mask=rgba.split()[-1])
+                img = background
+            else:
+                img = img.convert("RGB")
+            max_edge = 4096
+            if max(img.size) > max_edge:
+                img.thumbnail((max_edge, max_edge), Image.Resampling.LANCZOS)
+            buf = io.BytesIO()
+            img.save(buf, format="JPEG", quality=92, optimize=True)
+            data = buf.getvalue()
+            width, height = img.size
+    except ValueError as exc:
+        return jsonify({"error": str(exc), "code": "invalid_image"}), 400
+    except Exception:
+        logger.exception("HEIC conversion failed for %s", filename)
+        return jsonify({
+            "error": "That HEIC photo could not be read. Please try another photo.",
+            "code": "heic_failed",
+        }), 400
+    response = Response(data, mimetype="image/jpeg")
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["X-Image-Width"] = str(width)
+    response.headers["X-Image-Height"] = str(height)
+    return response
+
+
 def _enhance_payload():
     """Read an enhance upload from multipart, raw-body or JSON transport.
 
@@ -1815,9 +1893,10 @@ def enhance():
                 "code": "captcha_failed",
             }), 400
 
-    watermark_requested = str(field("watermark", "off")).strip().lower() in (
-        "on", "1", "true", "yes"
-    )
+    # Watermark policy is fixed by account mode: free-trial results are always
+    # watermarked; paid and admin results are always clean. Client flags are
+    # ignored so the generation page has no watermark switch.
+    watermark_requested = False
     original_filename = secure_filename(filename) or f"photo.{original_ext}"
 
     try:
@@ -2204,12 +2283,18 @@ def _parse_edit_payload(data: dict, *, allow_watermark: bool = False) -> dict:
         w = float(crop.get("w", 1))
         h = float(crop.get("h", 1))
         rotation = float(data.get("rotation", 0))
+        zoom = float(data.get("zoom", 1))
+        tilt = float(data.get("tilt", 0))
     except (TypeError, ValueError):
         raise ValueError("Edit values must be numbers.")
-    if not all(math.isfinite(v) for v in (x, y, w, h, rotation)):
+    if not all(math.isfinite(v) for v in (x, y, w, h, rotation, zoom, tilt)):
         raise ValueError("Edit values must be finite.")
     if not (-180 <= rotation <= 180):
         raise ValueError("Rotation must be between -180 and 180 degrees.")
+    if not (1 <= zoom <= 4):
+        raise ValueError("Zoom must be between 1x and 4x.")
+    if not (-45 <= tilt <= 45):
+        raise ValueError("Perspective tilt must be between -45 and 45 degrees.")
     if not (0 <= x <= 1 and 0 <= y <= 1 and 0.001 <= w <= 1 and 0.001 <= h <= 1):
         raise ValueError("Crop values are out of range.")
     if x + w > 1.001 or y + h > 1.001:
@@ -2233,6 +2318,7 @@ def _parse_edit_payload(data: dict, *, allow_watermark: bool = False) -> dict:
         raise ValueError("Output dimensions must be between 1 and 16384 px.")
     label = " ".join(str(data.get("label", "")).split())[:80] or "Edited"
     preset_id = str(data.get("preset_id", "custom")).strip()[:40] or "custom"
+    export_mode = str(data.get("export_mode", "max") or "max").strip()[:20] or "max"
     watermark_json = None
     if allow_watermark and isinstance(data.get("watermark"), dict):
         cfg = showcase.normalize_watermark_config(data.get("watermark"))
@@ -2242,6 +2328,9 @@ def _parse_edit_payload(data: dict, *, allow_watermark: bool = False) -> dict:
         "label": label,
         "preset_id": preset_id,
         "rotation": rotation,
+        "zoom": zoom,
+        "tilt": tilt,
+        "export_mode": export_mode,
         "crop_x": x,
         "crop_y": y,
         "crop_w": w,
@@ -2280,43 +2369,83 @@ def save_generation_edit(gen_id: str):
         )
     except ValueError as exc:
         return jsonify({"error": str(exc), "code": "invalid_edit"}), 400
-    existing = conn.execute(
-        "SELECT COUNT(*) AS c FROM generation_edits WHERE generation_id = ?", (gen_id,)
-    ).fetchone()["c"]
-    if existing >= MAX_EDITS_PER_GENERATION:
-        return jsonify({
-            "error": f"You can save up to {MAX_EDITS_PER_GENERATION} edits per image. Delete one to save another.",
-            "code": "edit_limit",
-        }), 400
-    edit_id = uuid.uuid4().hex
+    # The editor keeps one non-destructive, always-re-editable recipe per
+    # image: saving again updates that current recipe in place.
+    current = conn.execute(
+        """
+        SELECT id FROM generation_edits
+        WHERE generation_id = ?
+        ORDER BY created_ts DESC, id DESC LIMIT 1
+        """,
+        (gen_id,),
+    ).fetchone()
     ts = time.time()
     with db.transaction(conn):
-        conn.execute(
-            """
-            INSERT INTO generation_edits
-                (id, generation_id, user_id, label, preset_id, rotation,
-                 crop_x, crop_y, crop_w, crop_h, out_w, out_h,
-                 watermark_config, created_at, created_ts)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                edit_id,
-                gen_id,
-                user["id"],
-                parsed["label"],
-                parsed["preset_id"],
-                parsed["rotation"],
-                parsed["crop_x"],
-                parsed["crop_y"],
-                parsed["crop_w"],
-                parsed["crop_h"],
-                parsed["out_w"],
-                parsed["out_h"],
-                parsed["watermark_config"],
-                db.now_iso(ts),
-                ts,
-            ),
-        )
+        if current is not None:
+            edit_id = current["id"]
+            conn.execute(
+                """
+                UPDATE generation_edits SET
+                    label = ?, preset_id = ?, rotation = ?, crop_x = ?, crop_y = ?,
+                    crop_w = ?, crop_h = ?, out_w = ?, out_h = ?,
+                    zoom = ?, tilt = ?, export_mode = ?, watermark_config = ?,
+                    created_at = ?, created_ts = ?
+                WHERE id = ?
+                """,
+                (
+                    parsed["label"],
+                    parsed["preset_id"],
+                    parsed["rotation"],
+                    parsed["crop_x"],
+                    parsed["crop_y"],
+                    parsed["crop_w"],
+                    parsed["crop_h"],
+                    parsed["out_w"],
+                    parsed["out_h"],
+                    parsed["zoom"],
+                    parsed["tilt"],
+                    parsed["export_mode"],
+                    parsed["watermark_config"],
+                    db.now_iso(ts),
+                    ts,
+                    edit_id,
+                ),
+            )
+            conn.execute(
+                "DELETE FROM generation_edits WHERE generation_id = ? AND id != ?",
+                (gen_id, edit_id),
+            )
+        else:
+            edit_id = uuid.uuid4().hex
+            conn.execute(
+                """
+                INSERT INTO generation_edits
+                    (id, generation_id, user_id, label, preset_id, rotation,
+                     crop_x, crop_y, crop_w, crop_h, out_w, out_h,
+                     zoom, tilt, export_mode, watermark_config, created_at, created_ts)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    edit_id,
+                    gen_id,
+                    user["id"],
+                    parsed["label"],
+                    parsed["preset_id"],
+                    parsed["rotation"],
+                    parsed["crop_x"],
+                    parsed["crop_y"],
+                    parsed["crop_w"],
+                    parsed["crop_h"],
+                    parsed["out_w"],
+                    parsed["out_h"],
+                    parsed["zoom"],
+                    parsed["tilt"],
+                    parsed["export_mode"],
+                    parsed["watermark_config"],
+                    db.now_iso(ts),
+                    ts,
+                ),
+            )
     edit = conn.execute("SELECT * FROM generation_edits WHERE id = ?", (edit_id,)).fetchone()
     logger.info("Saved edit: id=%s generation=%s user=%s", edit_id, gen_id, user["id"])
     return jsonify({"edit": serialize_edit(edit)}), 201
@@ -2340,6 +2469,125 @@ def delete_generation_edit(gen_id: str, edit_id: str):
         return jsonify({"error": "Saved edit not found."}), 404
     logger.info("Deleted edit: id=%s generation=%s user=%s", edit_id, gen_id, user["id"])
     return jsonify({"ok": True})
+
+
+@generation_bp.post("/generations/<gen_id>/render")
+def render_generation_edit(gen_id: str):
+    """Render an edited copy (crop/rotate/zoom/tilt/branding) from the clean master."""
+    user, error = _require_user()
+    if error:
+        return error
+    conn = db.get_db()
+    row = conn.execute("SELECT * FROM generations WHERE id = ?", (gen_id,)).fetchone()
+    if row is None or row["user_id"] != user["id"]:
+        return jsonify({"error": "Generation not found."}), 404
+    if row["mode"] == "free":
+        return jsonify({
+            "error": "Free-trial images are watermarked and can't be edited.",
+            "code": "free_trial_no_edit",
+        }), 403
+    unavailable = _generation_available_error(conn, row, gen_id)
+    if unavailable:
+        return unavailable
+    data = request.get_json(silent=True) or {}
+    try:
+        parsed = _parse_edit_payload(data, allow_watermark=True)
+    except ValueError as exc:
+        return jsonify({"error": str(exc), "code": "invalid_edit"}), 400
+    wm_raw = data.get("watermark") if isinstance(data.get("watermark"), dict) else None
+    wm_cfg = showcase.normalize_watermark_config(wm_raw) if wm_raw else None
+    fmt = str(data.get("format") or "png").lower()
+    if fmt not in ("png", "jpg", "webp"):
+        fmt = "png"
+    logo_png_bytes = None
+    if wm_cfg and wm_cfg.get("enabled") and wm_cfg.get("logo"):
+        keys = user.keys()
+        if "branding_logo_png" in keys:
+            logo_png_bytes = user["branding_logo_png"]
+
+    temp_files = []
+    try:
+        master_abs = showcase.safe_media_path(
+            row["result_media_path"] if "result_media_path" in row.keys() else None
+        )
+        if not master_abs or not os.path.isfile(master_abs):
+            # Fallback for older rows without local temp media.
+            try:
+                url = _resolve_result_url(row["task_id"])
+                raw_result = kie_service.download_result(url)
+            except Exception as exc:
+                logger.warning("Edited render source unavailable for %s: %s", gen_id, exc)
+                return jsonify({
+                    "error": "The full-resolution image is no longer available for editing.",
+                    "code": "image_expired",
+                }), 410
+            temp_dir = os.path.join(showcase.media_root(), "temp")
+            os.makedirs(temp_dir, exist_ok=True)
+            master_abs = os.path.join(temp_dir, f"render-src-{uuid.uuid4().hex}.png")
+            with open(master_abs, "wb") as fh:
+                fh.write(raw_result)
+            temp_files.append(master_abs)
+        out_abs = os.path.join(
+            showcase.media_root(), "temp", f"render-out-{uuid.uuid4().hex}.{fmt}"
+        )
+        temp_files.append(out_abs)
+        edit_obj = {
+            "crop": {
+                "x": parsed["crop_x"],
+                "y": parsed["crop_y"],
+                "w": parsed["crop_w"],
+                "h": parsed["crop_h"],
+            },
+            "rotation": parsed["rotation"],
+            "zoom": parsed["zoom"],
+            "tilt": parsed["tilt"],
+            "out_w": parsed["out_w"],
+            "out_h": parsed["out_h"],
+            "preset_id": parsed["preset_id"],
+            "export_mode": parsed["export_mode"],
+            "label": parsed["label"],
+            "watermark": wm_cfg if wm_cfg and wm_cfg.get("enabled") else None,
+        }
+        meta = showcase.bake_edit_file(
+            master_abs,
+            out_abs,
+            edit_obj,
+            logo_png_bytes=logo_png_bytes,
+            fmt=fmt,
+        )
+        with open(out_abs, "rb") as fh:
+            rendered = fh.read()
+    except showcase.ShowcaseError as exc:
+        return jsonify({"error": str(exc), "code": exc.code}), exc.status
+    except Exception:
+        logger.exception("Could not render edited image for generation %s", gen_id)
+        return jsonify({
+            "error": "Could not prepare the edited image. Please try again.",
+            "code": "render_failed",
+        }), 500
+    finally:
+        for path in temp_files:
+            try:
+                if path and os.path.isfile(path):
+                    os.remove(path)
+            except OSError:
+                pass
+
+    base = secure_filename(
+        os.path.splitext(row["original_filename"] or "image")[0]
+    ) or "image"
+    ext = fmt
+    filename = f"{base}-8image-edited-{meta['width']}x{meta['height']}.{ext}"
+    mimetype = "image/jpeg" if fmt == "jpg" else f"image/{fmt}"
+    response = send_file(
+        io.BytesIO(rendered),
+        mimetype=mimetype,
+        as_attachment=True,
+        download_name=filename,
+        max_age=0,
+    )
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 @generation_bp.get("/generations/<gen_id>/original")

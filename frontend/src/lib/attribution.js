@@ -1,5 +1,5 @@
 /**
- * First-touch marketing attribution stored locally (no cookies, no network).
+ * First-touch branding attribution stored locally (no cookies, no network).
  * Captures UTM parameters / external referrer once and keeps them for 30 days.
  */
 

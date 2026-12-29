@@ -178,6 +178,8 @@ export function editorEditFromSaved(edit) {
   }
   return {
     rotation: Number(edit?.rotation || 0),
+    zoom: Math.max(1, Number(edit?.zoom || 1)),
+    tilt: Number(edit?.tilt || 0),
     crop: {
       x: Number(edit?.crop?.x ?? 0),
       y: Number(edit?.crop?.y ?? 0),
@@ -193,6 +195,76 @@ export function editorEditFromSaved(edit) {
     label: edit?.label || "Edited",
     watermark: edit?.watermark_config || null,
   };
+}
+
+/**
+ * POST a binary HEIC/HEIF photo to the server converter and return a JPEG
+ * Blob. Server-side conversion via pillow-heif works identically in Firefox,
+ * Chrome, Safari and mobile browsers without relying on a WASM worker.
+ */
+export function convertHeicOnServer(file, { headers = {}, timeoutMs = 180000 } = {}) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open(
+      "POST",
+      `/api/convert-heic?filename=${encodeURIComponent(file?.name || "photo.heic")}`,
+      true
+    );
+    xhr.withCredentials = true;
+    xhr.timeout = timeoutMs;
+    xhr.responseType = "blob";
+    Object.entries(headers).forEach(([key, value]) => {
+      if (value) xhr.setRequestHeader(key, value);
+    });
+    xhr.setRequestHeader("Content-Type", file?.type || "application/octet-stream");
+    xhr.onload = async () => {
+      const type = (xhr.getResponseHeader("Content-Type") || "").toLowerCase();
+      if (xhr.status >= 200 && xhr.status < 300 && type.includes("image/")) {
+        const blob = xhr.response;
+        resolve(
+          new File([blob], `${(file?.name || "photo").replace(/\.(heic|heif)$/i, "")}.jpg`, {
+            type: "image/jpeg",
+            lastModified: Date.now(),
+          })
+        );
+        return;
+      }
+      let message = `Could not convert that HEIC photo (HTTP ${xhr.status}).`;
+      let code = "heic_failed";
+      try {
+        const text = await xhr.response?.text?.();
+        const data = text ? JSON.parse(text) : null;
+        if (data?.error) message = data.error;
+        if (data?.code) code = data.code;
+      } catch {
+        // Keep the generic message.
+      }
+      if (xhr.status === 401 && typeof window !== "undefined") {
+        window.dispatchEvent(new Event("8image:unauthorized"));
+      }
+      const err = new Error(message);
+      err.code = code;
+      err.status = xhr.status;
+      reject(err);
+    };
+    xhr.onerror = () => {
+      const err = new Error("Network error while converting the HEIC photo. Please try again.");
+      err.code = "network_error";
+      err.status = 0;
+      reject(err);
+    };
+    xhr.ontimeout = () => {
+      const err = new Error("The HEIC conversion timed out. Please try again.");
+      err.code = "timeout";
+      err.status = 0;
+      reject(err);
+    };
+    try {
+      xhr.send(file);
+    } catch (cause) {
+      reject(cause);
+    }
+  });
 }
 
 export function canvasToBlob(canvas, type = "image/png", quality = undefined) {

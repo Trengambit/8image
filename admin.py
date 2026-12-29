@@ -660,7 +660,7 @@ def admin_showcase_publish(entry_id: str):
     else:
         entry = showcase.admin_get(db.get_db(), entry_id)
         if entry is None:
-            return jsonify({"error": "Showcase entry not found.", "code": "not_found"}), 404
+            return jsonify({"error": "Public gallery entry not found.", "code": "not_found"}), 404
         published = entry["status"] != "published"
     try:
         entry, award = showcase.admin_set_published(entry_id, admin_user, published)

@@ -4,7 +4,7 @@
  * The server renders the correct initial title/description/canonical for the
  * first request (see app.py's ROUTE_META). Once the visitor navigates
  * client-side we keep the tab title and meta description in sync with the
- * active route, using the same strings as the server map. The public showcase
+ * active route, using the same strings as the server map. The public gallery
  * page owns its metadata effect, so App skips it here.
  */
 
@@ -25,26 +25,26 @@ const ROUTE_META = {
   "/": {
     title: "8image — Turn phone photos into DSLR-quality 8K images",
     description:
-      "Turn phone photos into DSLR-quality 8K PNGs with 8image. 2 free watermarked enhancements (limited per account, device and network), no credit card, no subscription — then prepaid packs from $1. Browse the public before/after showcase and download full-resolution results.",
+      "Turn phone photos into DSLR-quality 8K PNGs with 8image. 2 free watermarked enhancements (limited per account, device and network), no credit card, no subscription — then prepaid packs from $1. Browse the public before/after gallery and download full-resolution results.",
     ogTitle: "8image — Your phone photos, rebuilt at 8K.",
     ogDescription:
-      "Upload a phone photo and get a DSLR-quality 8K PNG in minutes. 2 free watermarked enhancements, no credit card, no subscription — prepaid packs from $1. See real customer results in the public showcase.",
+      "Upload a phone photo and get a DSLR-quality 8K PNG in minutes. 2 free watermarked enhancements, no credit card, no subscription — prepaid packs from $1. See real customer results in the public gallery.",
   },
   "/landing": {
     title: "8image — Turn phone photos into DSLR-quality 8K images",
     description:
-      "Turn phone photos into DSLR-quality 8K PNGs with 8image. 2 free watermarked enhancements (limited per account, device and network), no credit card, no subscription — then prepaid packs from $1. Browse the public before/after showcase and download full-resolution results.",
+      "Turn phone photos into DSLR-quality 8K PNGs with 8image. 2 free watermarked enhancements (limited per account, device and network), no credit card, no subscription — then prepaid packs from $1. Browse the public before/after gallery and download full-resolution results.",
     ogTitle: "8image — Your phone photos, rebuilt at 8K.",
     ogDescription:
-      "Upload a phone photo and get a DSLR-quality 8K PNG in minutes. 2 free watermarked enhancements, no credit card, no subscription — prepaid packs from $1. See real customer results in the public showcase.",
+      "Upload a phone photo and get a DSLR-quality 8K PNG in minutes. 2 free watermarked enhancements, no credit card, no subscription — prepaid packs from $1. See real customer results in the public gallery.",
   },
   "/showcase": {
-    title: "Public showcase — Real 8image before & after results",
+    title: "Public gallery — Real 8image before & after results",
     description:
-      "Browse real 8image before/after results from approved public showcase entries. View and download the full-resolution results.",
-    ogTitle: "Public showcase — 8image before & after results",
+      "Browse real 8image before/after results from approved public gallery entries. View and download the full-resolution results.",
+    ogTitle: "Public gallery — 8image before & after results",
     ogDescription:
-      "See real before/after results enhanced with 8image and view the public showcase.",
+      "See real before/after results enhanced with 8image and view the public gallery.",
   },
   "/login": {
     title: "Sign in — 8image",
@@ -70,7 +70,7 @@ const ROUTE_META = {
   "/report-abuse": {
     title: "Report abuse — 8image",
     description:
-      "Report abuse, infringing content or safety concerns about 8image or its public showcase.",
+      "Report abuse, infringing content or safety concerns about 8image or its public gallery.",
     ogTitle: "Report abuse — 8image",
     ogDescription: "Report abuse or safety concerns about 8image.",
   },
@@ -97,7 +97,7 @@ const ROUTE_META = {
   "/acceptable-use": {
     title: "Acceptable Use Policy — 8image",
     description:
-      "Acceptable Use Policy for 8image photo enhancement and the public showcase.",
+      "Acceptable Use Policy for 8image photo enhancement and the public gallery.",
     ogTitle: "Acceptable Use Policy — 8image",
     ogDescription: "Acceptable Use Policy for 8image.",
   },
@@ -126,10 +126,10 @@ const ROUTE_META = {
     description: "Reset your 8image account password.",
   },
   "/testimonials": {
-    title: "Public showcase — Real 8image before & after results",
+    title: "Public gallery — Real 8image before & after results",
     description:
-      "Browse real 8image before/after results from approved public showcase entries.",
-    ogTitle: "Public showcase — 8image before & after results",
+      "Browse real 8image before/after results from approved public gallery entries.",
+    ogTitle: "Public gallery — 8image before & after results",
     ogDescription: "See real before/after results enhanced with 8image.",
   },
   "__not_found__": {

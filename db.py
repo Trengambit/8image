@@ -5,6 +5,7 @@ generations, purchases and the token ledger. WAL mode plus short IMMEDIATE
 transactions keep concurrent request threads and the background poller safe.
 """
 
+import json
 import os
 import sqlite3
 import time
@@ -44,6 +45,10 @@ CREATE TABLE IF NOT EXISTS users (
     totp_secret TEXT,
     totp_enabled INTEGER NOT NULL DEFAULT 0,
     totp_last_step INTEGER NOT NULL DEFAULT 0,
+    branding_config TEXT,
+    branding_logo_svg TEXT,
+    branding_logo_png BLOB,
+    branding_logo_ts REAL,
     created_at TEXT NOT NULL,
     created_ts REAL NOT NULL,
     last_login_at TEXT,
@@ -214,6 +219,9 @@ CREATE TABLE IF NOT EXISTS generation_edits (
     crop_h REAL NOT NULL DEFAULT 1,
     out_w INTEGER NOT NULL,
     out_h INTEGER NOT NULL,
+    zoom REAL NOT NULL DEFAULT 1,
+    tilt REAL NOT NULL DEFAULT 0,
+    export_mode TEXT,
     watermark_config TEXT,
     created_at TEXT NOT NULL,
     created_ts REAL NOT NULL
@@ -602,6 +610,10 @@ def _migrate(conn: sqlite3.Connection) -> None:
     _ensure_column(conn, "users", "totp_secret", "TEXT")
     _ensure_column(conn, "users", "totp_enabled", "INTEGER NOT NULL DEFAULT 0")
     _ensure_column(conn, "users", "totp_last_step", "INTEGER NOT NULL DEFAULT 0")
+    _ensure_column(conn, "users", "branding_config", "TEXT")
+    _ensure_column(conn, "users", "branding_logo_svg", "TEXT")
+    _ensure_column(conn, "users", "branding_logo_png", "BLOB")
+    _ensure_column(conn, "users", "branding_logo_ts", "REAL")
     _ensure_column(conn, "users", "showcase_quarters", "INTEGER NOT NULL DEFAULT 0")
     _ensure_column(conn, "users", "showcase_approved_total", "INTEGER NOT NULL DEFAULT 0")
     _ensure_column(conn, "generations", "ip", "TEXT")
@@ -630,6 +642,9 @@ def _migrate(conn: sqlite3.Connection) -> None:
     _ensure_column(conn, "purchases", "refunded_by_user_id", "INTEGER")
     _ensure_column(conn, "abuse_events", "generation_id", "TEXT")
     _ensure_column(conn, "generation_edits", "watermark_config", "TEXT")
+    _ensure_column(conn, "generation_edits", "zoom", "REAL NOT NULL DEFAULT 1")
+    _ensure_column(conn, "generation_edits", "tilt", "REAL NOT NULL DEFAULT 0")
+    _ensure_column(conn, "generation_edits", "export_mode", "TEXT")
     conn.execute(
         "CREATE INDEX IF NOT EXISTS idx_abuse_events_generation "
         "ON abuse_events (generation_id)"
@@ -832,6 +847,15 @@ def public_user(row, conn: sqlite3.Connection | None = None) -> dict:
         except sqlite3.Error:
             providers = []
     keys = row.keys()
+    branding_cfg = None
+    if "branding_config" in keys and row["branding_config"]:
+        try:
+            parsed = json.loads(row["branding_config"])
+            if isinstance(parsed, dict):
+                branding_cfg = parsed
+        except (TypeError, ValueError):
+            branding_cfg = None
+    logo_ts = row["branding_logo_ts"] if "branding_logo_ts" in keys else None
     return {
         "id": row["id"],
         "email": row["email"],
@@ -856,6 +880,11 @@ def public_user(row, conn: sqlite3.Connection | None = None) -> dict:
         "two_factor_enabled": bool(row["totp_enabled"]),
         "email_verified": bool(row["email_verified"]) if "email_verified" in keys else False,
         "email_verified_at": row["email_verified_at"] if "email_verified_at" in keys else None,
+        "branding": {
+            "config": branding_cfg,
+            "has_logo": bool(row["branding_logo_svg"]) if "branding_logo_svg" in keys else False,
+            "logo_version": int(float(logo_ts) * 1000) if logo_ts else 0,
+        },
     }
 
 

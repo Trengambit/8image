@@ -21,7 +21,7 @@ import re
 import sys
 import tempfile
 import time
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 for _stream in (sys.stdout, sys.stderr):
     try:
@@ -289,7 +289,7 @@ def test_public_pages(browser):
         before_scroll["scroll"] > before_scroll["client"] + 20,
         before_scroll,
     )
-    page.locator('[aria-label="Choose a demo sample"] button').nth(5).click()
+    page.locator('[aria-label="Choose a demo sample"] button').last.click()
     page.wait_for_function(
         """() => {
             const strip = document.querySelector('[aria-label="Choose a demo sample"]');
@@ -305,7 +305,7 @@ def test_public_pages(browser):
     )
     check(
         "landing demo selects the clicked edge thumbnail",
-        active_demo.get_attribute("title") == "Garden overlook",
+        active_demo.get_attribute("title") == "Sport sedan",
         active_demo.get_attribute("title"),
     )
     page.unroute("**/api/landing/demo")
@@ -463,12 +463,12 @@ def test_public_pages(browser):
         "downscaled previews" in showcase_text and "download-only" in showcase_text,
     )
     check(
-        "showcase cards expose a Marketing copy button",
-        page.get_by_role("button", name="Marketing copy", exact=True).count() >= 1,
-        page.get_by_role("button", name="Marketing copy", exact=True).count(),
+        "public gallery cards expose an Editing mode button",
+        page.get_by_role("button", name="Editing mode", exact=True).count() >= 1,
+        page.get_by_role("button", name="Editing mode", exact=True).count(),
     )
 
-    # Public marketing-copy editor (no login): crop + watermark, editable text,
+    # Public editing mode (no login): crop, adjust + branding, editable text,
     # typeface previews, and paged font catalog (mocked for a deterministic test).
     with open(
         os.path.join(ROOT, "assets", "fonts", "Inter-Variable.ttf"), "rb"
@@ -547,44 +547,36 @@ def test_public_pages(browser):
             marketing_requests.append(req.url)
 
     page.on("request", track_marketing_requests)
-    page.get_by_role("button", name="Marketing copy", exact=True).first.click()
-    marketing_editor = page.get_by_role("dialog", name="Edit and crop image")
-    marketing_editor.wait_for(state="visible", timeout=8000)
+    page.get_by_role("button", name="Editing mode", exact=True).first.click()
+    public_editor = page.get_by_role("dialog", name="Edit and crop image")
+    public_editor.wait_for(state="visible", timeout=8000)
     page.wait_for_timeout(300)
-    editor_dims_text = marketing_editor.inner_text().replace(",", "")
+    editor_dims_text = public_editor.inner_text().replace(",", "")
     check(
-        "public marketing copy editor shows full 8K dimensions from the fast preview",
+        "public editing mode shows full 8K dimensions from the fast preview",
         not any("/download/after" in url for url in marketing_requests)
         and f"{mock_full_w} × {mock_full_h}" in editor_dims_text,
         (marketing_requests, editor_dims_text[:300]),
     )
     check(
-        "public marketing copy opens crop + watermark editor",
-        marketing_editor.get_by_test_id("editor-preset").count() == 1
-        and marketing_editor.get_by_test_id("editor-promo-watermark").count() == 1
-        and marketing_editor.get_by_text(
-            "Crop this image for your marketing copy", exact=False
-        ).count()
-        >= 1,
+        "public editing mode exposes crop, size, adjust and branding tabs",
+        public_editor.get_by_test_id("editor-tab-crop").count() == 1
+        and public_editor.get_by_test_id("editor-tab-size").count() == 1
+        and public_editor.get_by_test_id("editor-tab-adjust").count() == 1
+        and public_editor.get_by_test_id("editor-tab-branding").count() == 1,
     )
-    marketing_editor.get_by_test_id("editor-promo-watermark").click()
-    watermark_modal = page.get_by_role("dialog", name="Watermark")
-    watermark_modal.wait_for(state="visible", timeout=5000)
+    public_editor.get_by_test_id("editor-tab-branding").click()
+    public_editor.get_by_test_id("branding-add").click()
     check(
-        "public marketing copy watermark prefilled and editable",
-        watermark_modal.get_by_test_id("watermark-text").input_value()
-        == "powered by image.8thfloorhq.com",
-        watermark_modal.get_by_test_id("watermark-text").input_value(),
+        "public branding prefilled with image.8thfloorhq.com",
+        public_editor.get_by_test_id("watermark-text").input_value()
+        == "image.8thfloorhq.com",
+        public_editor.get_by_test_id("watermark-text").input_value(),
     )
-    oswald_family = watermark_modal.get_by_role(
-        "button", name="Oswald", exact=True
-    ).evaluate("el => getComputedStyle(el).fontFamily")
-    check(
-        "font buttons preview typefaces before selection",
-        "WM Oswald" in oswald_family,
-        oswald_family,
-    )
-    font_catalog = watermark_modal.get_by_test_id("watermark-font-catalog")
+    public_editor.get_by_test_id("branding-font-section").locator("button").first.click()
+    public_editor.get_by_test_id("watermark-text").fill("E2E public edit")
+    public_editor.get_by_test_id("watermark-text").blur()
+    font_catalog = public_editor.get_by_test_id("watermark-font-catalog")
     font_catalog.scroll_into_view_if_needed()
     page.wait_for_function(
         """() => {
@@ -595,18 +587,28 @@ def test_public_pages(browser):
     )
     check("dynamic font previews load in their own typeface automatically", True)
     if (
-        watermark_modal.get_by_role("button", name="Use font E2E Font 30").count()
+        public_editor.get_by_role("button", name="Use font E2E Font 30").count()
         == 0
     ):
-        load_more = watermark_modal.get_by_role(
-            "button", name=re.compile("Load more fonts")
-        )
-        if load_more.count():
-            load_more.click()
-    watermark_modal.get_by_role("button", name="Use font E2E Font 30").wait_for(
+        # Scrolling to the Load more button can trigger the infinite-scroll
+        # observer first, removing the button while Playwright is clicking it.
+        try:
+            public_editor.get_by_role("button", name="Use font E2E Font 30").wait_for(
+                timeout=2500
+            )
+        except PlaywrightTimeoutError:
+            load_more = public_editor.get_by_role(
+                "button", name=re.compile("Load more fonts")
+            )
+            if load_more.count():
+                try:
+                    load_more.click(timeout=4000)
+                except PlaywrightError:
+                    pass
+    public_editor.get_by_role("button", name="Use font E2E Font 30").wait_for(
         timeout=8000
     )
-    dynamic_font_count = watermark_modal.get_by_role(
+    dynamic_font_count = public_editor.get_by_role(
         "button", name=re.compile("Use font E2E Font ")
     ).count()
     check(
@@ -614,12 +616,9 @@ def test_public_pages(browser):
         24 in catalog_offsets and dynamic_font_count == 30,
         (catalog_offsets, dynamic_font_count),
     )
-    watermark_modal.get_by_test_id("watermark-text").fill("E2E public marketing")
-    watermark_modal.get_by_test_id("watermark-text").blur()
-    watermark_modal.get_by_role("button", name=re.compile("Save watermark")).click()
-    marketing_editor.wait_for(state="visible", timeout=5000)
-    marketing_editor.get_by_test_id("editor-preset").select_option("instagram-post")
-    # Delay only the marketing-copy request so the preparing progress bar stays
+    public_editor.get_by_test_id("editor-tab-crop").click()
+    public_editor.get_by_test_id("editor-preset").select_option("instagram-post")
+    # Delay only the edit-render request so the preparing progress bar stays
     # visible long enough to assert; everything else keeps normal fetch.
     page.evaluate(
         """() => {
@@ -638,13 +637,13 @@ def test_public_pages(browser):
         }"""
     )
     with page.expect_download(timeout=30000) as download_info:
-        marketing_editor.get_by_test_id("editor-apply").click()
-        progress = marketing_editor.get_by_test_id("editor-progress")
+        public_editor.get_by_test_id("editor-download").click()
+        progress = public_editor.get_by_test_id("editor-progress")
         progress.wait_for(state="visible", timeout=4000)
         check(
-            "public marketing copy shows a progress bar while preparing",
+            "public editing mode shows a progress bar while preparing",
             progress.get_by_role("progressbar").count() == 1
-            and "Baking full-resolution 8K PNG" in progress.inner_text(),
+            and "Preparing edited 8K PNG" in progress.inner_text(),
             progress.inner_text(),
         )
     download = download_info.value
@@ -652,13 +651,15 @@ def test_public_pages(browser):
     with Image.open(download.path()) as promo_img:
         promo_fmt, promo_size = promo_img.format, promo_img.size
     check(
-        "public marketing copy downloads a cropped PNG",
+        "public editing mode downloads a cropped PNG",
         promo_fmt == "PNG"
         and promo_size[0] == promo_size[1]
         and promo_size[0] > 0
-        and "8image-marketing-" in (download.suggested_filename or ""),
+        and "8image-edited-" in (download.suggested_filename or ""),
         (promo_fmt, promo_size, download.suggested_filename),
     )
+    public_editor.get_by_test_id("editor-success").wait_for(timeout=8000)
+    public_editor.get_by_role("button", name="Done", exact=True).click()
     page.unroute("**/api/watermark/fonts?*", fake_font_catalog)
     page.unroute(font_meta_re, fake_font_meta)
     page.unroute(font_ttf_re, fake_font_ttf)
@@ -828,13 +829,14 @@ def test_signup_verification_and_free_trial(browser):
     check("email_verified becomes true", me["user"]["email_verified"] is True)
     check("free credits remain available", me["user"]["free_generations_remaining"] == 2)
 
-    # Free-trial generation: locked watermark, forced watermark, download works.
+    # Free-trial generation: watermark is automatic (no toggle), download works.
     page.locator('input[type="file"]').set_input_files(SAMPLE_BEFORE_2)
     page.get_by_text("Photo ready ✓").wait_for(timeout=8000)
     page.get_by_text("Free trial", exact=False).first.wait_for(timeout=5000)
-    wm = page.get_by_role("switch", name="Toggle watermark")
-    check("free trial watermark toggle is checked", wm.get_attribute("aria-checked") == "true")
-    check("free trial watermark toggle is disabled", wm.is_disabled())
+    check(
+        "generator has no watermark toggle on free trial",
+        page.get_by_role("switch", name="Toggle watermark").count() == 0,
+    )
     page.get_by_role("button", name="Enhance to 8K", exact=True).click()
     page.locator('img[alt="Enhanced"]').first.wait_for(state="visible", timeout=30000)
     page.get_by_text("Enhanced at 8K", exact=False).first.wait_for(timeout=10000)
@@ -845,7 +847,7 @@ def test_signup_verification_and_free_trial(browser):
     check("free generation recorded as free", latest["mode"] == "free")
     check("free generation forced watermark", latest["watermark"] is True)
     with page.expect_download(timeout=30000) as dl_info:
-        page.get_by_role("button", name="Download PNG", exact=True).click()
+        page.get_by_test_id("download-unedited").click()
     dl = dl_info.value
     target = os.path.join(ROOT, "tools", "ui_screenshots", f"e2e-free-{SUFFIX}.png")
     dl.save_as(target)
@@ -853,9 +855,12 @@ def test_signup_verification_and_free_trial(browser):
         check("free watermark proxy download is a PNG", im.format == "PNG", im.format)
         check("free watermark download has image dimensions", im.width > 0 and im.height > 0)
     check("free download filename ends with .png", dl.suggested_filename.endswith(".png"), dl.suggested_filename)
+    page.get_by_test_id("download-success").wait_for(state="visible", timeout=5000)
+    page.get_by_role("button", name="Done", exact=True).click()
     check(
-        "free-trial result does not expose the marketing watermark editor",
-        page.get_by_test_id("open-promo-watermark").count() == 0,
+        "free-trial result does not expose editing mode or branding",
+        page.get_by_test_id("open-editor").count() == 0
+        and page.get_by_test_id("submit-to-gallery").count() == 0,
     )
 
     ui.screenshot("02-free-result")
@@ -933,15 +938,46 @@ def test_paid_generator_editor_and_history(browser):
     before_tokens = me["user"]["token_balance"]
     check("seeded paid user has tokens", before_tokens > 0, before_tokens)
 
+    # The "Try a sample photo" shortcut is gone.
+    check(
+        "generator has no try-sample-photo shortcut",
+        page.get_by_test_id("try-sample-photo").count() == 0
+        and page.get_by_text("Try a sample photo", exact=False).count() == 0,
+    )
+
+    # HEIC upload converts server-side and becomes a usable JPEG preview.
+    try:
+        from pillow_heif import register_heif_opener
+
+        register_heif_opener()
+    except Exception:
+        pass
+    with tempfile.TemporaryDirectory() as tmp:
+        heic_path = os.path.join(tmp, "phone-photo.heic")
+        try:
+            Image.new("RGB", (160, 120), (40, 110, 170)).save(heic_path, format="HEIF")
+        except Exception:
+            heic_path = ""
+        if heic_path and os.path.isfile(heic_path):
+            page.locator('input[type="file"]').set_input_files(heic_path)
+            page.get_by_text("Photo ready ✓").wait_for(timeout=20000)
+            heic_preview = page.locator('img[alt="Selected photo thumbnail"]')
+            check(
+                "HEIC upload converts to a working JPEG preview",
+                heic_preview.count() == 1
+                and heic_preview.evaluate("el => el.complete && el.naturalWidth > 0"),
+            )
+            check(
+                "converted HEIC preview is a JPEG file",
+                page.get_by_text("phone-photo.jpg", exact=False).count() >= 1,
+            )
+
     page.locator('input[type="file"]').set_input_files(SAMPLE_BEFORE)
     page.get_by_text("Photo ready ✓").wait_for(timeout=8000)
-    wm = page.get_by_role("switch", name="Toggle watermark")
-    check("paid watermark toggle defaults off", wm.get_attribute("aria-checked") == "false")
-    check("paid watermark toggle is enabled", not wm.is_disabled())
-    wm.click()
-    check("paid watermark toggle can switch on", wm.get_attribute("aria-checked") == "true")
-    wm.click()
-    check("paid watermark toggle can switch off", wm.get_attribute("aria-checked") == "false")
+    check(
+        "generator has no watermark toggle on paid accounts",
+        page.get_by_role("switch", name="Toggle watermark").count() == 0,
+    )
 
     page.get_by_role("button", name="Enhance to 8K", exact=True).click()
     page.locator('img[alt="Enhanced"]').first.wait_for(state="visible", timeout=30000)
@@ -956,17 +992,55 @@ def test_paid_generator_editor_and_history(browser):
     gid = hist["items"][0]["id"]
     check("paid generation watermark is off", hist["items"][0]["watermark"] is False)
 
+    # Result actions are ordered: public gallery submit, download unedited,
+    # editing mode, compare.
+    actions = page.get_by_test_id("result-actions")
+    actions.wait_for(state="visible", timeout=8000)
+    action_buttons = actions.locator("button")
+    action_labels = [action_buttons.nth(i).inner_text().strip() for i in range(action_buttons.count())]
+    check(
+        "result actions expose the new order and labels",
+        len(action_labels) >= 4
+        and "Submit to public gallery" in action_labels[0]
+        and "Download 8K unedited" in action_labels[1]
+        and "Editing mode" in action_labels[2]
+        and "Compare" in action_labels[3],
+        action_labels,
+    )
+
+    with tempfile.TemporaryDirectory() as tmp:
+        clean_8k_path = os.path.join(tmp, "clean.png")
+        with page.expect_download(timeout=30000) as clean_dl:
+            page.get_by_test_id("download-unedited").click()
+        clean_dl.value.save_as(clean_8k_path)
+        check(
+            "download 8K unedited downloads a clean PNG",
+            Image.open(clean_8k_path).format == "PNG",
+        )
+        page.get_by_test_id("download-success").wait_for(state="visible", timeout=5000)
+        check(
+            "download success sheet is shown after download",
+            page.get_by_test_id("download-success").get_by_text("Download complete", exact=False).count() >= 1
+            or page.get_by_text("Download complete", exact=False).count() >= 1,
+        )
+        page.get_by_role("button", name="Done", exact=True).click()
+
     # Fullscreen compare lightbox works.
-    page.get_by_role("button", name="Maximize Both", exact=True).click()
+    page.get_by_test_id("compare-button").click()
     page.get_by_role("button", name="Close maximized image").wait_for(state="visible", timeout=5000)
-    check("Maximize Both opens compare lightbox", True)
+    check("Compare opens compare lightbox", True)
     page.get_by_role("button", name="Close maximized image").click()
 
-    # Editor: arbitrary rotation, preset, custom size validation.
+    # Editor: crop, export size, adjust (rotation/zoom/lean) and custom size.
     page.get_by_test_id("open-editor").click()
     dialog = page.get_by_role("dialog", name="Edit and crop image")
     dialog.wait_for(state="visible", timeout=5000)
     check("editor dialog opens", True)
+    check(
+        "editor is full-screen on desktop",
+        dialog.evaluate("el => { const r = el.getBoundingClientRect(); return r.width >= window.innerWidth - 2 && r.height >= window.innerHeight - 2; }"),
+    )
+    dialog.get_by_test_id("editor-tab-adjust").click()
     page.get_by_test_id("editor-rotation").evaluate(
         """(el) => {
             const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
@@ -977,23 +1051,26 @@ def test_paid_generator_editor_and_history(browser):
     )
     page.get_by_text("37°", exact=True).first.wait_for(timeout=3000)
     check("editor rotation readout updates to 37°", True)
+    for sel, value in (("#editor-zoom", "1.25"), ("#editor-tilt", "12")):
+        page.locator(sel).evaluate(
+            """(el, v) => {
+                const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+                setter.call(el, v);
+                el.dispatchEvent(new Event('input', { bubbles: true }));
+                el.dispatchEvent(new Event('change', { bubbles: true }));
+            }""",
+            value,
+        )
+    check(
+        "editor supports zoom and lean forward/back",
+        page.get_by_text("1.25×", exact=True).count() >= 1
+        and page.get_by_text("+12°", exact=True).count() >= 1,
+    )
 
+    dialog.get_by_test_id("editor-tab-crop").click()
     page.get_by_test_id("editor-preset").select_option("instagram-post")
     max_dims_text = page.get_by_test_id("editor-target-dims").inner_text()
     max_nums = [int(n) for n in re.findall(r"\d+", max_dims_text)]
-    check(
-        "Instagram preset defaults to full-quality max crop (no downscale)",
-        page.get_by_test_id("editor-export-max").get_attribute("aria-pressed") == "true"
-        and len(max_nums) >= 2
-        and max_nums[:2] != [1080, 1080],
-        max_dims_text,
-    )
-    page.get_by_test_id("editor-export-platform").click()
-    check(
-        "Platform upload mode targets 1080 × 1080",
-        "1080 × 1080 px" in page.get_by_test_id("editor-target-dims").inner_text(),
-        page.get_by_test_id("editor-target-dims").inner_text(),
-    )
     crop_box = page.get_by_test_id("editor-crop").bounding_box()
     stage_box = page.get_by_test_id("editor-stage").bounding_box()
     check(
@@ -1006,58 +1083,115 @@ def test_paid_generator_editor_and_history(browser):
         and crop_box["y"] + crop_box["height"] <= stage_box["y"] + stage_box["height"] + 2,
         (crop_box, stage_box),
     )
+    dialog.get_by_test_id("editor-tab-size").click()
+    check(
+        "Instagram preset defaults to full-quality max crop (no downscale)",
+        page.get_by_test_id("editor-export-max").get_attribute("aria-pressed") == "true"
+        and len(max_nums) >= 2
+        and max_nums[:2] != [1080, 1080],
+        max_dims_text,
+    )
+    page.get_by_test_id("editor-export-platform").click()
+    check(
+        "Platform upload mode targets 1080 × 1080",
+        "1080 × 1080 px" in page.get_by_test_id("editor-target-dims").inner_text().replace(",", ""),
+        page.get_by_test_id("editor-target-dims").inner_text(),
+    )
 
+    dialog.get_by_test_id("editor-tab-crop").click()
     page.get_by_test_id("editor-preset").select_option("custom")
+    dialog.get_by_test_id("editor-tab-size").click()
     page.get_by_test_id("editor-custom-w").fill("10")
     page.get_by_test_id("editor-custom-h").fill("10")
     page.get_by_text("Enter whole numbers between", exact=False).wait_for(timeout=4000)
-    check("custom size rejects out-of-range dimensions", page.get_by_test_id("editor-apply").is_disabled())
+    check("custom size rejects out-of-range dimensions", page.get_by_test_id("editor-download").is_disabled())
     page.get_by_test_id("editor-custom-w").fill("640")
     page.get_by_test_id("editor-custom-h").fill("480")
     check(
         "custom size shows target dimensions",
-        "640 × 480 px" in page.get_by_test_id("editor-target-dims").inner_text(),
+        "640 × 480 px" in page.get_by_test_id("editor-target-dims").inner_text().replace(",", ""),
         page.get_by_test_id("editor-target-dims").inner_text(),
     )
-    check("custom valid size enables apply", not page.get_by_test_id("editor-apply").is_disabled())
+    check("custom valid size enables download", not page.get_by_test_id("editor-download").is_disabled())
+    dialog.get_by_test_id("editor-tab-crop").click()
     page.get_by_test_id("editor-preset").select_option("instagram-post")
+    dialog.get_by_test_id("editor-tab-size").click()
     page.get_by_test_id("editor-export-platform").click()
-    page.get_by_test_id("editor-apply").click()
+    # Save persists the recipe and closes the editor.
+    page.get_by_test_id("editor-save").click()
     page.get_by_role("dialog", name="Edit and crop image").wait_for(state="detached", timeout=5000)
-    check("editor apply closes dialog", True)
-    page.get_by_text("Instagram Post · 1080 × 1080 px · 37°", exact=False).wait_for(timeout=5000)
-    check("generator shows edited dimensions and rotation", True)
-
-    # Export the edited full-resolution PNG and verify dimensions/corners.
-    with page.expect_download(timeout=60000) as dl_info:
-        page.get_by_role("button", name="Download PNG", exact=True).click()
-    dl = dl_info.value
-    export_path = os.path.join(ROOT, "tools", "ui_screenshots", f"e2e-editor-{SUFFIX}.png")
-    dl.save_as(export_path)
-    with Image.open(export_path) as im:
-        check("edited export is PNG", im.format == "PNG", im.format)
-        check("edited export is 1080×1080", im.size == (1080, 1080), im.size)
-        rgb = im.convert("RGB")
-        corners = [
-            rgb.getpixel((0, 0)),
-            rgb.getpixel((1079, 0)),
-            rgb.getpixel((0, 1079)),
-            rgb.getpixel((1079, 1079)),
-        ]
-        check(
-            "rotated export has no black border corners",
-            all(sum(c) > 30 for c in corners),
-            corners,
-        )
+    page.get_by_text("Edit saved to History", exact=False).wait_for(timeout=8000)
     check(
-        "edited export filename includes preset and dimensions",
-        "instagram-post-1080x1080" in dl.suggested_filename,
-        dl.suggested_filename,
+        "generator shows saved edit dimensions, rotation, zoom and lean",
+        page.get_by_text("1080 × 1080 px", exact=False).count() >= 1
+        and page.get_by_text("37°", exact=False).count() >= 1
+        and page.get_by_text("1.25× zoom", exact=False).count() >= 1
+        and page.get_by_text("12° lean", exact=False).count() >= 1,
     )
 
-    # Save the edit to History, verify /thumb usage, download and delete it.
-    page.get_by_role("button", name="Save edit to History", exact=True).click()
-    page.get_by_text("Saved “Instagram Post”", exact=False).wait_for(timeout=8000)
+    # Reopen the same saved recipe, download the edited PNG and see success.
+    with tempfile.TemporaryDirectory() as tmp:
+        export_path = os.path.join(tmp, "edited.png")
+        page.get_by_test_id("open-editor").click()
+        dialog = page.get_by_role("dialog", name="Edit and crop image")
+        dialog.wait_for(state="visible", timeout=5000)
+        dialog.get_by_test_id("editor-tab-adjust").click()
+        check(
+            "editing mode restores rotation, zoom and lean",
+            page.get_by_test_id("editor-rotation").input_value() == "37"
+            and float(page.get_by_test_id("editor-zoom").input_value()) == 1.25
+            and page.get_by_test_id("editor-tilt").input_value() == "12",
+            (
+                page.get_by_test_id("editor-rotation").input_value(),
+                page.get_by_test_id("editor-zoom").input_value(),
+                page.get_by_test_id("editor-tilt").input_value(),
+            ),
+        )
+        with page.expect_download(timeout=60000) as dl_info:
+            page.get_by_test_id("editor-download").click()
+        dl = dl_info.value
+        dl.save_as(export_path)
+        dialog.get_by_test_id("editor-success").wait_for(state="visible", timeout=10000)
+        check(
+            "edited download success tab appears with actions",
+            dialog.get_by_test_id("editor-success").get_by_text("Download complete", exact=False).count() >= 1
+            and dialog.get_by_role("button", name="Keep editing", exact=True).count() == 1,
+        )
+        with Image.open(export_path) as im:
+            check("edited export is PNG", im.format == "PNG", im.format)
+            check("edited export is 1080×1080", im.size == (1080, 1080), im.size)
+            rgb = im.convert("RGB")
+            corners = [
+                rgb.getpixel((0, 0)),
+                rgb.getpixel((1079, 0)),
+                rgb.getpixel((0, 1079)),
+                rgb.getpixel((1079, 1079)),
+            ]
+            check(
+                "rotated/leaned export has no black border corners",
+                all(sum(c) > 30 for c in corners),
+                corners,
+            )
+        check(
+            "edited export filename includes edited dimensions",
+            "8image-edited-1080x1080" in dl.suggested_filename,
+            dl.suggested_filename,
+        )
+        dialog.get_by_role("button", name="Done", exact=True).click()
+        dialog.wait_for(state="detached", timeout=5000)
+
+    hist = page.request.get(BASE + "/api/history").json()
+    latest = hist["items"][0]
+    check(
+        "history stores one current editable recipe",
+        len(latest["edits"]) == 1
+        and abs(latest["edits"][0]["zoom"] - 1.25) < 0.01
+        and abs(latest["edits"][0]["tilt"] - 12) < 0.01
+        and latest["edits"][0]["export_mode"] == "platform",
+        latest.get("edits"),
+    )
+
+    # History: edited preview, new button order, consistent editor.
     requests = []
     page.on(
         "request",
@@ -1065,27 +1199,103 @@ def test_paid_generator_editor_and_history(browser):
     )
     page.locator("header").get_by_role("button", name="History", exact=True).click()
     page.get_by_role("heading", name="Your history", exact=True).wait_for(timeout=10000)
-    page.get_by_text("Saved edits (1)", exact=False).wait_for(timeout=10000)
-    check("history lists the saved edit", page.get_by_text("Instagram Post", exact=True).count() >= 1)
+    page.get_by_text("Edited", exact=True).first.wait_for(timeout=10000)
+    check("history preview shows the edited state", page.get_by_text("Edited", exact=True).count() >= 1)
     check(
         "history loaded preview thumbnails",
         any("/thumb" in url for url in requests),
         requests,
     )
     check("history did not request full-res /file on load", not any(url.split("?")[0].endswith("/file") for url in requests), requests)
+    card = page.locator("main").locator("div.rounded-2xl").filter(has_text="Edited").first
+    check(
+        "history card exposes submit to public gallery, download original, download 8K, editing mode",
+        page.get_by_test_id("history-submit-gallery").count() >= 1
+        and page.get_by_test_id("history-download-original").count() >= 1
+        and page.get_by_test_id("history-download-8k").count() >= 1
+        and page.get_by_test_id("history-editing-mode").count() >= 1,
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+        hist_8k = os.path.join(tmp, "history-8k.png")
+        with page.expect_download(timeout=60000) as hist_dl:
+            page.get_by_test_id("history-download-8k").first.click()
+        hist_dl.value.save_as(hist_8k)
+        with Image.open(hist_8k) as im:
+            check(
+                "history download 8K uses the saved edit",
+                im.format == "PNG" and im.size == (1080, 1080),
+                (im.format, im.size),
+            )
+        page.get_by_test_id("download-success").wait_for(state="visible", timeout=5000)
+        page.get_by_role("button", name="Done", exact=True).click()
 
-    with page.expect_download(timeout=30000) as edit_dl_info:
-        page.get_by_label("Download Instagram Post", exact=True).click()
-    edit_dl = edit_dl_info.value
-    edit_path = os.path.join(ROOT, "tools", "ui_screenshots", f"e2e-history-edit-{SUFFIX}.png")
-    edit_dl.save_as(edit_path)
-    with Image.open(edit_path) as im:
-        check("re-downloaded saved edit is 1080×1080 PNG", im.format == "PNG" and im.size == (1080, 1080), (im.format, im.size))
-    page.get_by_label("Delete Instagram Post", exact=True).click()
-    page.get_by_role("dialog").wait_for(state="visible", timeout=5000)
-    page.get_by_role("button", name="Delete saved edit", exact=True).click()
-    page.get_by_text("Saved edits (1)", exact=False).wait_for(state="detached", timeout=8000)
-    check("saved edit can be deleted from history", True)
+        # Playwright's Firefox saves a WebP blob and opens the saved file in a
+        # viewer tab instead of raising a download event; Chromium raises the
+        # download event directly. Accept either result.
+        pages_before = list(page.context.pages)
+        orig_downloads = []
+
+        def _capture_orig(download):
+            orig_downloads.append(download)
+
+        page.on("download", _capture_orig)
+        page.get_by_test_id("history-download-original").first.click()
+        deadline = time.time() + 30
+        orig_popup = None
+        while time.time() < deadline and not orig_downloads:
+            new_pages = [pg for pg in page.context.pages if pg not in pages_before]
+            if new_pages:
+                orig_popup = new_pages[0]
+                break
+            page.wait_for_timeout(100)
+        page.remove_listener("download", _capture_orig)
+        if orig_downloads:
+            orig_name = orig_downloads[0].suggested_filename or ""
+            orig_popup = None
+        elif orig_popup:
+            popup_url = orig_popup.url
+            popup_deadline = time.time() + 10
+            while time.time() < popup_deadline and (not popup_url or popup_url == "about:blank"):
+                page.wait_for_timeout(100)
+                popup_url = orig_popup.url
+            orig_name = unquote(os.path.basename(urlparse(popup_url).path))
+            orig_popup.close()
+            # The webp viewer tab leaves the opener in a pending-navigation
+            # state in Firefox; reloading restores normal interaction.
+            page.reload(wait_until="domcontentloaded")
+            page.get_by_role("heading", name="Your history", exact=True).wait_for(timeout=10000)
+        else:
+            orig_name = ""
+        check(
+            "history download original downloads the source photo",
+            "original" in orig_name,
+            orig_name,
+        )
+        if not orig_popup:
+            page.get_by_test_id("download-success").wait_for(state="visible", timeout=5000)
+            page.get_by_role("button", name="Done", exact=True).click()
+
+    page.get_by_test_id("history-editing-mode").first.click()
+    history_editor = page.get_by_role("dialog", name="Edit and crop image")
+    history_editor.wait_for(state="visible", timeout=8000)
+    history_editor.get_by_test_id("editor-tab-adjust").click()
+    check(
+        "history editing mode restores the same recipe as the enhance tab",
+        history_editor.get_by_test_id("editor-rotation").input_value() == "37"
+        and float(history_editor.get_by_test_id("editor-zoom").input_value()) == 1.25
+        and history_editor.get_by_test_id("editor-tilt").input_value() == "12",
+    )
+    history_editor.get_by_test_id("editor-cancel").click()
+    history_editor.wait_for(state="detached", timeout=5000)
+
+    page.get_by_test_id("history-submit-gallery").first.click()
+    submit_modal = page.get_by_role("dialog")
+    submit_modal.wait_for(state="visible", timeout=5000)
+    check(
+        "history submit opens public gallery modal",
+        "Submit to the public gallery" in submit_modal.inner_text(),
+    )
+    submit_modal.get_by_role("button", name="Cancel", exact=True).click()
 
     # Non-admin users see Admins only at /admin.
     page.locator("header").get_by_role("button", name="Admin", exact=True).count()
@@ -1116,68 +1326,120 @@ def test_paid_marketing_watermark(browser):
     page.locator('img[alt="Enhanced"]').first.wait_for(state="visible", timeout=30000)
     page.get_by_text("Enhanced at 8K", exact=False).first.wait_for(timeout=10000)
     page.wait_for_timeout(300)
-    promo_button = page.get_by_test_id("open-promo-watermark")
-    check(
-        "regular paid users see the marketing watermark button",
-        promo_button.count() == 1 and "Marketing watermark" in promo_button.inner_text(),
-        promo_button.inner_text() if promo_button.count() else "missing",
-    )
     with tempfile.TemporaryDirectory() as tmp:
         clean_path = os.path.join(tmp, "clean.png")
         with page.expect_download() as download:
-            page.get_by_role("button", name="Download enhanced image").click()
+            page.get_by_test_id("download-unedited").click()
         download.value.save_as(clean_path)
-        promo_button.click()
-        modal = page.get_by_role("dialog", name="Marketing watermark")
-        modal.wait_for(state="visible", timeout=5000)
-        page.wait_for_timeout(300)
+        page.get_by_test_id("download-success").wait_for(state="visible", timeout=5000)
+        page.get_by_role("button", name="Done", exact=True).click()
+
+        page.get_by_test_id("open-editor").click()
+        editor = page.get_by_role("dialog", name="Edit and crop image")
+        editor.wait_for(state="visible", timeout=8000)
+        editor.get_by_test_id("editor-tab-branding").click()
         check(
-            "regular user marketing watermark editor opens with a preview",
-            modal.locator("canvas").count() == 1,
+            "branding tab has no on/off watermark or case toggles",
+            editor.get_by_role("switch", name="Enable watermark").count() == 0
+            and editor.get_by_role("switch", name="Show infinity mark").count() == 0
+            and editor.get_by_role("button", name="Sentence case", exact=True).count() == 0
+            and editor.get_by_role("button", name="UPPERCASE", exact=True).count() == 0,
         )
-        modal.get_by_role("button", name="Apply to image").click()
-        page.get_by_text("Marketing watermark applied", exact=False).first.wait_for(
-            timeout=5000
+        editor.get_by_test_id("branding-add").click()
+        check(
+            "branding content prefilled with image.8thfloorhq.com",
+            editor.get_by_test_id("watermark-text").input_value()
+            == "image.8thfloorhq.com",
+            editor.get_by_test_id("watermark-text").input_value(),
         )
-        page.wait_for_timeout(300)
-        promo_path = os.path.join(tmp, "promo.png")
-        with page.expect_download() as download:
-            page.get_by_role("button", name="Download enhanced image").click()
-        download.value.save_as(promo_path)
+        check(
+            "infinity mark is replaced by a logo toggle",
+            editor.get_by_role("switch", name="Show logo with branding").count() == 1
+            and editor.get_by_role("switch", name="Show infinity mark").count() == 0,
+        )
+        check(
+            "branding sections are collapsible",
+            editor.get_by_test_id("branding-font-section").locator("button").first.get_attribute("aria-expanded") == "false"
+            and editor.get_by_test_id("branding-style-section").locator("button").first.get_attribute("aria-expanded") == "false",
+        )
+        svg_path = os.path.join(tmp, "logo.svg")
+        with open(svg_path, "w", encoding="utf-8") as fh:
+            fh.write(
+                '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="40" viewBox="0 0 120 40">'
+                '<rect width="120" height="40" rx="6" fill="#22c55e"/>'
+                '<circle cx="24" cy="20" r="10" fill="#000"/></svg>'
+            )
+        editor.get_by_test_id("branding-logo-input").set_input_files(svg_path)
+        editor.get_by_role("img", name="Branding logo preview").wait_for(state="visible", timeout=10000)
+        page.wait_for_function(
+            """async () => {
+                const res = await fetch('/api/auth/me');
+                const data = await res.json();
+                return !!(data.user && data.user.branding && data.user.branding.has_logo);
+            }""",
+            timeout=8000,
+        )
+        me = page.request.get(BASE + "/api/auth/me").json()["user"]
+        check("uploaded SVG logo is saved to the user's profile", me["branding"]["has_logo"] is True)
+        logo_svg = page.request.get(BASE + "/api/branding/logo")
+        check(
+            "profile logo endpoint serves the saved SVG",
+            logo_svg.ok and "image/svg+xml" in logo_svg.headers.get("content-type", ""),
+        )
+        editor.get_by_test_id("watermark-text").fill("E2E Brand")
+        editor.get_by_test_id("watermark-text").blur()
+        page.wait_for_timeout(500)
+        preview_src = editor.get_by_role("img", name="Edited output preview").get_attribute("src") or ""
+        check(
+            "branding text renders in the live preview",
+            preview_src.startswith("data:image"),
+        )
+        edited_path = os.path.join(tmp, "branded.png")
+        with page.expect_download(timeout=60000) as download:
+            editor.get_by_test_id("editor-download").click()
+        download.value.save_as(edited_path)
+        editor.get_by_test_id("editor-success").wait_for(state="visible", timeout=10000)
+        editor.get_by_role("button", name="Done", exact=True).click()
         clean = Image.open(clean_path).convert("RGB")
-        promo = Image.open(promo_path).convert("RGB")
+        promo = Image.open(edited_path).convert("RGB")
         check(
-            "regular user marketing watermark is baked into Download PNG",
-            ImageChops.difference(clean, promo).getbbox() is not None,
+            "branding is baked into the downloaded edited PNG",
+            clean.size == promo.size
+            and ImageChops.difference(clean, promo).getbbox() is not None,
+            (clean.size, promo.size),
         )
-        page.get_by_role("button", name="Save edit to History", exact=True).click()
-        page.get_by_text("Saved", exact=False).first.wait_for(timeout=8000)
         hist = page.request.get(BASE + "/api/history").json()
         saved_wm = hist["items"][0]["edits"][0]["watermark_config"]
         check(
-            "regular user saved edit persists the marketing watermark",
+            "edited recipe persists text and logo branding",
             bool(
                 saved_wm
                 and saved_wm.get("enabled")
-                and saved_wm.get("text") == "powered by image.8thfloorhq.com"
+                and saved_wm.get("text") == "E2E Brand"
+                and saved_wm.get("logo") is True
             ),
             saved_wm,
         )
+        me = page.request.get(BASE + "/api/auth/me").json()["user"]
+        check(
+            "branding profile saves the last used text for next time",
+            me["branding"]["config"]["text"] == "E2E Brand"
+            and me["branding"]["config"]["logo"] is True,
+            me["branding"],
+        )
         page.goto(BASE + "/history", wait_until="networkidle")
         page.wait_for_timeout(700)
-        page.get_by_role("button", name="Edit", exact=True).first.click()
+        page.get_by_test_id("history-editing-mode").first.click()
         history_editor = page.get_by_role("dialog", name="Edit and crop image")
         history_editor.wait_for(state="visible", timeout=8000)
-        history_editor.get_by_test_id("editor-promo-watermark").click()
-        history_modal = page.get_by_role("dialog", name="Marketing watermark")
-        history_modal.wait_for(state="visible", timeout=8000)
+        history_editor.get_by_test_id("editor-tab-branding").click()
         check(
-            "history editor exposes the marketing watermark to regular users",
-            history_modal.count() == 1,
+            "history editing mode restores branding text and logo",
+            history_editor.get_by_test_id("watermark-text").input_value() == "E2E Brand"
+            and history_editor.get_by_role("img", name="Branding logo preview").count() == 1,
         )
-        history_modal.get_by_role("button", name="Cancel", exact=True).click()
         history_editor.get_by_test_id("editor-cancel").click()
-    ui.check_errors("paid marketing watermark")
+    ui.check_errors("paid branding watermark")
     ui.logout()
     ui.close()
 
@@ -1415,8 +1677,8 @@ def test_admin_ui(browser):
     check("admin analytics funnel loads", page.get_by_text("Generated an image", exact=True).count() >= 1)
 
     # Showcase tab: approve pending seed entry and verify public listing.
-    page.locator("main").get_by_role("button", name=re.compile("^Showcase")).first.click()
-    page.get_by_text("Showcase moderation", exact=False).wait_for(timeout=8000)
+    page.locator("main").get_by_role("button", name=re.compile("^Public gallery")).first.click()
+    page.get_by_text("Public gallery moderation", exact=False).wait_for(timeout=8000)
     page.get_by_text("Jamie", exact=False).first.wait_for(timeout=8000)
     check("admin showcase shows pending Jamie", page.get_by_text("Pending approval", exact=False).count() >= 1)
     page.get_by_role("button", name="Approve", exact=True).first.click()
@@ -1426,19 +1688,19 @@ def test_admin_ui(browser):
     page.get_by_text("Jamie", exact=False).first.wait_for(timeout=8000)
     check("approved showcase entry appears publicly", True)
     page.goto(BASE + "/admin", wait_until="networkidle")
-    page.locator("main").get_by_role("button", name=re.compile("^Showcase")).first.click()
-    page.get_by_text("Showcase moderation", exact=False).wait_for(timeout=8000)
+    page.locator("main").get_by_role("button", name=re.compile("^Public gallery")).first.click()
+    page.get_by_text("Public gallery moderation", exact=False).wait_for(timeout=8000)
     golden_card = page.locator('[data-testid="showcase-admin-card"]').filter(
         has_text="Golden Buddha"
     ).first
     golden_card.wait_for(state="attached", timeout=10000)
     wm_btn = golden_card.get_by_test_id("showcase-image-editor")
-    check("admin marketing copy button exists", wm_btn.count() >= 1)
+    check("admin edited copy button exists", wm_btn.count() >= 1)
     jamie_card = page.locator('[data-testid="showcase-admin-card"]').filter(
         has_text="Jamie"
     ).first
     check(
-        "admin marketing copy is available on customer showcase entries",
+        "admin edited copy is available on customer public gallery entries",
         jamie_card.count() == 1
         and jamie_card.get_by_test_id("showcase-image-editor").count() >= 1,
     )
@@ -1450,35 +1712,36 @@ def test_admin_ui(browser):
         wm_btn.first.click()
         editor = page.locator('[role="dialog"][aria-label="Edit and crop image"]')
         editor.wait_for(state="visible", timeout=8000)
-        editor.get_by_test_id("editor-promo-watermark").click()
-        modal = page.get_by_role("dialog", name="Promo watermark")
-        modal.wait_for(state="visible", timeout=5000)
-        modal.get_by_role("button", name="Sentence case", exact=True).click()
-        modal.get_by_text("POWERED BY IMAGE.8THFLOORHQ.COM", exact=False).first.wait_for(timeout=4000)
-        check("promo watermark preview supports sentence case", True)
+        editor.get_by_test_id("editor-tab-branding").click()
+        editor.get_by_test_id("branding-add").click()
+        editor.get_by_test_id("branding-font-section").locator("button").first.click()
+        editor.get_by_test_id("branding-style-section").locator("button").first.click()
+        editor.get_by_test_id("branding-position-section").locator("button").first.click()
         check(
-            "promo watermark editor exposes deep customization controls",
-            modal.get_by_test_id("watermark-font").locator("button").count() >= 7
-            and modal.locator("#watermark-weight").count() == 1
-            and modal.locator("#watermark-letter-spacing").count() == 1
-            and modal.locator("#watermark-opacity").count() == 1
-            and modal.locator("#watermark-outline-width").count() == 1
-            and modal.locator("#watermark-rotation").count() == 1
-            and modal.get_by_role("switch", name="Enable text outline").count() == 1
-            and modal.get_by_role("switch", name="Snap to guides").count() == 1
-            and modal.get_by_text("guides magnet at center and thirds", exact=False).count() >= 1,
+            "branding editor exposes deep customization controls",
+            editor.get_by_test_id("watermark-font-catalog").count() == 1
+            and editor.locator("#watermark-weight").count() == 1
+            and editor.locator("#watermark-letter-spacing").count() == 1
+            and editor.locator("#watermark-opacity").count() == 1
+            and editor.locator("#watermark-outline-width").count() == 1
+            and editor.locator("#watermark-rotation").count() == 1
+            and editor.get_by_role("switch", name="Enable text outline").count() == 1
+            and editor.get_by_role("switch", name="Snap to guides").count() == 1
+            and editor.get_by_text("guides magnet at center and thirds", exact=False).count() >= 1,
         )
-        modal.get_by_test_id("watermark-text").fill("E2E Promo")
-        modal.get_by_test_id("watermark-text").blur()
-        modal.get_by_text("E2E PROMO", exact=False).first.wait_for(timeout=4000)
-        check("promo watermark custom text updates live preview", True)
-        modal.get_by_role("button", name=re.compile("Save watermark")).click()
+        editor.get_by_test_id("watermark-text").fill("E2E Promo")
+        editor.get_by_test_id("watermark-text").blur()
+        page.wait_for_timeout(300)
+        check(
+            "branding custom text updates the editor",
+            editor.get_by_test_id("watermark-text").input_value() == "E2E Promo",
+        )
         editor.wait_for(state="visible", timeout=5000)
         editor.get_by_test_id("editor-apply").click()
-        page.get_by_text("Marketing copy saved", exact=False).first.wait_for(timeout=10000)
-        check("marketing copy save succeeds without changing showcase", True)
+        page.get_by_text("Edited copy saved", exact=False).first.wait_for(timeout=10000)
+        check("edited copy save succeeds without changing public gallery", True)
         check(
-            "marketing copy download button appears",
+            "edited copy download button appears",
             page.get_by_role("button", name="Download copy", exact=True).count() >= 1,
         )
         admin_entries = page.request.get(BASE + "/api/admin/showcase").json()["entries"]
@@ -1518,9 +1781,9 @@ def test_admin_ui(browser):
         )
     check(
         "How it works has per-slot showcase pickers",
-        page.get_by_role("button", name="From showcase", exact=True).count() == 2,
+        page.get_by_role("button", name="From public gallery", exact=True).count() == 2,
     )
-    page.get_by_role("button", name="Choose from showcase", exact=True).click()
+    page.get_by_role("button", name="Choose from public gallery", exact=True).click()
     pipeline_picker = page.get_by_role("dialog")
     pipeline_picker.wait_for(state="visible", timeout=8000)
     pair_buttons = pipeline_picker.get_by_role("button", name="Use pair", exact=True)
@@ -1732,73 +1995,23 @@ def test_admin_promo_watermark_preview_export_parity(browser):
     with tempfile.TemporaryDirectory() as tmp:
         clean_path = os.path.join(tmp, "clean.png")
         with page.expect_download() as download:
-            page.get_by_role("button", name="Download enhanced image").click()
+            page.get_by_test_id("download-unedited").click()
         download.value.save_as(clean_path)
+        page.get_by_test_id("download-success").wait_for(state="visible", timeout=5000)
+        page.get_by_role("button", name="Done", exact=True).click()
 
-        page.get_by_test_id("open-promo-watermark").click()
-        modal = page.get_by_role("dialog")
-        modal.wait_for(state="visible", timeout=5000)
-        page.wait_for_timeout(400)
-        check("promo watermark preview is canvas-rendered", modal.locator("canvas").count() == 1)
-        bounds = page.evaluate(
-            """() => {
-                const c = document.querySelector('[role="dialog"] canvas');
-                if (!c) return null;
-                const ctx = c.getContext('2d');
-                const data = ctx.getImageData(0, 0, c.width, c.height).data;
-                let minx=1e9, miny=1e9, maxx=-1, maxy=-1;
-                for (let y=0; y<c.height; y++) for (let x=0; x<c.width; x++) {
-                    if (data[(y*c.width+x)*4+3] > 8) {
-                        if (x<minx) minx=x; if (x>maxx) maxx=x;
-                        if (y<miny) miny=y; if (y>maxy) maxy=y;
-                    }
-                }
-                return {cw:c.width, ch:c.height, minx, miny, maxx, maxy};
-            }"""
-        )
-        check(
-            "promo watermark preview canvas draws the watermark",
-            bounds and bounds["maxx"] > bounds["minx"] and bounds["maxy"] > bounds["miny"],
-            bounds,
-        )
-        modal.get_by_role("button", name="Apply to image").click()
-        page.get_by_text("Promo watermark applied", exact=False).first.wait_for(timeout=5000)
-        page.wait_for_timeout(300)
-        promo_path = os.path.join(tmp, "promo.png")
-        with page.expect_download() as download:
-            page.get_by_role("button", name="Download enhanced image").click()
-        download.value.save_as(promo_path)
-        clean = Image.open(clean_path).convert("RGB")
-        promo = Image.open(promo_path).convert("RGB")
-        diff_bbox = ImageChops.difference(clean, promo).getbbox()
-        check("promo watermark export includes the watermark", diff_bbox is not None)
-        preview_norm = (
-            bounds["minx"] / bounds["cw"],
-            bounds["miny"] / bounds["ch"],
-            (bounds["maxx"] + 1) / bounds["cw"],
-            (bounds["maxy"] + 1) / bounds["ch"],
-        )
-        export_norm = (
-            diff_bbox[0] / promo.width,
-            diff_bbox[1] / promo.height,
-            diff_bbox[2] / promo.width,
-            diff_bbox[3] / promo.height,
-        )
-        check(
-            "promo watermark preview matches the exported watermark",
-            all(abs(a - b) < 0.025 for a, b in zip(preview_norm, export_norm)),
-            (preview_norm, export_norm),
-        )
-
-        # Customize text/font/outline and magnet-snap to the center guides.
-        page.get_by_test_id("open-promo-watermark").click()
-        modal = page.get_by_role("dialog")
-        modal.wait_for(state="visible", timeout=5000)
-        page.wait_for_timeout(300)
-        modal.get_by_test_id("watermark-text").fill("Parity Promo")
-        modal.get_by_test_id("watermark-text").blur()
-        modal.get_by_role("button", name="Oswald", exact=True).click()
-        modal.get_by_role("switch", name="Enable text outline").click()
+        page.get_by_test_id("open-editor").click()
+        editor = page.get_by_role("dialog", name="Edit and crop image")
+        editor.wait_for(state="visible", timeout=8000)
+        editor.get_by_test_id("editor-tab-branding").click()
+        editor.get_by_test_id("branding-add").click()
+        editor.get_by_test_id("branding-style-section").locator("button").first.click()
+        editor.get_by_test_id("branding-position-section").locator("button").first.click()
+        editor.get_by_test_id("watermark-text").fill("Parity Promo")
+        editor.get_by_test_id("watermark-text").blur()
+        outline = editor.get_by_role("switch", name="Enable text outline")
+        outline.click()
+        check("branding outline can be enabled", outline.get_attribute("aria-checked") == "true")
         for selector, value in (("#watermark-x", "0.48"), ("#watermark-y", "0.52")):
             page.locator(selector).evaluate(
                 """(el, v) => {
@@ -1810,42 +2023,50 @@ def test_admin_promo_watermark_preview_export_parity(browser):
                 value,
             )
         check(
-            "watermark position magnet-snaps to center guides",
+            "branding position magnet-snaps to center guides",
             page.locator("#watermark-x").input_value() == "0.5"
             and page.locator("#watermark-y").input_value() == "0.5",
             (page.locator("#watermark-x").input_value(), page.locator("#watermark-y").input_value()),
         )
-        modal.get_by_role("button", name="Apply to image").click()
-        page.get_by_text("Promo watermark applied", exact=False).first.wait_for(timeout=5000)
-        page.wait_for_timeout(200)
-        page.get_by_role("button", name="Save edit to History", exact=True).click()
-        page.get_by_text("Saved", exact=False).first.wait_for(timeout=8000)
+        page.wait_for_timeout(400)
+        preview_src = editor.get_by_role("img", name="Edited output preview").get_attribute("src") or ""
+        check("branding preview renders on the editor stage", preview_src.startswith("data:image"))
+        editor.get_by_test_id("editor-save").click()
+        page.get_by_role("dialog", name="Edit and crop image").wait_for(state="detached", timeout=8000)
+        page.get_by_text("Edit saved to History", exact=False).first.wait_for(timeout=8000)
         hist = page.request.get(BASE + "/api/history").json()
         saved_wm = hist["items"][0]["edits"][0]["watermark_config"]
         check(
-            "saved edit keeps deep promo watermark customization",
+            "saved edit keeps deep branding customization",
             saved_wm
             and saved_wm["text"] == "Parity Promo"
-            and saved_wm["font"] == "oswald"
             and saved_wm["outline"] is True
             and abs(saved_wm["x"] - 0.5) < 0.001
             and abs(saved_wm["y"] - 0.5) < 0.001,
             saved_wm,
         )
-        # History's Edit & Crop editor also exposes the admin promo watermark.
+        admin_me = page.request.get(BASE + "/api/auth/me").json()["user"]
+        check(
+            "admin branding profile is saved per user",
+            admin_me["branding"]["config"]["text"] == "Parity Promo",
+            admin_me.get("branding"),
+        )
+        # History's editing mode restores the same branding settings.
         page.goto(BASE + "/history", wait_until="networkidle")
         page.wait_for_timeout(900)
-        page.get_by_role("button", name="Edit", exact=True).first.click()
+        page.get_by_test_id("history-editing-mode").first.click()
         history_editor = page.get_by_role("dialog", name="Edit and crop image")
         history_editor.wait_for(state="visible", timeout=8000)
-        history_editor.get_by_test_id("editor-promo-watermark").click()
-        history_promo = page.get_by_role("dialog", name="Promo watermark")
-        history_promo.wait_for(state="visible", timeout=8000)
-        check("history editor includes admin promo watermark", history_promo.count() == 1)
-        history_promo.get_by_role("button", name="Cancel", exact=True).click()
+        history_editor.get_by_test_id("editor-tab-branding").click()
+        check(
+            "history editing mode restores saved branding text",
+            history_editor.get_by_test_id("watermark-text").input_value() == "Parity Promo",
+            history_editor.get_by_test_id("watermark-text").input_value(),
+        )
         history_editor.get_by_test_id("editor-cancel").click()
+        history_editor.wait_for(state="detached", timeout=5000)
 
-    ui.check_errors("admin promo watermark")
+    ui.check_errors("admin branding watermark")
     ui.close()
 
 

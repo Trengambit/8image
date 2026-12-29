@@ -11,38 +11,36 @@ import {
   RefreshCw,
   CheckCircle2,
   AlertCircle,
-  Loader2,
   Image as ImageIcon,
   Maximize2,
   Columns2,
   X,
-  Stamp,
   Coins,
   Gift,
   ShieldCheck,
   ArrowRight,
-  Lock,
-  Save,
   Eye,
   ImagePlus,
-  Star,
   Clock,
+  Pencil,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { ImageEditor } from "@/components/ImageEditor";
-import { PromoWatermarkModal } from "@/components/PromoWatermarkModal";
+import { DownloadSuccessModal } from "@/components/DownloadSuccessModal";
 import {
   RenderProgress,
   readAverageRenderSeconds,
   recordRenderSeconds,
 } from "@/components/RenderProgress";
+import { BusyProgress, InlineProgress } from "@/components/ProgressBar";
 import { CaptchaWidget } from "@/components/CaptchaWidget";
 import ShowcaseSubmitModal from "@/components/ShowcaseSubmitModal";
-import { api, formatBytes, navigate, setCsrfToken, sleep } from "@/lib/api";
+import { api, apiBlob, formatBytes, navigate, setCsrfToken, sleep } from "@/lib/api";
 import { getDeviceToken } from "@/lib/device";
 import {
   canvasToBlob,
+  convertHeicOnServer,
   downloadBlob,
   fetchJsonUpload,
   fetchGenerationBytes,
@@ -54,14 +52,14 @@ import {
   ORIGINAL_PRESET,
   defaultEdit,
   formatUnitPrice,
-  normalizeAngle,
   renderEditedCanvas,
 } from "@/lib/editor";
+import { ensureWatermarkFont, normalizeWatermarkConfig } from "@/lib/watermark";
 import {
-  WATERMARK_DEFAULTS,
-  ensureWatermarkFont,
-  normalizeWatermarkConfig,
-} from "@/lib/watermark";
+  brandingPrefillFromUser,
+  loadImageFromUrl,
+  profileLogoUrl,
+} from "@/lib/branding";
 import { cn } from "@/lib/utils";
 
 const XHR_TIMEOUT_MS = 180000;
@@ -106,35 +104,6 @@ const INITIAL_DIAG = {
 };
 
 const MAX_BASE64_UPLOAD_BYTES = 25 * 1024 * 1024;
-const SAMPLE_PHOTO_URL = "/samples/street-before.webp";
-
-const EXPORT_FORMATS = {
-  png: {
-    id: "png",
-    label: "PNG",
-    mime: "image/png",
-    ext: "png",
-    quality: undefined,
-    note: "Lossless · largest file",
-  },
-  jpg: {
-    id: "jpg",
-    label: "JPG",
-    mime: "image/jpeg",
-    ext: "jpg",
-    quality: 0.92,
-    note: "Smaller file · great for sharing",
-  },
-  webp: {
-    id: "webp",
-    label: "WebP",
-    mime: "image/webp",
-    ext: "webp",
-    quality: 0.92,
-    note: "Smallest file · modern browsers",
-  },
-};
-
 function formatUsd(value) {
   const n = Number(value);
   if (!Number.isFinite(n)) return "$1";
@@ -179,7 +148,7 @@ function initialDiag() {
   };
 }
 
-function showcaseStatusLabel(status) {
+function publicGalleryStatusLabel(status) {
   switch (status) {
     case "pending":
       return "Pending review";
@@ -234,6 +203,10 @@ export default function GeneratorPage({ user, refreshUser, config }) {
   const [isExporting, setIsExporting] = useState(false);
   const [currentGeneration, setCurrentGeneration] = useState(null);
   const [savingEdit, setSavingEdit] = useState(false);
+  const [editorApplying, setEditorApplying] = useState(false);
+  const [editorProgress, setEditorProgress] = useState(null);
+  const [downloadSuccess, setDownloadSuccess] = useState(null);
+  const [profileLogoImage, setProfileLogoImage] = useState(null);
   const [captchaToken, setCaptchaToken] = useState("");
   const [captchaKey, setCaptchaKey] = useState(0);
   const [freeBlocked, setFreeBlocked] = useState(false);
@@ -272,11 +245,8 @@ export default function GeneratorPage({ user, refreshUser, config }) {
   const [showcaseOpen, setShowcaseOpen] = useState(false);
   const [braveHelp, setBraveHelp] = useState(false);
   const [isPreparingPhoto, setIsPreparingPhoto] = useState(false);
-  const [sampleLoading, setSampleLoading] = useState(false);
-  const [exportFormat, setExportFormat] = useState("png");
 
   const isAdmin = !!user?.is_admin;
-  const promoLabel = isAdmin ? "Promo watermark" : "Marketing watermark";
   const tokenBalance = user?.token_balance ?? 0;
   const freeLeft = user?.free_generations_remaining ?? 0;
   const quotaMode = isAdmin
@@ -293,7 +263,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
   const freeCaptchaRequired =
     quotaMode === "free" && !freeBlocked && !!captcha.enabled && !!captcha.site_key;
   const isPhotoBusy = isConverting || isOptimizing || isPreparingPhoto;
-  const uploadBusy = isPhotoBusy || isProcessing || isExporting || sampleLoading;
+  const uploadBusy = isPhotoBusy || isProcessing || isExporting;
   const tokenPacks = Array.isArray(config?.tokenPacks) ? config.tokenPacks : [];
   const entryPack = tokenPacks.reduce((best, pack) => {
     if (!pack || !Number.isFinite(Number(pack.amount_usd))) return best;
@@ -314,17 +284,11 @@ export default function GeneratorPage({ user, refreshUser, config }) {
     user?.email &&
     !String(user.email).toLowerCase().endsWith("@oauth.local")
   );
-  // Free trial generations always carry a watermark; paid/admin generations
-  // default to watermark off (the user can still switch it on).
-  const [watermarkOn, setWatermarkOn] = useState(quotaMode === "free");
-  // Marketing/promo watermark applied client-side during preview/export.
-  // Available on clean paid/admin results; free-trial results stay locked.
-  const [promoWatermark, setPromoWatermark] = useState(() =>
-    normalizeWatermarkConfig({ ...WATERMARK_DEFAULTS, enabled: false })
-  );
-  const [promoModalOpen, setPromoModalOpen] = useState(false);
-  const [promoPreviewSrc, setPromoPreviewSrc] = useState("");
-  const promoActive = !!promoWatermark.enabled;
+  // Watermark policy is automatic: free trials always carry the watermark;
+  // paid/admin results are always clean. There is no pre-generation switch.
+  const watermarkOn = quotaMode === "free";
+  const activeWatermark = edit?.watermark?.enabled ? edit.watermark : null;
+  const promoActive = !!activeWatermark?.enabled;
   // Free-trial results are watermarked and must not be cropped/rotated
   // client-side (which could crop the watermark away). Paid and admin results
   // remain fully editable. Fall back to the watermark flag when mode is
@@ -334,7 +298,6 @@ export default function GeneratorPage({ user, refreshUser, config }) {
     ((!currentGeneration.mode || currentGeneration.mode === "free") &&
       !!currentGeneration.watermark)
   );
-  const exportSpec = EXPORT_FORMATS[exportFormat] || EXPORT_FORMATS.png;
 
   useEffect(() => {
     aliveRef.current = true;
@@ -542,12 +505,26 @@ export default function GeneratorPage({ user, refreshUser, config }) {
   };
 
   useEffect(() => {
-    setWatermarkOn(quotaMode === "free");
-  }, [quotaMode]);
-
-  useEffect(() => {
     setFreeBlocked(false);
   }, [user?.id]);
+
+  // Keep the signed-in user's profile logo available for live edited previews.
+  useEffect(() => {
+    const url = profileLogoUrl(user);
+    if (!url) {
+      setProfileLogoImage(null);
+      return undefined;
+    }
+    let cancelled = false;
+    loadImageFromUrl(url)
+      .then((img) => {
+        if (!cancelled) setProfileLogoImage(img);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.id, user?.branding?.has_logo, user?.branding?.logo_version]);
 
   useEffect(() => {
     if (!lightbox) return;
@@ -629,7 +606,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
       });
   }, [baseImage, currentGeneration]);
 
-  // Edited preview (rotation auto-zoom + crop + optional promo watermark).
+  // Edited preview (rotation auto-zoom + crop + optional branding).
   useEffect(() => {
     if (!baseImage || !edit) {
       setEditedPreviewUrl(null);
@@ -648,15 +625,16 @@ export default function GeneratorPage({ user, refreshUser, config }) {
     }
     let cancelled = false;
     const render = async () => {
-      if (promoActive) {
-        await ensureWatermarkFont(promoWatermark.font, promoWatermark.weight);
+      if (activeWatermark) {
+        await ensureWatermarkFont(activeWatermark.font, activeWatermark.weight);
       }
       if (cancelled) return;
       const canvas = renderEditedCanvas(
         baseImage,
         edit,
         1400,
-        promoActive ? promoWatermark : null
+        activeWatermark,
+        { logoImage: activeWatermark?.logo ? profileLogoImage : null }
       );
       setEditedPreviewUrl(canvas.toDataURL("image/jpeg", 0.92));
       setEditedDims({
@@ -668,7 +646,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
     return () => {
       cancelled = true;
     };
-  }, [baseImage, edit, promoActive, promoWatermark, freeTrialResult]);
+  }, [baseImage, edit, activeWatermark, profileLogoImage, freeTrialResult]);
 
   const resetOutput = () => {
     if (outputUrlRef.current) {
@@ -760,19 +738,11 @@ export default function GeneratorPage({ user, refreshUser, config }) {
       let readyFile = ownedFile;
       if (isHeic) {
         setIsConverting(true);
-        setStatus({ type: "loading", message: "Converting HEIC photo to JPEG…" });
+        setStatus({ type: "loading", message: "Converting HEIC photo…" });
         try {
-          const { default: heic2any } = await import("heic2any");
-          const converted = await heic2any({
-            blob: ownedFile,
-            toType: "image/jpeg",
-            quality: 0.92,
-          });
-          const blob = Array.isArray(converted) ? converted[0] : converted;
-          const baseName = (ownedFile.name || "photo").replace(/\.(heic|heif)$/i, "");
-          readyFile = new File([blob], `${baseName}.jpg`, {
-            type: "image/jpeg",
-            lastModified: Date.now(),
+          const token = csrfTokenRef.current || (await getCsrfToken());
+          readyFile = await convertHeicOnServer(ownedFile, {
+            headers: { "X-CSRF-Token": token },
           });
         } catch (err) {
           console.error(err);
@@ -781,6 +751,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
           setStatus({
             type: "error",
             message:
+              err?.message ||
               "Could not convert that HEIC photo. Try exporting it as JPEG from your phone or Photos app.",
             reselect: true,
             retry: false,
@@ -857,7 +828,6 @@ export default function GeneratorPage({ user, refreshUser, config }) {
       setCurrentGeneration(null);
       setShowcaseOpen(false);
       setUploadProgress(null);
-      setExportFormat("png");
       failedNetworkKeyRef.current = null;
       failedNetworkFileRef.current = null;
       setStatus({ type: "", message: "" });
@@ -897,31 +867,6 @@ export default function GeneratorPage({ user, refreshUser, config }) {
         setIsConverting(false);
         setIsOptimizing(false);
       }
-    }
-  };
-
-  const loadSamplePhoto = async () => {
-    if (processingRef.current || uploadBusy) return;
-    if (filePrepRef.current) return;
-    setSampleLoading(true);
-    try {
-      const res = await fetch(SAMPLE_PHOTO_URL, { cache: "force-cache" });
-      if (!res.ok) throw new Error("Could not load the sample photo. Please upload your own instead.");
-      const blob = await res.blob();
-      if (!aliveRef.current) return;
-      const file = new File([blob], "sample-photo.webp", {
-        type: blob.type || "image/webp",
-        lastModified: Date.now(),
-      });
-      await handleFile(file);
-    } catch (err) {
-      if (!aliveRef.current) return;
-      setStatus({
-        type: "error",
-        message: err?.message || "Could not load the sample photo. Please upload your own instead.",
-      });
-    } finally {
-      if (aliveRef.current) setSampleLoading(false);
     }
   };
 
@@ -1389,13 +1334,6 @@ export default function GeneratorPage({ user, refreshUser, config }) {
     }
   };
 
-  const rotateBy = (delta) => {
-    if (freeTrialResult) return;
-    setEdit((prev) =>
-      prev ? { ...prev, rotation: normalizeAngle(prev.rotation + delta) } : prev
-    );
-  };
-
   const openEditor = () => {
     if (freeTrialResult) return;
     if (baseImage && edit) {
@@ -1405,161 +1343,151 @@ export default function GeneratorPage({ user, refreshUser, config }) {
     }
   };
 
-  const openPromoEditor = () => {
-    if (!baseImage || !edit) return;
-    dismissPhotoNotice();
-    const clean = renderEditedCanvas(baseImage, edit, 1400);
-    setPromoPreviewSrc(clean.toDataURL("image/jpeg", 0.92));
-    setPromoModalOpen(true);
-  };
-
-  const applyPromoWatermark = (nextCfg) => {
-    const normalized = normalizeWatermarkConfig({
-      ...promoWatermark,
-      ...(nextCfg || {}),
-    });
-    setPromoWatermark(normalized);
-    setPromoModalOpen(false);
-    setStatus({
-      type: "success",
-      message: normalized.enabled
-        ? `${promoLabel} applied — Download PNG now includes it.`
-        : `${promoLabel} removed from the preview and export.`,
-    });
-  };
-
-  const applyEditor = (next) => {
-    if (freeTrialResult) return;
-    const { watermark: nextWatermark, ...nextEdit } = next || {};
-    setPromoWatermark((prev) =>
-      normalizeWatermarkConfig({
-        ...prev,
-        ...(nextWatermark || {}),
-        enabled: !!nextWatermark?.enabled,
-      })
-    );
-    if (nextWatermark?.enabled) setPromoModalOpen(false);
-    setEdit({
-      ...nextEdit,
-      exportMode: nextEdit?.exportMode || "max",
-    });
-    setEditorOpen(false);
-    patchDiag({ stage: "done" });
-  };
-
   const closeEditor = () => {
+    if (savingEdit || editorApplying) return;
     setEditorOpen(false);
     if (diagRef.current.stage === "editing") patchDiag({ stage: "done" });
   };
 
-  const resetEdits = () => {
-    if (freeTrialResult) return;
-    if (baseImage) {
-      setEdit({
-        ...defaultEdit(baseImage.naturalWidth, baseImage.naturalHeight),
-        exportMode: "max",
-      });
-    }
-    setPromoWatermark((prev) => ({ ...prev, enabled: false }));
+  const buildEditPayload = (next) => ({
+    label: `${next.label || "Edited"}${next.watermark?.enabled ? " + branding" : ""}`,
+    preset_id: next.presetId || "custom",
+    rotation: Number(next.rotation || 0),
+    zoom: Math.max(1, Number(next.zoom || 1)),
+    tilt: Number(next.tilt || 0),
+    crop: next.crop,
+    export_mode: next.exportMode || "max",
+    out_w: Math.max(1, Math.round(next.outW)),
+    out_h: Math.max(1, Math.round(next.outH)),
+    watermark:
+      next.watermark?.enabled ? normalizeWatermarkConfig(next.watermark) : null,
+  });
+
+  const normalizeLocalEdit = (next) => ({
+    ...next,
+    rotation: Number(next.rotation || 0),
+    zoom: Math.max(1, Number(next.zoom || 1)),
+    tilt: Number(next.tilt || 0),
+    exportMode: next.exportMode || "max",
+    watermark: next.watermark ? normalizeWatermarkConfig(next.watermark) : null,
+  });
+
+  const persistEdit = async (next) => {
+    if (!currentGeneration?.id) return null;
+    const data = await api(`/api/generations/${currentGeneration.id}/edits`, {
+      method: "POST",
+      body: buildEditPayload(next),
+    });
+    return data?.edit || null;
   };
 
-  const handleDownload = async () => {
-    if (!baseImage || !edit || isExporting) return;
-    setIsExporting(true);
+  const saveEditorEdit = async (next) => {
+    if (freeTrialResult) return;
+    const local = normalizeLocalEdit(next);
+    setSavingEdit(true);
     try {
-      if (freeTrialResult) {
-        // Free-trial results are served pre-watermarked. Download the exact
-        // server bytes without re-rendering so nothing can drop the watermark.
-        const blob =
-          outputBlob ||
-          (currentGeneration ? await fetchGenerationBytes(currentGeneration) : null);
-        if (!blob) throw new Error("The watermarked image is not available yet. Try again in a moment.");
-        const base = (selectedFile?.name || "image").replace(/\.[^.]+$/, "");
-        downloadBlob(blob, `${base}-8image-watermarked.png`);
-        setStatus({
-          type: "success",
-          message: `Watermarked 8K PNG downloaded (${formatBytes(blob.size)}).`,
-        });
-        return;
-      }
-      if (promoActive) {
-        await ensureWatermarkFont(promoWatermark.font, promoWatermark.weight);
-      }
-      const canvas = renderEditedCanvas(
-        baseImage,
-        edit,
-        null,
-        promoActive ? promoWatermark : null
-      );
-      let blob;
-      try {
-        blob = await new Promise((resolve, reject) => {
-          canvas.toBlob(
-            (b) =>
-              b
-                ? resolve(b)
-                : reject(new Error(`Could not build the ${exportSpec.label} file.`)),
-            exportSpec.mime,
-            exportSpec.quality
-          );
-        });
-      } finally {
-        // Release the full-resolution canvas backing store promptly (mobile).
-        canvas.width = 0;
-        canvas.height = 0;
-      }
-      const actualMime = (blob.type || exportSpec.mime).toLowerCase();
-      const actualExt =
-        actualMime === "image/jpeg" ? "jpg" : actualMime === "image/webp" ? "webp" : "png";
-      const actualLabel =
-        actualExt === "jpg" ? "JPG" : actualExt === "webp" ? "WebP" : "PNG";
-      const fellBack = actualExt !== exportSpec.ext;
-      const base = (selectedFile?.name || "image").replace(/\.[^.]+$/, "");
-      const outW = Math.max(1, Math.round(edit.outW));
-      const outH = Math.max(1, Math.round(edit.outH));
-      const suffix =
-        edit.presetId === ORIGINAL_PRESET ? "8k" : `${edit.presetId}-${outW}x${outH}`;
-      downloadBlob(
-        blob,
-        `${base}-8image-${suffix}${promoActive ? (isAdmin ? "-promo" : "-marketing") : ""}.${actualExt}`
-      );
+      await persistEdit(local);
+      setEdit(local);
+      setEditorOpen(false);
+      const retentionDays = config?.historyRetentionDays ?? 14;
       setStatus({
         type: "success",
-        message:
-          `Downloaded ${actualLabel} · ${formatBytes(blob.size)} · ${outW}×${outH} px` +
-          `${promoActive ? ` · ${promoLabel.toLowerCase()}` : ""}.` +
-          (fellBack
-            ? ` This browser can't encode ${exportSpec.label}, so PNG was used instead.`
-            : ""),
+        message: `Edit saved to History (${local.outW}×${local.outH} px) — reopen Editing mode anytime before the ${retentionDays}-day expiry to change it.`,
+      });
+      patchDiag({ stage: "done" });
+    } catch (err) {
+      throw err;
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
+  const downloadEditedImage = async (next) => {
+    if (freeTrialResult) throw new Error("Free-trial images can't be edited.");
+    if (!currentGeneration?.id) throw new Error("The generation is not ready yet.");
+    const local = normalizeLocalEdit(next);
+    await persistEdit(local);
+    setEdit(local);
+    setEditorApplying(true);
+    setEditorProgress({
+      phase: "preparing",
+      loaded: 0,
+      total: 0,
+      startedAt: Date.now(),
+      estimateMs: 8000,
+    });
+    try {
+      const { blob, filename } = await apiBlob(
+        `/api/generations/${currentGeneration.id}/render`,
+        {
+          method: "POST",
+          body: { ...buildEditPayload(local), format: "png" },
+          onProgress: ({ loaded, total }) => {
+            setEditorProgress((prev) => ({
+              phase: "downloading",
+              loaded: Number(loaded) || 0,
+              total: Number(total) || 0,
+              startedAt: prev?.startedAt || Date.now(),
+            }));
+          },
+        }
+      );
+      setEditorProgress((prev) => ({
+        phase: "finishing",
+        loaded: blob.size,
+        total: blob.size,
+        startedAt: prev?.startedAt || Date.now(),
+      }));
+      const base = (selectedFile?.name || currentGeneration.original_filename || "image").replace(
+        /\.[^.]+$/,
+        ""
+      );
+      const finalName = filename || `${base}-8image-edited.png`;
+      downloadBlob(blob, finalName);
+      setStatus({
+        type: "success",
+        message: `Downloaded edited PNG · ${local.outW}×${local.outH} px · ${formatBytes(blob.size)}.`,
+      });
+      return {
+        filename: finalName,
+        size: blob.size,
+        width: local.outW,
+        height: local.outH,
+      };
+    } finally {
+      setEditorApplying(false);
+      setEditorProgress(null);
+    }
+  };
+
+  const handleDownloadUnedited = async () => {
+    if (!currentGeneration || isExporting) return;
+    setIsExporting(true);
+    try {
+      const blob = await fetchGenerationBytes(currentGeneration);
+      const base = (selectedFile?.name || currentGeneration.original_filename || "image").replace(
+        /\.[^.]+$/,
+        ""
+      );
+      const filename = `${base}-8image-8k-unedited.png`;
+      downloadBlob(blob, filename);
+      setDownloadSuccess({
+        filename,
+        size: blob.size,
+        width: currentGeneration.result_width,
+        height: currentGeneration.result_height,
+        message: freeTrialResult
+          ? "Watermarked 8K PNG downloaded — keep it, share it, or start over with a new photo."
+          : "Unedited 8K PNG downloaded — your clean original result. Edit it anytime in Editing mode.",
+      });
+      setStatus({
+        type: "success",
+        message: `${freeTrialResult ? "Watermarked" : "Unedited"} 8K PNG downloaded (${formatBytes(blob.size)}).`,
       });
     } catch (err) {
-      console.error(err);
-      clientLog("warn", `canvas export failed: ${err.message || err}`);
-      // Full-resolution 8K canvas export can exceed mobile browser limits.
-      // Fall back to the untouched full-resolution result so the user still
-      // gets their image.
-      if (currentGeneration) {
-        try {
-          const original = await fetchGenerationBytes(currentGeneration);
-          const base = (selectedFile?.name || "image").replace(/\.[^.]+$/, "");
-          downloadBlob(original, `${base}-8image-original.png`);
-          setStatus({
-            type: "success",
-            message:
-              "Your browser couldn't render the edit at full resolution (common on mobile), so the full-resolution image was downloaded instead. Save the edit and re-export on desktop if needed." +
-              (promoActive
-                ? ` ${promoLabel} was not included in this fallback download.`
-                : "") +
-              (exportSpec.id !== "png" ? " The requested format was not applied." : ""),
-          });
-          return;
-        } catch (fallbackErr) {
-          console.error(fallbackErr);
-        }
-      }
       setStatus({
         type: "error",
-        message: err.message || "Could not export the edited image.",
+        message: err.message || "Could not download the 8K image.",
       });
     } finally {
       setIsExporting(false);
@@ -1581,9 +1509,10 @@ export default function GeneratorPage({ user, refreshUser, config }) {
     resetOutput();
     setCurrentGeneration(null);
     setShowcaseOpen(false);
-    setPromoModalOpen(false);
-    setPromoPreviewSrc("");
-    setPromoWatermark((prev) => ({ ...prev, enabled: false }));
+    setEditorOpen(false);
+    setEditorApplying(false);
+    setEditorProgress(null);
+    setDownloadSuccess(null);
     setSelectedFile(null);
     selectedFileOwnedRef.current = false;
     setOriginalUrl(null);
@@ -1591,7 +1520,6 @@ export default function GeneratorPage({ user, refreshUser, config }) {
     setUploadProgress(null);
     setIsDragging(false);
     setBraveHelp(false);
-    setExportFormat("png");
     failedNetworkKeyRef.current = null;
     failedNetworkFileRef.current = null;
     patchDiag(initialDiag());
@@ -1599,42 +1527,11 @@ export default function GeneratorPage({ user, refreshUser, config }) {
     if (fileInputRef.current) fileInputRef.current.value = "";
   };
 
-  const saveEdit = async () => {
-    if (freeTrialResult) return;
-    if (!currentGeneration?.id || !baseImage || !edit || savingEdit) return;
-    setSavingEdit(true);
-    try {
-      const data = await api(`/api/generations/${currentGeneration.id}/edits`, {
-        method: "POST",
-        body: {
-          label: `${edit.label || "Edited"}${promoActive ? (isAdmin ? " + promo" : " + marketing") : ""}`,
-          preset_id: edit.presetId || "custom",
-          rotation: Number(edit.rotation || 0),
-          crop: edit.crop,
-          export_mode: edit.exportMode || "max",
-          out_w: Math.max(1, Math.round(edit.outW)),
-          out_h: Math.max(1, Math.round(edit.outH)),
-          watermark: promoActive ? promoWatermark : null,
-        },
-      });
-      const retentionDays = config?.historyRetentionDays ?? 14;
-      setStatus({
-        type: "success",
-        message: `Saved “${data.edit.label}” (${data.edit.out_w}×${data.edit.out_h} px) to History. You can download it there anytime before the ${retentionDays}-day expiry.`,
-      });
-    } catch (err) {
-      setStatus({
-        type: "error",
-        message: err.message || "Could not save this edit to History.",
-      });
-    } finally {
-      setSavingEdit(false);
-    }
-  };
-
   const enhancedSrc = editedPreviewUrl || outputUrl;
   const hasEdits = !freeTrialResult && !!edit && !!baseImage && (
     edit.rotation !== 0 ||
+    Number(edit.zoom || 1) !== 1 ||
+    Number(edit.tilt || 0) !== 0 ||
     edit.presetId !== ORIGINAL_PRESET ||
     edit.crop.x !== 0 ||
     edit.crop.y !== 0 ||
@@ -1646,11 +1543,13 @@ export default function GeneratorPage({ user, refreshUser, config }) {
   );
   const showcaseInfo = currentGeneration?.showcase || null;
   const showcaseSubmitted = !!showcaseInfo?.status;
-  const showShowcase =
+  const showcaseEligible =
     !!currentGeneration &&
     !isProcessing &&
     !!outputUrl &&
-    !!(showcaseInfo?.eligible || showcaseInfo?.status);
+    !freeTrialResult &&
+    !!showcaseInfo?.eligible &&
+    !showcaseSubmitted;
   const diagStageLabel =
     diag.error?.stage && diag.error.stage !== diag.stage
       ? `${diag.error.stage} → ${diag.stage}`
@@ -1713,7 +1612,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
           role="button"
           tabIndex={0}
           aria-label={selectedFile ? "Change photo" : "Upload a photo"}
-          aria-busy={isPhotoBusy || isProcessing || sampleLoading || undefined}
+          aria-busy={isPhotoBusy || isProcessing || undefined}
           aria-disabled={uploadBusy || undefined}
           onClick={() => {
             if (!uploadBusy) fileInputRef.current?.click();
@@ -1759,8 +1658,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
             }}
           />
           {isPhotoBusy ? (
-            <div className="flex flex-col items-center gap-2.5 py-2">
-              <Loader2 className="h-6 w-6 animate-spin text-orange-500" />
+            <div className="mx-auto flex w-full max-w-sm flex-col items-center gap-2.5 py-2">
               <p className="text-sm font-medium text-foreground">
                 {isConverting
                   ? "Converting HEIC photo…"
@@ -1768,6 +1666,18 @@ export default function GeneratorPage({ user, refreshUser, config }) {
                   ? "Optimizing large photo…"
                   : "Preparing photo…"}
               </p>
+              <BusyProgress
+                active
+                label={
+                  isConverting
+                    ? "Converting HEIC photo"
+                    : isOptimizing
+                    ? "Optimizing large photo"
+                    : "Preparing photo"
+                }
+                estimateMs={isConverting ? 4500 : isOptimizing ? 4000 : 1600}
+                size="md"
+              />
               <p className="text-xs text-muted-foreground">Hang tight — this only takes a moment.</p>
             </div>
           ) : selectedFile && originalUrl ? (
@@ -1845,31 +1755,6 @@ export default function GeneratorPage({ user, refreshUser, config }) {
               <p className="mx-auto mt-1.5 max-w-sm text-[11px] leading-relaxed text-muted-foreground">
                 Sharp, well-lit photos work best · avoid screenshots
               </p>
-              <div className="mt-3 flex flex-col items-center gap-1.5">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  data-testid="try-sample-photo"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    loadSamplePhoto();
-                  }}
-                  onKeyDown={(e) => e.stopPropagation()}
-                  disabled={uploadBusy}
-                  className="min-h-11 px-4"
-                >
-                  {sampleLoading ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <ImageIcon className="h-3.5 w-3.5" />
-                  )}
-                  {sampleLoading ? "Loading sample…" : "Try a sample photo"}
-                </Button>
-                <span className="text-[10px] text-muted-foreground/80">
-                  No photo handy? Start with a real sample.
-                </span>
-              </div>
               <p className="mx-auto mt-3 flex max-w-md items-start justify-center gap-1.5 text-[11px] leading-relaxed text-muted-foreground/90">
                 <Clock className="mt-0.5 h-3 w-3 shrink-0 text-orange-400/80" />
                 <span>
@@ -1927,8 +1812,8 @@ export default function GeneratorPage({ user, refreshUser, config }) {
                 {emailVerificationPending
                   ? "Verify your email address to unlock them. "
                   : ""}
-                Free trial images include a watermark and can&apos;t be cropped or rotated;
-                top up for clean 8K images you can crop and resize.
+                Free trial images include a watermark and can&apos;t be edited;
+                top up for clean 8K images you can edit, brand and resize.
               </p>
             )}
             {quotaMode === "free" && freeBlocked && (
@@ -1946,17 +1831,14 @@ export default function GeneratorPage({ user, refreshUser, config }) {
                 <strong className="font-semibold text-foreground">
                   {tokenBalance} token{tokenBalance === 1 ? "" : "s"}
                 </strong>{" "}
-                available · 1 token per image · Watermark off by default. Add a{" "}
-                <span className="text-foreground">Marketing watermark</span> after enhancement
-                to brand exports for Instagram and marketing.
+                available · 1 token per image · Clean 8K results, ready to edit, crop and
+                brand for Instagram and branding.
               </p>
             )}
             {quotaMode === "admin" && (
               <p>
                 <strong className="font-semibold text-foreground">Admin account</strong> —
-                unlimited tokens. Use{" "}
-                <span className="text-foreground">Promo watermark</span> after enhancement to
-                brand exports for Instagram and marketing.
+                unlimited tokens · clean 8K results, ready to edit, crop and brand.
               </p>
             )}
             {quotaMode === "none" && (
@@ -1986,7 +1868,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
               : quotaMode === "free" && freeBlocked
               ? `Top up from ${entryPriceLabel}`
               : quotaMode === "free"
-              ? "Remove watermark"
+              ? "Upgrade for clean 8K"
               : "Add tokens"}
             <ArrowRight className="h-3.5 w-3.5" />
           </Button>
@@ -2010,51 +1892,6 @@ export default function GeneratorPage({ user, refreshUser, config }) {
       )}
 
       <div className="grid grid-cols-1 gap-2.5 sm:flex sm:flex-wrap sm:items-center sm:gap-3">
-        {baseImage && (
-          <Button
-            onClick={handleDownload}
-            disabled={!baseImage || isProcessing || isExporting}
-            size="lg"
-            className="w-full sm:w-auto"
-          >
-            {isExporting ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
-              <Download className="h-4 w-4" />
-            )}
-            {isExporting
-              ? "Exporting…"
-              : `Download ${freeTrialResult ? "PNG" : exportSpec.label}`}
-          </Button>
-        )}
-
-        {baseImage && !freeTrialResult && (
-          <div className="flex h-11 w-full items-center justify-between gap-2 rounded-xl border border-border bg-card/60 px-3 sm:h-10 sm:w-auto">
-            <label
-              htmlFor="export-format"
-              className="font-display text-[10px] font-medium uppercase tracking-[0.16em] text-muted-foreground"
-            >
-              Format
-            </label>
-            <select
-              id="export-format"
-              data-testid="export-format"
-              aria-label="Download format"
-              value={exportFormat}
-              disabled={isProcessing || isExporting}
-              onChange={(e) => setExportFormat(e.target.value)}
-              title={exportSpec.note}
-              className="bg-transparent text-xs font-medium text-foreground outline-none disabled:opacity-50"
-            >
-              {Object.values(EXPORT_FORMATS).map((format) => (
-                <option key={format.id} value={format.id} className="bg-[#0b0b0c]">
-                  {format.label}
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
-
         <Button
           onClick={() => runEnhance()}
           disabled={
@@ -2081,7 +1918,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
           }
         >
           {isProcessing ? (
-            <Loader2 className="h-4 w-4 animate-spin" />
+            <InlineProgress active estimateMs={2600} />
           ) : (
             <Sparkles className="h-4 w-4" />
           )}
@@ -2098,30 +1935,6 @@ export default function GeneratorPage({ user, refreshUser, config }) {
             : "Enhance to 8K"}
         </Button>
 
-        {baseImage && !freeTrialResult && (hasEdits || savingEdit) && (
-          <Button
-            variant="outline"
-            onClick={saveEdit}
-            disabled={
-              !baseImage ||
-              !currentGeneration ||
-              !hasEdits ||
-              isProcessing ||
-              isExporting ||
-              savingEdit
-            }
-            className="w-full sm:w-auto"
-            title="Save this crop/rotation so you can download it again from History"
-          >
-            {savingEdit ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
-              <Save className="h-4 w-4" />
-            )}
-            {savingEdit ? "Saving…" : "Save edit to History"}
-          </Button>
-        )}
-
         {(selectedFile || baseImage) && (
           <Button
             variant="ghost"
@@ -2133,57 +1946,6 @@ export default function GeneratorPage({ user, refreshUser, config }) {
             <RotateCcw className="h-4 w-4" />
             Reset
           </Button>
-        )}
-
-        {quotaMode !== "admin" && (selectedFile || baseImage) && (
-        <button
-          type="button"
-          role="switch"
-          aria-checked={watermarkOn}
-          aria-label="Toggle watermark"
-          onClick={() => {
-            if (quotaMode !== "free" && quotaMode !== "none") {
-              setWatermarkOn((v) => !v);
-            }
-          }}
-          disabled={isProcessing || isExporting || quotaMode === "free" || quotaMode === "none"}
-          title={
-            quotaMode === "free"
-              ? "Free trial images always include the image.8thfloorhq.com watermark. Top up to turn it off."
-              : quotaMode === "none"
-              ? "Top up tokens to generate images without a watermark."
-              : "Watermark is off by default on paid generations. Switch it on if you want it."
-          }
-          className={cn(
-            "inline-flex h-11 w-full items-center justify-between gap-2 rounded-xl border px-4 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60 sm:h-10 sm:w-auto sm:justify-center",
-            watermarkOn
-              ? "border-orange-500/50 bg-orange-500/10 text-orange-400"
-              : "border-border bg-card/60 text-muted-foreground hover:border-orange-500/40 hover:text-foreground"
-          )}
-        >
-          <span className="inline-flex items-center gap-2">
-            <Stamp className="h-4 w-4" />
-            <span className="font-display">
-              Watermark: {watermarkOn ? "On" : "Off"}
-            </span>
-            {(quotaMode === "free" || quotaMode === "none") && (
-              <Lock className="h-3 w-3 opacity-70" />
-            )}
-          </span>
-          <span
-            className={cn(
-              "relative inline-flex h-4 w-7 items-center rounded-full transition-colors",
-              watermarkOn ? "bg-orange-500" : "bg-muted"
-            )}
-          >
-            <span
-              className={cn(
-                "h-3 w-3 rounded-full bg-white transition-transform",
-                watermarkOn ? "translate-x-3.5" : "translate-x-0.5"
-              )}
-            />
-          </span>
-        </button>
         )}
       </div>
 
@@ -2208,7 +1970,9 @@ export default function GeneratorPage({ user, refreshUser, config }) {
           >
             <div className="flex items-start gap-2">
               {status.type === "loading" && (
-                <Loader2 className="mt-0.5 h-4 w-4 animate-spin text-orange-500 shrink-0" />
+                <span className="mt-1 shrink-0">
+                  <InlineProgress active estimateMs={2400} />
+                </span>
               )}
               {status.type === "success" && (
                 <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
@@ -2256,7 +2020,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
                   className="shrink-0 border-red-500/30 bg-transparent text-red-300 hover:border-red-400/60 hover:bg-red-500/10 hover:text-red-200"
                 >
                   {isProcessing ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    <InlineProgress active estimateMs={1800} />
                   ) : (
                     <RefreshCw className="h-3.5 w-3.5" />
                   )}
@@ -2285,87 +2049,94 @@ export default function GeneratorPage({ user, refreshUser, config }) {
         )}
       </AnimatePresence>
 
-      {showShowcase && (
-        <motion.div
-          initial={{ opacity: 0, y: -6 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="flex flex-col gap-2.5 rounded-2xl border border-orange-500/25 bg-orange-500/[0.04] px-3.5 py-3 sm:flex-row sm:items-center sm:justify-between"
+      {!isProcessing && outputUrl && currentGeneration && (
+        <div
+          data-testid="result-actions"
+          className="flex flex-col gap-2.5 rounded-2xl border border-orange-500/25 bg-orange-500/[0.04] px-3.5 py-3"
         >
-          <div className="flex items-start gap-2.5">
-            <span className="mt-0.5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-orange-500/30 bg-orange-500/10 text-orange-400">
-              <Star className="h-3.5 w-3.5" />
-            </span>
-            <div className="text-xs leading-relaxed">
-              {showcaseSubmitted ? (
-                <>
-                  <p className="font-semibold text-orange-100">
-                    {showcaseInfo.status === "pending"
-                      ? "Submitted to the showcase — pending review"
-                      : showcaseInfo.status === "published"
-                      ? "Published in the public showcase"
-                      : showcaseInfo.status === "rejected"
-                      ? "Not selected for the showcase this time"
-                      : showcaseInfo.status === "unpublished"
-                      ? "Removed from the public showcase"
-                      : "Submitted to the showcase"}
-                  </p>
-                  <p className="mt-0.5 text-muted-foreground">
-                    {showcaseInfo.status === "pending"
-                      ? "Our team reviews submissions before they go live. Approved results count toward free tokens."
-                      : showcaseInfo.status === "published"
-                      ? "Anyone can now view and download this before/after on the showcase page."
-                      : "You can submit another eligible result anytime."}
-                  </p>
-                </>
-              ) : (
-                <>
-                  <p className="font-semibold text-orange-100">
-                    Love this result? Add it to the showcase.
-                  </p>
-                  <p className="mt-0.5 text-muted-foreground">
-                    Share the before/after publicly — approved submissions count toward free tokens.
-                  </p>
-                </>
-              )}
-            </div>
-          </div>
-          {showcaseInfo.eligible && !showcaseSubmitted ? (
+          <div className="grid grid-cols-1 gap-2 sm:flex sm:flex-wrap sm:items-center">
+            {showcaseEligible ? (
+              <Button
+                type="button"
+                size="sm"
+                data-testid="submit-to-gallery"
+                onClick={() => {
+                  dismissPhotoNotice();
+                  setShowcaseOpen(true);
+                }}
+                disabled={isExporting}
+                className="min-h-11 w-full sm:w-auto"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                Submit to public gallery
+              </Button>
+            ) : showcaseSubmitted ? (
+              <span className="inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded-lg border border-orange-500/30 bg-orange-500/10 px-3 py-2 text-[11px] font-medium text-orange-300 sm:w-auto">
+                <Clock className="h-3 w-3" />
+                {showcaseInfo.status === "published"
+                  ? "Published in the public gallery"
+                  : showcaseInfo.status === "pending"
+                  ? "Public gallery — pending review"
+                  : publicGalleryStatusLabel(showcaseInfo.status) || "Submitted"}
+              </span>
+            ) : null}
             <Button
               type="button"
+              variant={showcaseEligible ? "outline" : "default"}
               size="sm"
-              onClick={() => {
-                dismissPhotoNotice();
-                setShowcaseOpen(true);
-              }}
-              disabled={isExporting}
-              className="w-full shrink-0 sm:w-auto"
+              data-testid="download-unedited"
+              onClick={handleDownloadUnedited}
+              disabled={isExporting || !currentGeneration}
+              className="min-h-11 w-full sm:w-auto"
             >
-              <Star className="h-3.5 w-3.5" />
-              Add to showcase
+              {isExporting ? (
+                <InlineProgress active estimateMs={5200} />
+              ) : (
+                <Download className="h-3.5 w-3.5" />
+              )}
+              {isExporting ? "Preparing download…" : "Download 8K unedited"}
             </Button>
-          ) : (
-            <span className="inline-flex w-fit shrink-0 items-center gap-1.5 rounded-full border border-orange-500/30 bg-orange-500/10 px-2.5 py-1 text-[11px] font-medium text-orange-300">
-              <Clock className="h-3 w-3" />
-              {showcaseStatusLabel(showcaseInfo.status) || "Submitted"}
-            </span>
+            {!freeTrialResult && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={openEditor}
+                disabled={!baseImage || !edit || isExporting}
+                data-testid="open-editor"
+                className="min-h-11 w-full sm:w-auto"
+              >
+                <Pencil className="h-3.5 w-3.5" />
+                Editing mode
+              </Button>
+            )}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setLightbox({ mode: "compare" })}
+              disabled={!originalUrl || !enhancedSrc || isExporting}
+              data-testid="compare-button"
+              className="min-h-11 w-full sm:w-auto"
+              title="Compare the original and enhanced images side by side"
+            >
+              <Columns2 className="h-3.5 w-3.5" />
+              Compare
+            </Button>
+            {freeTrialResult && (
+              <span className="text-[11px] leading-relaxed text-muted-foreground sm:ml-auto">
+                Top up for clean 8K + editing mode.
+              </span>
+            )}
+          </div>
+          {isExporting && (
+            <BusyProgress
+              active
+              label="Preparing your 8K download"
+              estimateMs={5200}
+              size="sm"
+            />
           )}
-        </motion.div>
-      )}
-
-      {enhancedSrc && (
-        <div className="flex items-center justify-end">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => setLightbox({ mode: "compare" })}
-            disabled={!originalUrl || !enhancedSrc || isProcessing}
-            className="w-full sm:w-auto"
-            title="Maximize both images side by side"
-          >
-            <Columns2 className="h-3.5 w-3.5" />
-            Maximize Both
-          </Button>
         </div>
       )}
 
@@ -2433,7 +2204,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
                     label: "Original",
                   })
                 }
-                className="max-h-[320px] w-auto max-w-full cursor-zoom-in rounded-lg object-contain sm:max-h-[420px]"
+                className="max-h-[48vh] w-auto max-w-full cursor-zoom-in rounded-lg object-contain sm:max-h-[64vh] lg:max-h-[70vh]"
               />
             ) : (
               <p className="text-sm text-muted-foreground">
@@ -2457,22 +2228,6 @@ export default function GeneratorPage({ user, refreshUser, config }) {
                   ? `${(outputBlob.size / 1024).toFixed(0)} KB`
                   : "—"}
               </span>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={handleDownload}
-                disabled={!baseImage || isProcessing || isExporting}
-                aria-label="Download enhanced image"
-                title={`Download ${freeTrialResult ? "PNG" : exportSpec.label}`}
-                className="h-10 w-10 p-0 sm:h-9 sm:w-9"
-              >
-                {isExporting ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <Download className="h-3.5 w-3.5" />
-                )}
-              </Button>
               <Button
                 type="button"
                 variant="ghost"
@@ -2537,7 +2292,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
                         label: "Enhanced",
                       })
                     }
-                    className="max-h-[320px] w-auto max-w-full cursor-zoom-in rounded-lg object-contain sm:max-h-[420px]"
+                    className="max-h-[48vh] w-auto max-w-full cursor-zoom-in rounded-lg object-contain sm:max-h-[64vh] lg:max-h-[70vh]"
                   />
                 ) : (
                   <motion.p
@@ -2556,9 +2311,9 @@ export default function GeneratorPage({ user, refreshUser, config }) {
               <div className="flex flex-col gap-2.5 rounded-xl border border-orange-500/30 bg-orange-500/[0.06] p-3 text-xs leading-relaxed text-orange-100 sm:flex-row sm:items-center sm:justify-between">
                 <p className="min-w-0 flex-1">
                   <span className="font-semibold text-orange-200">
-                    Free trial images are watermarked and can&apos;t be cropped or rotated.
+                    Free trial images are watermarked and can&apos;t be edited.
                   </span>{" "}
-                  Upgrade for clean 8K images you can crop and resize.
+                  Upgrade for clean 8K images you can edit, crop, brand and resize.
                 </p>
                 <Button
                   type="button"
@@ -2572,71 +2327,21 @@ export default function GeneratorPage({ user, refreshUser, config }) {
                 </Button>
               </div>
             )}
-            {!isProcessing && baseImage && edit && !freeTrialResult && (
-              <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => rotateBy(-90)}
-                  disabled={isExporting}
-                  className="w-full sm:w-auto"
-                >
-                  <RotateCcw className="h-3.5 w-3.5" /> Rotate Left
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => rotateBy(90)}
-                  disabled={isExporting}
-                  className="w-full sm:w-auto"
-                >
-                  <RotateCw className="h-3.5 w-3.5" /> Rotate Right
-                </Button>
-                <Button
-                  type="button"
-                  variant="default"
-                  size="sm"
-                  onClick={openEditor}
-                  disabled={isExporting}
-                  data-testid="open-editor"
-                  className="w-full sm:w-auto"
-                >
-                  <Crop className="h-3.5 w-3.5" /> Crop &amp; Rotate
-                </Button>
-                <Button
-                  type="button"
-                  variant={promoActive ? "default" : "outline"}
-                  size="sm"
-                  onClick={openPromoEditor}
-                  disabled={isExporting}
-                  data-testid="open-promo-watermark"
-                  title={`Add the ∞ powered by image.8thfloorhq.com ${promoLabel.toLowerCase()} to the preview and Download PNG`}
-                  className="w-full sm:w-auto"
-                >
-                  <Stamp className="h-3.5 w-3.5" />
-                  {promoLabel}
-                  {promoActive ? " · On" : ""}
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={resetEdits}
-                  disabled={isExporting || !hasEdits}
-                  className="w-full sm:w-auto"
-                >
-                  <Undo2 className="h-3.5 w-3.5" /> Reset Edits
-                </Button>
-                {editedDims && (
-                  <span className="col-span-2 w-full text-center font-display text-[11px] tabular-nums text-muted-foreground sm:ml-auto sm:w-auto sm:text-left">
-                    {edit.label || "Original"} · {editedDims.w} × {editedDims.h} px
-                    {edit.rotation ? ` · ${Math.round(edit.rotation)}°` : ""}
-                    {promoActive ? ` · ${promoLabel.toLowerCase()}` : ""}
-                    {!freeTrialResult ? ` · ${exportSpec.label}` : ""}
-                  </span>
-                )}
+            {!isProcessing && baseImage && edit && !freeTrialResult && editedDims && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/60 bg-black/30 px-3 py-2 text-[11px] text-muted-foreground">
+                <span className="font-display font-medium text-foreground/90">
+                  {edit.label || "Original"}
+                </span>
+                <span className="font-display tabular-nums text-orange-300">
+                  {editedDims.w} × {editedDims.h} px
+                </span>
+                <span className="inline-flex flex-wrap items-center gap-1.5">
+                  {edit.rotation ? `${Math.round(edit.rotation)}°` : null}
+                  {Number(edit.zoom || 1) !== 1 ? `${Number(edit.zoom).toFixed(2)}× zoom` : null}
+                  {Number(edit.tilt || 0) !== 0 ? `${Math.round(edit.tilt)}° lean` : null}
+                  {promoActive ? "Branding on" : null}
+                  {!hasEdits ? "No edits yet" : null}
+                </span>
               </div>
             )}
           </CardContent>
@@ -2713,30 +2418,69 @@ export default function GeneratorPage({ user, refreshUser, config }) {
         open={editorOpen && !freeTrialResult}
         image={baseImage}
         value={edit}
+        sourceWidth={baseImage?.naturalWidth}
+        sourceHeight={baseImage?.naturalHeight}
         isAdmin={isAdmin}
-        allowWatermark
-        promoConfig={promoActive ? promoWatermark : null}
-        onApply={applyEditor}
+        allowBranding
+        user={user}
+        signedIn={!!user}
+        onUserUpdated={refreshUser}
+        title="Editing mode"
+        subtitle="Crop, resize, adjust and brand in one place — non-destructive, saved to History."
+        onSave={saveEditorEdit}
+        onDownload={downloadEditedImage}
         onCancel={closeEditor}
+        applying={editorApplying}
+        applyingProgress={editorProgress}
+        applyingLabel="Downloading edited PNG…"
+        applyingProgressLabel="Preparing edited 8K PNG"
+        onSuccessSubmit={
+          showcaseEligible
+            ? () => {
+                setEditorOpen(false);
+                dismissPhotoNotice();
+                setShowcaseOpen(true);
+              }
+            : null
+        }
       />
 
-      <PromoWatermarkModal
-        open={promoModalOpen}
-        imageSrc={promoPreviewSrc}
-        title={promoLabel}
-        subtitle={
-          isAdmin
-            ? "Admin export watermark — applied to the preview and Download PNG"
-            : "Marketing watermark — applied to the preview and Download PNG"
+      <DownloadSuccessModal
+        open={!!downloadSuccess}
+        title="Download complete"
+        message={downloadSuccess?.message || ""}
+        filename={downloadSuccess?.filename || ""}
+        meta={
+          downloadSuccess
+            ? [
+                downloadSuccess.width && downloadSuccess.height
+                  ? `${downloadSuccess.width} × ${downloadSuccess.height} px`
+                  : null,
+                downloadSuccess.size ? formatBytes(downloadSuccess.size) : null,
+              ]
+                .filter(Boolean)
+                .join(" · ")
+            : ""
         }
-        config={{ ...promoWatermark, enabled: true }}
-        onClose={() => setPromoModalOpen(false)}
-        onApply={applyPromoWatermark}
-        onRemove={(next) => applyPromoWatermark({ ...next, enabled: false })}
-        showRemove={promoActive}
-        applyLabel="Apply to image"
-        removeLabel="Remove watermark"
-        previewNote="The watermark is drawn on top of the current crop/rotation and included in Download PNG. Use “Save edit to History” to keep it with a saved edit."
+        onClose={() => setDownloadSuccess(null)}
+        onEdit={
+          freeTrialResult
+            ? null
+            : () => {
+                setDownloadSuccess(null);
+                openEditor();
+              }
+        }
+        editLabel="Editing mode"
+        onSubmitToGallery={
+          showcaseEligible
+            ? () => {
+                setDownloadSuccess(null);
+                dismissPhotoNotice();
+                setShowcaseOpen(true);
+              }
+            : null
+        }
       />
 
       <ShowcaseSubmitModal

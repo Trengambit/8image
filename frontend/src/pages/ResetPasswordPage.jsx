@@ -4,9 +4,10 @@ import {
   ArrowLeft,
   CheckCircle2,
   KeyRound,
-  Loader2,
+
   Mail,
 } from "lucide-react";
+import { InlineProgress } from "@/components/ProgressBar";
 import { BrandLockup } from "@/components/Logo";
 import { Button } from "@/components/ui/button";
 import PasswordField from "@/components/PasswordField";
@@ -221,7 +222,7 @@ export default function ResetPasswordPage({ auth }) {
             />
             <Button type="submit" size="lg" className="w-full" disabled={busy}>
               {busy ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
+                <InlineProgress active estimateMs={1800} />
               ) : (
                 <KeyRound className="h-4 w-4" />
               )}
@@ -275,7 +276,7 @@ export default function ResetPasswordPage({ auth }) {
                 className="w-full"
                 disabled={busy || !emailEnabled}
               >
-                {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Mail className="h-4 w-4" />}
+                {busy ? <InlineProgress active estimateMs={1800} /> : <Mail className="h-4 w-4" />}
                 {busy ? "Sending…" : "Send reset link"}
               </Button>
             </form>

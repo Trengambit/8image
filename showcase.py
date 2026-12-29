@@ -1,4 +1,4 @@
-"""Public showcase: temporary full-res storage, submissions, downloads, watermarking.
+"""Public gallery: temporary full-res storage, submissions, downloads, watermarking.
 
 Storage layout (under config.MEDIA_DIR, default <DATA_DIR>/media):
   temp/<generation_id>/original.<ext>   EXIF/GPS-stripped full-res original
@@ -17,6 +17,7 @@ support removes them.
 
 from __future__ import annotations
 
+import base64
 import io
 import json
 import logging
@@ -47,7 +48,7 @@ logger = logging.getLogger(__name__)
 showcase_bp = Blueprint("showcase", __name__, url_prefix="/api/showcase")
 
 PUBLIC_LABEL = "Customer result"
-WATERMARK_BASE_TEXT = "powered by image.8thfloorhq.com"
+WATERMARK_BASE_TEXT = "image.8thfloorhq.com"
 # Keep font keys/weights in sync with frontend/src/lib/watermark.js and the
 # @font-face declarations in frontend/src/index.css. Dynamic Fontsource fonts
 # are resolved through watermark_fonts.py.
@@ -64,8 +65,9 @@ WATERMARK_LEGACY_COLORS = {
 WATERMARK_DEFAULTS = {
     "enabled": True,
     "text": WATERMARK_BASE_TEXT,
-    "case": "lower",
-    "mark": True,
+    "case": "original",
+    "mark": False,
+    "logo": False,
     "font": WATERMARK_DEFAULT_FONT,
     "weight": 700,
     "color": "#f97316",
@@ -92,6 +94,8 @@ MARK_WIDTH_EM = 0.90
 MARK_HEIGHT_EM = 0.34
 MARK_GAP_EM = 0.36
 MARK_STROKE_EM = 0.12
+LOGO_HEIGHT_EM = 0.88
+LOGO_MAX_WIDTH_EM = 2.4
 
 
 class ShowcaseError(Exception):
@@ -635,6 +639,7 @@ def normalize_watermark_config(raw: dict | None) -> dict:
         "text": text,
         "case": case,
         "mark": as_bool(raw.get("mark"), default["mark"]),
+        "logo": as_bool(raw.get("logo"), default.get("logo", False)),
         "font": font,
         "weight": weight,
         "color": _normalize_hex_color(raw.get("color"), default["color"]),
@@ -722,15 +727,32 @@ def _infinity_points(cx: float, cy: float, width: float, height: float):
     return points
 
 
-def bake_watermark_file(master_abs: str, out_abs: str, raw_config: dict | None) -> dict:
+def _load_logo_image(logo_png_bytes: bytes | None):
+    if not logo_png_bytes:
+        return None
+    try:
+        with Image.open(io.BytesIO(logo_png_bytes)) as im:
+            im.load()
+            return im.convert("RGBA")
+    except Exception:
+        return None
+
+
+def bake_watermark_file(
+    master_abs: str,
+    out_abs: str,
+    raw_config: dict | None,
+    logo_png_bytes: bytes | None = None,
+) -> dict:
     """Bake the promo watermark onto a copy of the clean master.
 
     Layout mirrors frontend/src/lib/watermark.js so the main canvas export and
-    the showcase bake look the same (fonts, weight, letter spacing, outline,
+    the public gallery bake look the same (fonts, weight, letter spacing, outline,
     background box padding/opacity, alignment, opacity and rotation).
     Returns the normalized config plus (width, height, bytes) of the output.
     """
     cfg = normalize_watermark_config(raw_config)
+    logo_img = _load_logo_image(logo_png_bytes)
     with Image.open(master_abs) as src:
         src.load()
         base = ImageOps.exif_transpose(src)
@@ -777,32 +799,54 @@ def bake_watermark_file(master_abs: str, out_abs: str, raw_config: dict | None) 
         cfg["weight"] = watermark_fonts.resolve_weight(cfg["font"], cfg["weight"])
 
         # The infinity mark is rendered as the same vector lemniscate as the
-        # frontend canvas (font glyph metrics vary wildly across renderers).
+        # frontend canvas; an uploaded SVG/PNG logo replaces it when enabled.
         body_text = watermark_text_for(cfg["case"], False, cfg["text"])
         raw_lines = body_text.split("\n")[:6]
         target_width = max(4.0, width * float(cfg["scale"]))
+
+        use_mark = bool(cfg["mark"])
+        use_logo = bool(cfg.get("logo")) and logo_img is not None and not use_mark
+        has_icon = use_mark or use_logo
+
+        def _logo_size(font_size: float, img: Image.Image) -> tuple[float, float]:
+            img_w = max(1.0, float(img.width))
+            img_h = max(1.0, float(img.height))
+            scale = min(
+                (font_size * LOGO_HEIGHT_EM) / img_h,
+                (font_size * LOGO_MAX_WIDTH_EM) / img_w,
+            )
+            return img_w * scale, img_h * scale
 
         base_font = _load_font(100, cfg["font"], cfg["weight"])
         base_glyph_widths = []
         for line in raw_lines:
             _, advances = _measure_advances(base_font, line)
             base_glyph_widths.append(sum(advances))
-        mark_base_width = (
-            (MARK_WIDTH_EM + MARK_GAP_EM) * 100.0 if cfg["mark"] else 0.0
-        )
+        if use_mark:
+            icon_base_width = MARK_WIDTH_EM * 100.0
+        elif use_logo:
+            icon_base_width, _ = _logo_size(100.0, logo_img)
+        else:
+            icon_base_width = 0.0
+        mark_base_extra = (icon_base_width + MARK_GAP_EM * 100.0) if has_icon else 0.0
         base_line_widths = [
-            glyph_width + (mark_base_width if index == 0 else 0.0)
+            glyph_width + (mark_base_extra if index == 0 else 0.0)
             for index, glyph_width in enumerate(base_glyph_widths)
         ]
         max_base_glyph = max(1.0, max(base_line_widths))
         font_size = max(1, int(round((target_width / max_base_glyph) * 100)))
         font = _load_font(font_size, cfg["font"], cfg["weight"])
         letter_spacing_px = font_size * float(cfg["letter_spacing"])
-        mark_width = font_size * MARK_WIDTH_EM if cfg["mark"] else 0.0
-        mark_height = font_size * MARK_HEIGHT_EM if cfg["mark"] else 0.0
-        mark_gap = font_size * MARK_GAP_EM if cfg["mark"] else 0.0
+        if use_mark:
+            mark_width = font_size * MARK_WIDTH_EM
+            mark_height = font_size * MARK_HEIGHT_EM
+        elif use_logo:
+            mark_width, mark_height = _logo_size(float(font_size), logo_img)
+        else:
+            mark_width = mark_height = 0.0
+        mark_gap = font_size * MARK_GAP_EM if has_icon else 0.0
         mark_stroke = (
-            max(1, int(round(font_size * MARK_STROKE_EM))) if cfg["mark"] else 0
+            max(1, int(round(font_size * MARK_STROKE_EM))) if use_mark else 0
         )
 
         # Text measurements relative to each line's baseline ("ls" anchor).
@@ -814,7 +858,7 @@ def bake_watermark_file(master_abs: str, out_abs: str, raw_config: dict | None) 
         for index, line in enumerate(raw_lines):
             chars, advances = _measure_advances(font, line)
             glyph_width = sum(advances)
-            mark_extra = mark_width + mark_gap if index == 0 and cfg["mark"] else 0.0
+            mark_extra = mark_width + mark_gap if index == 0 and has_icon else 0.0
             line_width = max(
                 0.0,
                 glyph_width
@@ -891,6 +935,9 @@ def bake_watermark_file(master_abs: str, out_abs: str, raw_config: dict | None) 
         if stroke_width:
             outline_layer = Image.new("RGBA", (layer_w, layer_h), (0, 0, 0, 0))
         fill_layer = Image.new("RGBA", (layer_w, layer_h), (0, 0, 0, 0))
+        logo_layer = (
+            Image.new("RGBA", (layer_w, layer_h), (0, 0, 0, 0)) if use_logo else None
+        )
         outline_draw = (
             ImageDraw.Draw(outline_layer, "RGBA") if outline_layer is not None else None
         )
@@ -908,12 +955,12 @@ def bake_watermark_file(master_abs: str, out_abs: str, raw_config: dict | None) 
             else:
                 start_x = cx0 - line_width / 2.0
             baseline_y = cy0 - block_height / 2.0 + max_ascent + index * line_step
-            show_mark = index == 0 and cfg["mark"]
+            show_mark = index == 0 and has_icon
             mark_cx = start_x + mark_width / 2.0 if show_mark else 0.0
             mark_cy = baseline_y + (descent - ascent) / 2.0 if show_mark else 0.0
             mark_points = (
                 _infinity_points(mark_cx, mark_cy, mark_width, mark_height)
-                if show_mark
+                if show_mark and use_mark
                 else None
             )
             text_start_x = start_x + mark_width + mark_gap if show_mark else start_x
@@ -921,7 +968,7 @@ def bake_watermark_file(master_abs: str, out_abs: str, raw_config: dict | None) 
             # Pass 1: outline/silhouette for the mark and glyphs (matching the
             # canvas renderer, which strokes all glyphs before filling them).
             if outline_draw is not None:
-                if show_mark:
+                if show_mark and use_mark:
                     outline_draw.line(
                         mark_points,
                         fill=(or_, og, ob, 255),
@@ -945,7 +992,7 @@ def bake_watermark_file(master_abs: str, out_abs: str, raw_config: dict | None) 
                     x += advance + letter_spacing_px
 
             # Pass 2: fill the mark and glyphs in the text color.
-            if show_mark:
+            if show_mark and use_mark:
                 fill_draw.line(
                     mark_points,
                     fill=(tr, tg, tb, 255),
@@ -963,6 +1010,23 @@ def bake_watermark_file(master_abs: str, out_abs: str, raw_config: dict | None) 
                         fill=(tr, tg, tb, 255),
                     )
                 x += advance + letter_spacing_px
+            if show_mark and use_logo and logo_layer is not None:
+                lw = max(1, int(round(mark_width)))
+                lh = max(1, int(round(mark_height)))
+                resized_logo = logo_img.resize((lw, lh), Image.Resampling.LANCZOS)
+                lx = int(round(mark_cx - mark_width / 2.0))
+                ly = int(round(mark_cy - mark_height / 2.0))
+                sx0 = max(0, -lx)
+                sy0 = max(0, -ly)
+                dx0 = max(0, lx)
+                dy0 = max(0, ly)
+                cw = min(resized_logo.width - sx0, layer_w - dx0)
+                ch = min(resized_logo.height - sy0, layer_h - dy0)
+                if cw > 0 and ch > 0:
+                    logo_layer.alpha_composite(
+                        resized_logo.crop((sx0, sy0, sx0 + cw, sy0 + ch)),
+                        (dx0, dy0),
+                    )
 
         def _apply_opacity(img):
             if opacity < 0.999:
@@ -973,6 +1037,8 @@ def bake_watermark_file(master_abs: str, out_abs: str, raw_config: dict | None) 
         if outline_layer is not None:
             _apply_opacity(outline_layer)
         _apply_opacity(fill_layer)
+        if logo_layer is not None:
+            _apply_opacity(logo_layer)
         layer = background_layer
         if outline_layer is not None:
             layer = (
@@ -981,6 +1047,8 @@ def bake_watermark_file(master_abs: str, out_abs: str, raw_config: dict | None) 
                 else Image.alpha_composite(layer, outline_layer)
             )
         layer = fill_layer if layer is None else Image.alpha_composite(layer, fill_layer)
+        if logo_layer is not None:
+            layer = logo_layer if layer is None else Image.alpha_composite(layer, logo_layer)
 
         rotation = int(cfg["rotation"])
         if rotation:
@@ -1022,6 +1090,257 @@ def bake_watermark_file(master_abs: str, out_abs: str, raw_config: dict | None) 
             raise
     w, h = image_dimensions(out_abs)
     return {**cfg, "width": w, "height": h, "bytes": os.path.getsize(out_abs)}
+
+
+# ── Full edit recipes (crop / rotate / zoom / perspective / branding) ──
+def normalize_edit_recipe(raw: dict | None) -> dict:
+    """Validate and clamp a non-destructive edit recipe."""
+    src = raw if isinstance(raw, dict) else {}
+
+    def clamp_float(value, default, lo, hi):
+        try:
+            n = float(value)
+        except (TypeError, ValueError):
+            n = default
+        if not math.isfinite(n):
+            n = default
+        return max(lo, min(hi, n))
+
+    raw_crop = src.get("crop") if isinstance(src.get("crop"), dict) else {}
+    x = clamp_float(raw_crop.get("x"), 0.0, 0.0, 1.0)
+    y = clamp_float(raw_crop.get("y"), 0.0, 0.0, 1.0)
+    w = clamp_float(raw_crop.get("w"), 1.0, 0.01, 1.0)
+    h = clamp_float(raw_crop.get("h"), 1.0, 0.01, 1.0)
+    x = min(x, max(0.0, 1.0 - w))
+    y = min(y, max(0.0, 1.0 - h))
+    return {
+        "crop": {"x": x, "y": y, "w": w, "h": h},
+        "rotation": clamp_float(src.get("rotation"), 0.0, -180.0, 180.0),
+        "zoom": clamp_float(src.get("zoom"), 1.0, 1.0, 4.0),
+        "tilt": clamp_float(src.get("tilt"), 0.0, -45.0, 45.0),
+        "out_w": int(round(clamp_float(src.get("out_w"), 0.0, 0.0, 16384.0))),
+        "out_h": int(round(clamp_float(src.get("out_h"), 0.0, 0.0, 16384.0))),
+        "preset_id": str(src.get("preset_id") or "original")[:40],
+        "export_mode": str(src.get("export_mode") or "max")[:20],
+        "label": " ".join(str(src.get("label") or "").split())[:80],
+        "watermark": src.get("watermark") if isinstance(src.get("watermark"), dict) else None,
+    }
+
+
+def _mat_mul(a, b):
+    return [
+        [
+            sum(a[i][k] * b[k][j] for k in range(3))
+            for j in range(3)
+        ]
+        for i in range(3)
+    ]
+
+
+def _cover_scale(deg: float, width: int, height: int) -> float:
+    rad = math.radians(deg)
+    c = abs(math.cos(rad))
+    s = abs(math.sin(rad))
+    return max((width * c + height * s) / width, (width * s + height * c) / height)
+
+
+def _edit_homography(width: int, height: int, edit: dict, out_w: int, out_h: int):
+    """Return output-pixel -> source-pixel perspective coefficients."""
+    crop = edit["crop"]
+    rotation = float(edit.get("rotation") or 0.0)
+    zoom = float(edit.get("zoom") or 1.0)
+    tilt = float(edit.get("tilt") or 0.0)
+    rad = math.radians(rotation)
+    cos_r = math.cos(rad)
+    sin_r = math.sin(rad)
+    cover = _cover_scale(rotation, width, height)
+    k = 1.0 / max(0.0001, cover * zoom)
+
+    # Output pixels -> full stage pixels (crop rectangle).
+    h_crop = [
+        [width * crop["w"] / out_w, 0.0, width * crop["x"]],
+        [0.0, height * crop["h"] / out_h, height * crop["y"]],
+        [0.0, 0.0, 1.0],
+    ]
+    # Stage pixels -> normalized [-1, 1] stage coordinates.
+    norm = [
+        [2.0 / width, 0.0, -1.0],
+        [0.0, 2.0 / height, -1.0],
+        [0.0, 0.0, 1.0],
+    ]
+    # Vertical perspective (tilt) inverse around the stage center.
+    theta = math.radians(tilt)
+    c = math.cos(theta)
+    s = math.sin(theta)
+    if abs(tilt) > 1e-6:
+        d = 3.0
+        z = (1.0 + abs(s) / d) / max(0.0001, c)
+        tilt_m = [
+            [c, 0.0, 0.0],
+            [0.0, 1.0, 0.0],
+            [0.0, -s / d, z * c],
+        ]
+    else:
+        tilt_m = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
+    unnorm = [
+        [width / 2.0, 0.0, width / 2.0],
+        [0.0, height / 2.0, height / 2.0],
+        [0.0, 0.0, 1.0],
+    ]
+    # Undo rotation + auto-cover/zoom back to source pixels.
+    inv_rot = [
+        [k * cos_r, k * sin_r, width / 2.0 - k * cos_r * width / 2.0 - k * sin_r * height / 2.0],
+        [-k * sin_r, k * cos_r, height / 2.0 + k * sin_r * width / 2.0 - k * cos_r * height / 2.0],
+        [0.0, 0.0, 1.0],
+    ]
+    total = _mat_mul(
+        inv_rot,
+        _mat_mul(
+            unnorm,
+            _mat_mul(tilt_m, _mat_mul(norm, h_crop)),
+        ),
+    )
+    denom = total[2][2]
+    if abs(denom) < 1e-12:
+        denom = 1.0
+    total = [[value / denom for value in row] for row in total]
+    return (
+        total[0][0],
+        total[0][1],
+        total[0][2],
+        total[1][0],
+        total[1][1],
+        total[1][2],
+        total[2][0],
+        total[2][1],
+    )
+
+
+def _flatten_for_format(img: Image.Image, fmt: str) -> Image.Image:
+    fmt = (fmt or "png").lower()
+    if fmt in ("jpg", "jpeg"):
+        if img.mode in ("RGBA", "LA") or (
+            img.mode == "P" and "transparency" in img.info
+        ):
+            rgba = img.convert("RGBA")
+            background = Image.new("RGB", rgba.size, (18, 18, 20))
+            background.paste(rgba, mask=rgba.split()[-1])
+            return background
+        return img.convert("RGB") if img.mode != "RGB" else img
+    if img.mode not in ("RGB", "RGBA"):
+        return img.convert("RGBA" if "A" in img.getbands() or img.mode == "P" else "RGB")
+    return img
+
+
+def bake_edit_file(
+    master_abs: str,
+    out_abs: str,
+    raw_edit: dict | None,
+    *,
+    logo_png_bytes: bytes | None = None,
+    fmt: str = "png",
+) -> dict:
+    """Render a clean master through an edit recipe and optional branding."""
+    edit = normalize_edit_recipe(raw_edit)
+    fmt = (fmt or "png").lower()
+    if fmt == "jpeg":
+        fmt = "jpg"
+    if fmt not in ("png", "jpg", "webp"):
+        fmt = "png"
+    with Image.open(master_abs) as src:
+        src.load()
+        base = ImageOps.exif_transpose(src)
+        if base.mode not in ("RGB", "RGBA"):
+            base = base.convert("RGBA" if "A" in base.getbands() else "RGB")
+        width, height = base.size
+        out_w = int(edit.get("out_w") or 0) or width
+        out_h = int(edit.get("out_h") or 0) or height
+        out_w = max(1, min(16384, out_w))
+        out_h = max(1, min(16384, out_h))
+        crop = edit["crop"]
+        rotation = float(edit["rotation"])
+        zoom = float(edit["zoom"])
+        tilt = float(edit["tilt"])
+        full = (
+            crop["x"] <= 1e-5
+            and crop["y"] <= 1e-5
+            and crop["w"] >= 0.9999
+            and crop["h"] >= 0.9999
+            and abs(rotation) < 1e-5
+            and abs(zoom - 1.0) < 1e-5
+            and abs(tilt) < 1e-5
+        )
+        if full and out_w == width and out_h == height:
+            rendered = base.copy()
+        else:
+            coeffs = _edit_homography(width, height, edit, out_w, out_h)
+            rendered = base.transform(
+                (out_w, out_h),
+                Image.Transform.PERSPECTIVE,
+                coeffs,
+                resample=Image.Resampling.BICUBIC,
+            )
+
+    wm_raw = edit.get("watermark")
+    wm_cfg = normalize_watermark_config(wm_raw) if wm_raw else None
+    os.makedirs(os.path.dirname(out_abs), exist_ok=True)
+    tmp_dir = os.path.join(media_root(), "temp")
+    os.makedirs(tmp_dir, exist_ok=True)
+    pre_abs = os.path.join(tmp_dir, f"edit-pre-{uuid.uuid4().hex}.png")
+    try:
+        if wm_cfg and wm_cfg.get("enabled"):
+            # Persist the transformed pixels briefly, then reuse the shared
+            # watermark/branding baker (font, outline, background, rotation,
+            # logo) so edited downloads match public gallery bakes exactly.
+            rendered.save(pre_abs, format="PNG")
+            rendered = None
+            bake_cfg = {**wm_cfg, "crop": None}
+            result = bake_watermark_file(
+                pre_abs,
+                out_abs,
+                bake_cfg,
+                logo_png_bytes=logo_png_bytes,
+            )
+            if fmt != "png":
+                tmp_abs = f"{out_abs}.{uuid.uuid4().hex}.tmp"
+                try:
+                    with Image.open(out_abs) as baked:
+                        baked.load()
+                        final = _flatten_for_format(baked, fmt)
+                        if fmt == "jpg":
+                            final.save(tmp_abs, format="JPEG", quality=92, optimize=True)
+                        else:
+                            final.save(tmp_abs, format="WEBP", quality=92, method=4)
+                    os.replace(tmp_abs, out_abs)
+                except Exception:
+                    try:
+                        if os.path.exists(tmp_abs):
+                            os.remove(tmp_abs)
+                    except OSError:
+                        pass
+                    raise
+            final_w, final_h = result["width"], result["height"]
+        else:
+            final = _flatten_for_format(rendered, fmt)
+            if fmt == "jpg":
+                final.save(out_abs, format="JPEG", quality=95, optimize=True)
+            elif fmt == "webp":
+                final.save(out_abs, format="WEBP", quality=95, method=4)
+            else:
+                final.save(out_abs, format="PNG")
+            final_w, final_h = out_w, out_h
+    finally:
+        try:
+            if os.path.exists(pre_abs):
+                os.remove(pre_abs)
+        except OSError:
+            pass
+    return {
+        "width": final_w,
+        "height": final_h,
+        "bytes": os.path.getsize(out_abs),
+        "format": fmt,
+    }
 
 
 # ── Eligibility ───────────────────────────────────────────────────────
@@ -1109,7 +1428,7 @@ def showcase_info_for_generation(conn, user, row) -> dict:
     return info
 
 
-# ── Create/showcase entry ─────────────────────────────────────────────
+# ── Create/public gallery entry ─────────────────────────────────────────────
 def _clean_text(value, limit: int) -> str | None:
     text = " ".join(str(value or "").split())[:limit]
     return text or None
@@ -1126,7 +1445,7 @@ def submit_entry(
 ):
     if consent is not True:
         raise ShowcaseError(
-            "Please tick the showcase consent checkbox to submit.",
+            "Please tick the public gallery consent checkbox to submit.",
             "consent_required",
             400,
         )
@@ -1145,7 +1464,7 @@ def submit_entry(
         )
     if row["mode"] not in ("paid", "admin"):
         raise ShowcaseError(
-            "Free trial generations can't be submitted to the showcase.",
+            "Free trial generations can't be submitted to the public gallery.",
             "free_trial",
             403,
         )
@@ -1154,7 +1473,7 @@ def submit_entry(
     ).fetchone()
     if existing is not None:
         raise ShowcaseError(
-            "This generation has already been submitted to the showcase.",
+            "This generation has already been submitted to the public gallery.",
             "already_submitted",
             409,
         )
@@ -1255,7 +1574,7 @@ def submit_entry(
                     (user["id"], entry_id),
                 )
     except Exception:
-        # Do not leave copied permanent showcase files behind when the row
+        # Do not leave copied permanent public gallery files behind when the row
         # insert fails (e.g. a concurrent duplicate submission).
         delete_entry_files(entry_id)
         raise
@@ -1339,7 +1658,7 @@ def serialize_public_entry(row) -> dict:
 
 
 def _entry_report_summary(entry_id: str, conn=None) -> dict:
-    """Summarize showcase reports for the admin serializer.
+    """Summarize public gallery reports for the admin serializer.
 
     The reports table is created by the db migration; tolerate a missing table
     so older databases/rollouts continue to work until migrations run.
@@ -1542,8 +1861,8 @@ def _entry_download_name(entry, side: str, abs_path: str) -> str:
     ext = os.path.splitext(abs_path)[1].lstrip(".").lower()
     short = entry["id"][:8]
     if side == "before":
-        return f"8image-showcase-{short}-original.{ext or 'jpg'}"
-    return f"8image-showcase-{short}-8k.{ext or 'png'}"
+        return f"8image-public-gallery-{short}-original.{ext or 'jpg'}"
+    return f"8image-public-gallery-{short}-8k.{ext or 'png'}"
 
 
 def _public_cache_seconds() -> int:
@@ -1711,11 +2030,11 @@ def showcase_download(entry_id: str, side: str):
 
 @showcase_bp.post("/<entry_id>/report")
 def report_showcase_entry(entry_id: str):
-    """Accept a public report for a published showcase entry."""
+    """Accept a public report for a published public gallery entry."""
     conn = db.get_db()
     entry = _get_entry(conn, entry_id)
     if entry is None or entry["status"] != "published":
-        return jsonify({"error": "Showcase entry not found.", "code": "not_found"}), 404
+        return jsonify({"error": "Public gallery entry not found.", "code": "not_found"}), 404
     data = request.get_json(silent=True)
     if not isinstance(data, dict):
         return jsonify({"error": "Invalid report.", "code": "invalid_body"}), 400
@@ -1757,28 +2076,71 @@ def report_showcase_entry(entry_id: str):
     )
 
 
-def bake_public_marketing_copy(entry_id: str, raw_config: dict | None) -> tuple[bytes, str]:
-    """Bake a cropped/watermarked marketing copy PNG for any published entry.
+def _decode_logo_png_base64(raw) -> bytes | None:
+    if raw is None:
+        return None
+    if not isinstance(raw, str):
+        raise ShowcaseError("Invalid logo image.", "invalid_logo", 400)
+    text = raw.strip()
+    if text.startswith("data:"):
+        if "," not in text:
+            raise ShowcaseError("Invalid logo image.", "invalid_logo", 400)
+        text = text.split(",", 1)[1]
+    if not text or len(text) > 12 * 1024 * 1024:
+        raise ShowcaseError("Logo image is too large.", "invalid_logo", 400)
+    try:
+        decoded = base64.b64decode(text, validate=True)
+        with Image.open(io.BytesIO(decoded)) as probe:
+            probe.verify()
+        with Image.open(io.BytesIO(decoded)) as probe:
+            if probe.width > 4096 or probe.height > 4096:
+                raise ValueError("Logo too large")
+    except Exception as exc:
+        raise ShowcaseError("Invalid logo image.", "invalid_logo", 400) from exc
+    return decoded
 
-    Anyone may download a marketing copy of a public showcase image. The bake
-    always starts from the clean generated master, never modifies stored files,
-    and returns the PNG bytes plus a download filename.
+
+def bake_public_marketing_copy(
+    entry_id: str,
+    raw_config: dict | None,
+    *,
+    raw_edit: dict | None = None,
+    logo_png_bytes: bytes | None = None,
+    fmt: str = "png",
+) -> tuple[bytes, str]:
+    """Bake an edited copy of any published public-gallery image.
+
+    The bake always starts from the clean generated master, never modifies
+    stored files, and returns the rendered bytes plus a download filename.
     """
     conn = db.get_db()
     entry = _get_entry(conn, entry_id)
     if entry is None or entry["status"] != "published":
-        raise ShowcaseError("Showcase entry not found.", "not_found", 404)
+        raise ShowcaseError("Public gallery entry not found.", "not_found", 404)
     master_abs = safe_media_path(entry["after_master_path"])
     if not master_abs or not os.path.isfile(master_abs):
         master_abs = safe_media_path(entry["after_full_path"])
     if not master_abs or not os.path.isfile(master_abs):
-        raise ShowcaseError("This showcase image file is unavailable.", "image_missing", 404)
+        raise ShowcaseError("This public gallery image file is unavailable.", "image_missing", 404)
     cfg = normalize_watermark_config(raw_config)
     out_dir = os.path.join(media_root(), "temp")
     os.makedirs(out_dir, exist_ok=True)
     out_abs = os.path.join(out_dir, f"marketing-{uuid.uuid4().hex}.png")
+    edited = isinstance(raw_edit, dict)
     try:
-        bake_watermark_file(master_abs, out_abs, cfg)
+        if edited:
+            edit = {**raw_edit, "watermark": {**cfg, **(
+                raw_edit.get("watermark") if isinstance(raw_edit.get("watermark"), dict) else {}
+            )}}
+            bake_edit_file(
+                master_abs,
+                out_abs,
+                edit,
+                logo_png_bytes=logo_png_bytes,
+                fmt=fmt,
+            )
+        else:
+            bake_watermark_file(master_abs, out_abs, cfg, logo_png_bytes=logo_png_bytes)
         with open(out_abs, "rb") as fh:
             data = fh.read()
     except watermark_fonts.FontError as exc:
@@ -1803,9 +2165,13 @@ def bake_public_marketing_copy(entry_id: str, raw_config: dict | None) -> tuple[
                 os.remove(out_abs)
         except OSError:
             pass
-    filename = f"8image-marketing-{str(entry_id)[:8]}.png"
+    ext = fmt if fmt in ("jpg", "png", "webp") else "png"
+    if edited:
+        filename = f"8image-edited-{str(entry_id)[:8]}.{ext}"
+    else:
+        filename = f"8image-marketing-{str(entry_id)[:8]}.png"
     logger.info(
-        "Public showcase marketing copy generated: entry=%s enabled=%s crop=%s",
+        "Public gallery marketing copy generated: entry=%s enabled=%s crop=%s",
         entry_id,
         cfg["enabled"],
         bool(cfg.get("crop")),
@@ -1815,21 +2181,31 @@ def bake_public_marketing_copy(entry_id: str, raw_config: dict | None) -> tuple[
 
 @showcase_bp.post("/<entry_id>/marketing-copy")
 def public_showcase_marketing_copy(entry_id: str):
-    """Public download: bake a cropped/watermarked marketing copy of an entry."""
+    """Public download: bake an edited/branded copy of a public-gallery entry."""
     data = request.get_json(silent=True)
     if not isinstance(data, dict):
         return jsonify({"error": "Invalid request.", "code": "invalid_body"}), 400
     raw_config = data.get("config")
-    if not isinstance(raw_config, dict):
+    raw_edit = data.get("edit") if isinstance(data.get("edit"), dict) else None
+    if not isinstance(raw_config, dict) and raw_edit is None:
         return (
             jsonify(
                 {
-                    "error": "Provide a watermark and crop configuration.",
+                    "error": "Provide an edit or branding configuration.",
                     "code": "invalid_config",
                 }
             ),
             400,
         )
+    if not isinstance(raw_config, dict):
+        raw_config = (
+            raw_edit.get("watermark")
+            if isinstance(raw_edit.get("watermark"), dict)
+            else {}
+        )
+    fmt = str(data.get("format") or "png").lower()
+    if fmt not in ("png", "jpg", "webp"):
+        fmt = "png"
     ip = abuse.client_ip(request) or "unknown"
     if not _marketing_rate_allowed(ip):
         return (
@@ -1842,12 +2218,24 @@ def public_showcase_marketing_copy(entry_id: str):
             429,
         )
     try:
-        image_bytes, filename = bake_public_marketing_copy(entry_id, raw_config)
+        logo_png_bytes = _decode_logo_png_base64(data.get("logo_png_base64"))
+        cfg_preview = normalize_watermark_config(raw_config)
+        if logo_png_bytes is None and cfg_preview.get("logo"):
+            user = auth.get_current_user()
+            if user is not None and "branding_logo_png" in user.keys():
+                logo_png_bytes = user["branding_logo_png"]
+        image_bytes, filename = bake_public_marketing_copy(
+            entry_id,
+            raw_config,
+            raw_edit=raw_edit,
+            logo_png_bytes=logo_png_bytes,
+            fmt=fmt,
+        )
     except ShowcaseError as exc:
         return jsonify({"error": str(exc), "code": exc.code}), exc.status
     response = send_file(
         io.BytesIO(image_bytes),
-        mimetype="image/png",
+        mimetype="image/jpeg" if fmt == "jpg" else f"image/{fmt}",
         as_attachment=True,
         download_name=filename,
         max_age=0,
@@ -1865,21 +2253,21 @@ def showcase_admin_clean_master(entry_id: str):
     conn = db.get_db()
     entry = admin_get(conn, entry_id)
     if entry is None:
-        return jsonify({"error": "Showcase entry not found.", "code": "not_found"}), 404
+        return jsonify({"error": "Public gallery entry not found.", "code": "not_found"}), 404
     abs_path = safe_media_path(entry["after_master_path"])
     return _serve_file(abs_path, download_name=None, public=False)
 
 
 @showcase_bp.get("/admin/<entry_id>/marketing")
 def showcase_admin_marketing_copy(entry_id: str):
-    """Serve the admin-only cropped/watermarked marketing copy, not the showcase."""
+    """Serve the admin-only cropped/watermarked marketing copy, not the public gallery."""
     _admin, error = _require_admin_api()
     if error:
         return error
     conn = db.get_db()
     entry = _get_entry(conn, entry_id)
     if entry is None:
-        return jsonify({"error": "Showcase entry not found.", "code": "not_found"}), 404
+        return jsonify({"error": "Public gallery entry not found.", "code": "not_found"}), 404
     abs_path = marketing_path(entry_id)
     if not os.path.isfile(abs_path):
         return jsonify({"error": "Marketing copy not found.", "code": "not_found"}), 404
@@ -1947,7 +2335,7 @@ def create_submission():
         return jsonify({"error": str(exc), "code": exc.code}), exc.status
     except Exception:
         logger.exception("Showcase submission failed for user %s", user["id"])
-        return jsonify({"error": "Could not submit this image to the showcase."}), 500
+        return jsonify({"error": "Could not submit this image to the public gallery."}), 500
     refreshed = db.get_user_by_id(conn, user["id"])
     return (
         jsonify(
@@ -1955,7 +2343,7 @@ def create_submission():
                 "entry": serialize_admin_entry(entry),
                 "user": db.public_user(refreshed, conn),
                 "message": (
-                    "Published to the showcase."
+                    "Published to the public gallery."
                     if entry["status"] == "published"
                     else "Submitted for review. We'll publish it once it's approved."
                 ),
@@ -1993,7 +2381,7 @@ def _award_showcase_credit(conn, admin_user, entry) -> dict:
             target["id"],
             1,
             "showcase_reward",
-            reason="4 approved showcase results — 1 token added",
+            reason="4 approved public gallery results — 1 token added",
             balance_after=int(refreshed["token_balance"]) if refreshed else None,
             actor_user_id=admin_user["id"],
         )
@@ -2123,11 +2511,11 @@ def admin_update_meta(
     caption=_UNSET,
     admin_user=None,
 ) -> dict:
-    """Edit public display name/caption for any showcase entry."""
+    """Edit public display name/caption for any public gallery entry."""
     conn = db.get_db()
     entry = admin_get(conn, entry_id)
     if entry is None:
-        raise ShowcaseError("Showcase entry not found.", "not_found", 404)
+        raise ShowcaseError("Public gallery entry not found.", "not_found", 404)
     name_clean = (
         entry["display_name"]
         if display_name is _UNSET
@@ -2199,7 +2587,7 @@ def admin_approve(entry_id: str, admin_user) -> tuple[dict, dict]:
             "SELECT * FROM showcase_entries WHERE id = ?", (entry_id,)
         ).fetchone()
         if entry is None:
-            raise ShowcaseError("Showcase entry not found.", "not_found", 404)
+            raise ShowcaseError("Public gallery entry not found.", "not_found", 404)
         if entry["status"] == "published":
             raise ShowcaseError("This entry is already published.", "already_published", 409)
         if entry["status"] != "pending":
@@ -2225,7 +2613,7 @@ def admin_reject(entry_id: str) -> None:
         "SELECT * FROM showcase_entries WHERE id = ?", (entry_id,)
     ).fetchone()
     if entry is None:
-        raise ShowcaseError("Showcase entry not found.", "not_found", 404)
+        raise ShowcaseError("Public gallery entry not found.", "not_found", 404)
     if entry["status"] == "published":
         raise ShowcaseError(
             "Published entries can't be rejected; unpublish or delete them instead.",
@@ -2259,7 +2647,7 @@ def admin_set_published(entry_id: str, admin_user, published: bool) -> tuple[dic
             "SELECT * FROM showcase_entries WHERE id = ?", (entry_id,)
         ).fetchone()
         if entry is None:
-            raise ShowcaseError("Showcase entry not found.", "not_found", 404)
+            raise ShowcaseError("Public gallery entry not found.", "not_found", 404)
         if published:
             if entry["status"] == "published":
                 return serialize_admin_entry(admin_get(conn, entry_id)), award_info
@@ -2292,7 +2680,7 @@ def admin_set_featured(entry_id: str, featured: bool) -> dict:
             "SELECT id, status FROM showcase_entries WHERE id = ?", (entry_id,)
         ).fetchone()
         if entry is None:
-            raise ShowcaseError("Showcase entry not found.", "not_found", 404)
+            raise ShowcaseError("Public gallery entry not found.", "not_found", 404)
         if featured and entry["status"] != "published":
             raise ShowcaseError(
                 "Publish this entry before featuring it on the landing page.",
@@ -2301,7 +2689,7 @@ def admin_set_featured(entry_id: str, featured: bool) -> dict:
             )
         ts = time.time()
         # Multiple entries can be featured; featured entries sort first in the
-        # public showcase and the landing-page showcase grid.
+        # public gallery and the landing-page showcase grid.
         conn.execute(
             """
             UPDATE showcase_entries SET featured = ?, updated_at = ?, updated_ts = ?
@@ -2334,7 +2722,7 @@ def admin_delete(entry_id: str, admin_user) -> None:
         "SELECT * FROM showcase_entries WHERE id = ?", (entry_id,)
     ).fetchone()
     if entry is None:
-        raise ShowcaseError("Showcase entry not found.", "not_found", 404)
+        raise ShowcaseError("Public gallery entry not found.", "not_found", 404)
     with db.transaction(conn):
         conn.execute("DELETE FROM showcase_entries WHERE id = ?", (entry_id,))
         _delete_entry_reports_in_tx(conn, entry_id)
@@ -2362,15 +2750,15 @@ def admin_delete(entry_id: str, admin_user) -> None:
 def admin_update_watermark(entry_id: str, raw_config: dict | None) -> dict:
     """Bake a separate cropped/watermarked marketing copy from the clean master.
 
-    The public showcase always displays the clean original -> generated pair, so
+    The public gallery always displays the clean original -> generated pair, so
     this never changes ``after_full_path`` or the public derivatives; it only
     updates the admin-only ``marketing.png`` file and its saved config. Any
-    showcase entry (admin- or customer-generated) can have a marketing copy.
+    public gallery entry (admin- or customer-generated) can have a marketing copy.
     """
     conn = db.get_db()
     entry = admin_get(conn, entry_id)
     if entry is None:
-        raise ShowcaseError("Showcase entry not found.", "not_found", 404)
+        raise ShowcaseError("Public gallery entry not found.", "not_found", 404)
     master_abs = safe_media_path(entry["after_master_path"])
     if not master_abs or not os.path.isfile(master_abs):
         raise ShowcaseError("The clean master file is missing.", "master_missing", 410)
@@ -2435,7 +2823,7 @@ def admin_update_watermark(entry_id: str, raw_config: dict | None) -> dict:
 
 
 def admin_restore_clean(entry_id: str, conn=None) -> dict:
-    """Restore a legacy modified showcase entry to the clean generated master.
+    """Restore a legacy modified public gallery entry to the clean generated master.
 
     If an old baked ``after`` file exists, it is preserved as the admin-only
     ``marketing.png`` copy (so marketing work is not lost), while the public
@@ -2444,7 +2832,7 @@ def admin_restore_clean(entry_id: str, conn=None) -> dict:
     conn = conn or db.get_db()
     entry = admin_get(conn, entry_id)
     if entry is None:
-        raise ShowcaseError("Showcase entry not found.", "not_found", 404)
+        raise ShowcaseError("Public gallery entry not found.", "not_found", 404)
     master_abs = safe_media_path(entry["after_master_path"])
     if not master_abs or not os.path.isfile(master_abs):
         raise ShowcaseError("The clean master file is missing.", "master_missing", 410)
@@ -2502,7 +2890,7 @@ def restore_legacy_modified_entries() -> int:
 
     Older admin promo-watermark saves could replace ``after_full_path`` with a
     cropped/watermarked file. This preserves that file as the admin-only
-    ``marketing.png`` copy and rebuilds the public showcase media from the clean
+    ``marketing.png`` copy and rebuilds the public gallery media from the clean
     generated master. Guarded by app_meta so it only runs once per database.
     """
     try:
@@ -2521,7 +2909,7 @@ def restore_legacy_modified_entries() -> int:
                     restored += 1
                 except Exception:
                     logger.exception(
-                        "Could not restore legacy showcase entry %s to clean master",
+                        "Could not restore legacy public gallery entry %s to clean master",
                         row["id"],
                     )
             with db.transaction(conn):
@@ -2543,7 +2931,7 @@ def cleanup_generation_temp_files(conn, now: float | None = None) -> int:
     """Delete temporary full-res generation files older than the retention window.
 
     Called by the background worker; also removes files belonging to failed
-    generations. Approved/pending showcase files live in a separate directory
+    generations. Approved/pending public gallery files live in a separate directory
     and are never touched here.
     """
     now = now if now is not None else time.time()
@@ -2639,7 +3027,7 @@ def cleanup_expired_pending_entries(conn=None, now: float | None = None) -> int:
                 "Could not clean detail spotlight link for expired pending entry %s", entry_id
             )
         logger.info(
-            "Expired pending showcase entry removed: entry=%s age_days=%.1f",
+            "Expired pending public gallery entry removed: entry=%s age_days=%.1f",
             entry_id,
             max(0.0, (now - float(row["created_ts"] or now)) / 86400.0),
         )
@@ -2660,7 +3048,7 @@ def cleanup_expired_showcase_entries(conn, now: float | None = None) -> int:
         if not before or not after or not master or not (
             os.path.isfile(before) and os.path.isfile(after) and os.path.isfile(master)
         ):
-            logger.warning("Removing showcase entry %s with missing files", row["id"])
+            logger.warning("Removing public gallery entry %s with missing files", row["id"])
             with db.transaction(conn):
                 cur = conn.execute(
                     "DELETE FROM showcase_entries WHERE id = ?", (row["id"],)
@@ -2675,7 +3063,7 @@ def cleanup_expired_showcase_entries(conn, now: float | None = None) -> int:
                     landing_demo.remove_for_showcase_entry(row["id"])
                 except Exception:
                     logger.exception(
-                        "Could not clean landing demo link for missing showcase entry %s",
+                        "Could not clean landing demo link for missing public gallery entry %s",
                         row["id"],
                     )
                 try:
@@ -2684,7 +3072,7 @@ def cleanup_expired_showcase_entries(conn, now: float | None = None) -> int:
                     landing_details.remove_for_showcase_entry(row["id"])
                 except Exception:
                     logger.exception(
-                        "Could not clean detail spotlight link for missing showcase entry %s",
+                        "Could not clean detail spotlight link for missing public gallery entry %s",
                         row["id"],
                     )
                 removed += 1

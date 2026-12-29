@@ -1,7 +1,7 @@
 """Curated landing-page detail spotlights.
 
 Each spotlight pairs the original and enhanced version of a built-in sample or
-a published showcase entry and shows a zoomed-in crop of the same normalized
+a published public gallery entry and shows a zoomed-in crop of the same normalized
 region side by side. Admins choose the source and crop rectangle in the admin
 panel; the public landing page reads them through ``GET /api/landing/details``.
 """
@@ -239,9 +239,9 @@ def _source_for_row(row) -> tuple[dict | None, bool, str | None]:
     available = status == "published" and bool(row["showcase_entry_id"])
     reason = None
     if status is None:
-        reason = "The showcase entry was deleted — remove this spotlight."
+        reason = "The public gallery entry was deleted — remove this spotlight."
     elif status != "published":
-        reason = "Hidden until the showcase entry is published again."
+        reason = "Hidden until the public gallery entry is published again."
     source_label = (row["showcase_display_name"] or "").strip() or "Customer result"
     return (
         {
@@ -469,12 +469,12 @@ def _resolve_source(data: dict, conn, existing_row=None) -> tuple[str, str | Non
     if kind == "showcase":
         entry_id = str(data.get("showcase_entry_id") or "").strip()
         if not entry_id:
-            raise LandingDetailError("Choose a showcase entry.", "missing_entry", 400)
+            raise LandingDetailError("Choose a public gallery entry.", "missing_entry", 400)
         entry = conn.execute(
             "SELECT id, status FROM showcase_entries WHERE id = ?", (entry_id,)
         ).fetchone()
         if entry is None:
-            raise LandingDetailError("Showcase entry not found.", "not_found", 404)
+            raise LandingDetailError("Public gallery entry not found.", "not_found", 404)
         unchanged = (
             existing_row is not None
             and existing_row["kind"] == "showcase"
@@ -482,7 +482,7 @@ def _resolve_source(data: dict, conn, existing_row=None) -> tuple[str, str | Non
         )
         if entry["status"] != "published" and not unchanged:
             raise LandingDetailError(
-                "Only published showcase entries can be used in detail spotlights.",
+                "Only published public gallery entries can be used in detail spotlights.",
                 "not_published",
                 409,
             )
@@ -689,7 +689,7 @@ def reorder_items(ids) -> dict:
 
 
 def remove_for_showcase_entry(entry_id: str) -> None:
-    """Remove detail spotlights when a showcase entry is permanently deleted."""
+    """Remove detail spotlights when a public gallery entry is permanently deleted."""
     try:
         conn = db.get_db()
         with db.transaction(conn):
@@ -700,7 +700,7 @@ def remove_for_showcase_entry(entry_id: str) -> None:
             if deleted.rowcount:
                 _normalize_order(conn)
     except Exception:
-        logger.exception("Could not clean landing detail spotlight for showcase entry %s", entry_id)
+        logger.exception("Could not clean landing detail spotlight for public gallery entry %s", entry_id)
 
 
 def seed_defaults(conn) -> None:
