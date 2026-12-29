@@ -98,7 +98,9 @@ Key product rules:
   also has a **Marketing copy** button that opens a free crop + watermark editor for anyone (no
   login), prefilled with “powered by image.8thfloorhq.com” and editable text, then downloads a PNG
   baked server-side from the clean 8K master. The editor uses the fast display preview for
-  interactive cropping while showing the true full-resolution 8K dimensions. Eligible
+  interactive cropping while showing the true full-resolution 8K dimensions, and the download shows
+  a progress bar (elapsed time while the server bakes the 8K PNG, then live percent and bytes while
+  the PNG streams). Eligible
   paid/admin results can be submitted from the Generator or History; free-trial results are not
   eligible. Each approved non-admin customer entry earns **0.25 showcase credit** (four credits add
   1 token; ledgered as `showcase_reward`); admin-generated entries publish immediately and earn no
@@ -557,7 +559,10 @@ Only `is_admin` accounts can load admin APIs; everyone else sees "Admins only".
   clean generated master (`POST /api/showcase/<id>/marketing-copy`, rate-limited, no stored
   changes). The crop editor uses the fast display preview for interactive framing but displays the
   true full-resolution 8K dimensions; the downloaded PNG is always cropped from the clean 8K
-  master server-side. It is
+  master server-side. While saving, the editor footer shows a progress bar: an animated
+  “Baking full-resolution 8K PNG” phase with elapsed seconds until response headers arrive, then a
+  determinate percent/bytes bar driven by the streamed response, and the apply button switches to
+  “Downloading… N%”. It is
   public with no login; page
   previews are downscaled and the complete files are download-only (use them for any purpose
   including commercially, no attribution). Media URLs include a version (`?v=updated_ts`) so
@@ -1298,7 +1303,7 @@ numbers), signed-in `/landing` logo navigation, multi-entry landing showcase gri
 visual pipeline and 8K/proof stats band, How it works showcase-picker/upload/reset, position-number
 reordering, public
 showcase gallery/API/media/viewer downloads and credits, public Marketing copy editor/crop/watermark
-download (full 8K dimensions from the fast preview), typeface previews + paged font catalog, landing
+download (full 8K dimensions from the fast preview + preparing progress bar), typeface previews + paged font catalog, landing
 section order + raised spotlight cap (all 8 rendered), sign-up validation, email verification
 banner + resend + single-use verify link + free-trial unlock and watermark enforcement (including unverified
 free-trial blocking and watermarked PNG download), full password reset (weak/mismatch/single-use/

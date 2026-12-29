@@ -567,9 +567,36 @@ def test_public_pages(browser):
     watermark_modal.get_by_role("button", name=re.compile("Save watermark")).click()
     marketing_editor.wait_for(state="visible", timeout=5000)
     marketing_editor.get_by_test_id("editor-preset").select_option("instagram-post")
+    # Delay only the marketing-copy request so the preparing progress bar stays
+    # visible long enough to assert; everything else keeps normal fetch.
+    page.evaluate(
+        """() => {
+            const originalFetch = window.fetch.bind(window);
+            window.__e2eRestoreFetch = () => { window.fetch = originalFetch; };
+            window.fetch = (...args) => {
+                const input = args[0];
+                const url = typeof input === "string" ? input : (input && input.url) || "";
+                if (url.includes("/api/showcase/") && url.includes("/marketing-copy")) {
+                    return new Promise((resolve, reject) => {
+                        setTimeout(() => originalFetch(...args).then(resolve, reject), 1200);
+                    });
+                }
+                return originalFetch(...args);
+            };
+        }"""
+    )
     with page.expect_download(timeout=30000) as download_info:
         marketing_editor.get_by_test_id("editor-apply").click()
+        progress = marketing_editor.get_by_test_id("editor-progress")
+        progress.wait_for(state="visible", timeout=4000)
+        check(
+            "public marketing copy shows a progress bar while preparing",
+            progress.get_by_role("progressbar").count() == 1
+            and "Baking full-resolution 8K PNG" in progress.inner_text(),
+            progress.inner_text(),
+        )
     download = download_info.value
+    page.evaluate("() => { if (window.__e2eRestoreFetch) window.__e2eRestoreFetch(); }")
     with Image.open(download.path()) as promo_img:
         promo_fmt, promo_size = promo_img.format, promo_img.size
     check(

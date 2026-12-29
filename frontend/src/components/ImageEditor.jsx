@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { PromoWatermarkModal } from "@/components/PromoWatermarkModal";
+import { formatBytes } from "@/lib/api";
 import {
   CROP_GROUPS,
   CUSTOM_PRESET,
@@ -69,6 +70,8 @@ export function ImageEditor({
   subtitle,
   applyLabel,
   applyingLabel = "Saving…",
+  applyingProgress = null,
+  applyingProgressLabel = "Preparing PNG",
   cropHint = "",
   watermarkTitle = isAdmin ? "Promo watermark" : "Marketing watermark",
   errorMessage = "",
@@ -88,6 +91,7 @@ export function ImageEditor({
   const [watermarkCfg, setWatermarkCfg] = useState(null);
   const [promoOpen, setPromoOpen] = useState(false);
   const [promoPreviewSrc, setPromoPreviewSrc] = useState("");
+  const [progressNow, setProgressNow] = useState(() => Date.now());
   const stageRef = useRef(null);
   const dialogRef = useRef(null);
   const closeButtonRef = useRef(null);
@@ -96,6 +100,14 @@ export function ImageEditor({
   useEffect(() => {
     onCancelRef.current = onCancel;
   }, [onCancel]);
+
+  const progressActive = !!(applying && applyingProgress);
+  useEffect(() => {
+    if (!progressActive) return undefined;
+    setProgressNow(Date.now());
+    const id = window.setInterval(() => setProgressNow(Date.now()), 500);
+    return () => window.clearInterval(id);
+  }, [progressActive]);
 
   // Load the applied edit (or defaults) whenever the modal opens.
   useEffect(() => {
@@ -492,6 +504,41 @@ export function ImageEditor({
       : "Rotate freely with automatic zoom — no black edges — and crop to exact platform dimensions.");
   const primaryActionLabel =
     applyLabel || (cropOnly ? "Apply crop" : "Apply crop & rotation");
+  const progressPhase = applyingProgress?.phase || "preparing";
+  const progressLoaded = Math.max(0, Number(applyingProgress?.loaded) || 0);
+  const progressTotal = Math.max(0, Number(applyingProgress?.total) || 0);
+  const progressHasTotal = progressTotal > 0;
+  const progressPercent = progressHasTotal
+    ? Math.min(100, Math.round((progressLoaded / progressTotal) * 100))
+    : 0;
+  const progressElapsed = applyingProgress?.startedAt
+    ? Math.max(0, Math.floor((progressNow - Number(applyingProgress.startedAt)) / 1000))
+    : 0;
+  const progressPreparing = progressPhase === "preparing";
+  const progressDownloading = progressPhase === "downloading";
+  const progressFinishing = progressPhase === "finishing";
+  const progressDeterminate = progressDownloading && progressHasTotal;
+  const progressHeading = progressDownloading
+    ? "Downloading PNG"
+    : progressFinishing
+    ? "Starting download"
+    : applyingProgressLabel;
+  const progressDetail = progressDownloading
+    ? progressHasTotal
+      ? `${progressPercent}% · ${formatBytes(progressLoaded) || "0 B"} / ${formatBytes(progressTotal)}`
+      : formatBytes(progressLoaded)
+    : progressFinishing
+    ? ""
+    : `${progressElapsed}s`;
+  const applyButtonLabel = progressActive
+    ? progressDownloading
+      ? progressHasTotal
+        ? `Downloading… ${progressPercent}%`
+        : "Downloading…"
+      : progressFinishing
+      ? "Starting download…"
+      : applyingLabel
+    : applyingLabel;
 
   return (
     <div
@@ -891,8 +938,55 @@ export function ImageEditor({
           </div>
         </div>
 
+        {progressActive && (
+          <div
+            data-testid="editor-progress"
+            className="shrink-0 border-t border-border/70 bg-[#0b0b0c] px-3 pt-2.5 sm:px-5"
+          >
+            <div className="flex items-center justify-between gap-3 text-[11px] leading-none">
+              <span className="min-w-0 truncate font-medium text-orange-200/90">
+                {progressHeading}
+              </span>
+              <span className="shrink-0 tabular-nums text-muted-foreground/90">
+                {progressDetail}
+              </span>
+            </div>
+            <div
+              role="progressbar"
+              aria-label="Marketing copy progress"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={progressDeterminate ? progressPercent : undefined}
+              aria-valuetext={
+                progressDeterminate
+                  ? `${progressPercent}% downloaded`
+                  : progressPreparing
+                  ? `${applyingProgressLabel} (${progressElapsed}s elapsed)`
+                  : progressHeading
+              }
+              className="mb-2.5 mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-white/10"
+            >
+              {progressDeterminate ? (
+                <div
+                  className="h-full rounded-full bg-gradient-to-r from-orange-500 to-orange-300 transition-[width] duration-200 ease-out"
+                  style={{ width: `${Math.max(1, progressPercent)}%` }}
+                />
+              ) : progressFinishing ? (
+                <div className="h-full w-full rounded-full bg-gradient-to-r from-orange-500 to-orange-300" />
+              ) : (
+                <div className="h-full w-1/3 rounded-full bg-gradient-to-r from-orange-500 to-orange-300 motion-safe:animate-[editor-progress-indeterminate_1.15s_ease-in-out_infinite]" />
+              )}
+            </div>
+          </div>
+        )}
+
         {/* Sticky action bar: always reachable on phones. */}
-        <div className="flex shrink-0 items-center gap-2 border-t border-border/70 bg-[#0b0b0c] px-3 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] sm:justify-end sm:px-5 sm:py-3">
+        <div
+          className={cn(
+            "flex shrink-0 items-center gap-2 bg-[#0b0b0c] px-3 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] sm:justify-end sm:px-5 sm:py-3",
+            !progressActive && "border-t border-border/70"
+          )}
+        >
           <Button
             type="button"
             variant="outline"
@@ -926,7 +1020,7 @@ export function ImageEditor({
             {applying ? (
               <>
                 <Loader2 className="h-4 w-4 animate-spin" />
-                {applyingLabel}
+                {applyButtonLabel}
               </>
             ) : (
               <>

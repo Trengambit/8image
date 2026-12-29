@@ -277,6 +277,7 @@ export default function TestimonialsPage({ user, auth } = {}) {
   const [marketingTarget, setMarketingTarget] = useState(null);
   const [marketingOpeningId, setMarketingOpeningId] = useState(null);
   const [marketingSaving, setMarketingSaving] = useState(false);
+  const [marketingProgress, setMarketingProgress] = useState(null);
   const [marketingError, setMarketingError] = useState("");
   const [marketingOpenError, setMarketingOpenError] = useState("");
 
@@ -464,8 +465,10 @@ export default function TestimonialsPage({ user, auth } = {}) {
 
   const downloadMarketingCopy = async (nextEdit) => {
     if (!marketingTarget?.entry || marketingSaving) return;
+    const startedAt = Date.now();
     setMarketingSaving(true);
     setMarketingError("");
+    setMarketingProgress({ phase: "preparing", loaded: 0, total: 0, startedAt });
     try {
       const base =
         marketingTarget.promoConfig ||
@@ -479,8 +482,25 @@ export default function TestimonialsPage({ user, auth } = {}) {
       });
       const { blob, filename } = await apiBlob(
         `/api/showcase/${marketingTarget.entry.id}/marketing-copy`,
-        { method: "POST", body: { config: cfg } }
+        {
+          method: "POST",
+          body: { config: cfg },
+          onProgress: ({ loaded, total }) => {
+            setMarketingProgress((prev) => ({
+              phase: "downloading",
+              loaded: Number(loaded) || 0,
+              total: Number(total) || 0,
+              startedAt: prev?.startedAt || startedAt,
+            }));
+          },
+        }
       );
+      setMarketingProgress((prev) => ({
+        phase: "finishing",
+        loaded: Number(prev?.loaded) || blob.size || 0,
+        total: Number(prev?.total) || blob.size || 0,
+        startedAt: prev?.startedAt || startedAt,
+      }));
       const objectUrl = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = objectUrl;
@@ -498,6 +518,7 @@ export default function TestimonialsPage({ user, auth } = {}) {
       );
     } finally {
       setMarketingSaving(false);
+      setMarketingProgress(null);
     }
   };
 
@@ -766,6 +787,8 @@ export default function TestimonialsPage({ user, auth } = {}) {
           } — full-resolution 8K (${marketingTarget.sourceWidth} × ${marketingTarget.sourceHeight} px). The preview is downscaled for fast editing; the downloaded PNG is cut from the full-resolution 8K result. The watermark text defaults to powered by image.8thfloorhq.com and can be changed.`}
           applyLabel="Download marketing copy"
           applyingLabel="Preparing PNG…"
+          applyingProgressLabel="Baking full-resolution 8K PNG"
+          applyingProgress={marketingProgress}
           watermarkTitle="Watermark"
           cropHint="Crop this image for your marketing copy — drag the orange frame or a corner to choose the framing. Download cuts the full-resolution 8K result."
           onApply={downloadMarketingCopy}

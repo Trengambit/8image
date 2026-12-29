@@ -171,6 +171,16 @@ a,
   }
 }
 
+/* Indeterminate bar for long server-side PNG bakes (marketing copy). */
+@keyframes editor-progress-indeterminate {
+  0% {
+    transform: translateX(-110%);
+  }
+  100% {
+    transform: translateX(310%);
+  }
+}
+
 /* Keep browser autofill dark inside the auth form */
 input:-webkit-autofill,
 input:-webkit-autofill:hover,

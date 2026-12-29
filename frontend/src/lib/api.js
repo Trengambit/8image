@@ -94,7 +94,7 @@ function filenameFromDisposition(header) {
  * Returns `{ blob, filename }` (filename parsed from Content-Disposition).
  */
 export async function apiBlob(url, options = {}) {
-  const { method = "POST", body, headers: extraHeaders = {}, ...rest } = options;
+  const { method = "POST", body, headers: extraHeaders = {}, onProgress, ...rest } = options;
   const upper = method.toUpperCase();
   const headers = { ...extraHeaders };
   let payload = body;
@@ -145,9 +145,39 @@ export async function apiBlob(url, options = {}) {
         : `Request failed (HTTP ${res.status}). Please try again.`);
     throw new ApiError(message, res.status, data?.code || null, data);
   }
+  const filename = filenameFromDisposition(res.headers.get("Content-Disposition") || "");
+  if (typeof onProgress !== "function") {
+    return { blob: await res.blob(), filename };
+  }
+
+  const total = Number(res.headers.get("Content-Length")) || 0;
+  if (!res.body || typeof res.body.getReader !== "function") {
+    return { blob: await res.blob(), filename };
+  }
+
+  const reader = res.body.getReader();
+  const chunks = [];
+  let loaded = 0;
+  let lastEmit = 0;
+  onProgress({ loaded: 0, total });
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (!value) continue;
+    chunks.push(value);
+    loaded += value.byteLength;
+    const now = Date.now();
+    if (now - lastEmit >= 80) {
+      lastEmit = now;
+      onProgress({ loaded, total });
+    }
+  }
+  onProgress({ loaded, total });
   return {
-    blob: await res.blob(),
-    filename: filenameFromDisposition(res.headers.get("Content-Disposition") || ""),
+    blob: new Blob(chunks, {
+      type: res.headers.get("Content-Type") || "application/octet-stream",
+    }),
+    filename,
   };
 }
 
