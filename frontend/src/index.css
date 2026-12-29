@@ -151,6 +151,26 @@ a,
   scrollbar-width: none;
 }
 
+/* Landing pipeline: a soft orange scan sweeps the "after" frame. */
+@keyframes landing-scan {
+  0% {
+    transform: translateY(-100%);
+    opacity: 0;
+  }
+  10% {
+    opacity: 1;
+  }
+  55% {
+    transform: translateY(420%);
+    opacity: 1;
+  }
+  70%,
+  100% {
+    transform: translateY(420%);
+    opacity: 0;
+  }
+}
+
 /* Keep browser autofill dark inside the auth form */
 input:-webkit-autofill,
 input:-webkit-autofill:hover,

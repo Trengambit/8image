@@ -79,7 +79,8 @@ Key product rules:
   entries; the ordered demo is inlined into the SPA shell so the hero paints the first curated
   result immediately instead of flashing the built-in fallback), a two-column public showcase grid
   showing published results, an admin-curated **Detail spotlight** section with zoomed side-by-side
-  detail crops, a combined how-it-works + why-8image section, live pricing table and FAQ; images
+  detail crops, a visual three-step before/after pipeline, a scannable 8K/proof stats band
+  (instead of text-heavy feature cards), live pricing table and FAQ; images
   use display-resolution previews with a conditional fade-in/loader (no half-loaded frames and no
   spinner for fast/cached images). Open Graph/Twitter tags, a 1200×630 share
   image, canonical URLs, JSON-LD, `robots.txt`, `sitemap.xml` and web manifest; privacy-friendly
@@ -567,8 +568,8 @@ Only `is_admin` accounts can load admin APIs; everyone else sees "Admins only".
   data-controller/rights sections, and self-service export/delete/report abuse.
 - `/` is a public landing page for logged-out visitors (admin-curated before/after hero demo with
   built-in samples and real public showcase entries, large public showcase grid, admin-curated
-  detail spotlights, combined how-it-works + why-8image section, live pricing from the server pack
-  catalog, FAQ, final CTA); logged-in users see the Generator at
+  detail spotlights, a visual three-step pipeline and 8K/proof stats band, live pricing from the
+  server pack catalog, FAQ, final CTA); logged-in users see the Generator at
   `/` and can open the landing page at `/landing` via the header logo (the landing CTAs then point
   to the app, History and Billing instead of sign-up). `/showcase` is the public gallery
   (`/testimonials` redirects there); `/login` and `/signup`
@@ -1231,7 +1232,7 @@ public/legal/contact/report-abuse pages, copy-email, generic password-reset requ
 invalid verification links, OAuth provider buttons and start redirect, Do Not Track analytics
 suppression, landing hero demo ordering/thumbnails and delayed-demo API no-flash behavior, landing
 detail spotlight section + admin crop editor, signed-in `/landing` logo navigation, multi-entry
-landing showcase grid, public
+landing showcase grid, three-step visual pipeline and 8K/proof stats band, public
 showcase gallery/API/media/viewer downloads and credits, sign-up validation, email verification
 banner + resend + single-use verify link + free-trial unlock and watermark enforcement (including unverified
 free-trial blocking and watermarked PNG download), full password reset (weak/mismatch/single-use/
@@ -1345,7 +1346,8 @@ Implemented in the latest pass:
   mixing the nine built-in 8image-enhanced Unsplash samples with published public showcase entries
   (server-inlined into the SPA shell so refresh never flashes the built-in fallback), a large
   two-column public showcase grid with before/after sliders and a fullscreen viewer, admin-curated
-  zoomed **Detail spotlights**, a combined how-it-works + why-8image section, live
+  zoomed **Detail spotlights**, a visual three-step pipeline with real before/after frames and a
+  compact 8K/proof stats band, live
   pricing table with pack CTAs that carry the chosen pack through sign-up to Billing, FAQ, final
   CTA and footer links to Showcase / Contact / Report abuse / legal pages.
 - **SEO & social basics:** server-rendered per-route titles, descriptions, OG/Twitter metadata and

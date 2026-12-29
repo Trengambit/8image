@@ -207,6 +207,14 @@ def test_public_pages(browser):
     check("landing shows 6 pricing packs", pack_cards.count() == 6, pack_cards.count())
     check("landing shows FAQ", page.locator("#faq").count() == 1)
     check(
+        "landing shows the 3-step visual pipeline",
+        page.get_by_test_id("landing-pipeline").locator("[data-step]").count() == 3,
+    )
+    check(
+        "landing shows the 4-stat proof band",
+        page.get_by_test_id("landing-proof").locator("[data-stat]").count() == 4,
+    )
+    check(
         "landing footer links to legal/contact pages",
         page.locator('footer a[href="/terms"]').count() >= 1
         and page.locator('footer a[href="/privacy"]').count() >= 1

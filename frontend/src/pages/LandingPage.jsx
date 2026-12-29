@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowDown,
   ArrowRight,
@@ -212,52 +212,64 @@ function formatUsdAmount(value) {
   return Number.isInteger(amount) ? `$${amount}` : `$${amount.toFixed(2)}`;
 }
 
-function buildSteps({ maxUploadMb, retentionDays }) {
+function buildSteps({ maxUploadMb }) {
   return [
     {
       icon: Upload,
-      title: "Upload any photo",
-      body: `A phone snap, a screenshot crop, a photo from your camera roll — JPEG, PNG, WebP, HEIC up to ${maxUploadMb} MB.`,
+      tag: "Before",
+      title: "Drop in a photo",
+      body: `Phone snap, screenshot or camera file — JPEG, PNG, WebP or HEIC up to ${maxUploadMb} MB.`,
+      image: "/samples/display/street-before.webp",
+      imageAlt: "Original phone photo before enhancement",
+      imageClass: "saturate-[0.85]",
     },
     {
       icon: Sparkles,
-      title: "Nano Banana 3 rebuilds it",
-      body: "Lighting, color, clarity and texture are rebalanced like a full-frame camera shot. Faces and objects stay untouched.",
+      tag: "Relit",
+      title: "Nano Banana 3 relights it",
+      body: "Full-frame light, color and detail. Same face, same scene.",
+      image: "/samples/display/street-after.webp",
+      imageAlt: "Enhanced photo with richer light and detail",
+      scan: true,
     },
     {
       icon: Download,
-      title: "Crop and download 8K",
-      body: "Rotate and crop for Instagram, YouTube, Shorts or print, then save a true 8K PNG. Free trial results are watermarked.",
+      tag: "8K ready",
+      title: "Crop and take the 8K",
+      body: "Frame it for any platform, then save a true 8K PNG. Free trials are watermarked.",
+      image: "/samples/display/street-after.webp",
+      imageAlt: "Enhanced photo ready to crop and download at 8K",
+      crop: true,
+      zoom: true,
     },
   ];
 }
 
-function buildFeatures({ retentionDays }) {
+function buildProofStats({ retentionDays }) {
   return [
     {
-      icon: Camera,
-      title: "Nothing moved or replaced",
-      body: "The prompt is locked to global enhancement only — same face, same objects, same composition. No generative rearranging.",
-    },
-    {
       icon: InfinityIcon,
-      title: "True 8K PNG downloads",
-      body: "Downloads are full-resolution 8K PNGs, not compressed previews. Website previews are downscaled for fast loading, and clean paid downloads carry no watermark.",
-    },
-    {
-      icon: Zap,
-      title: "Pay per image, not per month",
-      body: "No subscription or lock-in. Prepaid token packs never expire, and failed generations are refunded automatically.",
+      value: "8K",
+      label: "True PNG downloads",
+      detail: "Not upscaled previews. Clean on paid packs.",
     },
     {
       icon: Clock,
-      title: `Full-resolution history for ${retentionDays} days`,
-      body: `Paid and admin results keep the full-resolution original and 8K PNG on 8image for ${retentionDays} days, so you can revisit, re-crop and download again. Free trial results aren't stored at full resolution.`,
+      value: `${retentionDays}d`,
+      label: "Full-res history",
+      detail: "Original + 8K kept. Re-crop and re-download.",
+    },
+    {
+      icon: Zap,
+      value: "0",
+      label: "Subscriptions",
+      detail: "Prepaid tokens never expire. Failed renders refunded.",
     },
     {
       icon: Images,
-      title: "Public showcase, your choice",
-      body: "Eligible paid results can be submitted for review. Approved entries stay public, downloadable in full resolution, and earn a quarter credit each — 4 credits add 1 token.",
+      value: "¼",
+      label: "Showcase credit",
+      detail: "Opt in. 4 approved entries add 1 token.",
     },
   ];
 }
@@ -525,11 +537,8 @@ export default function LandingPage({ auth }) {
         freeCount === 1 ? "image" : "images"
       }${verifyPhrase} · then 1 token per image · free trial images are watermarked and limited per account, device and network (free trial isn't guaranteed). Free trial credits stay with your account across browsers and devices.`
     : `No credit card required · 1 token per image · prepaid packs from ${entryPrice} with no subscription.`;
-  const steps = useMemo(
-    () => buildSteps({ maxUploadMb, retentionDays }),
-    [maxUploadMb, retentionDays]
-  );
-  const features = useMemo(() => buildFeatures({ retentionDays }), [retentionDays]);
+  const steps = useMemo(() => buildSteps({ maxUploadMb }), [maxUploadMb]);
+  const proofStats = useMemo(() => buildProofStats({ retentionDays }), [retentionDays]);
   const faqs = useMemo(
     () =>
       buildFaqs({
@@ -1098,78 +1107,183 @@ export default function LandingPage({ auth }) {
         {/* ── Detail spotlight (admin-curated zoomed crops) ────── */}
         <DetailSpotlightSection />
 
-        {/* ── How it works + Why 8image (combined, deduplicated) ─ */}
+        {/* ── How it works (visual pipeline) + Why 8image (proof band) ─ */}
         <section className="border-y border-border/50 bg-card/25">
           <div className="mx-auto w-full max-w-6xl px-4 py-14 sm:px-6 sm:py-16">
-            <div className="mx-auto max-w-2xl text-center">
-              <p className="font-display text-[10px] font-medium uppercase tracking-[0.24em] text-orange-400">
-                How it works
+            <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+              <div>
+                <p className="font-display text-[10px] font-medium uppercase tracking-[0.24em] text-orange-400">
+                  How it works
+                </p>
+                <h2 className="mt-2 font-display text-2xl font-bold tracking-tight text-white sm:text-3xl">
+                  Three taps to 8K.
+                </h2>
+              </div>
+              <p className="max-w-sm text-sm leading-relaxed text-muted-foreground lg:text-right">
+                No presets, no sliders, no editing skills.
               </p>
-              <h2 className="mt-2 font-display text-2xl font-bold tracking-tight text-white sm:text-3xl">
-                From camera roll to 8K in three steps
-              </h2>
             </div>
-            <div className="mt-9 grid grid-cols-1 gap-4 md:grid-cols-3">
+            <div
+              data-testid="landing-pipeline"
+              className="mt-7 grid grid-cols-1 items-stretch gap-3 md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)_auto_minmax(0,1fr)] md:gap-2"
+            >
               {steps.map((step, index) => {
                 const Icon = step.icon;
                 return (
-                  <div
-                    key={step.title}
-                    className="rounded-2xl border border-border/70 bg-black/40 p-5"
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-orange-500/25 bg-orange-500/10 text-orange-400">
-                        <Icon className="h-4 w-4" />
-                      </span>
-                      <span className="font-display text-xs font-semibold text-muted-foreground/60">
-                        0{index + 1}
-                      </span>
+                  <Fragment key={step.title}>
+                    <div
+                      data-step={index + 1}
+                      className="group relative min-w-0 overflow-hidden rounded-2xl border border-border/70 bg-black/50 transition-colors hover:border-orange-500/40"
+                    >
+                      <div className="relative aspect-[16/9] overflow-hidden bg-black md:aspect-[16/10]">
+                        <LoadingImage
+                          src={step.image}
+                          alt={step.imageAlt}
+                          loading="lazy"
+                          className={cn(
+                            "absolute inset-0 h-full w-full",
+                            step.zoom && "scale-[1.12]"
+                          )}
+                          imgClassName={cn(
+                            "h-full w-full object-cover transition-transform duration-700 group-hover:scale-[1.05]",
+                            step.imageClass
+                          )}
+                        />
+                        <div
+                          aria-hidden="true"
+                          className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/5 to-black/40"
+                        />
+                        <span className="absolute left-3 top-3 z-10 rounded-full border border-white/15 bg-black/65 px-2.5 py-1 font-display text-[10px] font-semibold uppercase tracking-[0.16em] text-white backdrop-blur">
+                          {step.tag}
+                        </span>
+                        <span className="absolute right-3 top-3 z-10 inline-flex h-7 w-7 items-center justify-center rounded-full border border-white/15 bg-black/65 font-display text-[10px] font-bold text-orange-300 backdrop-blur">
+                          0{index + 1}
+                        </span>
+                        {step.scan && (
+                          <div
+                            aria-hidden="true"
+                            className="pointer-events-none absolute inset-x-0 top-0 z-10 h-16 bg-gradient-to-b from-transparent via-orange-400/35 to-transparent opacity-0 motion-safe:animate-[landing-scan_5s_ease-in-out_infinite]"
+                          />
+                        )}
+                        {step.crop && (
+                          <>
+                            <div
+                              aria-hidden="true"
+                              className="pointer-events-none absolute inset-[16%] z-10 border border-white/45"
+                            >
+                              {[
+                                "-left-px -top-px border-l-2 border-t-2",
+                                "-right-px -top-px border-r-2 border-t-2",
+                                "-bottom-px -left-px border-b-2 border-l-2",
+                                "-bottom-px -right-px border-b-2 border-r-2",
+                              ].map((corner) => (
+                                <span
+                                  key={corner}
+                                  className={cn(
+                                    "absolute h-4 w-4 border-orange-400",
+                                    corner
+                                  )}
+                                />
+                              ))}
+                            </div>
+                            <span className="absolute bottom-3 right-3 z-10 inline-flex items-center gap-1.5 rounded-full bg-orange-500 px-2.5 py-1 font-display text-[10px] font-bold uppercase tracking-[0.14em] text-black">
+                              <Download className="h-3 w-3" />
+                              8K PNG
+                            </span>
+                          </>
+                        )}
+                      </div>
+                      <div className="p-4 sm:p-5">
+                        <div className="flex items-center gap-2">
+                          <Icon className="h-4 w-4 shrink-0 text-orange-400" />
+                          <h3 className="font-display text-[15px] font-semibold text-white">
+                            {step.title}
+                          </h3>
+                        </div>
+                        <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground sm:text-[13px]">
+                          {step.body}
+                        </p>
+                      </div>
                     </div>
-                    <h3 className="mt-4 font-display text-base font-semibold text-white">
-                      {step.title}
-                    </h3>
-                    <p className="mt-1.5 text-[13px] leading-relaxed text-muted-foreground">
-                      {step.body}
-                    </p>
-                  </div>
+                    {index < steps.length - 1 && (
+                      <div
+                        aria-hidden="true"
+                        className="hidden items-center justify-center md:flex"
+                      >
+                        <span className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-orange-500/30 bg-orange-500/10 text-orange-400">
+                          <ArrowRight className="h-3.5 w-3.5" />
+                        </span>
+                      </div>
+                    )}
+                  </Fragment>
                 );
               })}
             </div>
 
             <div className="mt-12 border-t border-border/60 pt-10 sm:mt-14 sm:pt-12">
-              <div className="max-w-2xl">
-                <p className="font-display text-[10px] font-medium uppercase tracking-[0.24em] text-orange-400">
-                  Why 8image
-                </p>
-                <h2 className="mt-2 font-display text-2xl font-bold tracking-tight text-white sm:text-3xl">
-                  Enhancement, not reinvention
-                </h2>
-                <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-                  A better camera look without changing what is in your photo — with
-                  full-resolution files kept for {retentionDays} days and a public showcase you
-                  opt into.
+              <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+                <div>
+                  <p className="font-display text-[10px] font-medium uppercase tracking-[0.24em] text-orange-400">
+                    Why 8image
+                  </p>
+                  <h2 className="mt-2 font-display text-2xl font-bold tracking-tight text-white sm:text-3xl">
+                    Enhancement, not reinvention.
+                  </h2>
+                </div>
+                <p className="max-w-sm text-sm leading-relaxed text-muted-foreground lg:text-right">
+                  Same face. Same scene. Better light — and a true 8K file at the end of it.
                 </p>
               </div>
-              <div className="mt-7 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                {features.map((feature) => {
-                  const Icon = feature.icon;
-                  return (
-                    <div
-                      key={feature.title}
-                      className="rounded-2xl border border-border/70 bg-black/40 p-5 transition-colors hover:border-orange-500/30"
-                    >
-                      <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-orange-500/25 bg-orange-500/10 text-orange-400">
-                        <Icon className="h-4 w-4" />
-                      </span>
-                      <h3 className="mt-3.5 font-display text-sm font-semibold text-white">
-                        {feature.title}
-                      </h3>
-                      <p className="mt-1.5 text-[13px] leading-relaxed text-muted-foreground">
-                        {feature.body}
+
+              <div
+                data-testid="landing-proof"
+                className="mt-7 overflow-hidden rounded-2xl border border-border/70 bg-black/50"
+              >
+                <div className="flex flex-col gap-3 border-b border-border/60 bg-gradient-to-r from-orange-500/[0.12] via-orange-500/[0.03] to-transparent px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+                  <div className="flex items-start gap-3">
+                    <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-orange-500/25 bg-orange-500/10 text-orange-400">
+                      <Camera className="h-4 w-4" />
+                    </span>
+                    <div>
+                      <p className="font-display text-sm font-semibold text-white">
+                        Nothing moved. Nothing replaced.
+                      </p>
+                      <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
+                        Only light, color, clarity and texture are rebuilt.
                       </p>
                     </div>
-                  );
-                })}
+                  </div>
+                  <span className="inline-flex w-fit items-center gap-1.5 rounded-full border border-orange-500/30 bg-orange-500/10 px-2.5 py-1 font-display text-[10px] font-semibold uppercase tracking-[0.14em] text-orange-300">
+                    <Lock className="h-3 w-3" />
+                    Same face &amp; scene
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-px bg-border/60 lg:grid-cols-4">
+                  {proofStats.map((stat) => {
+                    const Icon = stat.icon;
+                    return (
+                      <div
+                        key={stat.label}
+                        data-stat={stat.label}
+                        className="relative bg-black/80 px-4 py-5 transition-colors hover:bg-orange-500/[0.04] sm:px-5"
+                      >
+                        <Icon
+                          className="absolute right-4 top-4 h-4 w-4 text-orange-400/50"
+                          aria-hidden="true"
+                        />
+                        <p className="font-display text-3xl font-bold tracking-tight text-white sm:text-4xl">
+                          {stat.value}
+                        </p>
+                        <p className="mt-1.5 font-display text-[10px] font-semibold uppercase tracking-[0.12em] text-orange-300 sm:text-[11px] sm:tracking-[0.14em]">
+                          {stat.label}
+                        </p>
+                        <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
+                          {stat.detail}
+                        </p>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
             </div>
           </div>
