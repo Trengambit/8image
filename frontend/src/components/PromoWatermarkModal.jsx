@@ -8,6 +8,7 @@ import {
   Magnet,
   Move,
   RotateCcw,
+  Search,
   Stamp,
   Trash2,
 } from "lucide-react";
@@ -25,7 +26,10 @@ import {
   WATERMARK_GUIDES,
   drawPromoWatermark,
   ensureWatermarkFont,
+  fetchWatermarkFontMeta,
+  isDynamicWatermarkFont,
   nearestWatermarkGuide,
+  nearestWatermarkWeight,
   normalizeHexColor,
   normalizeWatermarkConfig,
   round4,
@@ -290,6 +294,13 @@ export function PromoWatermarkModal({
   const [hitBox, setHitBox] = useState({ w: 0, h: 0 });
   const [snapEnabled, setSnapEnabled] = useState(true);
   const [readyFonts, setReadyFonts] = useState({});
+  const [fontSearch, setFontSearch] = useState("");
+  const [fontCategory, setFontCategory] = useState("");
+  const [fontResults, setFontResults] = useState([]);
+  const [fontTotal, setFontTotal] = useState(0);
+  const [fontLoading, setFontLoading] = useState(false);
+  const [fontLoadError, setFontLoadError] = useState("");
+  const [fontTick, setFontTick] = useState(0);
   const wrapRef = useRef(null);
   const previewRef = useRef(null);
   const previewCanvasRef = useRef(null);
@@ -299,6 +310,7 @@ export function PromoWatermarkModal({
   const busy = submitting !== null;
   const text = watermarkTextFor(cfg);
   const fontOpt = watermarkFontOption(cfg.font);
+  const effectiveWeight = nearestWatermarkWeight(cfg.font, cfg.weight);
   const hasBackground = cfg.background !== "none";
   const configSignature = JSON.stringify(normalizeWatermarkConfig(config));
 
@@ -323,10 +335,12 @@ export function PromoWatermarkModal({
     if (!el) return undefined;
     const measure = () => {
       const availableWidth = el.clientWidth || 0;
-      const maxHeight = Math.max(
+      const fallbackHeight = Math.max(
         170,
-        Math.min(430, Math.round((window.innerHeight || 800) * 0.4))
+        Math.round((window.innerHeight || 800) * 0.62)
       );
+      const availableHeight = el.clientHeight || fallbackHeight;
+      const maxHeight = Math.max(140, availableHeight);
       const imageWidth = natural.w > 0 ? natural.w : 4;
       const imageHeight = natural.h > 0 ? natural.h : 3;
       const ratio = imageWidth / imageHeight;
@@ -390,18 +404,76 @@ export function PromoWatermarkModal({
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
-    ensureWatermarkFont(cfg.font, cfg.weight).then(() => {
-      if (!cancelled) {
-        setReadyFonts((prev) => (prev[cfg.font] ? prev : { ...prev, [cfg.font]: true }));
+    const load = async () => {
+      await ensureWatermarkFont(cfg.font, cfg.weight);
+      if (cancelled) return;
+      if (isDynamicWatermarkFont(cfg.font)) {
+        try {
+          await fetchWatermarkFontMeta(cfg.font);
+          if (cancelled) return;
+          setCfg((prev) => {
+            if (prev.font !== cfg.font) return prev;
+            const snapped = nearestWatermarkWeight(prev.font, prev.weight);
+            return snapped === prev.weight ? prev : { ...prev, weight: snapped };
+          });
+          setFontTick((tick) => tick + 1);
+        } catch {
+          // Fallback stack remains usable if the metadata endpoint is unavailable.
+        }
       }
-    });
+      if (cancelled) return;
+      setReadyFonts((prev) => (prev[cfg.font] ? prev : { ...prev, [cfg.font]: true }));
+    };
+    load();
     return () => {
       cancelled = true;
     };
   }, [open, cfg.font, cfg.weight]);
 
+  // Searchable Fontsource catalog (admin API) for the "more fonts" picker.
+  useEffect(() => {
+    if (!open) return undefined;
+    let cancelled = false;
+    setFontLoading(true);
+    const timer = window.setTimeout(
+      () => {
+        const params = new URLSearchParams({ limit: "36" });
+        if (fontSearch.trim()) params.set("q", fontSearch.trim());
+        if (fontCategory) params.set("category", fontCategory);
+        fetch(`/api/admin/watermark/fonts?${params.toString()}`, {
+          headers: { Accept: "application/json" },
+        })
+          .then((response) => {
+            if (!response.ok) throw new Error("Could not load the font catalog.");
+            return response.json();
+          })
+          .then((data) => {
+            if (cancelled) return;
+            const items = Array.isArray(data?.items) ? data.items : [];
+            setFontResults(items);
+            setFontTotal(Number(data?.total) || items.length);
+            setFontLoadError("");
+          })
+          .catch(() => {
+            if (!cancelled) {
+              setFontLoadError("Could not load the font catalog. Built-in fonts still work.");
+            }
+          })
+          .finally(() => {
+            if (!cancelled) setFontLoading(false);
+          });
+      },
+      fontSearch.trim() ? 220 : 0
+    );
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [open, fontSearch, fontCategory]);
+
   const preloadFontOption = (fontValue) => {
     const opt = watermarkFontOption(fontValue);
+    if (opt.dynamic) return;
     const weight = Math.min(opt.maxWeight, Math.max(opt.minWeight, cfg.weight));
     ensureWatermarkFont(opt.value, weight).then(() => {
       setReadyFonts((prev) => (prev[opt.value] ? prev : { ...prev, [opt.value]: true }));
@@ -409,10 +481,10 @@ export function PromoWatermarkModal({
   };
 
   const snapThresholdX = box.width
-    ? Math.min(0.05, Math.max(0.014, 12 / box.width))
+    ? Math.min(0.05, Math.max(0.022, 12 / box.width))
     : 0.02;
   const snapThresholdY = box.height
-    ? Math.min(0.05, Math.max(0.014, 12 / box.height))
+    ? Math.min(0.05, Math.max(0.022, 12 / box.height))
     : 0.02;
   const snappedGuideX = snapEnabled
     ? WATERMARK_GUIDES.find((guide) => Math.abs(cfg.x - round4(guide)) < 1e-9) ?? null
@@ -603,12 +675,35 @@ export function PromoWatermarkModal({
   };
 
   const selectFont = (nextFont) => {
-    const opt = watermarkFontOption(nextFont);
-    preloadFontOption(opt.value);
-    setCfg((prev) => {
-      const weight = Math.min(opt.maxWeight, Math.max(opt.minWeight, prev.weight));
-      return { ...prev, font: opt.value, weight };
-    });
+    const id = String(nextFont || "").trim().toLowerCase();
+    if (!id) return;
+    const builtinOpt = watermarkFontOption(id);
+    if (!builtinOpt.dynamic) {
+      preloadFontOption(builtinOpt.value);
+      setCfg((prev) => {
+        const weight = Math.min(
+          builtinOpt.maxWeight,
+          Math.max(builtinOpt.minWeight, prev.weight)
+        );
+        return { ...prev, font: builtinOpt.value, weight };
+      });
+      return;
+    }
+    setCfg((prev) => ({ ...prev, font: id }));
+    (async () => {
+      try {
+        await fetchWatermarkFontMeta(id);
+        await ensureWatermarkFont(id, cfg.weight);
+        setCfg((prev) => {
+          if (prev.font !== id) return prev;
+          return { ...prev, font: id, weight: nearestWatermarkWeight(id, prev.weight) };
+        });
+        setReadyFonts((prev) => (prev[id] ? prev : { ...prev, [id]: true }));
+        setFontTick((tick) => tick + 1);
+      } catch {
+        // Keep the selection; the stack falls back to a system font if offline.
+      }
+    })();
   };
 
   const resetToDefaults = () => {
@@ -644,7 +739,7 @@ export function PromoWatermarkModal({
   const previewStyle = useMemo(
     () => ({
       fontFamily: fontOpt.stack,
-      fontWeight: cfg.weight,
+      fontWeight: effectiveWeight,
       letterSpacing: `${cfg.letter_spacing}em`,
       color: cfg.color,
       backgroundColor: hasBackground ? cfg.background : "transparent",
@@ -653,11 +748,12 @@ export function PromoWatermarkModal({
         ? `${Math.max(1, Math.round(cfg.outline_width * 100))}px solid ${cfg.outline_color}`
         : "none",
     }),
-    [cfg, fontOpt.stack, hasBackground]
+    [cfg, fontOpt.stack, hasBackground, effectiveWeight, fontTick]
   );
 
   const quickColumns = [0.15, 0.5, 0.85];
   const quickRows = [0.12, 0.5, 0.88];
+  const dynamicFontResults = fontResults.filter((item) => isDynamicWatermarkFont(item.id));
 
   return (
     <Modal
@@ -665,46 +761,18 @@ export function PromoWatermarkModal({
       onClose={busy ? undefined : onClose}
       title={title}
       subtitle={subtitle}
-      className="flex max-h-[calc(100dvh-2rem)] max-w-3xl flex-col"
-      bodyClassName="min-h-0 overflow-y-auto p-4 sm:p-5"
+      className="flex h-[calc(100dvh-1.5rem)] w-[min(96vw,1500px)] max-w-none flex-col sm:h-[calc(100dvh-2rem)]"
+      bodyClassName="min-h-0 flex-1 overflow-hidden p-0"
     >
-      <form onSubmit={(event) => submit(event, "apply")} className="space-y-4">
-        {error && (
-          <div
-            role="alert"
-            className="flex items-start gap-2 rounded-xl border border-red-500/30 bg-red-500/5 px-3 py-2.5 text-xs text-red-300"
-          >
-            <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-            <span className="flex-1">{error}</span>
-          </div>
-        )}
-
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/70 bg-black/30 px-3 py-2.5">
-          <div className="min-w-0 flex-1">
-            <p className="text-xs font-medium text-foreground">Watermark</p>
-            <p className="mt-0.5 text-[11px] leading-relaxed text-muted-foreground">
-              {cfg.enabled
-                ? "On — the watermark is included when this image is saved."
-                : "Off — the image will be saved without a watermark. Turn it on to re-enable."}
-            </p>
-          </div>
-          <label className="inline-flex shrink-0 items-center gap-2 text-xs font-medium text-foreground">
-            <span aria-live="polite">{cfg.enabled ? "On" : "Off"}</span>
-            <Toggle
-              checked={cfg.enabled}
-              onChange={(value) =>
-                setCfg((prev) => ({ ...prev, enabled: value }))
-              }
-              label="Enable watermark"
-              disabled={busy}
-            />
-          </label>
-        </div>
-
-        {/* Live preview with alignment guides */}
-        <div className="rounded-xl border border-border/70 bg-black/50 p-2 sm:p-3">
-          <div ref={wrapRef} className="flex w-full justify-center">
-            {box.width > 0 && (
+      <form
+        onSubmit={(event) => submit(event, "apply")}
+        className="flex h-full min-h-0 flex-col lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(380px,440px)] xl:grid-cols-[minmax(0,1fr)_minmax(420px,500px)]"
+      >
+        {/* Large sticky preview column */}
+        <div className="flex h-[40dvh] min-h-[230px] shrink-0 flex-col border-b border-border/70 bg-black/40 p-3 sm:p-4 lg:h-auto lg:min-h-0 lg:flex-1 lg:border-b-0 lg:border-r lg:border-border/70 lg:p-5">
+          <div className="flex min-h-0 flex-1 items-center justify-center rounded-xl border border-border/70 bg-black/50 p-2 sm:p-3">
+            <div ref={wrapRef} className="flex h-full w-full items-center justify-center">
+              {box.width > 0 && (
               <div
                 ref={previewRef}
                 className="relative select-none overflow-hidden rounded-lg bg-black"
@@ -832,6 +900,42 @@ export function PromoWatermarkModal({
             ) : null}
           </span>
         </div>
+        </div>
+
+        {/* Side controls panel — scrolls independently so the preview stays visible */}
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+          <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4 sm:p-5">
+            {error && (
+              <div
+                role="alert"
+                className="flex items-start gap-2 rounded-xl border border-red-500/30 bg-red-500/5 px-3 py-2.5 text-xs text-red-300"
+              >
+                <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                <span className="flex-1">{error}</span>
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/70 bg-black/30 px-3 py-2.5">
+              <div className="min-w-0 flex-1">
+                <p className="text-xs font-medium text-foreground">Watermark</p>
+                <p className="mt-0.5 text-[11px] leading-relaxed text-muted-foreground">
+                  {cfg.enabled
+                    ? "On — the watermark is included when this image is saved."
+                    : "Off — the image will be saved without a watermark. Turn it on to re-enable."}
+                </p>
+              </div>
+              <label className="inline-flex shrink-0 items-center gap-2 text-xs font-medium text-foreground">
+                <span aria-live="polite">{cfg.enabled ? "On" : "Off"}</span>
+                <Toggle
+                  checked={cfg.enabled}
+                  onChange={(value) =>
+                    setCfg((prev) => ({ ...prev, enabled: value }))
+                  }
+                  label="Enable watermark"
+                  disabled={busy}
+                />
+              </label>
+            </div>
 
         {/* Content + typography */}
         <SectionCard title="Content" hint="Custom text supports line breaks (up to 6 lines)">
@@ -882,7 +986,7 @@ export function PromoWatermarkModal({
           </div>
         </SectionCard>
 
-        <SectionCard title="Font">
+        <SectionCard title="Font" hint="Built-in fonts + searchable Fontsource catalog">
           <div
             data-testid="watermark-font"
             className="grid grid-cols-2 gap-1.5 sm:grid-cols-3"
@@ -911,6 +1015,124 @@ export function PromoWatermarkModal({
               </button>
             ))}
           </div>
+          <div className="mt-3 rounded-xl border border-border/70 bg-black/30 p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs font-medium text-foreground">
+                More fonts{" "}
+                <span className="font-normal text-muted-foreground/70">
+                  · thousands of open-source families via Fontsource
+                </span>
+              </p>
+              {isDynamicWatermarkFont(cfg.font) && (
+                <span className="rounded-full border border-orange-500/40 bg-orange-500/10 px-2 py-0.5 text-[10px] font-medium text-orange-300">
+                  Selected: {fontOpt.label}
+                </span>
+              )}
+            </div>
+            <label className="relative mt-2 block">
+              <Search
+                className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground"
+                aria-hidden="true"
+              />
+              <input
+                type="search"
+                value={fontSearch}
+                disabled={busy}
+                onChange={(event) => {
+                  setFontCategory("");
+                  setFontSearch(event.target.value);
+                }}
+                placeholder="Search fonts by name — e.g. Bebas, Lobster, Cinzel…"
+                aria-label="Search fonts"
+                className="h-10 w-full rounded-lg border border-border bg-black/50 pl-8 pr-3 text-xs text-white outline-none placeholder:text-muted-foreground/50 focus:border-orange-500/60 focus:ring-2 focus:ring-orange-500/20 disabled:opacity-40"
+              />
+            </label>
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {[
+                ["", "All"],
+                ["sans-serif", "Sans"],
+                ["serif", "Serif"],
+                ["display", "Display"],
+                ["handwriting", "Script"],
+                ["monospace", "Mono"],
+              ].map(([value, label]) => (
+                <button
+                  key={value || "all"}
+                  type="button"
+                  aria-pressed={fontCategory === value}
+                  disabled={busy}
+                  onClick={() => setFontCategory(value)}
+                  className={cn(
+                    "min-h-8 rounded-lg border px-2.5 py-1 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/40 disabled:opacity-40",
+                    fontCategory === value
+                      ? "border-orange-500/60 bg-orange-500/15 text-orange-300"
+                      : "border-border bg-black/40 text-muted-foreground hover:border-orange-500/40 hover:text-foreground"
+                  )}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            {fontLoadError && (
+              <p className="mt-2 text-[11px] leading-relaxed text-amber-300">{fontLoadError}</p>
+            )}
+            <div className="mt-2 max-h-56 overflow-y-auto pr-1">
+              {fontLoading && dynamicFontResults.length === 0 ? (
+                <div className="flex items-center justify-center gap-2 py-4 text-xs text-muted-foreground">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-orange-400" />
+                  Loading fonts…
+                </div>
+              ) : dynamicFontResults.length ? (
+                <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                  {dynamicFontResults.map((font) => {
+                    const selected =
+                      cfg.font === font.id && isDynamicWatermarkFont(font.id);
+                    const loaded = readyFonts[font.id];
+                    const option = watermarkFontOption(font.id);
+                    return (
+                      <button
+                        key={font.id}
+                        type="button"
+                        aria-label={`Use font ${font.family}`}
+                        aria-pressed={selected}
+                        disabled={busy}
+                        onClick={() => selectFont(font.id)}
+                        style={{
+                          fontFamily: loaded ? option.stack : undefined,
+                          fontWeight: loaded
+                            ? nearestWatermarkWeight(font.id, cfg.weight)
+                            : undefined,
+                        }}
+                        className={cn(
+                          "flex min-h-10 items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-left text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/40 disabled:opacity-40",
+                          selected
+                            ? "border-orange-500/60 bg-orange-500/15 text-orange-200"
+                            : "border-border bg-black/40 text-muted-foreground hover:border-orange-500/40 hover:text-foreground"
+                        )}
+                      >
+                        <span className="truncate">{font.family}</span>
+                        <span className="shrink-0 text-[9px] uppercase tracking-wider text-muted-foreground/60">
+                          {font.category ? font.category.replace("-", " ") : "font"}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <p className="py-3 text-center text-xs text-muted-foreground">
+                  {fontSearch.trim()
+                    ? "No fonts match that search."
+                    : "No additional fonts in this category."}
+                </p>
+              )}
+            </div>
+            {fontTotal > dynamicFontResults.length && (
+              <p className="mt-2 text-[10px] leading-relaxed text-muted-foreground/70">
+                Showing {dynamicFontResults.length} of {fontTotal} fonts — type a name to narrow the
+                catalog.
+              </p>
+            )}
+          </div>
           <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
             <RangeField
               id="watermark-weight"
@@ -919,12 +1141,13 @@ export function PromoWatermarkModal({
               min={fontOpt.minWeight}
               max={fontOpt.maxWeight}
               step={10}
-              display={`${cfg.weight} · ${weightLabel(cfg.weight)}`}
+              display={`${effectiveWeight} · ${weightLabel(effectiveWeight)}`}
               disabled={busy}
               onChange={(value) =>
                 setCfg((prev) => ({
                   ...prev,
-                  weight: Math.round(
+                  weight: nearestWatermarkWeight(
+                    prev.font,
                     clampValue(value, fontOpt.minWeight, fontOpt.maxWeight)
                   ),
                 }))
@@ -1301,7 +1524,7 @@ export function PromoWatermarkModal({
             <p className="font-medium text-foreground/90">
               Preview text{" "}
               <span className="font-normal text-muted-foreground/80">
-                · {fontOpt.label} · {cfg.weight} · {cfg.enabled ? "on" : "off"}
+                · {fontOpt.label} · {effectiveWeight} · {cfg.enabled ? "on" : "off"}
               </span>
             </p>
             <p className="mt-2">
@@ -1332,8 +1555,9 @@ export function PromoWatermarkModal({
             Reset style
           </Button>
         </div>
+          </div>
 
-        <div className="flex flex-col-reverse gap-2 pt-1 sm:flex-row sm:items-center sm:justify-end">
+        <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-border/70 bg-[#0b0b0c] px-4 py-3 sm:flex-row sm:items-center sm:justify-end sm:px-5">
           <Button type="button" variant="ghost" onClick={onClose} disabled={busy}>
             Cancel
           </Button>
@@ -1364,6 +1588,7 @@ export function PromoWatermarkModal({
               ? applyLabel
               : "Apply without watermark"}
           </Button>
+        </div>
         </div>
       </form>
     </Modal>

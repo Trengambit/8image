@@ -274,10 +274,10 @@ function EntryCard({
   const reports = Array.isArray(entry.reports) ? entry.reports : [];
   const featureDisabled = !isPublished && !entry.featured;
   const featureTitle = featureDisabled
-    ? "Publish this entry before featuring it on the landing page."
+    ? "Publish this entry before featuring it in the public showcase."
     : entry.featured
-    ? "Remove this entry from the landing page featured slot."
-    : "Show this entry in the featured slot on the landing page.";
+    ? "Remove this entry from the featured group at the top of the showcase."
+    : "Feature this entry so it appears first in the public showcase and landing showcase grid.";
 
   const renderIcon = (action, Icon) =>
     busyAction === action ? (
@@ -829,7 +829,9 @@ export function ShowcaseAdminPanel({ onPendingCountChange }) {
       applyEntry(data?.entry);
       showNotice(
         "success",
-        data?.entry?.featured ? "Featured on the landing page." : "Removed from the landing page featured slot."
+        data?.entry?.featured
+          ? "Featured — now shown first in the public showcase and landing grid."
+          : "Removed from the featured group."
       );
       await load({ silent: true });
     } catch (err) {
@@ -1161,7 +1163,7 @@ export function ShowcaseAdminPanel({ onPendingCountChange }) {
                 count={managedList.length}
                 hint={
                   filter === "published"
-                    ? "Live on the public showcase in display order. Feature an entry to highlight it on the landing page."
+                    ? "Live on the public showcase in display order. Feature entries to move them to the front of the showcase and landing grid (multiple entries can be featured)."
                     : filter === "unpublished"
                     ? "Hidden from the public showcase. Publish to re-list; republishing does not award showcase credit again."
                     : "Published and unpublished entries in public showcase order. Use the arrows to reorder within the current view; unpublished entries keep their place for later."

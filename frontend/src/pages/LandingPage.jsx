@@ -7,7 +7,6 @@ import {
   Check,
   ChevronDown,
   Clock,
-  Crop,
   Download,
   Gift,
   Images,
@@ -27,6 +26,8 @@ import {
   BeforeAfterViewer,
   beforeAfterItemFromEntry,
 } from "@/components/BeforeAfterViewer";
+import { DetailSpotlightSection } from "@/components/DetailSpotlightSection";
+import { LoadingImage } from "@/components/LoadingImage";
 import { Button } from "@/components/ui/button";
 import { api, navigate } from "@/lib/api";
 import { formatUnitPrice } from "@/lib/editor";
@@ -226,7 +227,7 @@ function buildSteps({ maxUploadMb, retentionDays }) {
     {
       icon: Download,
       title: "Crop and download 8K",
-      body: `Rotate and crop for Instagram, YouTube, Shorts or print, then save an 8K PNG (free trial results are watermarked). Website previews are downscaled for fast loading — full 8K is download-only. Paid and admin results keep the full-resolution original and 8K PNG in History for ${retentionDays} days — and approved showcase entries stay public permanently.`,
+      body: "Rotate and crop for Instagram, YouTube, Shorts or print, then save a true 8K PNG. Free trial results are watermarked.",
     },
   ];
 }
@@ -240,13 +241,8 @@ function buildFeatures({ retentionDays }) {
     },
     {
       icon: InfinityIcon,
-      title: "True 8K PNG output",
-      body: "Downloads are full-resolution 8K PNGs, not compressed previews. Images displayed on the website are downscaled for fast loading. Clean paid downloads carry no watermark.",
-    },
-    {
-      icon: Crop,
-      title: "Crop for every platform",
-      body: "One-click presets for Instagram, YouTube, Shorts, stories and more — with rotation and saved edit recipes.",
+      title: "True 8K PNG downloads",
+      body: "Downloads are full-resolution 8K PNGs, not compressed previews. Website previews are downscaled for fast loading, and clean paid downloads carry no watermark.",
     },
     {
       icon: Zap,
@@ -261,7 +257,7 @@ function buildFeatures({ retentionDays }) {
     {
       icon: Images,
       title: "Public showcase, your choice",
-      body: "Eligible paid results can be submitted for review; free trial results aren't eligible. Once approved, an entry is public and anyone can view or download the full-resolution original and 8K result, permanently. Each approved customer entry earns a quarter credit — 4 credits add 1 token.",
+      body: "Eligible paid results can be submitted for review. Approved entries stay public, downloadable in full resolution, and earn a quarter credit each — 4 credits add 1 token.",
     },
   ];
 }
@@ -418,27 +414,26 @@ function HeroCompare({ sample, position, onPosition, onOpen }) {
         aria-label={`Reveal before and after for ${sample.label}`}
         className="sr-only"
       />
-      <img
+      <LoadingImage
         src={sample.after}
         alt={`After 8image enhancement: ${sample.label}`}
-        draggable={false}
-        loading="eager"
-        fetchpriority="high"
-        decoding="async"
-        className="pointer-events-none absolute inset-0 h-full w-full object-contain"
+        eager
+        fetchPriority="high"
+        className="pointer-events-none absolute inset-0 h-full w-full"
+        imgClassName="h-full w-full object-contain"
       />
       <div
         className="pointer-events-none absolute inset-0"
         style={{ clipPath: `inset(0 ${100 - clamp}% 0 0)` }}
       >
-        <img
+        <LoadingImage
           src={sample.before}
           alt={`Before: ${sample.label}`}
-          draggable={false}
-          loading="eager"
-          fetchpriority="high"
-          decoding="async"
-          className="absolute inset-0 h-full w-full object-contain"
+          eager
+          fetchPriority="high"
+          showLoader={false}
+          className="absolute inset-0 h-full w-full"
+          imgClassName="h-full w-full object-contain"
         />
       </div>
       <div
@@ -662,25 +657,19 @@ export default function LandingPage({ auth }) {
     };
   }, []);
 
-  // Featured showcase entries; silently fall back to latest published, then to an empty CTA state.
+  // Featured entries sort first, followed by the curated showcase order. Showing
+  // all published entries (not just the featured ones) lets the landing showcase
+  // render a full multi-card grid; an empty response falls back to the CTA state.
   useEffect(() => {
     let cancelled = false;
 
     const loadResults = async () => {
       let items = [];
       try {
-        const featured = await api("/api/showcase?featured=1&limit=6");
-        items = normalizeResultEntries(featured?.items);
+        const showcase = await api("/api/showcase?limit=6");
+        items = normalizeResultEntries(showcase?.items);
       } catch {
         items = [];
-      }
-      if (!items.length) {
-        try {
-          const latest = await api("/api/showcase?limit=6");
-          items = normalizeResultEntries(latest?.items);
-        } catch {
-          items = [];
-        }
       }
       if (cancelled) return;
       setResults(items);
@@ -942,7 +931,7 @@ export default function LandingPage({ auth }) {
 
         {/* ── Showcase (public gallery) ────────────────────────── */}
         <section id="showcase" className="scroll-mt-24">
-          <div className="mx-auto w-full max-w-6xl px-4 py-14 sm:px-6 sm:py-16">
+          <div className="mx-auto w-full max-w-7xl px-4 py-14 sm:px-6 sm:py-16">
             <div className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
               <div className="max-w-3xl">
                 <p className="font-display text-[10px] font-medium uppercase tracking-[0.24em] text-orange-400">
@@ -973,10 +962,10 @@ export default function LandingPage({ auth }) {
 
             {resultsStatus === "loading" ? (
               <div
-                className="mt-8 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3"
+                className="mt-8 grid grid-cols-1 gap-5 md:grid-cols-2 lg:gap-6"
                 aria-hidden="true"
               >
-                {[0, 1, 2].map((index) => (
+                {[0, 1, 2, 3].map((index) => (
                   <div
                     key={index}
                     className="overflow-hidden rounded-2xl border border-border/60 bg-card/30"
@@ -992,12 +981,19 @@ export default function LandingPage({ auth }) {
                 ))}
               </div>
             ) : results.length > 0 ? (
-            <div className="mt-8 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            <div
+              className={cn(
+                "mt-8 grid grid-cols-1 gap-5 lg:gap-6",
+                results.length === 1 ? "mx-auto max-w-3xl" : "md:grid-cols-2"
+              )}
+            >
                 {results.map((entry, index) => {
+                  // Use the larger display derivative now that the grid cards
+                  // are bigger; the loading fade hides the fetch.
                   const beforeThumb =
-                    entry.before?.thumb_url || entry.before?.display_url || "";
+                    entry.before?.display_url || entry.before?.thumb_url || "";
                   const afterThumb =
-                    entry.after?.thumb_url || entry.after?.display_url || "";
+                    entry.after?.display_url || entry.after?.thumb_url || "";
                   const title = entry.display_name || entry.label || "Customer result";
                   const sceneLabel =
                     entry.display_name &&
@@ -1032,7 +1028,7 @@ export default function LandingPage({ auth }) {
                             </span>
                           )}
                         </div>
-                        <h3 className="mt-2.5 font-display text-base font-semibold text-white">
+                        <h3 className="mt-2.5 font-display text-lg font-semibold text-white">
                           {title}
                         </h3>
                         {caption && (
@@ -1093,7 +1089,10 @@ export default function LandingPage({ auth }) {
           </div>
         </section>
 
-        {/* ── How it works ─────────────────────────────────────── */}
+        {/* ── Detail spotlight (admin-curated zoomed crops) ────── */}
+        <DetailSpotlightSection />
+
+        {/* ── How it works + Why 8image (combined, deduplicated) ─ */}
         <section className="border-y border-border/50 bg-card/25">
           <div className="mx-auto w-full max-w-6xl px-4 py-14 sm:px-6 sm:py-16">
             <div className="mx-auto max-w-2xl text-center">
@@ -1104,7 +1103,7 @@ export default function LandingPage({ auth }) {
                 From camera roll to 8K in three steps
               </h2>
             </div>
-          <div className="mt-9 grid grid-cols-1 gap-4 md:grid-cols-3">
+            <div className="mt-9 grid grid-cols-1 gap-4 md:grid-cols-3">
               {steps.map((step, index) => {
                 const Icon = step.icon;
                 return (
@@ -1130,44 +1129,43 @@ export default function LandingPage({ auth }) {
                 );
               })}
             </div>
-          </div>
-        </section>
 
-        {/* ── Features ─────────────────────────────────────────── */}
-        <section className="mx-auto w-full max-w-6xl px-4 py-14 sm:px-6 sm:py-16">
-          <div className="max-w-2xl">
-            <p className="font-display text-[10px] font-medium uppercase tracking-[0.24em] text-orange-400">
-              Why 8image
-            </p>
-            <h2 className="mt-2 font-display text-2xl font-bold tracking-tight text-white sm:text-3xl">
-              Enhancement, not reinvention
-            </h2>
-            <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-              A better camera look without changing what is in your photo. Built for people
-              who want the shot they took — just at its best, with full-resolution files kept
-              for {retentionDays} days and a public showcase you opt into.
-            </p>
-          </div>
-        <div className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {features.map((feature) => {
-              const Icon = feature.icon;
-              return (
-                <div
-                  key={feature.title}
-                  className="rounded-2xl border border-border/70 bg-card/40 p-5 transition-colors hover:border-orange-500/30"
-                >
-                  <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-orange-500/25 bg-orange-500/10 text-orange-400">
-                    <Icon className="h-4 w-4" />
-                  </span>
-                  <h3 className="mt-3.5 font-display text-sm font-semibold text-white">
-                    {feature.title}
-                  </h3>
-                  <p className="mt-1.5 text-[13px] leading-relaxed text-muted-foreground">
-                    {feature.body}
-                  </p>
-                </div>
-              );
-            })}
+            <div className="mt-12 border-t border-border/60 pt-10 sm:mt-14 sm:pt-12">
+              <div className="max-w-2xl">
+                <p className="font-display text-[10px] font-medium uppercase tracking-[0.24em] text-orange-400">
+                  Why 8image
+                </p>
+                <h2 className="mt-2 font-display text-2xl font-bold tracking-tight text-white sm:text-3xl">
+                  Enhancement, not reinvention
+                </h2>
+                <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+                  A better camera look without changing what is in your photo — with
+                  full-resolution files kept for {retentionDays} days and a public showcase you
+                  opt into.
+                </p>
+              </div>
+              <div className="mt-7 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                {features.map((feature) => {
+                  const Icon = feature.icon;
+                  return (
+                    <div
+                      key={feature.title}
+                      className="rounded-2xl border border-border/70 bg-black/40 p-5 transition-colors hover:border-orange-500/30"
+                    >
+                      <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-orange-500/25 bg-orange-500/10 text-orange-400">
+                        <Icon className="h-4 w-4" />
+                      </span>
+                      <h3 className="mt-3.5 font-display text-sm font-semibold text-white">
+                        {feature.title}
+                      </h3>
+                      <p className="mt-1.5 text-[13px] leading-relaxed text-muted-foreground">
+                        {feature.body}
+                      </p>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
           </div>
         </section>
 

@@ -10,6 +10,7 @@ import {
   SquareStack,
   X,
 } from "lucide-react";
+import { LoadingImage } from "@/components/LoadingImage";
 import { cn } from "@/lib/utils";
 
 /**
@@ -77,23 +78,24 @@ export function BeforeAfterSlider({
       )}
     >
       <div aria-hidden="true" className={cn("w-full", aspectPadding)} />
-      <img
+      <LoadingImage
         src={afterSrc}
         alt={afterAlt}
-        draggable={false}
         loading="lazy"
-        className="absolute inset-0 h-full w-full object-contain"
+        className="absolute inset-0 h-full w-full"
+        imgClassName="h-full w-full object-contain"
       />
       <div
         className="absolute inset-0"
         style={{ clipPath: `inset(0 ${100 - clamp}% 0 0)` }}
       >
-        <img
+        <LoadingImage
           src={beforeSrc}
           alt={beforeAlt}
-          draggable={false}
           loading="lazy"
-          className="absolute inset-0 h-full w-full object-contain"
+          showLoader={false}
+          className="absolute inset-0 h-full w-full"
+          imgClassName="h-full w-full object-contain"
         />
       </div>
       <div

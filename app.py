@@ -35,7 +35,9 @@ import account
 import billing
 import generation
 import email_service
+import font_api
 import landing_demo
+import landing_details
 import showcase
 
 BASE_DIR = config.BASE_DIR
@@ -257,6 +259,8 @@ app.register_blueprint(account.account_bp)
 app.register_blueprint(analytics.analytics_bp)
 app.register_blueprint(showcase.showcase_bp)
 app.register_blueprint(landing_demo.landing_demo_bp)
+app.register_blueprint(landing_details.landing_details_bp)
+app.register_blueprint(font_api.font_api_bp)
 
 
 # ── Request hooks ─────────────────────────────────────────────────────

@@ -38,6 +38,7 @@ import {
   UserPlus,
   Images,
   GalleryHorizontal,
+  ZoomIn,
 } from "lucide-react";
 import { PageHeading } from "@/components/Shell";
 import { Button } from "@/components/ui/button";
@@ -45,6 +46,7 @@ import { Card } from "@/components/ui/card";
 import { Modal } from "@/components/Modal";
 import { ShowcaseAdminPanel } from "@/components/ShowcaseAdminPanel";
 import { LandingDemoAdminPanel } from "@/components/LandingDemoAdminPanel";
+import { DetailSpotlightAdminPanel } from "@/components/DetailSpotlightAdminPanel";
 import {
   api,
   formatDateTime,
@@ -67,6 +69,7 @@ const TABS = [
   { id: "generations", label: "Generations", icon: ImageIcon },
   { id: "showcase", label: "Showcase", icon: Images },
   { id: "landing-demo", label: "Landing demo", icon: GalleryHorizontal },
+  { id: "landing-details", label: "Detail spotlights", icon: ZoomIn },
   { id: "purchases", label: "Purchases", icon: ReceiptText },
   { id: "analytics", label: "Analytics", icon: TrendingUp },
   { id: "security", label: "Security", icon: KeyRound },
@@ -2864,6 +2867,9 @@ export default function AdminPage({ user }) {
 
       {/* ── Landing page demo ────────────────────────────────────── */}
       {tab === "landing-demo" && <LandingDemoAdminPanel />}
+
+      {/* ── Landing page detail spotlights ───────────────────────── */}
+      {tab === "landing-details" && <DetailSpotlightAdminPanel />}
 
       {/* ── Security ─────────────────────────────────────────────── */}
       {tab === "security" && (

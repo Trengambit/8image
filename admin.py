@@ -17,8 +17,10 @@ import config
 import db
 import generation
 import landing_demo
+import landing_details
 import showcase
 import two_factor
+import watermark_fonts
 
 logger = logging.getLogger(__name__)
 
@@ -795,6 +797,96 @@ def admin_landing_demo_update(item_id: str):
     except landing_demo.LandingDemoError as exc:
         return _landing_demo_error(exc)
     return jsonify({"ok": True, **payload})
+
+
+# ── Landing-page detail spotlight controls ────────────────────────────
+def _landing_detail_error(exc: landing_details.LandingDetailError):
+    return jsonify({"error": str(exc), "code": exc.code}), exc.status
+
+
+@admin_bp.get("/landing-details")
+def admin_landing_details_list():
+    _admin, error = _require_admin()
+    if error:
+        return error
+    return jsonify(landing_details.admin_payload(db.get_db()))
+
+
+@admin_bp.post("/landing-details")
+def admin_landing_details_create():
+    _admin, error = _require_admin()
+    if error:
+        return error
+    data = request.get_json(silent=True)
+    try:
+        payload = landing_details.create_item(data if isinstance(data, dict) else {})
+    except landing_details.LandingDetailError as exc:
+        return _landing_detail_error(exc)
+    return jsonify({"ok": True, **payload})
+
+
+@admin_bp.post("/landing-details/reorder")
+def admin_landing_details_reorder():
+    _admin, error = _require_admin()
+    if error:
+        return error
+    data = request.get_json(silent=True) or {}
+    try:
+        payload = landing_details.reorder_items(data.get("ids"))
+    except landing_details.LandingDetailError as exc:
+        return _landing_detail_error(exc)
+    return jsonify({"ok": True, **payload})
+
+
+@admin_bp.post("/landing-details/<item_id>")
+def admin_landing_details_update(item_id: str):
+    _admin, error = _require_admin()
+    if error:
+        return error
+    data = request.get_json(silent=True)
+    try:
+        payload = landing_details.update_item(item_id, data if isinstance(data, dict) else {})
+    except landing_details.LandingDetailError as exc:
+        return _landing_detail_error(exc)
+    return jsonify({"ok": True, **payload})
+
+
+@admin_bp.delete("/landing-details/<item_id>")
+def admin_landing_details_delete(item_id: str):
+    _admin, error = _require_admin()
+    if error:
+        return error
+    try:
+        payload = landing_details.remove_item(item_id)
+    except landing_details.LandingDetailError as exc:
+        return _landing_detail_error(exc)
+    return jsonify({"ok": True, **payload})
+
+
+# ── Promo-watermark font catalog ──────────────────────────────────────
+@admin_bp.get("/watermark/fonts")
+def admin_watermark_fonts():
+    _admin, error = _require_admin()
+    if error:
+        return error
+    query = request.args.get("q", "")
+    category = request.args.get("category", "")
+    try:
+        limit = int(request.args.get("limit", 60))
+    except (TypeError, ValueError):
+        limit = 60
+    try:
+        offset = int(request.args.get("offset", 0))
+    except (TypeError, ValueError):
+        offset = 0
+    try:
+        result = watermark_fonts.search_fonts(
+            query=query, category=category, limit=limit, offset=offset
+        )
+    except Exception:
+        logger.exception("Watermark font catalog search failed")
+        return jsonify({"items": [], "total": 0, "categories": []}), 503
+    return jsonify(result)
 
 
 @admin_bp.post("/users/<int:user_id>/tokens")

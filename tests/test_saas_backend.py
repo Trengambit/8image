@@ -5999,6 +5999,523 @@ class SaasBackendTest(unittest.TestCase):
         self.assertIn(("pending", True), seen)
         self.assertIn(("full", True), seen)
 
+    # ── landing detail spotlights + multi-featured showcase + font catalog ──
+    def test_landing_details_admin_public_and_showcase_cleanup(self):
+        self.logout()
+        anon = self.app.test_client()
+        anon.environ_base["REMOTE_ADDR"] = "203.0.113.211"
+        self.assertEqual(anon.get("/api/admin/landing-details").status_code, 401)
+
+        r = anon.get("/api/landing/details")
+        self.assertEqual(r.status_code, 200, r.get_json())
+        self.assertEqual(r.headers.get("Cache-Control"), "no-store")
+        initial_public = r.get_json()["items"]
+        self.assertGreaterEqual(len(initial_public), 2)
+        first = initial_public[0]
+        self.assertTrue(first["before"]["src"])
+        self.assertGreater(first["before"]["width"], 0)
+        self.assertTrue(first["crop"]["w"] > 0)
+
+        self.login_admin()
+        admin = self.client.get("/api/admin/landing-details").get_json()
+        original_ids = [item["id"] for item in admin["items"]]
+        self.assertTrue(
+            any(
+                source["kind"] == "builtin" and source["sample_id"] == "coffee"
+                for source in admin["sources"]
+            )
+        )
+
+        created_item_id = None
+        created_entry_id = None
+        entry_dir = None
+        try:
+            # Create a built-in detail spotlight.
+            r = self.client.post(
+                "/api/admin/landing-details",
+                json={
+                    "kind": "builtin",
+                    "sample_id": "coffee",
+                    "title": "  Crema detail  ",
+                    "description": "Microfoam texture close-up",
+                    "crop": {"x": 0.3, "y": 0.25, "w": 0.4, "h": 0.45},
+                },
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+            created = r.get_json()["items"][-1]
+            created_item_id = created["id"]
+            self.assertEqual(created["title"], "Crema detail")
+            self.assertEqual(created["kind"], "builtin")
+            self.assertAlmostEqual(created["crop"]["w"], 0.4)
+
+            pub = anon.get("/api/landing/details").get_json()["items"]
+            pub_item = next(item for item in pub if item["id"] == created_item_id)
+            self.assertEqual(pub_item["title"], "Crema detail")
+            self.assertTrue(
+                pub_item["before"]["src"].startswith("/samples/display/coffee-before")
+            )
+
+            # Validation errors.
+            r = self.client.post(
+                "/api/admin/landing-details",
+                json={
+                    "kind": "builtin",
+                    "sample_id": "coffee",
+                    "title": " ",
+                    "crop": {"x": 0.1, "y": 0.1, "w": 0.2, "h": 0.2},
+                },
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 400, r.get_json())
+            self.assertEqual(r.get_json()["code"], "invalid_title")
+            r = self.client.post(
+                "/api/admin/landing-details",
+                json={
+                    "kind": "builtin",
+                    "sample_id": "does-not-exist",
+                    "title": "Nope",
+                    "crop": {"x": 0.1, "y": 0.1, "w": 0.2, "h": 0.2},
+                },
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 404, r.get_json())
+
+            # Update title/crop; out-of-bounds crops are clamped inside the image.
+            r = self.client.post(
+                f"/api/admin/landing-details/{created_item_id}",
+                json={
+                    "title": "Updated crema",
+                    "description": "Sharper foam",
+                    "crop": {"x": 0.9, "y": 0.9, "w": 0.5, "h": 0.5},
+                },
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+            updated = next(
+                item for item in r.get_json()["items"] if item["id"] == created_item_id
+            )
+            self.assertEqual(updated["title"], "Updated crema")
+            self.assertLessEqual(updated["crop"]["x"] + updated["crop"]["w"], 1.0001)
+            self.assertLessEqual(updated["crop"]["y"] + updated["crop"]["h"], 1.0001)
+
+            # Reorder to the front.
+            all_ids = [item["id"] for item in r.get_json()["items"]]
+            new_order = [created_item_id] + [
+                item_id for item_id in all_ids if item_id != created_item_id
+            ]
+            r = self.client.post(
+                "/api/admin/landing-details/reorder",
+                json={"ids": new_order},
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+            pub = anon.get("/api/landing/details").get_json()["items"]
+            self.assertEqual(pub[0]["id"], created_item_id)
+
+            # Add a published showcase entry directly with files on disk.
+            entry_id = f"detailpub{int(time.time() * 1000)}"
+            created_entry_id = entry_id
+            entry_dir = os.path.join(config.MEDIA_DIR, "showcase", entry_id)
+            os.makedirs(entry_dir, exist_ok=True)
+            before_file = os.path.join(entry_dir, "before.png")
+            after_file = os.path.join(entry_dir, "after.png")
+            with open(before_file, "wb") as fh:
+                fh.write(make_png(color=(10, 20, 30), size=(320, 240)))
+            with open(after_file, "wb") as fh:
+                fh.write(make_png(color=(90, 120, 150), size=(640, 480)))
+            ts = time.time()
+            rel_before = f"showcase/{entry_id}/before.png"
+            rel_after = f"showcase/{entry_id}/after.png"
+            with db.db_connection() as conn:
+                with db.transaction(conn):
+                    conn.execute(
+                        """
+                        INSERT INTO showcase_entries
+                            (id, user_id, generation_id, status, display_name, caption,
+                             featured, sort_order, is_admin,
+                             before_full_path, after_full_path, after_master_path,
+                             before_width, before_height, after_width, after_height,
+                             created_at, created_ts, published_at, published_ts,
+                             updated_at, updated_ts)
+                        VALUES (?, NULL, ?, 'published', 'Detail Person', 'Detail caption',
+                                0, 0, 0, ?, ?, ?, 320, 240, 640, 480,
+                                ?, ?, ?, ?, ?, ?)
+                        """,
+                        (
+                            entry_id,
+                            f"detail-gen-{entry_id}",
+                            rel_before,
+                            rel_after,
+                            rel_after,
+                            db.now_iso(ts),
+                            ts,
+                            db.now_iso(ts),
+                            ts,
+                            db.now_iso(ts),
+                            ts,
+                        ),
+                    )
+
+            admin = self.client.get("/api/admin/landing-details").get_json()
+            self.assertTrue(
+                any(
+                    source.get("showcase_entry_id") == entry_id
+                    for source in admin["sources"]
+                )
+            )
+            r = self.client.post(
+                "/api/admin/landing-details",
+                json={
+                    "kind": "showcase",
+                    "showcase_entry_id": entry_id,
+                    "title": "Sign detail",
+                    "description": "Tiny lettering",
+                    "crop": {"x": 0.1, "y": 0.2, "w": 0.3, "h": 0.3},
+                },
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+            showcase_item = next(
+                item
+                for item in r.get_json()["items"]
+                if item.get("showcase_entry_id") == entry_id
+            )
+            showcase_item_id = showcase_item["id"]
+            pub = anon.get("/api/landing/details").get_json()["items"]
+            pub_sc = next(item for item in pub if item["id"] == showcase_item_id)
+            self.assertIn(
+                f"/api/showcase/{entry_id}/media/before/display",
+                pub_sc["before"]["src"],
+            )
+            media = anon.get(pub_sc["before"]["src"])
+            self.assertEqual(media.status_code, 200)
+            self.assertEqual(media.mimetype, "image/png")
+            media.close()
+
+            # Unpublishing hides the public spotlight while keeping it in admin.
+            r = self.client.post(
+                f"/api/admin/showcase/{entry_id}/publish",
+                json={"published": False},
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+            pub = anon.get("/api/landing/details").get_json()["items"]
+            self.assertNotIn(showcase_item_id, [item["id"] for item in pub])
+            admin = self.client.get("/api/admin/landing-details").get_json()
+            hidden = next(
+                item for item in admin["items"] if item["id"] == showcase_item_id
+            )
+            self.assertFalse(hidden["available"])
+            self.assertIn("published again", hidden["unavailable_reason"])
+            r = self.client.post(
+                f"/api/admin/showcase/{entry_id}/publish",
+                json={"published": True},
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+            pub = anon.get("/api/landing/details").get_json()["items"]
+            self.assertIn(showcase_item_id, [item["id"] for item in pub])
+
+            # Deleting the showcase entry removes its detail spotlights too.
+            r = self.client.delete(
+                f"/api/admin/showcase/{entry_id}", headers=self.headers()
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+            created_entry_id = None
+            admin = self.client.get("/api/admin/landing-details").get_json()
+            self.assertNotIn(
+                showcase_item_id, [item["id"] for item in admin["items"]]
+            )
+
+            r = self.client.delete(
+                f"/api/admin/landing-details/{created_item_id}",
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+            created_item_id = None
+        finally:
+            if created_item_id:
+                try:
+                    self.client.delete(
+                        f"/api/admin/landing-details/{created_item_id}",
+                        headers=self.headers(),
+                    )
+                except Exception:
+                    pass
+            if created_entry_id:
+                try:
+                    self.client.delete(
+                        f"/api/admin/showcase/{created_entry_id}",
+                        headers=self.headers(),
+                    )
+                except Exception:
+                    pass
+            try:
+                with db.db_connection() as conn:
+                    with db.transaction(conn):
+                        if created_entry_id:
+                            conn.execute(
+                                "DELETE FROM landing_detail_items WHERE showcase_entry_id = ?",
+                                (created_entry_id,),
+                            )
+                            conn.execute(
+                                "DELETE FROM showcase_entries WHERE id = ?",
+                                (created_entry_id,),
+                            )
+            except Exception:
+                pass
+            if entry_dir:
+                shutil.rmtree(entry_dir, ignore_errors=True)
+            if original_ids:
+                try:
+                    self.client.post(
+                        "/api/admin/landing-details/reorder",
+                        json={"ids": original_ids},
+                        headers=self.headers(),
+                    )
+                except Exception:
+                    pass
+            self.logout()
+
+    def test_featured_showcase_allows_multiple_entries(self):
+        self.logout()
+        self.login_admin()
+        ids = []
+        dirs = []
+        try:
+            for index, label in enumerate(("First", "Second")):
+                entry_id = f"feature{index}{int(time.time() * 1000)}"
+                entry_dir = os.path.join(config.MEDIA_DIR, "showcase", entry_id)
+                os.makedirs(entry_dir, exist_ok=True)
+                dirs.append(entry_dir)
+                with open(os.path.join(entry_dir, "before.png"), "wb") as fh:
+                    fh.write(make_png(color=(20, 40, 60), size=(64, 48)))
+                with open(os.path.join(entry_dir, "after.png"), "wb") as fh:
+                    fh.write(make_png(color=(120, 140, 160), size=(128, 96)))
+                ts = time.time()
+                with db.db_connection() as conn:
+                    with db.transaction(conn):
+                        conn.execute(
+                            """
+                            INSERT INTO showcase_entries
+                                (id, user_id, generation_id, status, display_name, caption,
+                                 featured, sort_order, is_admin,
+                                 before_full_path, after_full_path, after_master_path,
+                                 before_width, before_height, after_width, after_height,
+                                 created_at, created_ts, published_at, published_ts,
+                                 updated_at, updated_ts)
+                            VALUES (?, NULL, ?, 'published', ?, '',
+                                    0, ?, 0, ?, ?, ?, 64, 48, 128, 96,
+                                    ?, ?, ?, ?, ?, ?)
+                            """,
+                            (
+                                entry_id,
+                                f"feature-gen-{entry_id}",
+                                label,
+                                index,
+                                f"showcase/{entry_id}/before.png",
+                                f"showcase/{entry_id}/after.png",
+                                f"showcase/{entry_id}/after.png",
+                                db.now_iso(ts),
+                                ts,
+                                db.now_iso(ts),
+                                ts,
+                                db.now_iso(ts),
+                                ts,
+                            ),
+                        )
+                ids.append(entry_id)
+
+            anon = self.app.test_client()
+            for entry_id in ids:
+                r = self.client.post(
+                    f"/api/admin/showcase/{entry_id}/feature",
+                    json={"featured": True},
+                    headers=self.headers(),
+                )
+                self.assertEqual(r.status_code, 200, r.get_json())
+                self.assertTrue(r.get_json()["entry"]["featured"])
+
+            published = self.client.get("/api/admin/showcase?status=published").get_json()[
+                "entries"
+            ]
+            by_id = {entry["id"]: entry for entry in published}
+            self.assertTrue(by_id[ids[0]]["featured"])
+            self.assertTrue(by_id[ids[1]]["featured"])
+            featured = anon.get("/api/showcase?featured=1&limit=50").get_json()["items"]
+            self.assertTrue(set(ids).issubset({item["id"] for item in featured}))
+
+            r = self.client.post(
+                f"/api/admin/showcase/{ids[0]}/feature",
+                json={"featured": False},
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+            published = self.client.get("/api/admin/showcase?status=published").get_json()[
+                "entries"
+            ]
+            by_id = {entry["id"]: entry for entry in published}
+            self.assertFalse(by_id[ids[0]]["featured"])
+            self.assertTrue(by_id[ids[1]]["featured"])
+        finally:
+            for entry_id in ids:
+                try:
+                    self.client.delete(
+                        f"/api/admin/showcase/{entry_id}", headers=self.headers()
+                    )
+                except Exception:
+                    pass
+            for entry_dir in dirs:
+                shutil.rmtree(entry_dir, ignore_errors=True)
+            self.logout()
+
+    def test_watermark_font_catalog_and_dynamic_font_bake(self):
+        import showcase as showcase_mod
+        import watermark_fonts as wf
+
+        self.logout()
+        anon = self.app.test_client()
+        self.assertEqual(anon.get("/api/admin/watermark/fonts").status_code, 401)
+        self.login_admin()
+
+        fake_raw = [
+            {
+                "id": "bebas-neue",
+                "family": "Bebas Neue",
+                "category": "display",
+                "weights": [400],
+                "variable": False,
+                "license": "OFL-1.1",
+            },
+            {
+                "id": "cinzel",
+                "family": "Cinzel",
+                "category": "serif",
+                "weights": [400, 700, 900],
+                "variable": True,
+                "license": "OFL-1.1",
+            },
+        ]
+        orig_catalog_raw = wf._get_catalog_raw
+        wf._get_catalog_raw = lambda: fake_raw
+        try:
+            r = self.client.get("/api/admin/watermark/fonts?q=bebas")
+            self.assertEqual(r.status_code, 200, r.get_json())
+            data = r.get_json()
+            items = {item["id"]: item for item in data["items"]}
+            self.assertIn("bebas-neue", items)
+            self.assertEqual(items["bebas-neue"]["family"], "Bebas Neue")
+            self.assertEqual(items["bebas-neue"]["weights"], [400])
+            self.assertFalse(items["bebas-neue"]["builtin"])
+
+            r = self.client.get("/api/admin/watermark/fonts?category=serif&q=cinzel")
+            self.assertEqual(r.status_code, 200, r.get_json())
+            ids = [item["id"] for item in r.get_json()["items"]]
+            self.assertEqual(ids, ["cinzel"])
+            r = self.client.get("/api/admin/watermark/fonts?limit=100")
+            builtins = [
+                item for item in r.get_json()["items"] if item.get("builtin")
+            ]
+            self.assertGreaterEqual(len(builtins), 7)
+        finally:
+            wf._get_catalog_raw = orig_catalog_raw
+
+        self.assertEqual(anon.get("/api/watermark/fonts/bebas-neue").status_code, 401)
+        self.assertEqual(
+            anon.get("/api/watermark/fonts/bebas-neue/400.ttf").status_code, 401
+        )
+        r = self.client.get("/api/watermark/fonts/Bad_Slug")
+        self.assertEqual(r.status_code, 400, r.get_json())
+
+        cfg = showcase_mod.normalize_watermark_config(
+            {"font": "bebas-neue", "weight": 700}
+        )
+        self.assertEqual(cfg["font"], "bebas-neue")
+        self.assertEqual(cfg["weight"], 700)
+        cfg = showcase_mod.normalize_watermark_config({"font": "Not A Font!"})
+        self.assertEqual(cfg["font"], showcase_mod.WATERMARK_DEFAULT_FONT)
+
+        orig_meta = wf.get_font_meta
+        orig_fetch = wf._http_fetch_font_bytes
+        orig_cache = config.FONT_CACHE_DIR
+        cache_dir = os.path.join(TMP_DATA, f"fonts-test-{time.time_ns()}")
+        config.FONT_CACHE_DIR = cache_dir
+        wf._META_MEMORY.clear()
+
+        def fake_meta(font_id):
+            if font_id == "bebas-neue":
+                return {
+                    "id": "bebas-neue",
+                    "family": "Bebas Neue",
+                    "category": "display",
+                    "weights": [400],
+                    "variable": False,
+                    "license": "OFL-1.1",
+                    "builtin": False,
+                    "variants": {
+                        "400": {
+                            "normal": {
+                                "latin": {
+                                    "url": {
+                                        "ttf": "https://example.test/bebas-neue-400.ttf"
+                                    }
+                                }
+                            }
+                        }
+                    },
+                }
+            return orig_meta(font_id)
+
+        with open(
+            os.path.join(config.ASSETS_DIR, "fonts", "Inter-Variable.ttf"), "rb"
+        ) as fh:
+            ttf_bytes = fh.read()
+        wf.get_font_meta = fake_meta
+        wf._http_fetch_font_bytes = lambda url: ttf_bytes
+        master_path = os.path.join(TMP_DATA, "detail-bake-master.png")
+        out_path = os.path.join(TMP_DATA, "detail-bake-out.png")
+        try:
+            r = self.client.get("/api/watermark/fonts/bebas-neue")
+            self.assertEqual(r.status_code, 200, r.get_json())
+            self.assertEqual(r.get_json()["family"], "Bebas Neue")
+            self.assertEqual(r.get_json()["weights"], [400])
+
+            with open(master_path, "wb") as fh:
+                fh.write(make_png(color=(80, 90, 100), size=(320, 240)))
+            baked = showcase_mod.bake_watermark_file(
+                master_path,
+                out_path,
+                {
+                    "enabled": True,
+                    "font": "bebas-neue",
+                    "weight": 700,
+                    "text": "promo",
+                    "scale": 0.5,
+                },
+            )
+            self.assertEqual(baked["font"], "bebas-neue")
+            self.assertEqual(baked["weight"], 400)
+            self.assertTrue(os.path.isfile(out_path))
+
+            r = self.client.get("/api/watermark/fonts/bebas-neue/700.ttf")
+            self.assertEqual(r.status_code, 200)
+            self.assertEqual(r.headers.get("X-Watermark-Font-Weight"), "400")
+            self.assertEqual(r.data, ttf_bytes)
+            r.close()
+        finally:
+            wf.get_font_meta = orig_meta
+            wf._http_fetch_font_bytes = orig_fetch
+            config.FONT_CACHE_DIR = orig_cache
+            wf._META_MEMORY.clear()
+            shutil.rmtree(cache_dir, ignore_errors=True)
+            for path in (master_path, out_path):
+                try:
+                    os.remove(path)
+                except OSError:
+                    pass
+            self.logout()
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -76,8 +76,97 @@ export const WATERMARK_FONT_MAP = Object.fromEntries(
   WATERMARK_FONTS.map((font) => [font.value, font])
 );
 
+const FONT_ID_RE = /^[a-z0-9][a-z0-9-]{0,60}$/;
+const dynamicFontOptions = new Map();
+const fontMetaPromises = new Map();
+const fontFacePromises = new Map();
+
+function normalizeFontId(value) {
+  const raw = String(value ?? "").trim().toLowerCase();
+  return FONT_ID_RE.test(raw) ? raw : "";
+}
+
+function dynamicFamily(id) {
+  return `WM Font ${id}`;
+}
+
+function placeholderDynamicOption(id) {
+  const family = dynamicFamily(id);
+  const label = id
+    .split("-")
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(" ");
+  return {
+    value: id,
+    label: label || id,
+    family,
+    stack: `"${family}", ui-sans-serif, sans-serif`,
+    minWeight: 100,
+    maxWeight: 900,
+    weights: null,
+    dynamic: true,
+  };
+}
+
+function dynamicOptionFromMeta(meta) {
+  const id = normalizeFontId(meta?.id);
+  if (!id) return null;
+  const weights = Array.isArray(meta.weights)
+    ? meta.weights
+        .map((weight) => Number(weight))
+        .filter((weight) => Number.isFinite(weight) && weight > 0)
+        .sort((a, b) => a - b)
+    : [];
+  const family = dynamicFamily(id);
+  const usableWeights = weights.length ? weights : [100, 200, 300, 400, 500, 600, 700, 800, 900];
+  const option = {
+    value: id,
+    label: meta.family || placeholderDynamicOption(id).label,
+    family,
+    stack: `"${family}", ui-sans-serif, sans-serif`,
+    minWeight: usableWeights[0],
+    maxWeight: usableWeights[usableWeights.length - 1],
+    weights: usableWeights,
+    dynamic: true,
+    category: meta.category || "",
+  };
+  dynamicFontOptions.set(id, option);
+  return option;
+}
+
+export function registerWatermarkFontMeta(meta) {
+  return dynamicOptionFromMeta(meta);
+}
+
+export function isDynamicWatermarkFont(value) {
+  const id = normalizeFontId(value);
+  return Boolean(id) && !WATERMARK_FONT_MAP[id];
+}
+
 export function watermarkFontOption(value) {
-  return WATERMARK_FONT_MAP[value] || WATERMARK_FONTS[0];
+  const id = normalizeFontId(value);
+  if (WATERMARK_FONT_MAP[id]) return WATERMARK_FONT_MAP[id];
+  if (dynamicFontOptions.has(id)) return dynamicFontOptions.get(id);
+  return placeholderDynamicOption(id || WATERMARK_DEFAULTS.font);
+}
+
+export function nearestWatermarkWeight(fontKey, weight) {
+  const option = watermarkFontOption(fontKey);
+  const target = Number(weight);
+  const safeTarget = Number.isFinite(target)
+    ? target
+    : Math.min(option.maxWeight, Math.max(option.minWeight, WATERMARK_DEFAULTS.weight));
+  if (Array.isArray(option.weights) && option.weights.length) {
+    return option.weights.reduce(
+      (best, candidate) =>
+        Math.abs(candidate - safeTarget) < Math.abs(best - safeTarget) ? candidate : best,
+      option.weights[0]
+    );
+  }
+  return Math.round(
+    Math.min(option.maxWeight, Math.max(option.minWeight, safeTarget))
+  );
 }
 
 export const WATERMARK_DEFAULTS = {
@@ -204,13 +293,22 @@ function normalizeWatermarkText(raw) {
 export function normalizeWatermarkConfig(raw) {
   const src = raw && typeof raw === "object" ? raw : {};
   const caseValue = String(src.case || "").toLowerCase();
-  const fontValue = String(src.font || "").toLowerCase();
-  const font = WATERMARK_FONT_MAP[fontValue] ? fontValue : WATERMARK_DEFAULTS.font;
+  const fontValue = String(src.font || "").trim().toLowerCase();
+  const font = FONT_ID_RE.test(fontValue) ? fontValue : WATERMARK_DEFAULTS.font;
   const fontOpt = watermarkFontOption(font);
   const weightDefault = Math.min(
     fontOpt.maxWeight,
     Math.max(fontOpt.minWeight, WATERMARK_DEFAULTS.weight)
   );
+  const rawWeight = clampNumber(
+    src.weight,
+    fontOpt.minWeight,
+    fontOpt.maxWeight,
+    weightDefault
+  );
+  const weight = Array.isArray(fontOpt.weights)
+    ? nearestWatermarkWeight(font, rawWeight)
+    : Math.round(rawWeight);
   const alignValue = String(src.align || "").toLowerCase();
   return {
     enabled: typeof src.enabled === "boolean" ? src.enabled : WATERMARK_DEFAULTS.enabled,
@@ -218,9 +316,7 @@ export function normalizeWatermarkConfig(raw) {
     case: WATERMARK_CASE_VALUES.includes(caseValue) ? caseValue : WATERMARK_DEFAULTS.case,
     mark: typeof src.mark === "boolean" ? src.mark : WATERMARK_DEFAULTS.mark,
     font,
-    weight: Math.round(
-      clampNumber(src.weight, fontOpt.minWeight, fontOpt.maxWeight, weightDefault)
-    ),
+    weight,
     color: normalizeColor(src.color, WATERMARK_DEFAULTS.color),
     background: normalizeColor(src.background, WATERMARK_DEFAULTS.background, {
       allowNone: true,
@@ -297,13 +393,73 @@ export function watermarkBoxMetrics(fontSize, rawConfig) {
 
 export async function ensureWatermarkFont(fontKey, weight = 700) {
   if (typeof document === "undefined" || !document.fonts?.load) return;
-  const font = watermarkFontOption(fontKey);
-  const safeWeight = Math.min(font.maxWeight, Math.max(font.minWeight, Number(weight) || 700));
-  try {
-    await document.fonts.load(`${safeWeight} 48px "${font.family}"`);
-  } catch {
-    // Missing font files fall back to the next family in the stack.
+  const id = normalizeFontId(fontKey);
+  if (!id) return;
+  if (WATERMARK_FONT_MAP[id]) {
+    const font = WATERMARK_FONT_MAP[id];
+    const safeWeight = Math.min(font.maxWeight, Math.max(font.minWeight, Number(weight) || 700));
+    try {
+      await document.fonts.load(`${safeWeight} 48px "${font.family}"`);
+    } catch {
+      // Missing font files fall back to the next family in the stack.
+    }
+    return;
   }
+  try {
+    const option = await fetchWatermarkFontMeta(id);
+    const resolvedWeight = nearestWatermarkWeight(id, weight);
+    const cacheKey = `${id}:${resolvedWeight}`;
+    if (!fontFacePromises.has(cacheKey)) {
+      const promise = (async () => {
+        if (typeof FontFace === "undefined") return null;
+        const src = `/api/watermark/fonts/${encodeURIComponent(id)}/${resolvedWeight}.ttf`;
+        const response = await fetch(src, { headers: { Accept: "font/ttf" } });
+        if (!response.ok) throw new Error("Could not load font file.");
+        const buffer = await response.arrayBuffer();
+        const face = new FontFace(option.family, buffer, {
+          weight: String(resolvedWeight),
+          style: "normal",
+        });
+        await face.load();
+        document.fonts.add(face);
+        return face;
+      })();
+      fontFacePromises.set(
+        cacheKey,
+        Promise.resolve(promise).catch((err) => {
+          fontFacePromises.delete(cacheKey);
+          throw err;
+        })
+      );
+    }
+    await fontFacePromises.get(cacheKey);
+  } catch {
+    // Dynamic fonts fall back to the next family in the stack when offline.
+  }
+}
+
+export async function fetchWatermarkFontMeta(fontKey) {
+  const id = normalizeFontId(fontKey);
+  if (!id) throw new Error("Invalid font id.");
+  if (dynamicFontOptions.has(id) && dynamicFontOptions.get(id).weights) {
+    return dynamicFontOptions.get(id);
+  }
+  if (!fontMetaPromises.has(id)) {
+    const promise = fetch(`/api/watermark/fonts/${encodeURIComponent(id)}`, {
+      headers: { Accept: "application/json" },
+    })
+      .then(async (response) => {
+        if (!response.ok) throw new Error("Font not found.");
+        return response.json();
+      })
+      .then((meta) => dynamicOptionFromMeta(meta))
+      .catch((err) => {
+        fontMetaPromises.delete(id);
+        throw err;
+      });
+    fontMetaPromises.set(id, promise);
+  }
+  return fontMetaPromises.get(id);
 }
 
 export async function preloadWatermarkFonts() {
@@ -359,11 +515,12 @@ export function computeWatermarkLayout(ctx, width, height, rawConfig) {
   const cfg = normalizeWatermarkConfig(rawConfig);
   if (!ctx || !(width > 0) || !(height > 0)) return null;
   const fontOpt = watermarkFontOption(cfg.font);
+  const effectiveWeight = nearestWatermarkWeight(cfg.font, cfg.weight);
   const text = watermarkTextFor(cfg);
   const rawLines = watermarkBodyTextFor(cfg).split("\n").slice(0, 6);
 
   ctx.save();
-  ctx.font = `${cfg.weight} 100px ${fontOpt.stack}`;
+  ctx.font = `${effectiveWeight} 100px ${fontOpt.stack}`;
   const baseLines = rawLines.map((line) => measureChars(ctx, line));
   const markBaseWidth = cfg.mark ? (MARK_WIDTH_EM + MARK_GAP_EM) * 100 : 0;
   const baseLineWidths = baseLines.map(
@@ -382,7 +539,7 @@ export function computeWatermarkLayout(ctx, width, height, rawConfig) {
       }
     : null;
 
-  ctx.font = `${cfg.weight} ${fontSize}px ${fontOpt.stack}`;
+  ctx.font = `${effectiveWeight} ${fontSize}px ${fontOpt.stack}`;
   let maxLineWidth = 0;
   let maxAscent = 0;
   let maxDescent = 0;
@@ -436,6 +593,7 @@ export function computeWatermarkLayout(ctx, width, height, rawConfig) {
 
   return {
     cfg,
+    weight: effectiveWeight,
     text,
     fontOpt,
     lines,
@@ -494,7 +652,7 @@ export function drawPromoWatermark(ctx, width, height, rawConfig) {
 
   ctx.save();
   ctx.globalAlpha = 1;
-  ctx.font = `${cfg.weight} ${layout.fontSize}px ${layout.fontOpt.stack}`;
+  ctx.font = `${layout.weight} ${layout.fontSize}px ${layout.fontOpt.stack}`;
   ctx.translate(cx, cy);
   if (cfg.rotation) {
     ctx.rotate((cfg.rotation * Math.PI) / 180);

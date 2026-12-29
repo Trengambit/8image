@@ -312,6 +312,32 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_landing_demo_showcase
 CREATE INDEX IF NOT EXISTS idx_landing_demo_order
     ON landing_demo_items (sort_order ASC, created_ts ASC);
 
+-- Curated close-up detail spotlights for the landing page. Each item picks a
+-- built-in sample or published showcase entry and a normalized crop rectangle
+-- (0..1 of the source image) shown side by side (original vs enhanced).
+CREATE TABLE IF NOT EXISTS landing_detail_items (
+    id TEXT PRIMARY KEY,
+    kind TEXT NOT NULL CHECK (kind IN ('builtin', 'showcase')),
+    sample_id TEXT,
+    showcase_entry_id TEXT,
+    title TEXT NOT NULL,
+    description TEXT,
+    crop_x REAL NOT NULL DEFAULT 0,
+    crop_y REAL NOT NULL DEFAULT 0,
+    crop_w REAL NOT NULL DEFAULT 0.35,
+    crop_h REAL NOT NULL DEFAULT 0.35,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    created_ts REAL NOT NULL,
+    updated_at TEXT,
+    updated_ts REAL
+);
+
+CREATE INDEX IF NOT EXISTS idx_landing_details_order
+    ON landing_detail_items (sort_order ASC, created_ts ASC);
+CREATE INDEX IF NOT EXISTS idx_landing_details_showcase
+    ON landing_detail_items (showcase_entry_id);
+
 -- User reports about public showcase entries. Reports survive entry deletion
 -- so moderators keep an audit trail.
 CREATE TABLE IF NOT EXISTS showcase_reports (
@@ -630,6 +656,24 @@ def _migrate(conn: sqlite3.Connection) -> None:
         "CREATE INDEX IF NOT EXISTS idx_contact_messages_ts "
         "ON contact_messages (created_ts)"
     )
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS landing_detail_items ("
+        "id TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK (kind IN ('builtin', 'showcase')), "
+        "sample_id TEXT, showcase_entry_id TEXT, title TEXT NOT NULL, "
+        "description TEXT, crop_x REAL NOT NULL DEFAULT 0, "
+        "crop_y REAL NOT NULL DEFAULT 0, crop_w REAL NOT NULL DEFAULT 0.35, "
+        "crop_h REAL NOT NULL DEFAULT 0.35, sort_order INTEGER NOT NULL DEFAULT 0, "
+        "created_at TEXT NOT NULL, created_ts REAL NOT NULL, "
+        "updated_at TEXT, updated_ts REAL)"
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_landing_details_order "
+        "ON landing_detail_items (sort_order ASC, created_ts ASC)"
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_landing_details_showcase "
+        "ON landing_detail_items (showcase_entry_id)"
+    )
 
     # Financial/audit rows must survive account deletion. Older databases
     # defined purchases.user_id / token_transactions.user_id as NOT NULL with
@@ -731,6 +775,12 @@ def _migrate(conn: sqlite3.Connection) -> None:
 
         landing_demo.seed_defaults(conn)
         set_meta(conn, "landing_demo_seeded_v1", "1")
+
+    if get_meta(conn, "landing_details_seeded_v1") is None:
+        import landing_details
+
+        landing_details.seed_defaults(conn)
+        set_meta(conn, "landing_details_seeded_v1", "1")
 
 
 # ── Helpers ───────────────────────────────────────────────────────────

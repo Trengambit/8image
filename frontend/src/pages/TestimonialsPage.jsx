@@ -22,6 +22,7 @@ import {
   BeforeAfterViewer,
   beforeAfterItemFromEntry,
 } from "@/components/BeforeAfterViewer";
+import { LoadingImage } from "@/components/LoadingImage";
 import { api, formatBytes, navigate } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
@@ -63,8 +64,9 @@ function fallbackImage(event, fallback) {
 function ShowcaseCard({ entry, index, onOpen, onReport }) {
   const before = entry.before || {};
   const after = entry.after || {};
-  const afterThumb = after.thumb_url || after.display_url || "";
-  const beforeThumb = before.thumb_url || before.display_url || "";
+  // Larger display derivatives for the bigger gallery cards.
+  const afterThumb = after.display_url || after.thumb_url || "";
+  const beforeThumb = before.display_url || before.thumb_url || "";
   const name = (entry.display_name || "").trim();
   const caption = (entry.caption || "").trim();
   const title = name || PUBLIC_LABEL;
@@ -88,14 +90,13 @@ function ShowcaseCard({ entry, index, onOpen, onReport }) {
       >
         <div className="relative aspect-[4/3] overflow-hidden bg-black/60">
           {afterThumb ? (
-            <img
+            <LoadingImage
               src={afterThumb}
               alt={`After preview: ${title}`}
               loading="lazy"
-              decoding="async"
-              draggable={false}
-              onError={(e) => fallbackImage(e, after.display_url)}
-              className="absolute inset-0 h-full w-full object-contain transition-transform duration-500 group-hover:scale-[1.02]"
+              className="absolute inset-0 h-full w-full"
+              imgClassName="h-full w-full object-contain group-hover:scale-[1.02]"
+              onError={(e) => fallbackImage(e, after.thumb_url)}
             />
           ) : (
             <div className="flex h-full w-full items-center justify-center text-muted-foreground/60">
@@ -103,14 +104,14 @@ function ShowcaseCard({ entry, index, onOpen, onReport }) {
             </div>
           )}
           {beforeThumb && (
-            <img
+            <LoadingImage
               src={beforeThumb}
               alt={`Before: ${title}`}
               loading="lazy"
-              decoding="async"
-              draggable={false}
-              onError={(e) => fallbackImage(e, before.display_url)}
-              className="absolute inset-0 h-full w-full object-contain opacity-0 transition-opacity duration-300 group-hover:opacity-100 group-focus-visible:opacity-100"
+              showLoader={false}
+              className="pointer-events-none absolute inset-0 h-full w-full opacity-0 transition-opacity duration-300 group-hover:opacity-100 group-focus-visible:opacity-100"
+              imgClassName="h-full w-full object-contain"
+              onError={(e) => fallbackImage(e, before.thumb_url)}
             />
           )}
           <span className="pointer-events-none absolute left-2.5 top-2.5 rounded-full bg-orange-500 px-2.5 py-1 font-display text-[10px] font-semibold uppercase tracking-wider text-black transition-opacity duration-200 group-hover:opacity-0 group-focus-visible:opacity-0">
@@ -200,7 +201,7 @@ function ShowcaseCard({ entry, index, onOpen, onReport }) {
 function SkeletonGrid() {
   return (
     <div
-      className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3"
+      className="grid grid-cols-1 gap-5 md:grid-cols-2"
       role="status"
       aria-live="polite"
     >
@@ -520,7 +521,7 @@ export default function TestimonialsPage({ user, auth } = {}) {
             </p>
           </div>
 
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
             {items.map((entry, index) => (
               <ShowcaseCard
                 key={entry.id || index}

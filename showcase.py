@@ -40,6 +40,7 @@ import abuse
 import auth
 import config
 import db
+import watermark_fonts
 
 logger = logging.getLogger(__name__)
 
@@ -48,51 +49,9 @@ showcase_bp = Blueprint("showcase", __name__, url_prefix="/api/showcase")
 PUBLIC_LABEL = "Customer result"
 WATERMARK_BASE_TEXT = "powered by image.8thfloorhq.com"
 # Keep font keys/weights in sync with frontend/src/lib/watermark.js and the
-# @font-face declarations in frontend/src/index.css.
-WATERMARK_FONTS = {
-    "space-grotesk": {
-        "label": "Space Grotesk",
-        "file": "SpaceGrotesk-Variable.ttf",
-        "min_weight": 300,
-        "max_weight": 700,
-    },
-    "inter": {
-        "label": "Inter",
-        "file": "Inter-Variable.ttf",
-        "min_weight": 100,
-        "max_weight": 900,
-    },
-    "oswald": {
-        "label": "Oswald",
-        "file": "Oswald-Variable.ttf",
-        "min_weight": 200,
-        "max_weight": 700,
-    },
-    "playfair": {
-        "label": "Playfair Display",
-        "file": "PlayfairDisplay-Variable.ttf",
-        "min_weight": 400,
-        "max_weight": 900,
-    },
-    "montserrat": {
-        "label": "Montserrat",
-        "file": "Montserrat-Variable.ttf",
-        "min_weight": 100,
-        "max_weight": 900,
-    },
-    "caveat": {
-        "label": "Caveat",
-        "file": "Caveat-Variable.ttf",
-        "min_weight": 400,
-        "max_weight": 700,
-    },
-    "jetbrains-mono": {
-        "label": "JetBrains Mono",
-        "file": "JetBrainsMono-Variable.ttf",
-        "min_weight": 100,
-        "max_weight": 800,
-    },
-}
+# @font-face declarations in frontend/src/index.css. Dynamic Fontsource fonts
+# are resolved through watermark_fonts.py.
+WATERMARK_FONTS = watermark_fonts.BUILTIN_FONTS
 WATERMARK_DEFAULT_FONT = "space-grotesk"
 WATERMARK_FONT_PATH = os.path.join(
     config.ASSETS_DIR, "fonts", WATERMARK_FONTS[WATERMARK_DEFAULT_FONT]["file"]
@@ -524,10 +483,7 @@ def regenerate_derivatives(entry_id: str, before_abs: str, after_abs: str) -> di
 
 # ── Promo watermark (admin-generated images only) ─────────────────────
 def _load_font(size: int, font_key: str = WATERMARK_DEFAULT_FONT, weight: int = 700):
-    font_cfg = WATERMARK_FONTS.get(font_key, WATERMARK_FONTS[WATERMARK_DEFAULT_FONT])
-    path = os.path.join(config.ASSETS_DIR, "fonts", font_cfg["file"])
-    if not os.path.isfile(path):
-        path = WATERMARK_FONT_PATH
+    path, effective_weight = watermark_fonts.font_file_path(font_key, weight)
     font = ImageFont.truetype(path, max(1, int(round(size))))
     try:
         axes = font.get_variation_axes()
@@ -540,7 +496,7 @@ def _load_font(size: int, font_key: str = WATERMARK_DEFAULT_FONT, weight: int = 
             if "weight" in lname or lname == "wght":
                 lo = axis.get("minimum", 100)
                 hi = axis.get("maximum", 900)
-                values.append(max(lo, min(hi, int(weight))))
+                values.append(max(lo, min(hi, int(effective_weight))))
             else:
                 values.append(axis.get("default", axis.get("minimum", 400)))
         if values:
@@ -609,20 +565,23 @@ def normalize_watermark_config(raw: dict | None) -> dict:
     case = str(raw.get("case", default["case"])).strip().lower()
     if case not in WATERMARK_CASES:
         case = default["case"]
-    font = str(raw.get("font", default["font"])).strip().lower()
-    if font not in WATERMARK_FONTS:
-        font = default["font"]
-    font_cfg = WATERMARK_FONTS[font]
-    weight = int(
-        round(
-            clamp_float(
-                raw.get("weight"),
-                default["weight"],
-                font_cfg["min_weight"],
-                font_cfg["max_weight"],
+    raw_font = str(raw.get("font", default["font"])).strip().lower()
+    font = watermark_fonts.normalize_font_id(raw_font) or default["font"]
+    if font in WATERMARK_FONTS:
+        font_cfg = WATERMARK_FONTS[font]
+        weight = int(
+            round(
+                clamp_float(
+                    raw.get("weight"),
+                    default["weight"],
+                    font_cfg["min_weight"],
+                    font_cfg["max_weight"],
+                )
             )
         )
-    )
+    else:
+        # Dynamic Fontsource fonts are snapped to an available weight when baked.
+        weight = int(round(clamp_float(raw.get("weight"), default["weight"], 100, 900)))
     align = str(raw.get("align", default["align"])).strip().lower()
     if align not in WATERMARK_ALIGNS:
         align = default["align"]
@@ -740,6 +699,9 @@ def bake_watermark_file(master_abs: str, out_abs: str, raw_config: dict | None) 
     Returns the normalized config plus (width, height, bytes) of the output.
     """
     cfg = normalize_watermark_config(raw_config)
+    # Snap dynamic fonts to an actual available weight (and clamp built-ins)
+    # before rendering so the stored config matches the baked pixels.
+    cfg["weight"] = watermark_fonts.resolve_weight(cfg["font"], cfg["weight"])
     with Image.open(master_abs) as src:
         src.load()
         base = ImageOps.exif_transpose(src)
@@ -2045,6 +2007,12 @@ def admin_reject(entry_id: str) -> None:
         landing_demo.remove_for_showcase_entry(entry_id)
     except Exception:
         logger.exception("Could not clean landing demo link for rejected entry %s", entry_id)
+    try:
+        import landing_details
+
+        landing_details.remove_for_showcase_entry(entry_id)
+    except Exception:
+        logger.exception("Could not clean detail spotlight link for rejected entry %s", entry_id)
     logger.info("Showcase rejected and files deleted: entry=%s", entry_id)
 
 
@@ -2097,12 +2065,8 @@ def admin_set_featured(entry_id: str, featured: bool) -> dict:
                 409,
             )
         ts = time.time()
-        if featured:
-            # There is a single featured landing-page slot.
-            conn.execute(
-                "UPDATE showcase_entries SET featured = 0 WHERE featured = 1 AND id != ?",
-                (entry_id,),
-            )
+        # Multiple entries can be featured; featured entries sort first in the
+        # public showcase and the landing-page showcase grid.
         conn.execute(
             """
             UPDATE showcase_entries SET featured = ?, updated_at = ?, updated_ts = ?
@@ -2146,6 +2110,12 @@ def admin_delete(entry_id: str, admin_user) -> None:
         landing_demo.remove_for_showcase_entry(entry_id)
     except Exception:
         logger.exception("Could not clean landing demo link for deleted entry %s", entry_id)
+    try:
+        import landing_details
+
+        landing_details.remove_for_showcase_entry(entry_id)
+    except Exception:
+        logger.exception("Could not clean detail spotlight link for deleted entry %s", entry_id)
     logger.info(
         "Showcase deleted by admin: entry=%s actor=%s status=%s",
         entry_id,
@@ -2176,6 +2146,7 @@ def admin_update_watermark(entry_id: str, raw_config: dict | None) -> dict:
     try:
         if cfg["enabled"]:
             baked = bake_watermark_file(master_abs, after_abs, cfg)
+            cfg["weight"] = baked.get("weight", cfg["weight"])
             after_full_abs = after_abs
             after_full_rel = to_rel_path(after_abs)
             cfg["width"] = baked["width"]
@@ -2196,6 +2167,13 @@ def admin_update_watermark(entry_id: str, raw_config: dict | None) -> dict:
         make_webp(after_full_abs, after_thumb, max(128, int(config.SHOWCASE_THUMB_MAX_DIM)))
         width, height = image_dimensions(after_full_abs)
         size_bytes = os.path.getsize(after_full_abs)
+    except watermark_fonts.FontError as exc:
+        logger.warning("Could not load watermark font for %s: %s", entry_id, exc)
+        raise ShowcaseError(
+            f"Could not load the selected watermark font: {exc}",
+            "font_failed",
+            502,
+        ) from exc
     except Exception:
         logger.exception("Could not bake showcase watermark for %s", entry_id)
         raise ShowcaseError("Could not apply the watermark.", "watermark_failed", 500)
@@ -2329,6 +2307,14 @@ def cleanup_expired_pending_entries(conn=None, now: float | None = None) -> int:
             logger.exception(
                 "Could not clean landing demo link for expired pending entry %s", entry_id
             )
+        try:
+            import landing_details
+
+            landing_details.remove_for_showcase_entry(entry_id)
+        except Exception:
+            logger.exception(
+                "Could not clean detail spotlight link for expired pending entry %s", entry_id
+            )
         logger.info(
             "Expired pending showcase entry removed: entry=%s age_days=%.1f",
             entry_id,
@@ -2367,6 +2353,15 @@ def cleanup_expired_showcase_entries(conn, now: float | None = None) -> int:
                 except Exception:
                     logger.exception(
                         "Could not clean landing demo link for missing showcase entry %s",
+                        row["id"],
+                    )
+                try:
+                    import landing_details
+
+                    landing_details.remove_for_showcase_entry(row["id"])
+                except Exception:
+                    logger.exception(
+                        "Could not clean detail spotlight link for missing showcase entry %s",
                         row["id"],
                     )
                 removed += 1

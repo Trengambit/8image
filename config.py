@@ -59,6 +59,7 @@ ASSETS_DIR = os.path.join(BASE_DIR, "assets")
 # files) lives under DATA_DIR so it is covered by the service sandbox and the
 # media-aware backup script. Quality is never reduced to save space.
 MEDIA_DIR = env_str("MEDIA_DIR") or os.path.join(DATA_DIR, "media")
+FONT_CACHE_DIR = env_str("FONT_CACHE_DIR") or os.path.join(DATA_DIR, "fonts")
 SHOWCASE_DIR_NAME = "showcase"
 TEMP_MEDIA_DIR_NAME = "temp"
 SHOWCASE_DISPLAY_MAX_DIM = env_int("SHOWCASE_DISPLAY_MAX_DIM", 2560)
