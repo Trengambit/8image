@@ -5,6 +5,7 @@ PUBLIC_BASE_URL, SECRET_KEY, Stripe keys, OAuth keys and serve behind HTTPS.
 """
 
 import logging
+import json
 import os
 import inspect
 import re
@@ -1013,6 +1014,10 @@ def _render_index(
         robots = "index,follow" if indexable else "noindex,nofollow"
         nonce = secrets.token_urlsafe(16)
         json_ld = _json_ld(base, route_path, meta, nonce) if indexable else ""
+        # Inline the curated landing demo with the SPA shell so the hero paints
+        # the admin-ordered first image immediately instead of flashing the
+        # built-in fallback before /api/landing/demo resolves.
+        landing_demo_json = _landing_demo_bootstrap()
         document = (
             document.replace("{{PAGE_TITLE}}", html_escape(meta["title"]))
             .replace(
@@ -1033,6 +1038,8 @@ def _render_index(
             .replace("{{OG_IMAGE_URL}}", html_escape(f"{base}/og-image.png", quote=True))
             .replace("{{ROBOTS_META}}", f'<meta name="robots" content="{robots}" />')
             .replace("{{JSON_LD}}", json_ld)
+            .replace("{{CSP_NONCE}}", html_escape(nonce, quote=True))
+            .replace("{{LANDING_DEMO_JSON}}", landing_demo_json)
         )
         response = Response(document, status=status_code, mimetype="text/html")
         response.headers["Cache-Control"] = "no-cache"
@@ -1042,6 +1049,22 @@ def _render_index(
         "<h1>8image backend is running</h1>"
         "<p>Frontend build not found. Run <code>cd frontend && npm install && npm run build</code>.</p>"
     )
+
+
+def _landing_demo_bootstrap() -> str:
+    """Serialize the public landing demo for the initial HTML render."""
+    try:
+        with db.db_connection() as conn:
+            items = landing_demo.public_items(conn)
+    except Exception:
+        logger.debug("Could not build landing demo bootstrap payload", exc_info=True)
+        return ""
+    if not items:
+        return ""
+    payload = json.dumps(
+        {"items": items}, ensure_ascii=True, separators=(",", ":")
+    )
+    return payload.replace("</", "<\\/")
 
 
 def _send_index(path: str | None = None):

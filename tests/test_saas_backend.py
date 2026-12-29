@@ -3578,6 +3578,35 @@ class SaasBackendTest(unittest.TestCase):
             self.assertIn('"@type":"SoftwareApplication"', html)
             self.assertIn('"price":"20"', html)
             self.assertNotIn("{{", html)
+            # The curated landing demo is inlined into the shell so the hero
+            # paints the admin-ordered first image without flashing the
+            # built-in "City street" fallback on refresh.
+            bootstrap_match = re.search(
+                r'<script[^>]*id="landing-demo-bootstrap"[^>]*>(.*?)</script>',
+                html,
+                re.S,
+            )
+            self.assertIsNotNone(bootstrap_match)
+            bootstrap = json.loads(bootstrap_match.group(1))
+            public_demo = self.client.get("/api/landing/demo").get_json()
+            self.assertTrue(public_demo["items"])
+            self.assertEqual(
+                [item["id"] for item in bootstrap["items"]],
+                [item["id"] for item in public_demo["items"]],
+            )
+            self.assertEqual(
+                bootstrap["items"][0]["before"],
+                public_demo["items"][0]["before"],
+            )
+            csp = r.headers.get("Content-Security-Policy", "")
+            nonce_match = re.search(r"'nonce-([^']+)'", csp)
+            self.assertIsNotNone(nonce_match)
+            tag_match = re.search(
+                r'<script[^>]*id="landing-demo-bootstrap"[^>]*nonce="([^"]+)"',
+                html,
+            )
+            self.assertIsNotNone(tag_match)
+            self.assertEqual(tag_match.group(1), nonce_match.group(1))
             r = self.client.get("/index.html")
             self.assertEqual(r.status_code, 200)
             index_html = r.get_data(as_text=True)

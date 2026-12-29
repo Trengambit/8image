@@ -111,6 +111,34 @@ const SAMPLES = [
   ),
 ];
 
+// The server inlines the curated demo order into the HTML shell. Reading it
+// synchronously avoids rendering the built-in fallback first (which briefly
+// showed "City street" on refresh before /api/landing/demo resolved).
+let cachedDemoItems = null;
+
+function readBootstrapDemoItems() {
+  if (cachedDemoItems !== null) return cachedDemoItems;
+  let items = [];
+  try {
+    if (typeof document !== "undefined") {
+      const node = document.getElementById("landing-demo-bootstrap");
+      const raw = node?.textContent?.trim();
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        items = normalizeDemoItems(parsed?.items || parsed);
+      }
+    }
+  } catch {
+    items = [];
+  }
+  cachedDemoItems = items;
+  return items;
+}
+
+function rememberDemoItems(items) {
+  cachedDemoItems = items;
+}
+
 function builtinVariantPath(url, folder) {
   if (typeof url !== "string") return url;
   const match = url.match(/^\/samples\/([A-Za-z0-9_-]+)-(before|after)\.webp$/);
@@ -447,11 +475,17 @@ function HeroCompare({ sample, position, onPosition, onOpen }) {
 }
 
 export default function LandingPage({ auth }) {
-  const [sampleId, setSampleId] = useState(SAMPLES[0].id);
+  const [initialDemoItems] = useState(() => {
+    const bootstrapped = readBootstrapDemoItems();
+    return bootstrapped.length ? bootstrapped : SAMPLES;
+  });
+  const [sampleId, setSampleId] = useState(
+    () => initialDemoItems[0]?.id || SAMPLES[0].id
+  );
   const [position, setPosition] = useState(52);
-  // Seed with the original built-in samples so the hero matches the current
-  // landing page immediately; the admin-curated order replaces this once loaded.
-  const [demoItems, setDemoItems] = useState(SAMPLES);
+  // Seed with the server-inlined curated demo (or the original built-in samples
+  // if the shell had no bootstrap data); the API revalidates once loaded.
+  const [demoItems, setDemoItems] = useState(initialDemoItems);
   const [openFaq, setOpenFaq] = useState(0);
   const [heroViewerIndex, setHeroViewerIndex] = useState(null);
   const [resultViewerIndex, setResultViewerIndex] = useState(null);
@@ -550,6 +584,7 @@ export default function LandingPage({ auth }) {
         if (cancelled || !Array.isArray(data?.items)) return;
         const nextItems = normalizeDemoItems(data.items);
         if (!nextItems.length) return;
+        rememberDemoItems(nextItems);
         setDemoItems(nextItems);
         // Always start on the first curated demo image on a fresh page load,
         // even if a built-in sample id such as "street" exists later in the
