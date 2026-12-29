@@ -32,6 +32,11 @@ import { Button } from "@/components/ui/button";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { ImageEditor } from "@/components/ImageEditor";
 import { PromoWatermarkModal } from "@/components/PromoWatermarkModal";
+import {
+  RenderProgress,
+  readAverageRenderSeconds,
+  recordRenderSeconds,
+} from "@/components/RenderProgress";
 import { CaptchaWidget } from "@/components/CaptchaWidget";
 import ShowcaseSubmitModal from "@/components/ShowcaseSubmitModal";
 import { api, formatBytes, navigate, setCsrfToken, sleep } from "@/lib/api";
@@ -236,6 +241,8 @@ export default function GeneratorPage({ user, refreshUser, config }) {
 
   const [isDragging, setIsDragging] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
+  const [processingStartedAt, setProcessingStartedAt] = useState(null);
+  const [renderAverage, setRenderAverage] = useState(() => readAverageRenderSeconds());
   const [status, setStatus] = useState({ type: "", message: "" });
   const [lightbox, setLightbox] = useState(null);
 
@@ -990,6 +997,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
 
     processingRef.current = true;
     setIsProcessing(true);
+    setProcessingStartedAt(Date.now());
     setLightbox(null);
     resetOutput();
     setCurrentGeneration(null);
@@ -1280,6 +1288,8 @@ export default function GeneratorPage({ user, refreshUser, config }) {
         : 0;
       patchDiag({ stage: "done", elapsed: doneElapsed, error: null });
       enhanceLog("info", "success", `gen=${gen.id} bytes=${blob.size}`);
+      recordRenderSeconds(Number(gen.duration_seconds) || doneElapsed);
+      setRenderAverage(readAverageRenderSeconds());
       const freeRun =
         !isAdmin && (gen.mode === "free" || (!gen.mode && !!gen.watermark));
       setStatus({
@@ -1372,6 +1382,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
       if (aliveRef.current) {
         setUploadProgress(null);
         setIsProcessing(false);
+        setProcessingStartedAt(null);
       }
     }
   };
@@ -1417,9 +1428,20 @@ export default function GeneratorPage({ user, refreshUser, config }) {
 
   const applyEditor = (next) => {
     if (freeTrialResult) return;
+    const { watermark: nextWatermark, ...nextEdit } = next || {};
+    if (isAdmin) {
+      setPromoWatermark((prev) =>
+        normalizeWatermarkConfig({
+          ...prev,
+          ...(nextWatermark || {}),
+          enabled: !!nextWatermark?.enabled,
+        })
+      );
+      if (nextWatermark?.enabled) setPromoModalOpen(false);
+    }
     setEdit({
-      ...next,
-      exportMode: next?.exportMode || "max",
+      ...nextEdit,
+      exportMode: nextEdit?.exportMode || "max",
     });
     setEditorOpen(false);
     patchDiag({ stage: "done" });
@@ -2477,16 +2499,12 @@ export default function GeneratorPage({ user, refreshUser, config }) {
                     initial={{ opacity: 0 }}
                     animate={{ opacity: 1 }}
                     exit={{ opacity: 0 }}
-                    className="flex flex-col items-center gap-3 py-12"
+                    className="flex w-full flex-col items-center gap-3 px-4 py-10"
                   >
-                    <motion.div
-                      animate={{ rotate: 360 }}
-                      transition={{
-                        duration: 2.5,
-                        repeat: Infinity,
-                        ease: "linear",
-                      }}
-                      className="h-9 w-9 rounded-full border-2 border-border border-t-orange-500"
+                    <RenderProgress
+                      startedAt={processingStartedAt}
+                      averageSeconds={renderAverage}
+                      uploadProgress={uploadProgress}
                     />
                     <span className="max-w-[260px] px-4 text-center text-xs text-muted-foreground">
                       {status.type === "loading" && status.message
@@ -2499,21 +2517,6 @@ export default function GeneratorPage({ user, refreshUser, config }) {
                         ? " We'll email you when it's ready."
                         : " Your result will appear in History."}
                     </span>
-                    {uploadProgress !== null && uploadProgress > 0 && uploadProgress < 100 && (
-                      <div
-                        role="progressbar"
-                        aria-label="Upload progress"
-                        aria-valuemin={0}
-                        aria-valuemax={100}
-                        aria-valuenow={uploadProgress}
-                        className="h-1.5 w-40 overflow-hidden rounded-full bg-white/10"
-                      >
-                        <div
-                          className="h-full rounded-full bg-orange-500 transition-[width] duration-200"
-                          style={{ width: `${uploadProgress}%` }}
-                        />
-                      </div>
-                    )}
                   </motion.div>
                 ) : outputUrl ? (
                   <motion.img
@@ -2707,6 +2710,8 @@ export default function GeneratorPage({ user, refreshUser, config }) {
         open={editorOpen && !freeTrialResult}
         image={baseImage}
         value={edit}
+        isAdmin={isAdmin}
+        promoConfig={promoActive ? promoWatermark : null}
         onApply={applyEditor}
         onCancel={closeEditor}
       />

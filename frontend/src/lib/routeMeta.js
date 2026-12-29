@@ -30,6 +30,14 @@ const ROUTE_META = {
     ogDescription:
       "Upload a phone photo and get a DSLR-quality 8K PNG in minutes. 2 free watermarked enhancements, no credit card, no subscription — prepaid packs from $1. See real customer results in the public showcase.",
   },
+  "/landing": {
+    title: "8image — Turn phone photos into DSLR-quality 8K images",
+    description:
+      "Turn phone photos into DSLR-quality 8K PNGs with 8image. 2 free watermarked enhancements (limited per account, device and network), no credit card, no subscription — then prepaid packs from $1. Browse the public before/after showcase and download full-resolution results.",
+    ogTitle: "8image — Your phone photos, rebuilt at 8K.",
+    ogDescription:
+      "Upload a phone photo and get a DSLR-quality 8K PNG in minutes. 2 free watermarked enhancements, no credit card, no subscription — prepaid packs from $1. See real customer results in the public showcase.",
+  },
   "/showcase": {
     title: "Public showcase — Real 8image before & after results",
     description:

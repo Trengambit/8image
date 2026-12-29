@@ -37,6 +37,8 @@ export function Modal({
   ariaLabelledBy,
   ariaDescribedBy,
   ariaLabel,
+  fullscreen = false,
+  zClass = "z-[80]",
 }) {
   const titleId = useId();
   const subtitleId = useId();
@@ -146,7 +148,13 @@ export function Modal({
 
   return (
     <div
-      className="fixed inset-0 z-[80] flex items-end justify-center overflow-y-auto bg-black/80 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-sm sm:items-center sm:p-4"
+      className={cn(
+        "fixed inset-0 flex justify-center bg-black/80 backdrop-blur-sm",
+        zClass,
+        fullscreen
+          ? "items-stretch overflow-hidden p-0 sm:items-center sm:p-4"
+          : "items-end overflow-y-auto p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:items-center sm:p-4"
+      )}
       onClick={(event) => {
         if (event.target === event.currentTarget) onClose?.();
       }}
@@ -161,23 +169,38 @@ export function Modal({
         tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
         className={cn(
-          "flex max-h-[calc(100dvh-1.5rem)] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-border bg-[#0b0b0c] shadow-[0_30px_80px_rgba(0,0,0,0.7)] outline-none sm:max-h-[calc(100dvh-2rem)]",
+          fullscreen
+            ? "flex h-[100dvh] max-h-[100dvh] w-full max-w-none flex-col overflow-hidden border-0 bg-[#0b0b0c] shadow-[0_30px_80px_rgba(0,0,0,0.7)] outline-none sm:h-[calc(100dvh-2rem)] sm:max-h-[calc(100dvh-2rem)] sm:rounded-2xl sm:border sm:border-border"
+            : "flex max-h-[calc(100dvh-1.5rem)] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-border bg-[#0b0b0c] shadow-[0_30px_80px_rgba(0,0,0,0.7)] outline-none sm:max-h-[calc(100dvh-2rem)]",
           className
         )}
       >
         {(title || onClose) && (
-          <div className="flex shrink-0 items-start justify-between gap-3 border-b border-border/70 px-4 py-3.5 sm:px-5 sm:py-4">
-            <div>
+          <div
+            className={cn(
+              "flex shrink-0 items-start justify-between gap-3 border-b border-border/70",
+              fullscreen
+                ? "px-3 py-2.5 pt-[max(0.625rem,env(safe-area-inset-top))] sm:px-5 sm:py-4 sm:pt-4"
+                : "px-4 py-3.5 sm:px-5 sm:py-4"
+            )}
+          >
+            <div className="min-w-0">
               {title && (
                 <h2
                   id={titleId}
-                  className="font-display text-base font-semibold text-white"
+                  className="truncate font-display text-base font-semibold text-white"
                 >
                   {title}
                 </h2>
               )}
               {subtitle && (
-                <p id={subtitleId} className="mt-1 text-xs text-muted-foreground">
+                <p
+                  id={subtitleId}
+                  className={cn(
+                    "mt-1 text-xs text-muted-foreground",
+                    fullscreen && "hidden sm:block"
+                  )}
+                >
                   {subtitle}
                 </p>
               )}

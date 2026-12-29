@@ -470,6 +470,7 @@ function HeroCompare({ sample, position, onPosition, onOpen }) {
 }
 
 export default function LandingPage({ auth }) {
+  const signedIn = !!auth?.user;
   const [initialDemoItems] = useState(() => {
     const bootstrapped = readBootstrapDemoItems();
     return bootstrapped.length ? bootstrapped : SAMPLES;
@@ -517,6 +518,7 @@ export default function LandingPage({ auth }) {
   const trialCta = hasFree
     ? `Try ${freeCount} free enhancement${freeCount === 1 ? "" : "s"}`
     : "Get started";
+  const mainCtaLabel = signedIn ? "Open the app" : trialCta;
   const verifyPhrase = emailVerificationRequired ? " after email verification" : "";
   const trialHelper = hasFree
     ? `No credit card required · up to ${freeCount} free ${
@@ -697,7 +699,7 @@ export default function LandingPage({ auth }) {
 
   const goSignup = (location) => {
     track("cta_click", { path: "/", meta: { location, label: "start_free" } });
-    navigate("/signup");
+    navigate(signedIn ? "/" : "/signup");
   };
 
   const goPricing = (pack) => {
@@ -709,6 +711,10 @@ export default function LandingPage({ auth }) {
       if (pack?.id) window.sessionStorage.setItem("8image_intent_pack", pack.id);
     } catch {
       // Ignore storage errors.
+    }
+    if (signedIn) {
+      navigate(pack?.id ? `/billing?pack=${encodeURIComponent(pack.id)}` : "/billing");
+      return;
     }
     navigate(pack?.id ? `/signup?pack=${encodeURIComponent(pack.id)}` : "/signup");
   };
@@ -773,7 +779,7 @@ export default function LandingPage({ auth }) {
         />
       </div>
 
-      <PublicHeader showAnchors />
+      <PublicHeader showAnchors signedIn={signedIn} />
 
       <main>
         {/* ── Hero ─────────────────────────────────────────────── */}
@@ -801,7 +807,7 @@ export default function LandingPage({ auth }) {
                   onClick={() => goSignup("hero")}
                   className="h-12 rounded-xl px-7 text-sm shadow-[0_0_35px_rgba(249,115,22,0.25)]"
                 >
-                  {trialCta}
+                  {mainCtaLabel}
                   <ArrowRight className="h-4 w-4" />
                 </Button>
                 <Button
@@ -1080,7 +1086,7 @@ export default function LandingPage({ auth }) {
                     <ArrowRight className="h-4 w-4" />
                   </Button>
                   <Button type="button" onClick={() => goSignup("results_empty")}>
-                    {trialCta}
+                    {mainCtaLabel}
                     <ArrowRight className="h-4 w-4" />
                   </Button>
                 </div>
@@ -1385,17 +1391,17 @@ export default function LandingPage({ auth }) {
                 onClick={() => goSignup("footer")}
                 className="h-12 rounded-xl px-6 text-sm"
               >
-                Start free
+                {signedIn ? "Open the app" : "Start free"}
                 <ArrowRight className="h-4 w-4" />
               </Button>
               <Button
                 type="button"
                 variant="ghost"
                 size="lg"
-                onClick={() => navigate("/login")}
+                onClick={() => navigate(signedIn ? "/history" : "/login")}
                 className="h-12 rounded-xl px-6 text-sm"
               >
-                Already have an account? Sign in
+                {signedIn ? "View your history" : "Already have an account? Sign in"}
               </Button>
             </div>
             <p className="relative mt-4 text-[11px] text-muted-foreground/80">

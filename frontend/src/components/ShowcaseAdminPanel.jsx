@@ -6,6 +6,7 @@ import {
   Check,
   CheckCircle2,
   Clock,
+  Crop,
   Eye,
   EyeOff,
   Flag,
@@ -24,7 +25,7 @@ import { PageHeading } from "@/components/Shell";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Modal } from "@/components/Modal";
-import { PromoWatermarkModal } from "@/components/PromoWatermarkModal";
+import { ImageEditor } from "@/components/ImageEditor";
 import {
   BeforeAfterSlider,
   BeforeAfterViewer,
@@ -32,6 +33,8 @@ import {
 } from "@/components/BeforeAfterViewer";
 import { api, formatDateTime } from "@/lib/api";
 import { normalizeWatermarkConfig } from "@/lib/watermark";
+import { FULL_CROP } from "@/lib/editor";
+import { loadImageFromBlob } from "@/lib/media";
 import { cn } from "@/lib/utils";
 
 const STATUS_META = {
@@ -253,7 +256,8 @@ function EntryCard({
   onReject,
   onPublish,
   onFeature,
-  onWatermark,
+  onEditImage,
+  imageEditLoading = false,
   onEdit,
   onResolveReport,
   onMoveUp,
@@ -479,19 +483,24 @@ function EntryCard({
                   <X className="h-3.5 w-3.5" />
                   Reject
                 </Button>
-                {entry.is_admin_generated && (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={() => onWatermark(entry)}
-                    disabled={busy}
-                    title="Edit the promo watermark on this admin-generated image"
-                  >
-                    <Stamp className="h-3.5 w-3.5" />
-                    Promo watermark
-                  </Button>
+            {entry.is_admin_generated && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => onEditImage(entry)}
+                disabled={busy || imageEditLoading}
+                data-testid="showcase-image-editor"
+                title="Crop this image and edit its promo watermark"
+              >
+                {imageEditLoading ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Crop className="h-3.5 w-3.5" />
                 )}
+                Crop &amp; watermark
+              </Button>
+            )}
                 <Button
                   type="button"
                   size="sm"
@@ -554,12 +563,17 @@ function EntryCard({
                     type="button"
                     size="sm"
                     variant="outline"
-                    onClick={() => onWatermark(entry)}
-                    disabled={busy}
-                    title="Edit the promo watermark on this admin-generated image"
+                    onClick={() => onEditImage(entry)}
+                    disabled={busy || imageEditLoading}
+                    data-testid="showcase-image-editor"
+                    title="Crop this image and edit its promo watermark"
                   >
-                    <Stamp className="h-3.5 w-3.5" />
-                    Promo watermark
+                    {imageEditLoading ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Crop className="h-3.5 w-3.5" />
+                    )}
+                    Crop &amp; watermark
                   </Button>
                 )}
                 <Button
@@ -617,44 +631,6 @@ function EntryCard({
   );
 }
 
-// ── Promo watermark editor ────────────────────────────────────────────
-function WatermarkModal({ entry, afterSrc, onClose, onSaved }) {
-  const savedEnabled = !!entry.watermark_config?.enabled;
-
-  const persist = async (config) => {
-    const normalized = normalizeWatermarkConfig(config);
-    const data = await api(`/api/admin/showcase/${entry.id}/watermark`, {
-      method: "POST",
-      body: {
-        config: {
-          ...normalized,
-          enabled: !!normalized.enabled,
-        },
-      },
-    });
-    if (!data?.entry) throw new Error("The server did not return the updated entry.");
-    onSaved(data.entry, !!normalized.enabled);
-  };
-
-  return (
-    <PromoWatermarkModal
-      open
-      imageSrc={afterSrc}
-      title="Promo watermark"
-      subtitle={`${entry.display_name || entry.label || "Customer result"} — admin-generated image`}
-      config={entry.watermark_config || {}}
-      onClose={onClose}
-      onApply={persist}
-      onRemove={savedEnabled ? (config) => persist({ ...config, enabled: false }) : null}
-      showRemove={savedEnabled}
-      applyLabel="Save watermark"
-      removeLabel="Remove watermark"
-      savedEnabled={savedEnabled}
-      previewNote="Preview uses the clean master image. Saving re-bakes the showcase images from the clean master with the selected font, so the final image contains only this watermark (or none when disabled)."
-    />
-  );
-}
-
 // ── Main panel ────────────────────────────────────────────────────────
 export function ShowcaseAdminPanel({ onPendingCountChange }) {
   const [entries, setEntries] = useState([]);
@@ -668,7 +644,10 @@ export function ShowcaseAdminPanel({ onPendingCountChange }) {
   const [busy, setBusy] = useState(null); // { id, action }
   const [confirm, setConfirm] = useState(null); // { type: "reject" | "delete", entry }
   const [confirmError, setConfirmError] = useState("");
-  const [watermarkEntryId, setWatermarkEntryId] = useState(null);
+  const [imageEditTarget, setImageEditTarget] = useState(null);
+  const [imageEditLoadingId, setImageEditLoadingId] = useState(null);
+  const [imageEditSaving, setImageEditSaving] = useState(false);
+  const [imageEditError, setImageEditError] = useState("");
   const [metaEditor, setMetaEditor] = useState(null); // { entryId, displayName, caption }
   const [metaSaving, setMetaSaving] = useState(false);
   const [metaError, setMetaError] = useState("");
@@ -909,19 +888,92 @@ export function ShowcaseAdminPanel({ onPendingCountChange }) {
     }
   };
 
-  const handleWatermarkSaved = (updated, enabled) => {
-    if (updated) {
-      setEntries((prev) => prev.map((entry) => (entry.id === updated.id ? updated : entry)));
-      setMediaVersions((prev) => ({ ...prev, [updated.id]: Date.now() }));
+  const openImageEditor = async (entry) => {
+    if (busy || imageEditLoadingId) return;
+    setImageEditLoadingId(entry.id);
+    setImageEditError("");
+    try {
+      const cleanUrl = entry.after?.clean_url || "";
+      if (!cleanUrl) throw new Error("The clean master image is unavailable.");
+      const response = await fetch(cleanUrl, {
+        credentials: "same-origin",
+        headers: { Accept: "image/*" },
+      });
+      if (!response.ok) throw new Error("Could not load the clean master image.");
+      const blob = await response.blob();
+      const image = await loadImageFromBlob(blob);
+      const wm = entry.watermark_config
+        ? normalizeWatermarkConfig(entry.watermark_config)
+        : null;
+      setImageEditTarget({
+        entry,
+        image,
+        sourceWidth: image.naturalWidth,
+        sourceHeight: image.naturalHeight,
+        value: {
+          rotation: 0,
+          crop: wm?.crop || { ...FULL_CROP },
+          presetId: "original",
+          outW: image.naturalWidth,
+          outH: image.naturalHeight,
+          label: "Full image",
+          watermark: wm,
+        },
+        promoConfig: wm,
+      });
+    } catch (err) {
+      showNotice("error", err.message || "Could not load this image for editing.");
+    } finally {
+      setImageEditLoadingId(null);
     }
-    setWatermarkEntryId(null);
-    showNotice(
-      "success",
-      enabled
-        ? "Promo watermark saved — showcase images regenerated."
-        : "Watermark off — the after image was restored from the clean master."
-    );
-    load({ silent: true });
+  };
+
+  const saveImageEditor = async (nextEdit) => {
+    if (!imageEditTarget?.entry || imageEditSaving) return;
+    const entry = imageEditTarget.entry;
+    setImageEditSaving(true);
+    setImageEditError("");
+    try {
+      const baseCfg = entry.watermark_config
+        ? normalizeWatermarkConfig(entry.watermark_config)
+        : normalizeWatermarkConfig({ enabled: false });
+      const nextWatermark = nextEdit?.watermark;
+      const merged = normalizeWatermarkConfig({
+        ...baseCfg,
+        ...(nextWatermark || {}),
+        enabled: nextWatermark ? !!nextWatermark.enabled : !!baseCfg.enabled,
+        crop: nextEdit?.crop || baseCfg.crop || null,
+      });
+      const data = await api(`/api/admin/showcase/${entry.id}/watermark`, {
+        method: "POST",
+        body: {
+          config: {
+            ...merged,
+            enabled: !!merged.enabled,
+          },
+        },
+      });
+      if (!data?.entry) throw new Error("The server did not return the updated entry.");
+      const updated = data.entry;
+      setEntries((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
+      setMediaVersions((prev) => ({ ...prev, [updated.id]: Date.now() }));
+      setImageEditTarget(null);
+      const wmOn = !!updated.watermark_config?.enabled;
+      const cropped = !!updated.watermark_config?.crop;
+      showNotice(
+        "success",
+        wmOn
+          ? "Promo watermark saved — showcase images regenerated."
+          : cropped
+          ? "Crop saved — showcase images regenerated without a watermark."
+          : "Watermark off — the after image was restored from the clean master."
+      );
+      load({ silent: true });
+    } catch (err) {
+      setImageEditError(err.message || "Could not save this showcase image.");
+    } finally {
+      setImageEditSaving(false);
+    }
   };
 
   const openMetaEditor = (entry) => {
@@ -1008,17 +1060,6 @@ export function ShowcaseAdminPanel({ onPendingCountChange }) {
     setViewer((prev) => (prev ? { ...prev, index } : prev));
   }, []);
 
-  const watermarkEntry = watermarkEntryId
-    ? entries.find((entry) => entry.id === watermarkEntryId) || null
-    : null;
-  const watermarkAfterSrc = watermarkEntry
-    ? watermarkEntry.after?.clean_url ||
-      withVersion(
-        watermarkEntry.after?.display_url || watermarkEntry.after?.thumb_url || "",
-        mediaVersions[watermarkEntry.id]
-      )
-    : "";
-
   const metaEntryRow = metaEditor
     ? entries.find((entry) => entry.id === metaEditor.entryId) || null
     : null;
@@ -1057,7 +1098,8 @@ export function ShowcaseAdminPanel({ onPendingCountChange }) {
         onReject={(target) => openConfirm("reject", target)}
         onPublish={(target) => togglePublished(target, target.status !== "published")}
         onFeature={toggleFeatured}
-        onWatermark={(target) => setWatermarkEntryId(target.id)}
+        onEditImage={openImageEditor}
+        imageEditLoading={imageEditLoadingId === entry.id}
         onEdit={openMetaEditor}
         onResolveReport={resolveReport}
         onMoveUp={(target) => reorderEntry(target, -1)}
@@ -1220,14 +1262,28 @@ export function ShowcaseAdminPanel({ onPendingCountChange }) {
         </div>
       )}
 
-      {/* Promo watermark editor */}
-      {watermarkEntry && (
-        <WatermarkModal
-          key={watermarkEntry.id}
-          entry={watermarkEntry}
-          afterSrc={watermarkAfterSrc}
-          onClose={() => setWatermarkEntryId(null)}
-          onSaved={handleWatermarkSaved}
+      {/* Crop + promo watermark editor for admin-generated showcase images */}
+      {imageEditTarget && (
+        <ImageEditor
+          open={!!imageEditTarget}
+          image={imageEditTarget.image}
+          value={imageEditTarget.value}
+          sourceWidth={imageEditTarget.sourceWidth}
+          sourceHeight={imageEditTarget.sourceHeight}
+          cropOnly
+          isAdmin
+          promoConfig={imageEditTarget.promoConfig}
+          title="Crop & promo watermark"
+          subtitle="Crop the showcase image and/or edit its promo watermark — saving regenerates the public before/after."
+          applyLabel="Save showcase image"
+          onApply={saveImageEditor}
+          onCancel={() => {
+            if (imageEditSaving) return;
+            setImageEditTarget(null);
+            setImageEditError("");
+          }}
+          applying={imageEditSaving}
+          errorMessage={imageEditError}
         />
       )}
 

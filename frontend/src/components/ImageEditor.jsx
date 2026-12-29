@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import {
+  AlertCircle,
   Check,
   Crop,
   Info,
@@ -7,10 +8,12 @@ import {
   Move,
   RotateCcw,
   RotateCw,
+  Stamp,
   Undo2,
   X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { PromoWatermarkModal } from "@/components/PromoWatermarkModal";
 import {
   CROP_GROUPS,
   CUSTOM_PRESET,
@@ -27,6 +30,7 @@ import {
   renderEditedCanvas,
   resizeCrop,
 } from "@/lib/editor";
+import { normalizeWatermarkConfig } from "@/lib/watermark";
 import { cn } from "@/lib/utils";
 
 const NUMBER_INPUT =
@@ -36,8 +40,8 @@ function isWholeNumber(text) {
   return /^\d+$/.test(String(text).trim());
 }
 
-function draftLabel(presetId, customValid, customW, customH) {
-  if (presetId === ORIGINAL_PRESET) return "Original";
+function draftLabel(presetId, customValid, customW, customH, cropOnly = false) {
+  if (presetId === ORIGINAL_PRESET) return cropOnly ? "Full image" : "Original";
   if (presetId === CUSTOM_PRESET) {
     return customValid ? `Custom ${customW} × ${customH}` : "Custom";
   }
@@ -57,6 +61,13 @@ export function ImageEditor({
   applying = false,
   sourceWidth,
   sourceHeight,
+  isAdmin = false,
+  cropOnly = false,
+  promoConfig = null,
+  title,
+  subtitle,
+  applyLabel,
+  errorMessage = "",
 }) {
   const [rotation, setRotation] = useState(0);
   const [presetId, setPresetId] = useState(ORIGINAL_PRESET);
@@ -70,6 +81,9 @@ export function ImageEditor({
   const [crop, setCrop] = useState({ ...FULL_CROP });
   const [previewUrl, setPreviewUrl] = useState(null);
   const [dragging, setDragging] = useState(false);
+  const [watermarkCfg, setWatermarkCfg] = useState(null);
+  const [promoOpen, setPromoOpen] = useState(false);
+  const [promoPreviewSrc, setPromoPreviewSrc] = useState("");
   const stageRef = useRef(null);
   const dialogRef = useRef(null);
   const closeButtonRef = useRef(null);
@@ -92,13 +106,15 @@ export function ImageEditor({
       presetById(initialPreset)
         ? initialPreset
         : ORIGINAL_PRESET;
-    setRotation(Number(current.rotation || 0));
+    setRotation(cropOnly ? 0 : Number(current.rotation || 0));
     setPresetId(safePreset);
     // Older saved edits had no exportMode; keep a platform preset at its
     // platform size only when its stored output dimensions match, otherwise
     // preserve the full native crop resolution.
     let initialMode = "max";
-    if (safePreset === CUSTOM_PRESET || current.exportMode === "custom") {
+    if (cropOnly) {
+      initialMode = "max";
+    } else if (safePreset === CUSTOM_PRESET || current.exportMode === "custom") {
       initialMode = "custom";
     } else if (
       current.exportMode === "platform" &&
@@ -113,8 +129,17 @@ export function ImageEditor({
     setCrop(current.crop ? { ...current.crop } : { ...FULL_CROP });
     setCustomW(String(current.customW || Math.min(W, MAX_CUSTOM_DIM)));
     setCustomH(String(current.customH || Math.min(H, MAX_CUSTOM_DIM)));
+    const initialWatermark = current.watermark || promoConfig || null;
+    setWatermarkCfg(
+      initialWatermark && typeof initialWatermark === "object"
+        ? normalizeWatermarkConfig(initialWatermark)
+        : null
+    );
+    setPromoOpen(false);
+    setPromoPreviewSrc("");
     setDragging(false);
-  }, [open, image, value, sourceWidth, sourceHeight]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, image, value, sourceWidth, sourceHeight, cropOnly]);
 
   // Full-stage preview, with rotation auto-zoomed to fill the stage.
   useEffect(() => {
@@ -122,7 +147,7 @@ export function ImageEditor({
     const canvas = renderEditedCanvas(
       image,
       {
-        rotation,
+        rotation: cropOnly ? 0 : rotation,
         crop: FULL_CROP,
         outW: image.naturalWidth,
         outH: image.naturalHeight,
@@ -130,7 +155,7 @@ export function ImageEditor({
       1400
     );
     setPreviewUrl(canvas.toDataURL("image/jpeg", 0.93));
-  }, [open, image, rotation]);
+  }, [open, image, rotation, cropOnly]);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -213,11 +238,14 @@ export function ImageEditor({
   const preset = presetById(presetId);
   const nativeCropW = Math.max(1, Math.round(W * crop.w));
   const nativeCropH = Math.max(1, Math.round(H * crop.h));
-  const canApply = exportMode !== "custom" || customValid;
-  const label = draftLabel(presetId, customValid, customWidth, customHeight);
+  const canApply = cropOnly || exportMode !== "custom" || customValid;
+  const label = draftLabel(presetId, customValid, customWidth, customHeight, cropOnly);
   let targetW;
   let targetH;
-  if (exportMode === "platform" && preset) {
+  if (cropOnly) {
+    targetW = nativeCropW;
+    targetH = nativeCropH;
+  } else if (exportMode === "platform" && preset) {
     targetW = preset.w;
     targetH = preset.h;
   } else if (exportMode === "custom" && customValid) {
@@ -231,6 +259,7 @@ export function ImageEditor({
     targetH = nativeCropH;
   }
   const normAspect = normalizedCropAspect(W, H, targetW / targetH);
+  const promoActive = !!watermarkCfg?.enabled;
 
   const applyPreset = (nextId) => {
     setPresetId(nextId);
@@ -262,7 +291,7 @@ export function ImageEditor({
     setCustomH(String(nextPreset.h));
     setOutW(nextPreset.w);
     setOutH(nextPreset.h);
-    setExportMode(exportMode === "platform" ? "platform" : "max");
+    setExportMode(cropOnly || exportMode !== "platform" ? "max" : "platform");
     setCrop(fitCropToAspect(W, H, nextPreset.w / nextPreset.h));
   };
 
@@ -403,45 +432,87 @@ export function ImageEditor({
     setCrop({ ...FULL_CROP });
   };
 
+  const openPromoWatermark = () => {
+    if (!isAdmin || !image) return;
+    const canvas = renderEditedCanvas(
+      image,
+      {
+        rotation: cropOnly ? 0 : rotation,
+        crop,
+        outW: Math.max(1, Math.round(targetW)),
+        outH: Math.max(1, Math.round(targetH)),
+      },
+      1400
+    );
+    setPromoPreviewSrc(canvas.toDataURL("image/jpeg", 0.92));
+    setPromoOpen(true);
+  };
+
+  const applyPromoWatermark = (next) => {
+    const normalized = normalizeWatermarkConfig({ ...(next || {}), crop: null });
+    setWatermarkCfg(normalized);
+    setPromoOpen(false);
+  };
+
+  const removePromoWatermark = (next) => {
+    const normalized = normalizeWatermarkConfig({
+      ...(next || watermarkCfg || {}),
+      enabled: false,
+      crop: null,
+    });
+    setWatermarkCfg(normalized);
+    setPromoOpen(false);
+  };
+
   const handleApply = () => {
     if (!canApply) return;
     onApply({
-      rotation,
+      rotation: cropOnly ? 0 : rotation,
       crop,
       presetId,
-      exportMode,
+      exportMode: cropOnly ? "max" : exportMode,
       outW: targetW,
       outH: targetH,
       customW: String(targetW),
       customH: String(targetH),
       label,
+      watermark: isAdmin ? watermarkCfg : null,
     });
   };
+
+  const modalTitle = title || (cropOnly ? "Crop image" : "Edit & crop");
+  const modalSubtitle =
+    subtitle ||
+    (cropOnly
+      ? "Crop this showcase image — the public before/after uses the cropped result."
+      : "Rotate freely with automatic zoom — no black edges — and crop to exact platform dimensions.");
+  const primaryActionLabel = applying
+    ? "Saving…"
+    : applyLabel || (cropOnly ? "Apply crop" : "Apply crop & rotation");
 
   return (
     <div
       ref={dialogRef}
-      className="fixed inset-0 z-[85] flex items-center justify-center bg-black/85 p-2 backdrop-blur-sm sm:p-4"
+      className="fixed inset-0 z-[85] flex items-stretch justify-center bg-black/90 p-0 backdrop-blur-sm sm:items-center sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-label="Edit and crop image"
       onClick={() => {
-        if (!dragging) onCancel?.();
+        if (!dragging && !promoOpen) onCancel?.();
       }}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="flex max-h-[calc(100dvh-0.5rem)] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-border bg-[#0b0b0c] shadow-[0_30px_80px_rgba(0,0,0,0.7)] sm:max-h-[96dvh]"
+        className="flex h-[100dvh] w-full max-w-5xl flex-col overflow-hidden bg-[#0b0b0c] shadow-[0_30px_80px_rgba(0,0,0,0.7)] sm:h-auto sm:max-h-[96dvh] sm:rounded-2xl sm:border sm:border-border"
       >
-        <div className="flex items-start justify-between gap-3 border-b border-border/70 px-4 py-3.5 sm:px-5">
-          <div>
-            <h2 className="flex items-center gap-2 font-display text-base font-semibold text-white">
-              <Crop className="h-4 w-4 text-orange-400" />
-              Edit &amp; crop
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/70 px-3 py-2 pt-[max(0.5rem,env(safe-area-inset-top))] sm:items-start sm:gap-3 sm:px-5 sm:py-3.5 sm:pt-3.5">
+          <div className="min-w-0">
+            <h2 className="flex items-center gap-2 font-display text-base font-semibold text-white sm:text-base">
+              <Crop className="h-4 w-4 shrink-0 text-orange-400" />
+              {modalTitle}
             </h2>
-            <p className="mt-0.5 text-xs text-muted-foreground">
-              Rotate freely with automatic zoom — no black edges — and crop to exact platform
-              dimensions.
+            <p className="mt-0.5 hidden text-xs text-muted-foreground sm:block">
+              {modalSubtitle}
             </p>
           </div>
           <button
@@ -449,15 +520,15 @@ export function ImageEditor({
             type="button"
             onClick={onCancel}
             aria-label="Close editor"
-            className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-border text-muted-foreground transition-colors hover:border-orange-500/50 hover:text-foreground"
+            className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-border text-muted-foreground transition-colors hover:border-orange-500/50 hover:text-foreground"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        <div className="grid min-h-0 flex-1 grid-cols-1 gap-0 overflow-y-auto lg:grid-cols-[minmax(0,1fr)_320px]">
-          {/* Stage */}
-          <div className="flex min-h-[200px] items-center justify-center bg-black/70 p-3 [--stage-h:36dvh] sm:p-5 sm:[--stage-h:58vh]">
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden lg:grid lg:grid-cols-[minmax(0,1fr)_320px]">
+          {/* Stage: stay visible above the scrolling controls on phones. */}
+          <div className="flex shrink-0 items-center justify-center overflow-hidden bg-black/70 p-2 [--stage-h:36dvh] sm:p-5 sm:[--stage-h:46dvh] lg:min-h-0 lg:flex-1 lg:[--stage-h:58vh]">
             <div
               className="w-full"
               style={{ maxWidth: `calc(var(--stage-h) * ${stageAspect})` }}
@@ -523,14 +594,59 @@ export function ImageEditor({
             </div>
           </div>
 
-          {/* Controls */}
-          <div className="flex flex-col gap-5 border-t border-border/70 p-4 sm:p-5 lg:border-l lg:border-t-0">
+          {/* Controls: independently scrollable on mobile and desktop. */}
+          <div className="min-h-0 flex-1 space-y-5 overflow-y-auto border-t border-border/70 p-3.5 pb-5 sm:p-5 lg:border-l lg:border-t-0">
+            {errorMessage && (
+              <div
+                role="alert"
+                className="flex items-start gap-2 rounded-xl border border-red-500/30 bg-red-500/5 px-3 py-2.5 text-xs text-red-300"
+              >
+                <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                <span className="flex-1">{errorMessage}</span>
+              </div>
+            )}
+
+            {isAdmin && (
+              <section className="rounded-xl border border-orange-500/30 bg-orange-500/[0.06] p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-orange-200">
+                      Admin promo watermark
+                    </p>
+                    <p className="mt-0.5 text-[11px] leading-relaxed text-muted-foreground">
+                      {promoActive
+                        ? "Included with this crop whenever you save/download."
+                        : "Add the ∞ powered by image.8thfloorhq.com branding to this crop."}
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    variant={promoActive ? "default" : "outline"}
+                    size="sm"
+                    onClick={openPromoWatermark}
+                    disabled={applying}
+                    data-testid="editor-promo-watermark"
+                    className="min-h-11 shrink-0"
+                  >
+                    <Stamp className="h-3.5 w-3.5" />
+                    Promo watermark{promoActive ? " · On" : ""}
+                  </Button>
+                </div>
+                {promoActive && (
+                  <p className="mt-2 text-[10px] leading-relaxed text-muted-foreground/80">
+                    Style: {watermarkCfg?.font} · {watermarkCfg?.weight} ·{" "}
+                    {Math.round((watermarkCfg?.opacity ?? 1) * 100)}% opacity
+                  </p>
+                )}
+              </section>
+            )}
+
             <section>
               <label
                 htmlFor="editor-preset"
                 className="mb-1.5 block font-display text-[10px] font-medium uppercase tracking-[0.18em] text-muted-foreground"
               >
-                Platform / crop ratio
+                {cropOnly ? "Crop ratio / preset" : "Platform / crop ratio"}
               </label>
               <select
                 id="editor-preset"
@@ -538,10 +654,10 @@ export function ImageEditor({
                 value={presetId}
                 onChange={(e) => applyPreset(e.target.value)}
                 disabled={applying}
-                className="h-10 w-full rounded-xl border border-border bg-black/50 px-3 text-sm text-foreground outline-none transition-colors focus:border-orange-500/60"
+                className="h-11 w-full rounded-xl border border-border bg-black/50 px-3 text-sm text-foreground outline-none transition-colors focus:border-orange-500/60 sm:h-10"
               >
                 <option value={ORIGINAL_PRESET}>
-                  Original — {formatDims(W, H)}
+                  {cropOnly ? "Full image" : "Original"} — {formatDims(W, H)}
                 </option>
                 {CROP_GROUPS.map((group) => (
                   <optgroup key={group.label} label={group.label}>
@@ -552,10 +668,10 @@ export function ImageEditor({
                     ))}
                   </optgroup>
                 ))}
-                <option value={CUSTOM_PRESET}>Custom crop size…</option>
+                {!cropOnly && <option value={CUSTOM_PRESET}>Custom crop size…</option>}
               </select>
 
-              {presetId === CUSTOM_PRESET ? (
+              {presetId === CUSTOM_PRESET && !cropOnly ? (
                 <div className="mt-3">
                   <div className="grid grid-cols-2 gap-2.5">
                     <div>
@@ -607,59 +723,61 @@ export function ImageEditor({
                 </div>
               ) : null}
 
-              <div className="mt-4">
-                <p className="mb-1.5 font-display text-[10px] font-medium uppercase tracking-[0.18em] text-muted-foreground">
-                  Export size
-                </p>
-                <div
-                  role="group"
-                  aria-label="Export size"
-                  className="grid grid-cols-3 gap-1.5"
-                >
-                  {[
-                    { id: "max", label: "Max quality" },
-                    { id: "platform", label: "Platform upload" },
-                    { id: "custom", label: "Custom size" },
-                  ].map((option) => {
-                    const active = exportMode === option.id;
-                    const disabled = option.id === "platform" && !preset;
-                    return (
-                      <button
-                        key={option.id}
-                        type="button"
-                        data-testid={`editor-export-${option.id}`}
-                        aria-pressed={active}
-                        disabled={disabled || applying}
-                        title={
-                          disabled
-                            ? "Pick a platform preset to use its upload size."
-                            : option.id === "max"
-                            ? "Keep the full native resolution of the crop (no downscaling)."
-                            : option.id === "platform"
-                            ? `Downscale to ${preset?.label || "platform"} upload size (${preset?.w || ""} × ${preset?.h || ""} px).`
-                            : "Set your own output width and height."
-                        }
-                        onClick={() => chooseExportMode(option.id)}
-                        className={cn(
-                          "min-h-10 rounded-lg border px-2 py-1.5 text-[11px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40",
-                          active
-                            ? "border-orange-500/60 bg-orange-500/15 text-orange-300"
-                            : "border-border bg-black/40 text-muted-foreground hover:border-orange-500/40 hover:text-foreground"
-                        )}
-                      >
-                        {option.label}
-                      </button>
-                    );
-                  })}
+              {!cropOnly && (
+                <div className="mt-4">
+                  <p className="mb-1.5 font-display text-[10px] font-medium uppercase tracking-[0.18em] text-muted-foreground">
+                    Export size
+                  </p>
+                  <div
+                    role="group"
+                    aria-label="Export size"
+                    className="grid grid-cols-3 gap-1.5"
+                  >
+                    {[
+                      { id: "max", label: "Max quality" },
+                      { id: "platform", label: "Platform upload" },
+                      { id: "custom", label: "Custom size" },
+                    ].map((option) => {
+                      const active = exportMode === option.id;
+                      const disabled = option.id === "platform" && !preset;
+                      return (
+                        <button
+                          key={option.id}
+                          type="button"
+                          data-testid={`editor-export-${option.id}`}
+                          aria-pressed={active}
+                          disabled={disabled || applying}
+                          title={
+                            disabled
+                              ? "Pick a platform preset to use its upload size."
+                              : option.id === "max"
+                              ? "Keep the full native resolution of the crop (no downscaling)."
+                              : option.id === "platform"
+                              ? `Downscale to ${preset?.label || "platform"} upload size (${preset?.w || ""} × ${preset?.h || ""} px).`
+                              : "Set your own output width and height."
+                          }
+                          onClick={() => chooseExportMode(option.id)}
+                          className={cn(
+                            "min-h-11 rounded-lg border px-2 py-1.5 text-[11px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40 sm:min-h-10",
+                            active
+                              ? "border-orange-500/60 bg-orange-500/15 text-orange-300"
+                              : "border-border bg-black/40 text-muted-foreground hover:border-orange-500/40 hover:text-foreground"
+                          )}
+                        >
+                          {option.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <p className="mt-1.5 text-[10px] leading-relaxed text-muted-foreground">
+                    {exportMode === "max"
+                      ? "Keeps the full cropped resolution — no downscaling."
+                      : exportMode === "platform"
+                      ? `Downscales to ${preset?.label || "platform"} upload size (${preset?.w} × ${preset?.h} px).`
+                      : "Uses the custom width and height above."}
+                  </p>
                 </div>
-                <p className="mt-1.5 text-[10px] leading-relaxed text-muted-foreground">
-                  {exportMode === "max"
-                    ? "Keeps the full cropped resolution — no downscaling."
-                    : exportMode === "platform"
-                    ? `Downscales to ${preset?.label || "platform"} upload size (${preset?.w} × ${preset?.h} px).`
-                    : "Uses the custom width and height above."}
-                </p>
-              </div>
+              )}
 
               <div className="mt-3 flex items-center justify-between gap-2 border-t border-border/50 pt-2.5 text-[11px]">
                 <span className="truncate text-muted-foreground">{label}</span>
@@ -672,133 +790,170 @@ export function ImageEditor({
               </div>
             </section>
 
-            <section className="border-t border-border/60 pt-4">
-              <div className="mb-2 flex items-center justify-between gap-2">
-                <label
-                  htmlFor="editor-rotation"
-                  className="font-display text-[10px] font-medium uppercase tracking-[0.18em] text-muted-foreground"
-                >
-                  Rotation
-                </label>
-                <span className="font-display text-xs font-semibold tabular-nums text-orange-300">
-                  {Math.round(rotation)}°
-                </span>
-              </div>
-              <input
-                id="editor-rotation"
-                data-testid="editor-rotation"
-                type="range"
-                min="-180"
-                max="180"
-                step="1"
-                value={rotation}
-                onChange={(e) => setRotation(Number(e.target.value))}
-                disabled={applying}
-                className="h-2 w-full cursor-pointer accent-orange-500"
-              />
-              <div className="mt-1 flex justify-between font-display text-[9px] text-muted-foreground/70">
-                <span>-180°</span>
-                <span>-90°</span>
-                <span>0°</span>
-                <span>90°</span>
-                <span>180°</span>
-              </div>
-              <div className="mt-3 flex items-center gap-1.5">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => rotateBy(-90)}
+            {!cropOnly && (
+              <section className="border-t border-border/60 pt-4">
+                <div className="mb-2 flex items-center justify-between gap-2">
+                  <label
+                    htmlFor="editor-rotation"
+                    className="font-display text-[10px] font-medium uppercase tracking-[0.18em] text-muted-foreground"
+                  >
+                    Rotation
+                  </label>
+                  <span className="font-display text-xs font-semibold tabular-nums text-orange-300">
+                    {Math.round(rotation)}°
+                  </span>
+                </div>
+                <input
+                  id="editor-rotation"
+                  data-testid="editor-rotation"
+                  type="range"
+                  min="-180"
+                  max="180"
+                  step="1"
+                  value={rotation}
+                  onChange={(e) => setRotation(Number(e.target.value))}
                   disabled={applying}
-                  className="flex-1"
-                  aria-label="Rotate left 90 degrees"
-                >
-                  <RotateCcw className="h-3.5 w-3.5" /> -90°
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setRotation(0)}
-                  disabled={applying}
-                  className="flex-1"
-                  aria-label="Reset rotation"
-                >
-                  <Undo2 className="h-3.5 w-3.5" /> 0°
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => rotateBy(90)}
-                  disabled={applying}
-                  className="flex-1"
-                  aria-label="Rotate right 90 degrees"
-                >
-                  +90° <RotateCw className="h-3.5 w-3.5" />
-                </Button>
-              </div>
-            </section>
+                  className="h-2 w-full cursor-pointer accent-orange-500"
+                />
+                <div className="mt-1 flex justify-between font-display text-[9px] text-muted-foreground/70">
+                  <span>-180°</span>
+                  <span>-90°</span>
+                  <span>0°</span>
+                  <span>90°</span>
+                  <span>180°</span>
+                </div>
+                <div className="mt-3 flex items-center gap-1.5">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => rotateBy(-90)}
+                    disabled={applying}
+                    className="min-h-11 flex-1 sm:min-h-0"
+                    aria-label="Rotate left 90 degrees"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" /> -90°
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setRotation(0)}
+                    disabled={applying}
+                    className="min-h-11 flex-1 sm:min-h-0"
+                    aria-label="Reset rotation"
+                  >
+                    <Undo2 className="h-3.5 w-3.5" /> 0°
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => rotateBy(90)}
+                    disabled={applying}
+                    className="min-h-11 flex-1 sm:min-h-0"
+                    aria-label="Rotate right 90 degrees"
+                  >
+                    +90° <RotateCw className="h-3.5 w-3.5" />
+                  </Button>
+                </div>
+              </section>
+            )}
 
             <p className="flex items-start gap-1.5 rounded-xl border border-border/60 bg-black/30 p-2.5 text-[11px] leading-relaxed text-muted-foreground">
               <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-orange-400/80" />
               <span>
-                <strong className="font-medium text-foreground">No black edges:</strong> the
-                image zooms automatically to fill the frame at every angle.
+                {cropOnly ? (
+                  <>
+                    <strong className="font-medium text-foreground">Crop showcase image:</strong>{" "}
+                    drag the orange frame or a corner to choose the public before/after framing.
+                  </>
+                ) : (
+                  <>
+                    <strong className="font-medium text-foreground">No black edges:</strong> the
+                    image zooms automatically to fill the frame at every angle.
+                  </>
+                )}
                 <span className="mt-1 flex items-center gap-1">
                   <Move className="h-3 w-3 text-orange-400/80" /> Drag the orange frame to move
                   the crop · drag a corner to resize.
                 </span>
               </span>
             </p>
-
-            <div className="mt-auto flex flex-col gap-2 pt-1">
-              <Button
-                type="button"
-                data-testid="editor-apply"
-                onClick={handleApply}
-                disabled={!canApply || applying}
-                className="w-full"
-              >
-                {applying ? (
-                  <>
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                    Saving…
-                  </>
-                ) : (
-                  <>
-                    <Check className="h-4 w-4" />
-                    Apply crop &amp; rotation
-                  </>
-                )}
-              </Button>
-              <div className="flex gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={handleReset}
-                  disabled={applying}
-                  className="flex-1"
-                >
-                  <Undo2 className="h-3.5 w-3.5" /> Reset
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  data-testid="editor-cancel"
-                  onClick={onCancel}
-                  disabled={applying}
-                  className="flex-1"
-                >
-                  Cancel
-                </Button>
-              </div>
-            </div>
           </div>
         </div>
+
+        {/* Sticky action bar: always reachable on phones. */}
+        <div className="flex shrink-0 items-center gap-2 border-t border-border/70 bg-[#0b0b0c] px-3 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] sm:justify-end sm:px-5 sm:py-3">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={handleReset}
+            disabled={applying}
+            aria-label="Reset crop"
+            className="min-h-11 px-3"
+          >
+            <Undo2 className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Reset</span>
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            data-testid="editor-cancel"
+            onClick={onCancel}
+            disabled={applying}
+            className="min-h-11 px-3"
+          >
+            Cancel
+          </Button>
+          <Button
+            type="button"
+            data-testid="editor-apply"
+            onClick={handleApply}
+            disabled={!canApply || applying}
+            className="min-h-11 min-w-0 flex-1 px-3 sm:flex-none"
+          >
+            {applying ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin" />
+                Saving…
+              </>
+            ) : (
+              <>
+                <Check className="h-4 w-4" />
+                <span className="truncate sm:hidden">
+                  {cropOnly ? "Save" : "Apply crop"}
+                </span>
+                <span className="hidden sm:inline">{primaryActionLabel}</span>
+              </>
+            )}
+          </Button>
+        </div>
       </div>
+
+      {isAdmin && promoOpen && (
+        <PromoWatermarkModal
+          open={promoOpen}
+          imageSrc={promoPreviewSrc}
+          title="Promo watermark"
+          subtitle="Applied to this crop whenever you save or download it."
+          config={{
+            ...(watermarkCfg || {}),
+            crop: null,
+            ...(watermarkCfg ? {} : { enabled: true }),
+          }}
+          onClose={() => setPromoOpen(false)}
+          onApply={applyPromoWatermark}
+          onRemove={promoActive ? removePromoWatermark : null}
+          showRemove={promoActive}
+          applyLabel="Save watermark"
+          removeLabel="Remove watermark"
+          savedEnabled={promoActive}
+          previewNote="The preview shows the current crop. Saving returns to the crop editor; apply the crop to keep the watermark with your saved edit or showcase image."
+        />
+      )}
     </div>
   );
 }

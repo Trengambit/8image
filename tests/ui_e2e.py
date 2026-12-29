@@ -1018,12 +1018,15 @@ def test_admin_ui(browser):
     page.goto(BASE + "/admin", wait_until="networkidle")
     page.locator("main").get_by_role("button", name=re.compile("^Showcase")).first.click()
     page.get_by_text("Showcase moderation", exact=False).wait_for(timeout=8000)
-    wm_btn = page.get_by_role("button", name="Promo watermark")
+    wm_btn = page.get_by_test_id("showcase-image-editor")
     page.get_by_text("Golden Buddha", exact=False).first.wait_for(timeout=10000)
-    check("admin promo watermark button exists", wm_btn.count() >= 1)
+    check("admin crop & watermark button exists", wm_btn.count() >= 1)
     if wm_btn.count():
         wm_btn.first.click()
-        modal = page.get_by_role("dialog")
+        editor = page.locator('[role="dialog"][aria-label="Edit and crop image"]')
+        editor.wait_for(state="visible", timeout=8000)
+        editor.get_by_test_id("editor-promo-watermark").click()
+        modal = page.get_by_role("dialog", name="Promo watermark")
         modal.wait_for(state="visible", timeout=5000)
         modal.get_by_role("button", name="Sentence case", exact=True).click()
         modal.get_by_text("POWERED BY IMAGE.8THFLOORHQ.COM", exact=False).first.wait_for(timeout=4000)
@@ -1045,6 +1048,8 @@ def test_admin_ui(browser):
         modal.get_by_text("E2E PROMO", exact=False).first.wait_for(timeout=4000)
         check("promo watermark custom text updates live preview", True)
         modal.get_by_role("button", name=re.compile("Save watermark")).click()
+        editor.wait_for(state="visible", timeout=5000)
+        editor.get_by_test_id("editor-apply").click()
         page.get_by_text("Promo watermark saved", exact=False).first.wait_for(timeout=10000)
         check("promo watermark save succeeds", True)
         page.wait_for_timeout(500)
@@ -1106,6 +1111,23 @@ def test_admin_promo_watermark_preview_export_parity(browser):
     admin_email, admin_password = config.admin_credentials()
     ui.login(admin_email, admin_password)
     page.get_by_role("heading", name="Enhance a photo").wait_for(timeout=10000)
+    # Signed-in logo opens the landing page; its Open app CTA returns to the Generator.
+    page.get_by_role("button", name="8image home").click()
+    page.wait_for_timeout(600)
+    check("signed-in logo opens landing page", page.url.endswith("/landing"), page.url)
+    landing_open_app = page.locator("header").get_by_role("button", name="Open app", exact=True)
+    landing_open_app.wait_for(state="visible", timeout=8000)
+    check(
+        "signed-in landing shows Open app CTA",
+        landing_open_app.count() >= 1,
+    )
+    landing_open_app.click()
+    page.get_by_role("heading", name="Enhance a photo").wait_for(timeout=8000)
+    check(
+        "signed-in landing Open app returns to generator",
+        page.url.rstrip("/") == BASE and page.get_by_role("heading", name="Enhance a photo").count() == 1,
+        page.url,
+    )
     page.locator('input[type="file"]').set_input_files(SAMPLE_BEFORE)
     page.get_by_text("Photo ready", exact=False).wait_for(timeout=8000)
     page.get_by_role("button", name="Enhance to 8K", exact=True).click()
@@ -1216,6 +1238,18 @@ def test_admin_promo_watermark_preview_export_parity(browser):
             and abs(saved_wm["y"] - 0.5) < 0.001,
             saved_wm,
         )
+        # History's Edit & Crop editor also exposes the admin promo watermark.
+        page.goto(BASE + "/history", wait_until="networkidle")
+        page.wait_for_timeout(900)
+        page.get_by_role("button", name="Edit", exact=True).first.click()
+        history_editor = page.get_by_role("dialog", name="Edit and crop image")
+        history_editor.wait_for(state="visible", timeout=8000)
+        history_editor.get_by_test_id("editor-promo-watermark").click()
+        history_promo = page.get_by_role("dialog", name="Promo watermark")
+        history_promo.wait_for(state="visible", timeout=8000)
+        check("history editor includes admin promo watermark", history_promo.count() == 1)
+        history_promo.get_by_role("button", name="Cancel", exact=True).click()
+        history_editor.get_by_test_id("editor-cancel").click()
 
     ui.check_errors("admin promo watermark")
     ui.close()

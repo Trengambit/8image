@@ -88,10 +88,10 @@ WATERMARK_DEFAULTS = {
 }
 WATERMARK_CASES = ("original", "lower", "upper", "uppercase")
 WATERMARK_ALIGNS = ("left", "center", "right")
-MARK_WIDTH_EM = 0.66
-MARK_HEIGHT_EM = 0.36
-MARK_GAP_EM = 0.28
-MARK_STROKE_EM = 0.095
+MARK_WIDTH_EM = 0.90
+MARK_HEIGHT_EM = 0.34
+MARK_GAP_EM = 0.36
+MARK_STROKE_EM = 0.12
 
 
 class ShowcaseError(Exception):
@@ -598,6 +598,33 @@ def normalize_watermark_config(raw: dict | None) -> dict:
         if background_raw in ("none", "transparent", "")
         else _normalize_hex_color(background_raw, "none")
     )
+    crop = None
+    raw_crop = raw.get("crop")
+    if isinstance(raw_crop, dict):
+        try:
+            crop_x = float(raw_crop.get("x", 0))
+            crop_y = float(raw_crop.get("y", 0))
+            crop_w = float(raw_crop.get("w", 1))
+            crop_h = float(raw_crop.get("h", 1))
+        except (TypeError, ValueError):
+            crop_x = crop_y = crop_w = crop_h = float("nan")
+        if all(math.isfinite(v) for v in (crop_x, crop_y, crop_w, crop_h)):
+            crop_w = max(0.01, min(1.0, crop_w))
+            crop_h = max(0.01, min(1.0, crop_h))
+            crop_x = max(0.0, min(crop_x, 1.0 - crop_w))
+            crop_y = max(0.0, min(crop_y, 1.0 - crop_h))
+            if not (
+                crop_w >= 0.999
+                and crop_h >= 0.999
+                and crop_x <= 0.001
+                and crop_y <= 0.001
+            ):
+                crop = {
+                    "x": round(crop_x, 4),
+                    "y": round(crop_y, 4),
+                    "w": round(crop_w, 4),
+                    "h": round(crop_h, 4),
+                }
 
     return {
         "enabled": as_bool(raw.get("enabled"), default["enabled"]),
@@ -659,6 +686,7 @@ def normalize_watermark_config(raw: dict | None) -> dict:
         "rotation": int(
             round(clamp_float(raw.get("rotation"), default["rotation"], -180, 180))
         ),
+        "crop": crop,
     }
 
 
@@ -699,9 +727,6 @@ def bake_watermark_file(master_abs: str, out_abs: str, raw_config: dict | None) 
     Returns the normalized config plus (width, height, bytes) of the output.
     """
     cfg = normalize_watermark_config(raw_config)
-    # Snap dynamic fonts to an actual available weight (and clamp built-ins)
-    # before rendering so the stored config matches the baked pixels.
-    cfg["weight"] = watermark_fonts.resolve_weight(cfg["font"], cfg["weight"])
     with Image.open(master_abs) as src:
         src.load()
         base = ImageOps.exif_transpose(src)
@@ -713,6 +738,39 @@ def bake_watermark_file(master_abs: str, out_abs: str, raw_config: dict | None) 
         else:
             base = base.convert("RGB")
         width, height = base.size
+        crop = cfg.get("crop")
+        if crop:
+            left = int(round(float(crop["x"]) * width))
+            top = int(round(float(crop["y"]) * height))
+            right = left + max(1, int(round(float(crop["w"]) * width)))
+            bottom = top + max(1, int(round(float(crop["h"]) * height)))
+            left = max(0, min(left, width - 1))
+            top = max(0, min(top, height - 1))
+            right = min(width, max(left + 1, right))
+            bottom = min(height, max(top + 1, bottom))
+            base = base.crop((left, top, right, bottom))
+            width, height = base.size
+
+        if not cfg["enabled"]:
+            # Crop-only save: keep the image clean (no watermark layer).
+            os.makedirs(os.path.dirname(out_abs), exist_ok=True)
+            tmp = f"{out_abs}.{uuid.uuid4().hex}.tmp"
+            try:
+                base.save(tmp, format="PNG")
+                os.replace(tmp, out_abs)
+            except Exception:
+                try:
+                    if os.path.exists(tmp):
+                        os.remove(tmp)
+                except OSError:
+                    pass
+                raise
+            w, h = image_dimensions(out_abs)
+            return {**cfg, "width": w, "height": h, "bytes": os.path.getsize(out_abs)}
+
+        # Snap dynamic fonts to an actual available weight (and clamp built-ins)
+        # before rendering so the stored config matches the baked pixels.
+        cfg["weight"] = watermark_fonts.resolve_weight(cfg["font"], cfg["weight"])
 
         # The infinity mark is rendered as the same vector lemniscate as the
         # frontend canvas (font glyph metrics vary wildly across renderers).
@@ -2141,15 +2199,17 @@ def admin_update_watermark(entry_id: str, raw_config: dict | None) -> dict:
     if not master_abs or not os.path.isfile(master_abs):
         raise ShowcaseError("The clean master file is missing.", "master_missing", 410)
     cfg = normalize_watermark_config(raw_config)
+    has_crop = bool(cfg.get("crop"))
     dir_path = _showcase_dir(entry_id)
     after_abs = os.path.join(dir_path, "after.png")
     try:
-        if cfg["enabled"]:
+        if cfg["enabled"] or has_crop:
             baked = bake_watermark_file(master_abs, after_abs, cfg)
             cfg["weight"] = baked.get("weight", cfg["weight"])
             after_full_abs = after_abs
             after_full_rel = to_rel_path(after_abs)
             cfg["width"] = baked["width"]
+            cfg["height"] = baked["height"]
         else:
             after_full_abs = master_abs
             after_full_rel = entry["after_master_path"]
@@ -2201,9 +2261,10 @@ def admin_update_watermark(entry_id: str, raw_config: dict | None) -> dict:
             ),
         )
     logger.info(
-        "Showcase watermark updated: entry=%s enabled=%s case=%s mark=%s color=%s background=%s pos=(%s,%s) scale=%s",
+        "Showcase watermark updated: entry=%s enabled=%s crop=%s case=%s mark=%s color=%s background=%s pos=(%s,%s) scale=%s",
         entry_id,
         cfg["enabled"],
+        cfg.get("crop"),
         cfg["case"],
         cfg["mark"],
         cfg["color"],

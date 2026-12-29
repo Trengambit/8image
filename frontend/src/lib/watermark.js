@@ -238,10 +238,10 @@ export const WATERMARK_GUIDES = [1 / 3, 0.5, 2 / 3];
 // glyph: font fallbacks (and Pillow's glyph metrics) render U+221E very
 // differently across families, which would make the preview, export and
 // showcase bake drift apart. All values are multiples of the font size.
-const MARK_WIDTH_EM = 0.66;
-const MARK_HEIGHT_EM = 0.36;
-const MARK_GAP_EM = 0.28;
-const MARK_STROKE_EM = 0.095;
+const MARK_WIDTH_EM = 0.90;
+const MARK_HEIGHT_EM = 0.34;
+const MARK_GAP_EM = 0.36;
+const MARK_STROKE_EM = 0.12;
 
 const LEGACY_COLOR_MAP = {
   black: WATERMARK_BLACK,
@@ -277,6 +277,31 @@ function clampNumber(value, lo, hi, fallback) {
 
 export function round4(value) {
   return Math.round(value * 10000) / 10000;
+}
+
+function normalizeWatermarkCrop(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const x = Number(raw.x);
+  const y = Number(raw.y);
+  const w = Number(raw.w);
+  const h = Number(raw.h);
+  if (![x, y, w, h].every((value) => Number.isFinite(value))) return null;
+  const width = clampNumber(w, 0.01, 1, 1);
+  const height = clampNumber(h, 0.01, 1, 1);
+  const left = round4(clampNumber(x, 0, Math.max(0, 1 - width), 0));
+  const top = round4(clampNumber(y, 0, Math.max(0, 1 - height), 0));
+  if (width >= 0.999 && height >= 0.999 && left <= 0.001 && top <= 0.001) return null;
+  return {
+    x: left,
+    y: top,
+    w: round4(width),
+    h: round4(height),
+  };
+}
+
+export function watermarkCropFor(rawConfig) {
+  const cfg = normalizeWatermarkConfig(rawConfig);
+  return cfg.crop;
 }
 
 function normalizeWatermarkText(raw) {
@@ -346,6 +371,7 @@ export function normalizeWatermarkConfig(raw) {
       ? alignValue
       : WATERMARK_DEFAULTS.align,
     rotation: Math.round(clampNumber(src.rotation, -180, 180, WATERMARK_DEFAULTS.rotation)),
+    crop: normalizeWatermarkCrop(src.crop),
   };
 }
 

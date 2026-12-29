@@ -5188,6 +5188,62 @@ class SaasBackendTest(unittest.TestCase):
             restored = anon.get(f"/api/showcase/{admin_entry_id}/download/after")
             self.assertEqual(restored.data, result_png)
             restored.close()
+            # Crop can be saved together with the promo watermark in one bake.
+            r = self.client.post(
+                f"/api/admin/showcase/{admin_entry_id}/watermark",
+                json={
+                    "config": {
+                        "enabled": True,
+                        "crop": {"x": 0.25, "y": 0.25, "w": 0.5, "h": 0.5},
+                    }
+                },
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+            crop_cfg = r.get_json()["entry"]["watermark_config"]
+            self.assertTrue(crop_cfg["enabled"])
+            self.assertAlmostEqual(crop_cfg["crop"]["w"], 0.5)
+            self.assertAlmostEqual(crop_cfg["crop"]["h"], 0.5)
+            self.assertEqual(r.get_json()["entry"]["after"]["width"], 200)
+            self.assertEqual(r.get_json()["entry"]["after"]["height"], 150)
+            cropped_after = anon.get(f"/api/showcase/{admin_entry_id}/download/after")
+            self.assertEqual(cropped_after.status_code, 200)
+            with Image.open(io.BytesIO(cropped_after.data)) as cropped_img:
+                self.assertEqual(cropped_img.size, (200, 150))
+            cropped_after.close()
+            # Turning the watermark off keeps the crop as a clean cropped PNG.
+            r = self.client.post(
+                f"/api/admin/showcase/{admin_entry_id}/watermark",
+                json={
+                    "config": {
+                        "enabled": False,
+                        "crop": {"x": 0.25, "y": 0.25, "w": 0.5, "h": 0.5},
+                    }
+                },
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+            self.assertFalse(r.get_json()["entry"]["watermark_config"]["enabled"])
+            clean_crop = anon.get(f"/api/showcase/{admin_entry_id}/download/after")
+            with Image.open(io.BytesIO(clean_crop.data)) as clean_crop_img:
+                self.assertEqual(clean_crop_img.size, (200, 150))
+            clean_crop.close()
+            # Clearing the crop and watermark restores the exact clean master.
+            r = self.client.post(
+                f"/api/admin/showcase/{admin_entry_id}/watermark",
+                json={
+                    "config": {
+                        "enabled": False,
+                        "crop": {"x": 0, "y": 0, "w": 1, "h": 1},
+                    }
+                },
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+            self.assertIsNone(r.get_json()["entry"]["watermark_config"]["crop"])
+            restored_again = anon.get(f"/api/showcase/{admin_entry_id}/download/after")
+            self.assertEqual(restored_again.data, result_png)
+            restored_again.close()
             self.assertEqual(
                 showcase_mod.watermark_text_for("lower", False),
                 "powered by image.8thfloorhq.com",

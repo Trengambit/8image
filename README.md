@@ -86,6 +86,8 @@ Key product rules:
   first-party analytics (cookie-less, no raw IPs, Do Not Track respected); and public
   `/contact` + `/report-abuse` pages backed by a stored contact form that notifies support by
   email when configured and confirms receipt in the UI (plus report actions on showcase entries).
+  Signed-in users can open the same landing page at `/landing` by clicking the header logo; its
+  CTAs switch to **Open app** / **History** / Billing pack links instead of sign-up.
 - **Public showcase & credits:** `/showcase` (legacy `/testimonials` 301-redirects there) lists
   approved entries in a larger two-column grid with display-resolution previews and free, no-login
   downloads of the full-resolution
@@ -110,8 +112,10 @@ Key product rules:
   showcase submissions, while anonymized purchase/token-ledger records are retained for legal,
   accounting and refund reconciliation.
 - **Editor & History:** saved edits are stored as crop/rotation recipes (not extra image files) and
-  can be re-downloaded from History; thumbnails are generated in the browser after generation and
-  stored in SQLite.
+  can be re-downloaded from History; admin saved edits can also carry the promo watermark config.
+  Thumbnails are generated in the browser after generation and stored in SQLite. Rendering shows
+  a time-based progress bar (estimated from recent render durations) instead of a spinner, and
+  switches to a heavy-load message if a render runs past the estimate.
 
 > **Cost basis (verified 2026-12-25):** Nano Banana 3 @ 8K costs **18 Kie credits**.
 > Kie credits are **≈ $0.005 each**, so our cost is **$0.09 per image**. Sources:
@@ -354,13 +358,15 @@ Prices and token quantities never come from the browser or from Stripe metadata.
   pending/published/unpublished status chip) in History and on the Generator result; History also
   displays the owner's quarter-credit progress (`showcase_credit` / `showcase_approved_total`).
 - **Saved edits:** `POST /api/generations/<id>/edits` stores `{label, preset_id, rotation, crop,
-  out_w, out_h}` as a recipe (max 20 per paid/admin generation). History shows each saved edit with
+  out_w, out_h}` as a recipe (max 20 per paid/admin generation), plus an optional admin
+  `watermark` config. History shows each saved edit with
   a client-rendered preview and its own **Download PNG** (renders the full affine transform from
   the original full result) and delete button; recipes do not contain extra image bytes.
   Free-trial results cannot be cropped or rotated in the app and do not expose saved edits.
 - `/history` lists the last 14 days newest-first: thumbnails, saved edits, status, mode, watermark
   badge, duration, refunds, showcase status, lightbox, **Compare**, **Edit**, **Add to showcase**,
-  **Download PNG** and the showcase-credit progress badge. Processing items auto-refresh. Expired
+  **Download PNG** and the showcase-credit progress badge. Processing items auto-refresh with a
+  compact progress bar. Expired
   or unavailable images are excluded; a cleanup task marks old success rows `file_expired=1`,
   deletes their thumbnails, and keeps accounting metadata (`cost_usd`, credits) for admin
   reporting.
@@ -434,17 +440,21 @@ Only `is_admin` accounts can load admin APIs; everyone else sees "Admins only".
   reject, publish/unpublish, feature (multiple entries can be featured; featured entries appear
   first in the public showcase and landing grid), reorder and delete showcase entries; edit an
   entry's public
-  display name/caption; review and resolve reports on entries; and manage the **promo watermark**
-  on admin-generated images. Pending submissions are badged on the tab. The promo watermark editor
-  uses a large sticky preview with the controls in a scrolling side panel so the image stays visible,
-  and supports enable/disable,
+  display name/caption; review and resolve reports on entries; and crop / add the **promo
+  watermark** on admin-generated images. Pending submissions are badged on the tab. **Crop &
+  watermark** opens the shared image editor on the clean master, so cropping and the promo
+  watermark are saved together in one server-side bake (crop coordinates are stored with the
+  watermark config; disabling the watermark keeps a clean cropped image). The promo watermark editor
+  is full-screen on phones with a fixed preview and **Text / Font / Style / Layout** tabs, and uses
+  a large sticky preview with scrolling side controls on desktop; it supports enable/disable,
   clean-master preview (so replacing a saved watermark does not ghost the old one), custom
   text/multiline, the 7 bundled fonts plus a searchable Fontsource catalog of open-source fonts
   (thousands of families, cached server-side under `FONT_CACHE_DIR`), weight (snapped to the
   selected font's available weights), size, letter spacing, line height, opacity, rotation, text/
   background/outline colors, background opacity, padding, corner radius, alignment, guide snapping
   and 3×3 quick positions. Saving re-bakes the showcase image server-side (Pillow) from the clean
-  master with matching layout and composites.
+  master with matching layout and composites. The infinity mark is drawn as a wider vector
+  lemniscate (same geometry in the browser canvas and Pillow bake) so it reads clearly as ∞.
 - **Landing demo:** curate the ordered landing-page hero demo: move items up/down, remove items
   (without deleting the source built-in sample or showcase entry), edit each item's label/note, and
   add removed built-in samples back or add any published showcase entry. Unpublished showcase
@@ -464,6 +474,9 @@ Only `is_admin` accounts can load admin APIs; everyone else sees "Admins only".
 - Before/after cards, single-image lightbox, **Maximize Both** compare view.
 - Quick **Rotate Left/Right** and **Reset Edits** in the toolbar.
 - **Edit & Crop** modal:
+  - Full-screen on phones with a compact header, a pinned image stage and a scrollable controls
+    panel; **Reset / Cancel / Apply** stay fixed in the bottom action bar so the crop is never
+    cramped or hidden behind the controls.
   - **Instagram-style free rotation** from -180° to 180° (slider, numeric readout, ±90° buttons).
     Every angle is auto-zoomed to cover the stage, so black edges/letterboxing never appear; the
     image stays full-frame at 90°, 37°, 180°, etc.
@@ -482,11 +495,19 @@ Only `is_admin` accounts can load admin APIs; everyone else sees "Admins only".
   dimensions, with high-quality smoothing; downloaded filenames include the preset and dimensions.
 - **Save edit to History** stores the current crop/rotation recipe; saved edits can be re-downloaded
   or deleted from History (they expire with the source image at 14 days).
+- **Admin promo watermark in the editor:** for admin accounts, the Edit & Crop modal includes a
+  **Promo watermark** button. The nested watermark editor previews the current crop, and saving
+  applies the watermark together with the crop/rotation (to the Generator preview, a saved edit,
+  or a showcase image).
 - Eligible paid/admin results show **Add to showcase** (same consent/caption modal as History) and
   a live status chip (pending/published/unpublished) after submission; free-trial results are never
   eligible.
 - When Turnstile is configured, the Generator shows a human check for free-trial generations only.
 - Watermark toggle with trial/paid rules described above.
+- **Rendering progress:** while a generation is queued/rendering, the Enhanced card shows a linear
+  progress bar (no rotating spinner) estimated from a rolling average of the user's recent render
+  durations (default 90s, stored in `localStorage`). The bar approaches ~90% at the average, and
+  only reaches 100% after a grace period, at which point it shows a heavy-load message.
 - **Admin promo watermark:** admin accounts can add the customizable promo watermark after
   enhancement; it is rendered by the same canvas renderer in preview and Download PNG and can be
   saved with an edit to History. Free-trial results cannot be cropped or rotated in the editor;
@@ -548,7 +569,9 @@ Only `is_admin` accounts can load admin APIs; everyone else sees "Admins only".
   built-in samples and real public showcase entries, large public showcase grid, admin-curated
   detail spotlights, combined how-it-works + why-8image section, live pricing from the server pack
   catalog, FAQ, final CTA); logged-in users see the Generator at
-  `/`. `/showcase` is the public gallery (`/testimonials` redirects there); `/login` and `/signup`
+  `/` and can open the landing page at `/landing` via the header logo (the landing CTAs then point
+  to the app, History and Billing instead of sign-up). `/showcase` is the public gallery
+  (`/testimonials` redirects there); `/login` and `/signup`
   host the auth screens. `/contact` and `/report-abuse` submit through the server-side contact form
   (stored in SQLite and forwarded/notified to support when email is configured, with UI
   confirmation) as well as offering the support email `support@8thfloorhq.com`.
@@ -702,7 +725,7 @@ recipes and small preview thumbnail BLOBs).
 │       ├── lib/media.js    # direct-CDN/proxy fetch, image blob loading, downloads, edit mapping
 │       ├── lib/editor.js   # presets + rotation/crop math (auto-zoom, affine render, fit/resize)
 │       ├── lib/watermark.js # shared promo-watermark config, layout and canvas renderer (preview/export parity)
-│       ├── components/     # ImageEditor, BeforeAfterViewer, LoadingImage, DetailCrop, DetailSpotlightSection, DetailSpotlightAdminPanel, PromoWatermarkModal, ShowcaseAdminPanel, ShowcaseSubmitModal, ShowcaseCreditBadge, LandingDemoAdminPanel, CaptchaWidget, Shell, Modal, ui primitives
+│       ├── components/     # ImageEditor, BeforeAfterViewer, RenderProgress, LoadingImage, DetailCrop, DetailSpotlightSection, DetailSpotlightAdminPanel, PromoWatermarkModal, ShowcaseAdminPanel, ShowcaseSubmitModal, ShowcaseCreditBadge, LandingDemoAdminPanel, CaptchaWidget, Shell, Modal, ui primitives
 │       └── pages/          # Landing, Auth, VerifyEmail, Contact, Generator, History, Billing, Account, Admin, Legal, ResetPassword, Testimonials (public showcase)
 ├── .env.example
 ├── start.bat / start.sh / start.command / launch.vbs / stop.bat
@@ -760,7 +783,7 @@ cd frontend && npm run dev  # Vite on :5173, proxies /api, /heartbeat, /bye, /cl
   only rendered for admins and every admin API checks the database role.
 - **Regular users:** visitors see the public landing page at `/`; register at `/signup` with
   email/password, or use an OAuth provider once its client id/secret are configured. Signed-in
-  users see the Generator at `/`.
+  users see the Generator at `/`; clicking the 8image logo opens the landing page at `/landing`.
 
 > `.env` is git-ignored. Never commit real keys or admin passwords. Rotate any leaked key at the
 > provider immediately.
@@ -1038,7 +1061,7 @@ valid session return `401 auth_required`; non-admin admin calls return `403 forb
 | POST | `/api/admin/showcase/reorder` | `{ids:[...]}` reorder showcase entries. |
 | POST | `/api/admin/showcase/reports/<report_id>/resolve` | `{resolved:bool}` mark a showcase report resolved. |
 | DELETE | `/api/admin/showcase/<id>` | Delete an entry and its files permanently. |
-| POST | `/api/admin/showcase/<id>/watermark` | `{config:{...}}` re-bake/disable the promo watermark on an admin-generated entry from its clean master; `enabled:false` restores the clean master. |
+| POST | `/api/admin/showcase/<id>/watermark` | `{config:{...}}` re-bake the promo watermark and/or normalized `crop:{x,y,w,h}` on an admin-generated entry from its clean master; `enabled:false` with no crop restores the clean master, while a crop keeps a clean cropped image. |
 | GET | `/api/admin/landing-demo` | Landing hero demo items, built-in catalog, published showcase catalog and counts. |
 | POST | `/api/admin/landing-demo/reorder` | `{ids:[...]}` reorder landing demo items. |
 | POST | `/api/admin/landing-demo/from-showcase` | `{showcase_entry_id}` append a published showcase entry to the landing demo. |
@@ -1118,7 +1141,8 @@ SQLite `instance/8image.db` (WAL, foreign keys on, `BEGIN IMMEDIATE` for writes)
   optional admin watermark config, generation/user ids, timestamps; cascade-deleted; free-trial
   generations do not expose edits.
 - `showcase_entries` — public/submitted showcase metadata: owner (detached on account deletion),
-  generation, status, optional display name/caption, `is_admin`, promo watermark config, media
+  generation, status, optional display name/caption, `is_admin`, promo watermark config (including
+  optional normalized `crop` for admin crop + watermark), media
   paths, dimensions/bytes, `credit_awarded`, `approved_by_user_id`, featured/order flags and
   timestamps.
 - `showcase_reports` — public showcase reports: entry id, reason (`copyright`/`privacy`/`other`),
@@ -1192,7 +1216,8 @@ nonce), landing demo + detail spotlight admin controls and public `/api/landing/
 multi-featured showcase entries, Fontsource font catalog search + admin-gated font metadata/TTF
 serving + dynamic font bake with weight snapping, full showcase flow (submission, approval, 0.25-credit
 rewards/`showcase_reward` ledger, metadata editing, reports, clean-master preview, promo
-watermark, permanent downloads and deletion), stored-original downloads, first-party analytics
+watermark, combined crop + watermark bake and clean crop-only restore, permanent downloads and
+deletion), stored-original downloads, first-party analytics
 events + admin funnel/source/daily aggregation + analytics disable switch, email verification
 (gate, resend invalidation, single-use token, unlock), pending-checkout deletion guard and
 tax-inclusive receipt formatting. The suite sets an isolated temporary `DATA_DIR` before importing
@@ -1205,7 +1230,8 @@ redirects, and fake OAuth credentials. The suite runs in both Chromium and Firef
 public/legal/contact/report-abuse pages, copy-email, generic password-reset request messaging,
 invalid verification links, OAuth provider buttons and start redirect, Do Not Track analytics
 suppression, landing hero demo ordering/thumbnails and delayed-demo API no-flash behavior, landing
-detail spotlight section + admin crop editor, multi-entry landing showcase grid, public
+detail spotlight section + admin crop editor, signed-in `/landing` logo navigation, multi-entry
+landing showcase grid, public
 showcase gallery/API/media/viewer downloads and credits, sign-up validation, email verification
 banner + resend + single-use verify link + free-trial unlock and watermark enforcement (including unverified
 free-trial blocking and watermarked PNG download), full password reset (weak/mismatch/single-use/
@@ -1215,8 +1241,8 @@ save-to-History, thumbnail-only History loading, saved-edit re-download/delete, 
 denial, Billing pack cards/checkout/portal redirects and cancel notice, landing pack-intent
 highlight on Billing, account export JSON, sign-out-other-devices session revocation, password
 change, account deletion (cancel/wrong-password/success), admin overview/users/add-tokens/ledger/
-generations filter/purchases/analytics/showcase approval + promo watermark (incl. dynamic font
-search)/2FA enable, challenge,
+generations filter/purchases/analytics/showcase approval + crop & promo watermark editor (incl.
+dynamic font search)/2FA enable, challenge,
 wrong-code rejection, recovery-code login and disable, 390px mobile overflow checks across app
 pages, and basic alt-text/accessible-name checks. `tests/desktop_walkthrough.py` additionally runs
 a headed Firefox walkthrough in the 2/3-screen layout with a `CURRENT STEP` banner in the 1/3 panel.
@@ -1344,7 +1370,9 @@ Implemented in the latest pass:
   everywhere.
 - **Watermark & showcase:** free-trial results carry a tiled/repeated watermark and cannot be
   cropped or rotated in the app; admin promo watermark editor adds on/off control, clean-master
-  preview, a large sticky image with scrolling side controls, deep style controls (text, 7 bundled
+  preview, a large sticky image with scrolling side controls on desktop and a full-screen tabbed
+  layout on phones, crop + watermark together in the same editor, an improved infinity mark, deep
+  style controls (text, 7 bundled
   fonts + searchable Fontsource catalog, weight, spacing, line height, opacity, rotation, colors,
   outline, background box/padding/radius/alignment, guide snapping and quick positions) with
   matching server-side Pillow bake; public showcase has display previews, a bigger two-column grid,

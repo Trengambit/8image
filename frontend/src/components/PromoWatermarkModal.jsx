@@ -301,6 +301,7 @@ export function PromoWatermarkModal({
   const [fontLoading, setFontLoading] = useState(false);
   const [fontLoadError, setFontLoadError] = useState("");
   const [fontTick, setFontTick] = useState(0);
+  const [mobileTab, setMobileTab] = useState("text");
   const wrapRef = useRef(null);
   const previewRef = useRef(null);
   const previewCanvasRef = useRef(null);
@@ -324,6 +325,7 @@ export function PromoWatermarkModal({
     setHitBox({ w: 0, h: 0 });
     setDragMode(null);
     setSnapEnabled(true);
+    setMobileTab("text");
     dragRef.current = null;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, configSignature]);
@@ -754,6 +756,8 @@ export function PromoWatermarkModal({
   const quickColumns = [0.15, 0.5, 0.85];
   const quickRows = [0.12, 0.5, 0.88];
   const dynamicFontResults = fontResults.filter((item) => isDynamicWatermarkFont(item.id));
+  const tabClass = (tab) =>
+    cn("space-y-4", mobileTab === tab ? "block" : "hidden", "lg:block");
 
   return (
     <Modal
@@ -761,7 +765,9 @@ export function PromoWatermarkModal({
       onClose={busy ? undefined : onClose}
       title={title}
       subtitle={subtitle}
-      className="flex h-[calc(100dvh-1.5rem)] w-[min(96vw,1500px)] max-w-none flex-col sm:h-[calc(100dvh-2rem)]"
+      fullscreen
+      zClass="z-[110]"
+      className="sm:w-[min(96vw,1500px)] sm:max-w-none"
       bodyClassName="min-h-0 flex-1 overflow-hidden p-0"
     >
       <form
@@ -769,8 +775,8 @@ export function PromoWatermarkModal({
         className="flex h-full min-h-0 flex-col lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(380px,440px)] xl:grid-cols-[minmax(0,1fr)_minmax(420px,500px)]"
       >
         {/* Large sticky preview column */}
-        <div className="flex h-[40dvh] min-h-[230px] shrink-0 flex-col border-b border-border/70 bg-black/40 p-3 sm:p-4 lg:h-auto lg:min-h-0 lg:flex-1 lg:border-b-0 lg:border-r lg:border-border/70 lg:p-5">
-          <div className="flex min-h-0 flex-1 items-center justify-center rounded-xl border border-border/70 bg-black/50 p-2 sm:p-3">
+        <div className="flex h-[38dvh] min-h-[220px] max-h-[360px] shrink-0 flex-col border-b border-border/70 bg-black/40 p-2 sm:p-4 lg:h-auto lg:max-h-none lg:min-h-0 lg:flex-1 lg:border-b-0 lg:border-r lg:border-border/70 lg:p-5">
+          <div className="flex min-h-0 flex-1 items-center justify-center rounded-xl border border-border/70 bg-black/50 p-1.5 sm:p-3">
             <div ref={wrapRef} className="flex h-full w-full items-center justify-center">
               {box.width > 0 && (
               <div
@@ -886,11 +892,15 @@ export function PromoWatermarkModal({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 text-[11px] text-muted-foreground">
-          <span className="inline-flex items-center gap-1.5">
+        <div className="mt-1.5 flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[10px] text-muted-foreground sm:text-[11px] lg:mt-0 lg:gap-x-4 lg:gap-y-1.5">
+          <span className="hidden items-center gap-1.5 lg:inline-flex">
             <Move className="h-3.5 w-3.5 text-orange-400" />
             Drag the watermark to position it · guides magnet at center and thirds
             {snapEnabled ? " · hold Alt while dragging or nudging to bypass" : ""}
+          </span>
+          <span className="inline-flex items-center gap-1 lg:hidden">
+            <Move className="h-3 w-3 text-orange-400" />
+            Drag to position
           </span>
           <span className="font-display tabular-nums text-foreground/80">
             x {(cfg.x * 100).toFixed(0)}% · y {(cfg.y * 100).toFixed(0)}% · width{" "}
@@ -902,9 +912,39 @@ export function PromoWatermarkModal({
         </div>
         </div>
 
-        {/* Side controls panel — scrolls independently so the preview stays visible */}
+        {/* Side controls panel — mobile tabs keep the preview fixed while one
+            group of controls scrolls; desktop shows every group in one column. */}
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-          <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4 sm:p-5">
+          <div
+            role="tablist"
+            aria-label="Watermark controls"
+            className="flex shrink-0 gap-1 border-b border-border/70 bg-black/40 p-1.5 lg:hidden"
+          >
+            {[
+              { id: "text", label: "Text" },
+              { id: "font", label: "Font" },
+              { id: "style", label: "Style" },
+              { id: "layout", label: "Layout" },
+            ].map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={mobileTab === tab.id}
+                onClick={() => setMobileTab(tab.id)}
+                className={cn(
+                  "min-h-10 flex-1 rounded-lg px-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/40",
+                  mobileTab === tab.id
+                    ? "bg-orange-500/15 text-orange-300"
+                    : "text-muted-foreground hover:bg-white/5 hover:text-foreground"
+                )}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto p-3 sm:p-5">
+            <div className="space-y-4">
             {error && (
               <div
                 role="alert"
@@ -915,6 +955,7 @@ export function PromoWatermarkModal({
               </div>
             )}
 
+            <div className={tabClass("text")}>
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/70 bg-black/30 px-3 py-2.5">
               <div className="min-w-0 flex-1">
                 <p className="text-xs font-medium text-foreground">Watermark</p>
@@ -985,7 +1026,9 @@ export function PromoWatermarkModal({
             </label>
           </div>
         </SectionCard>
+            </div>
 
+        <div className={tabClass("font")}>
         <SectionCard title="Font" hint="Built-in fonts + searchable Fontsource catalog">
           <div
             data-testid="watermark-font"
@@ -1076,14 +1119,14 @@ export function PromoWatermarkModal({
             {fontLoadError && (
               <p className="mt-2 text-[11px] leading-relaxed text-amber-300">{fontLoadError}</p>
             )}
-            <div className="mt-2 max-h-56 overflow-y-auto pr-1">
+            <div className="mt-2 pr-1 lg:max-h-56 lg:overflow-y-auto">
               {fontLoading && dynamicFontResults.length === 0 ? (
                 <div className="flex items-center justify-center gap-2 py-4 text-xs text-muted-foreground">
                   <Loader2 className="h-3.5 w-3.5 animate-spin text-orange-400" />
                   Loading fonts…
                 </div>
               ) : dynamicFontResults.length ? (
-                <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                <div className="grid grid-cols-2 gap-1.5">
                   {dynamicFontResults.map((font) => {
                     const selected =
                       cfg.font === font.id && isDynamicWatermarkFont(font.id);
@@ -1133,7 +1176,12 @@ export function PromoWatermarkModal({
               </p>
             )}
           </div>
-          <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+        </SectionCard>
+        </div>
+
+        <div className={tabClass("layout")}>
+        <SectionCard title="Size, weight & spacing">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <RangeField
               id="watermark-weight"
               label="Boldness"
@@ -1235,7 +1283,9 @@ export function PromoWatermarkModal({
             />
           </div>
         </SectionCard>
+        </div>
 
+        <div className={tabClass("style")}>
         {/* Colors */}
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <SectionCard title="Text color" className="h-full">
@@ -1442,7 +1492,9 @@ export function PromoWatermarkModal({
             </div>
           </div>
         </SectionCard>
+        </div>
 
+        <div className={tabClass("layout")}>
         {/* Position + snapping */}
         <SectionCard title="Position & guides">
           <div className="flex flex-wrap items-start justify-between gap-4">
@@ -1555,10 +1607,18 @@ export function PromoWatermarkModal({
             Reset style
           </Button>
         </div>
+        </div>
+          </div>
           </div>
 
-        <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-border/70 bg-[#0b0b0c] px-4 py-3 sm:flex-row sm:items-center sm:justify-end sm:px-5">
-          <Button type="button" variant="ghost" onClick={onClose} disabled={busy}>
+        <div className="flex shrink-0 items-center gap-2 border-t border-border/70 bg-[#0b0b0c] px-3 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] sm:justify-end sm:px-5 sm:py-3">
+          <Button
+            type="button"
+            variant="ghost"
+            onClick={onClose}
+            disabled={busy}
+            className="min-h-11 px-3"
+          >
             Cancel
           </Button>
           {showRemove && onRemove && cfg.enabled && (
@@ -1567,26 +1627,38 @@ export function PromoWatermarkModal({
               variant="destructive"
               onClick={() => submit(null, "remove")}
               disabled={busy}
+              className="min-h-11 px-3"
             >
               {submitting === "remove" ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
               ) : (
                 <Trash2 className="h-4 w-4" />
               )}
-              {submitting === "remove" ? "Removing…" : removeLabel}
+              <span className="hidden sm:inline">
+                {submitting === "remove" ? "Removing…" : removeLabel}
+              </span>
+              <span className="sm:hidden">
+                {submitting === "remove" ? "Removing…" : "Remove"}
+              </span>
             </Button>
           )}
-          <Button type="submit" disabled={busy}>
+          <Button
+            type="submit"
+            disabled={busy}
+            className="ml-auto min-h-11 flex-1 px-3 sm:flex-none"
+          >
             {submitting === "apply" ? (
               <Loader2 className="h-4 w-4 animate-spin" />
             ) : (
               <Stamp className="h-4 w-4" />
             )}
-            {submitting === "apply"
-              ? "Saving…"
-              : cfg.enabled
-              ? applyLabel
-              : "Apply without watermark"}
+            <span className="truncate">
+              {submitting === "apply"
+                ? "Saving…"
+                : cfg.enabled
+                ? applyLabel
+                : "Apply without watermark"}
+            </span>
           </Button>
         </div>
         </div>

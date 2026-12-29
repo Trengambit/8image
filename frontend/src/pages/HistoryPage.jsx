@@ -26,6 +26,10 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { BeforeAfterViewer } from "@/components/BeforeAfterViewer";
 import { ImageEditor } from "@/components/ImageEditor";
+import {
+  RenderProgress,
+  readAverageRenderSeconds,
+} from "@/components/RenderProgress";
 import ShowcaseSubmitModal from "@/components/ShowcaseSubmitModal";
 import ShowcaseCreditBadge from "@/components/ShowcaseCreditBadge";
 import { api, setCsrfToken, navigate, formatDateTime, formatDuration } from "@/lib/api";
@@ -104,9 +108,13 @@ function showcasePillMeta(status) {
 function StatusPlaceholder({ item, failedToLoad = false, retentionDays = 14 }) {
   if (item.status === "processing") {
     return (
-      <div className="flex flex-col items-center gap-2.5 px-4 text-center text-xs text-muted-foreground">
-        <Loader2 className="h-6 w-6 animate-spin text-orange-500" />
-        Rendering 8K result…
+      <div className="w-full max-w-[240px] px-4">
+        <RenderProgress
+          compact
+          startedAt={item.created_at || item.created_ts || null}
+          averageSeconds={readAverageRenderSeconds()}
+          label="Rendering 8K result"
+        />
       </div>
     );
   }
@@ -267,6 +275,7 @@ export default function HistoryPage({ config, user, refreshUser }) {
   refreshUserRef.current = refreshUser;
 
   const showcaseUser = userOverride || user || fetchedUser;
+  const isAdminUser = !!(user?.is_admin || showcaseUser?.is_admin);
 
   useEffect(() => {
     availableRef.current = true;
@@ -581,6 +590,8 @@ export default function HistoryPage({ config, user, refreshUser }) {
           out_w: Math.max(1, Math.round(nextEdit.outW)),
           out_h: Math.max(1, Math.round(nextEdit.outH)),
           export_mode: nextEdit.exportMode || "max",
+          watermark:
+            isAdminUser && nextEdit.watermark?.enabled ? nextEdit.watermark : null,
         },
       });
       const saved = data.edit;
@@ -1217,6 +1228,7 @@ export default function HistoryPage({ config, user, refreshUser }) {
         value={editorTarget?.edit || null}
         sourceWidth={editorTarget?.sourceWidth}
         sourceHeight={editorTarget?.sourceHeight}
+        isAdmin={isAdminUser}
         onApply={handleHistoryEditorApply}
         onCancel={closeHistoryEditor}
         applying={editorSaving}

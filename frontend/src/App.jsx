@@ -31,6 +31,7 @@ const SHOWCASE_PATHS = new Set(["/showcase", "/testimonials"]);
 const PROTECTED_PATHS = new Set(["/history", "/billing", "/account", "/admin"]);
 const KNOWN_PATHS = new Set([
   "/",
+  "/landing",
   "/login",
   "/signup",
   "/contact",
@@ -714,6 +715,15 @@ export default function App() {
       <div className="flex min-h-dvh items-center justify-center">
         <Loader2 className="h-5 w-5 animate-spin text-orange-500" />
       </div>
+    );
+  }
+
+  if (path === "/landing") {
+    return (
+      <>
+        <Notice notice={notice} onDismiss={() => setNotice(null)} />
+        <LandingPage auth={auth} />
+      </>
     );
   }
 

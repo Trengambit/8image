@@ -595,6 +595,7 @@ PUBLIC_INDEX_PATHS = {
 
 KNOWN_ROUTES = {
     "/",
+    "/landing",
     "/login",
     "/signup",
     "/contact",
@@ -627,6 +628,12 @@ _LANDING_OG_DESCRIPTION = (
 
 ROUTE_META = {
     "/": {
+        "title": "8image — Turn phone photos into DSLR-quality 8K images",
+        "description": _LANDING_DESCRIPTION,
+        "og_title": "8image — Your phone photos, rebuilt at 8K.",
+        "og_description": _LANDING_OG_DESCRIPTION,
+    },
+    "/landing": {
         "title": "8image — Turn phone photos into DSLR-quality 8K images",
         "description": _LANDING_DESCRIPTION,
         "og_title": "8image — Your phone photos, rebuilt at 8K.",

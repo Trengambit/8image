@@ -52,7 +52,7 @@ export function Header({ user, path, onLogout }) {
       <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-2 px-3 sm:h-16 sm:gap-3 sm:px-6">
         <button
           type="button"
-          onClick={() => navigate("/")}
+          onClick={() => navigate("/landing")}
           onMouseDown={(e) => e.preventDefault()}
           className="inline-flex min-h-11 cursor-pointer select-none items-center rounded-xl text-left outline-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60"
           aria-label="8image home"
@@ -171,12 +171,22 @@ export function Header({ user, path, onLogout }) {
   );
 }
 
-export function PublicHeader({ showAnchors = false }) {
+export function PublicHeader({ showAnchors = false, signedIn = false }) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const isOnLandingPage = () =>
+    window.location.pathname === "/" || window.location.pathname === "/landing";
+  const landingPath = signedIn ? "/landing" : "/";
+  const goHome = () => {
+    if (isOnLandingPage()) {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      return;
+    }
+    navigate(landingPath);
+  };
 
   const scrollToAnchor = (event, id) => {
-    if (window.location.pathname !== "/") {
-      navigate(`/#${id}`);
+    if (!isOnLandingPage()) {
+      navigate(`${landingPath}#${id}`);
       return;
     }
     event.preventDefault();
@@ -190,8 +200,8 @@ export function PublicHeader({ showAnchors = false }) {
 
   const scrollToAnchorFromMenu = (id) => {
     setMenuOpen(false);
-    if (window.location.pathname !== "/") {
-      navigate(`/#${id}`);
+    if (!isOnLandingPage()) {
+      navigate(`${landingPath}#${id}`);
       return;
     }
     // Let the dialog close and unlock body scroll before scrolling.
@@ -211,7 +221,7 @@ export function PublicHeader({ showAnchors = false }) {
       <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-2 px-3 sm:h-16 sm:gap-3 sm:px-6">
         <button
           type="button"
-          onClick={() => navigate("/")}
+          onClick={goHome}
           onMouseDown={(e) => e.preventDefault()}
           className="inline-flex min-h-11 cursor-pointer select-none items-center rounded-xl text-left outline-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60"
           aria-label="8image home"
@@ -263,22 +273,45 @@ export function PublicHeader({ showAnchors = false }) {
               <MenuIcon className="h-4 w-4" />
             </button>
           )}
-          <button
-            type="button"
-            onClick={() => navigate("/login")}
-            className="hidden h-11 items-center rounded-full px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-white/5 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60 min-[360px]:inline-flex sm:h-10 sm:px-3"
-          >
-            Sign in
-          </button>
-          <Button
-            type="button"
-            size="sm"
-            onClick={() => navigate("/signup")}
-            className="h-11 rounded-full px-3 text-xs sm:h-10 sm:px-4"
-          >
-            Start free
-            <ArrowRight className="h-3.5 w-3.5" />
-          </Button>
+          {signedIn ? (
+            <>
+              <button
+                type="button"
+                onClick={() => navigate("/history")}
+                className="hidden h-11 items-center rounded-full px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-white/5 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60 min-[360px]:inline-flex sm:h-10 sm:px-3"
+              >
+                History
+              </button>
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => navigate("/")}
+                className="h-11 rounded-full px-3 text-xs sm:h-10 sm:px-4"
+              >
+                Open app
+                <ArrowRight className="h-3.5 w-3.5" />
+              </Button>
+            </>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={() => navigate("/login")}
+                className="hidden h-11 items-center rounded-full px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-white/5 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60 min-[360px]:inline-flex sm:h-10 sm:px-3"
+              >
+                Sign in
+              </button>
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => navigate("/signup")}
+                className="h-11 rounded-full px-3 text-xs sm:h-10 sm:px-4"
+              >
+                Start free
+                <ArrowRight className="h-3.5 w-3.5" />
+              </Button>
+            </>
+          )}
         </div>
       </div>
     </header>
@@ -305,30 +338,61 @@ export function PublicHeader({ showAnchors = false }) {
             ))}
           </nav>
           <div className="mt-3 grid grid-cols-1 gap-2 border-t border-border/60 pt-3">
-            <Button
-              type="button"
-              variant="outline"
-              size="lg"
-              className="w-full"
-              onClick={() => {
-                setMenuOpen(false);
-                navigate("/login");
-              }}
-            >
-              Sign in
-            </Button>
-            <Button
-              type="button"
-              size="lg"
-              className="w-full"
-              onClick={() => {
-                setMenuOpen(false);
-                navigate("/signup");
-              }}
-            >
-              Start free
-              <ArrowRight className="h-4 w-4" />
-            </Button>
+            {signedIn ? (
+              <>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="lg"
+                  className="w-full"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    navigate("/history");
+                  }}
+                >
+                  Your history
+                </Button>
+                <Button
+                  type="button"
+                  size="lg"
+                  className="w-full"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    navigate("/");
+                  }}
+                >
+                  Open app
+                  <ArrowRight className="h-4 w-4" />
+                </Button>
+              </>
+            ) : (
+              <>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="lg"
+                  className="w-full"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    navigate("/login");
+                  }}
+                >
+                  Sign in
+                </Button>
+                <Button
+                  type="button"
+                  size="lg"
+                  className="w-full"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    navigate("/signup");
+                  }}
+                >
+                  Start free
+                  <ArrowRight className="h-4 w-4" />
+                </Button>
+              </>
+            )}
           </div>
         </div>
       </Modal>
