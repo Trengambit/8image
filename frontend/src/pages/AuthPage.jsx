@@ -395,10 +395,10 @@ export default function AuthPage({ auth, initialMode = "login", nextPath = "/", 
             >
               <BrandLockup size={36} />
             </button>
-            <h1 className="mt-3.5 font-display text-[22px] font-bold leading-tight tracking-tight text-white sm:mt-5 sm:text-2xl lg:text-3xl">
+            <p className="mt-3.5 font-display text-[22px] font-bold leading-tight tracking-tight text-white sm:mt-5 sm:text-2xl lg:text-3xl">
               Your phone photos, rebuilt at{" "}
               <span className="text-orange-500">8K.</span>
-            </h1>
+            </p>
             <p className="mt-1.5 max-w-sm text-xs text-muted-foreground sm:mt-2 sm:text-sm">
               Up to {freeCount} free enhancements (limited per account, device and network). No
               credit card required.

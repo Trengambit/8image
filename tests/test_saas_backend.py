@@ -5942,6 +5942,34 @@ class SaasBackendTest(unittest.TestCase):
             finally:
                 conn.close()
 
+    def test_background_maintenance_passes_db_connection(self):
+        """The maintenance thread is outside Flask's app context; cleanup
+        helpers must receive the open DB connection instead of calling
+        db.get_db() (which raises "Working outside of application context")."""
+        import showcase as showcase_mod
+
+        seen = []
+        orig_pending = showcase_mod.cleanup_expired_pending_entries
+        orig_full = showcase_mod.cleanup_expired_showcase_entries
+
+        def spy_pending(conn=None, now=None):
+            seen.append(("pending", conn is not None))
+            return 0
+
+        def spy_full(conn=None, now=None):
+            seen.append(("full", conn is not None))
+            return 0
+
+        showcase_mod.cleanup_expired_pending_entries = spy_pending
+        showcase_mod.cleanup_expired_showcase_entries = spy_full
+        try:
+            app_module._run_maintenance_once()
+        finally:
+            showcase_mod.cleanup_expired_pending_entries = orig_pending
+            showcase_mod.cleanup_expired_showcase_entries = orig_full
+        self.assertIn(("pending", True), seen)
+        self.assertIn(("full", True), seen)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

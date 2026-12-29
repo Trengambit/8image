@@ -177,14 +177,18 @@ def _run_maintenance_once() -> None:
                 for name, fn in candidates:
                     try:
                         params = list(inspect.signature(fn).parameters.values())
-                        required = [
+                        accepts_conn = [
                             p
                             for p in params
-                            if p.default is p.empty
-                            and p.kind
+                            if p.kind
                             in (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
                         ]
-                        result = fn(conn) if required else fn()
+                        # Pass the open connection whenever the helper accepts a
+                        # positional argument, even if it is optional: these
+                        # helpers fall back to db.get_db() (request/app context)
+                        # when called with no argument, which fails in this
+                        # background thread.
+                        result = fn(conn) if accepts_conn else fn()
                         if result:
                             logger.info("Maintenance showcase cleanup (%s): %s", name, result)
                     except Exception:

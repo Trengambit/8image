@@ -2300,7 +2300,8 @@ def cleanup_expired_pending_entries(conn=None, now: float | None = None) -> int:
     explicit via admin delete). Returns the number of entries removed.
     """
     if conn is None:
-        conn = db.get_db()
+        with db.db_connection() as own_conn:
+            return cleanup_expired_pending_entries(own_conn, now=now)
     now = now if now is not None else time.time()
     days = max(1, int(config.MEDIA_RETENTION_DAYS))
     cutoff = now - days * 86400
