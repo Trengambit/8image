@@ -41,6 +41,7 @@ import abuse
 import auth
 import config
 import db
+import rate_limit
 import watermark_fonts
 
 logger = logging.getLogger(__name__)
@@ -1123,7 +1124,16 @@ def bake_watermark_file(
 
 # ── Full edit recipes (crop / rotate / zoom / perspective / branding) ──
 def normalize_edit_recipe(raw: dict | None) -> dict:
-    """Validate and clamp a non-destructive edit recipe."""
+    """Validate and clamp a non-destructive edit recipe.
+
+    Output sides are clamped to ``rate_limit.EDIT_MAX_OUTPUT_DIMENSION`` and
+    the requested output area must fit ``rate_limit.EDIT_MAX_OUTPUT_PIXELS``.
+    The shared caps preserve native 8K (9984x6656) and the UI custom maximum
+    (8192x8192). Explicit dimensions whose area exceeds the cap raise
+    ``ValueError`` *before* any decode/transform; ``bake_edit_file`` turns that
+    into an ``invalid_edit`` 400. Missing/zero dimensions mean "native master
+    size" and are checked against the same caps once the master is opened.
+    """
     src = raw if isinstance(raw, dict) else {}
 
     def clamp_float(value, default, lo, hi):
@@ -1142,13 +1152,18 @@ def normalize_edit_recipe(raw: dict | None) -> dict:
     h = clamp_float(raw_crop.get("h"), 1.0, 0.01, 1.0)
     x = min(x, max(0.0, 1.0 - w))
     y = min(y, max(0.0, 1.0 - h))
+    max_dim = float(rate_limit.EDIT_MAX_OUTPUT_DIMENSION)
+    out_w = int(round(clamp_float(src.get("out_w"), 0.0, 0.0, max_dim)))
+    out_h = int(round(clamp_float(src.get("out_h"), 0.0, 0.0, max_dim)))
+    if out_w > 0 and out_h > 0 and out_w * out_h > rate_limit.EDIT_MAX_OUTPUT_PIXELS:
+        raise ValueError(rate_limit.edit_output_limit_message())
     return {
         "crop": {"x": x, "y": y, "w": w, "h": h},
         "rotation": clamp_float(src.get("rotation"), 0.0, -180.0, 180.0),
         "zoom": clamp_float(src.get("zoom"), 1.0, 1.0, 4.0),
         "tilt": clamp_float(src.get("tilt"), 0.0, -45.0, 45.0),
-        "out_w": int(round(clamp_float(src.get("out_w"), 0.0, 0.0, 16384.0))),
-        "out_h": int(round(clamp_float(src.get("out_h"), 0.0, 0.0, 16384.0))),
+        "out_w": out_w,
+        "out_h": out_h,
         "preset_id": str(src.get("preset_id") or "original")[:40],
         "export_mode": str(src.get("export_mode") or "max")[:20],
         "label": " ".join(str(src.get("label") or "").split())[:80],
@@ -1269,14 +1284,32 @@ def bake_edit_file(
     logo_png_bytes: bytes | None = None,
     fmt: str = "png",
 ) -> dict:
-    """Render a clean master through an edit recipe and optional branding."""
-    edit = normalize_edit_recipe(raw_edit)
+    """Render a clean master through an edit recipe and optional branding.
+
+    The output dimensions are validated against the shared edit caps before
+    the full master is decoded or transformed. Oversized recipes fail with
+    ``ShowcaseError(code="invalid_edit", status=400)``.
+    """
+    try:
+        edit = normalize_edit_recipe(raw_edit)
+    except ValueError as exc:
+        raise ShowcaseError(str(exc), "invalid_edit", 400) from exc
     fmt = (fmt or "png").lower()
     if fmt == "jpeg":
         fmt = "jpg"
     if fmt not in ("png", "jpg", "webp"):
         fmt = "png"
     with Image.open(master_abs) as src:
+        # Validate the resolved output size from the header before decoding
+        # the full (potentially 66 MP) master. Missing/zero output dimensions
+        # default to the native master size, so the master itself must fit.
+        master_w, master_h = src.size
+        probe_w = int(edit.get("out_w") or 0) or master_w
+        probe_h = int(edit.get("out_h") or 0) or master_h
+        try:
+            rate_limit.validate_edit_output_dimensions(probe_w, probe_h)
+        except ValueError as exc:
+            raise ShowcaseError(str(exc), "invalid_edit", 400) from exc
         src.load()
         base = ImageOps.exif_transpose(src)
         if base.mode not in ("RGB", "RGBA"):
@@ -1284,8 +1317,10 @@ def bake_edit_file(
         width, height = base.size
         out_w = int(edit.get("out_w") or 0) or width
         out_h = int(edit.get("out_h") or 0) or height
-        out_w = max(1, min(16384, out_w))
-        out_h = max(1, min(16384, out_h))
+        try:
+            rate_limit.validate_edit_output_dimensions(out_w, out_h)
+        except ValueError as exc:
+            raise ShowcaseError(str(exc), "invalid_edit", 400) from exc
         crop = edit["crop"]
         rotation = float(edit["rotation"])
         zoom = float(edit["zoom"])
@@ -1904,10 +1939,6 @@ _REPORT_RATE_WINDOW_SECONDS = 3600
 _SHOWCASE_REPORT_REASONS = ("copyright", "privacy", "other")
 _report_attempts: dict[str, deque] = {}
 _report_attempts_lock = threading.Lock()
-_MARKETING_RATE_LIMIT = 40
-_MARKETING_RATE_WINDOW_SECONDS = 3600
-_marketing_attempts: dict[str, deque] = {}
-_marketing_attempts_lock = threading.Lock()
 
 
 def _report_rate_allowed(ip_key: str) -> bool:
@@ -1932,31 +1963,6 @@ def _report_rate_allowed(ip_key: str) -> bool:
             ]
             for old_key in stale:
                 _report_attempts.pop(old_key, None)
-        return True
-
-
-def _marketing_rate_allowed(ip_key: str) -> bool:
-    now = time.time()
-    cutoff = now - _MARKETING_RATE_WINDOW_SECONDS
-    key = str(ip_key or "unknown")[:128]
-    with _marketing_attempts_lock:
-        bucket = _marketing_attempts.get(key)
-        if bucket is None:
-            bucket = deque()
-            _marketing_attempts[key] = bucket
-        while bucket and bucket[0] <= cutoff:
-            bucket.popleft()
-        if len(bucket) >= _MARKETING_RATE_LIMIT:
-            return False
-        bucket.append(now)
-        if len(_marketing_attempts) > 5000:
-            stale = [
-                old_key
-                for old_key, values in _marketing_attempts.items()
-                if not values or values[-1] <= cutoff
-            ]
-            for old_key in stale:
-                _marketing_attempts.pop(old_key, None)
         return True
 
 
@@ -2236,7 +2242,9 @@ def public_showcase_marketing_copy(entry_id: str):
     if fmt not in ("png", "jpg", "webp"):
         fmt = "png"
     ip = abuse.client_ip(request) or "unknown"
-    if not _marketing_rate_allowed(ip):
+    rate_key = f"ip:{ip}"
+    allowed, retry_after = rate_limit.marketing_rate_limiter.allow(rate_key)
+    if not allowed:
         return (
             jsonify(
                 {
@@ -2245,6 +2253,29 @@ def public_showcase_marketing_copy(entry_id: str):
                 }
             ),
             429,
+            rate_limit.retry_after_headers(retry_after),
+        )
+    # Reject impossible edit output sizes before decoding the logo or opening
+    # the 8K master. bake_edit_file repeats the check for direct/internal calls.
+    if raw_edit is not None:
+        try:
+            normalize_edit_recipe(raw_edit)
+        except ValueError as exc:
+            return jsonify({"error": str(exc), "code": "invalid_edit"}), 400
+    lease = rate_limit.marketing_concurrency.try_acquire(rate_key)
+    if lease is None:
+        return (
+            jsonify(
+                {
+                    "error": (
+                        "Another public-gallery render is already running. "
+                        "Please try again in a moment."
+                    ),
+                    "code": "rate_limited",
+                }
+            ),
+            429,
+            rate_limit.retry_after_headers(5),
         )
     try:
         logo_png_bytes = _decode_logo_png_base64(data.get("logo_png_base64"))
@@ -2262,6 +2293,8 @@ def public_showcase_marketing_copy(entry_id: str):
         )
     except ShowcaseError as exc:
         return jsonify({"error": str(exc), "code": exc.code}), exc.status
+    finally:
+        lease.release()
     response = send_file(
         io.BytesIO(image_bytes),
         mimetype="image/jpeg" if fmt == "jpg" else f"image/{fmt}",
@@ -2911,7 +2944,9 @@ def admin_restore_clean(entry_id: str, conn=None) -> dict:
             ),
         )
     logger.info("Showcase restored to clean generated master: entry=%s", entry_id)
-    return serialize_admin_entry(admin_get(conn, entry_id))
+    # Startup repair runs outside a request/app context, so pass the open
+    # connection through to the report summary lookup instead of db.get_db().
+    return serialize_admin_entry(admin_get(conn, entry_id), conn=conn)
 
 
 def restore_legacy_modified_entries() -> int:
@@ -2921,6 +2956,11 @@ def restore_legacy_modified_entries() -> int:
     cropped/watermarked file. This preserves that file as the admin-only
     ``marketing.png`` copy and rebuilds the public gallery media from the clean
     generated master. Guarded by app_meta so it only runs once per database.
+
+    The completion marker is written only when every selected entry was
+    repaired successfully. A failed entry leaves the marker unset so the next
+    startup retries it; entries already repaired are not selected again, so
+    retries are idempotent.
     """
     try:
         with db.db_connection() as conn:
@@ -2932,17 +2972,28 @@ def restore_legacy_modified_entries() -> int:
                 "AND after_full_path != after_master_path"
             ).fetchall()
             restored = 0
+            failed = 0
             for row in rows:
                 try:
                     admin_restore_clean(row["id"], conn=conn)
                     restored += 1
                 except Exception:
+                    failed += 1
                     logger.exception(
                         "Could not restore legacy public gallery entry %s to clean master",
                         row["id"],
                     )
-            with db.transaction(conn):
-                db.set_meta(conn, "showcase_clean_invariant_v1", "1")
+            if failed:
+                logger.warning(
+                    "Legacy showcase repair left %d of %d entr%s unrepaired; "
+                    "retrying on the next startup.",
+                    failed,
+                    len(rows),
+                    "y" if len(rows) == 1 else "ies",
+                )
+            else:
+                with db.transaction(conn):
+                    db.set_meta(conn, "showcase_clean_invariant_v1", "1")
             if restored:
                 logger.info(
                     "Restored %s legacy showcase entr%s to clean generated masters",
@@ -2956,15 +3007,171 @@ def restore_legacy_modified_entries() -> int:
 
 
 # ── Temporary generation cleanup ──────────────────────────────────────
+# Published public-gallery entries are never auto-deleted because a media file
+# is missing. Only non-published rows are eligible, and only after their media
+# has been missing for this grace period (first-seen is tracked in app_meta so
+# it survives restarts). 48 hours tolerates transient storage failures without
+# leaving broken private rows forever.
+SHOWCASE_MISSING_FILE_GRACE_SECONDS = 48 * 3600
+_MISSING_FILE_META_PREFIX = "showcase_missing_since_v1:"
+_SHOWCASE_REQUIRED_MEDIA_COLUMNS = (
+    "before_full_path",
+    "after_full_path",
+    "after_master_path",
+)
+
+
+def _missing_file_meta_key(entry_id: str) -> str:
+    return f"{_MISSING_FILE_META_PREFIX}{entry_id}"
+
+
+def _forget_missing_file_marker(conn, entry_id: str) -> None:
+    try:
+        conn.execute(
+            "DELETE FROM app_meta WHERE key = ?", (_missing_file_meta_key(entry_id),)
+        )
+    except sqlite3.OperationalError:
+        # Very old/minimal databases may not have app_meta yet; the marker is
+        # only observability/grace state, so cleanup can proceed without it.
+        pass
+
+
+def _missing_file_first_seen(conn, entry_id: str) -> float | None:
+    try:
+        raw = db.get_meta(conn, _missing_file_meta_key(entry_id))
+    except sqlite3.OperationalError:
+        return None
+    if raw is None:
+        return None
+    try:
+        return float(raw)
+    except (TypeError, ValueError):
+        return None
+
+
+def _remember_missing_file(conn, entry_id: str, now: float) -> None:
+    try:
+        with db.transaction(conn):
+            db.set_meta(conn, _missing_file_meta_key(entry_id), f"{now:.6f}")
+    except sqlite3.OperationalError:
+        # No app_meta table (very old/minimal DB): without a marker the grace
+        # period simply starts over each run, which never deletes early.
+        pass
+
+
+def _missing_required_media(row) -> list[str]:
+    """Return the required media columns whose files are missing for ``row``."""
+    keys = row.keys() if hasattr(row, "keys") else ()
+    missing: list[str] = []
+    for col in _SHOWCASE_REQUIRED_MEDIA_COLUMNS:
+        raw = row[col] if col in keys else None
+        abs_path = None
+        if raw:
+            try:
+                abs_path = safe_media_path(raw)
+            except OSError:
+                abs_path = None
+        if not abs_path or not os.path.isfile(abs_path):
+            missing.append(str(raw or col))
+    return missing
+
+
+def showcase_media_storage_health(conn) -> tuple[bool, str]:
+    """Return ``(healthy, reason)`` for destructive public-gallery cleanup.
+
+    Never creates directories. Cleanup must be skipped when ``MEDIA_DIR`` or
+    its ``showcase`` subdirectory is absent, not a directory, unreadable, or
+    when entries exist but none of their referenced media files can be found:
+    that is the classic symptom of a wrong, empty or unmounted media volume,
+    and proceeding would mass-delete gallery rows. A healthy root may still
+    contain individually broken entries; those are handled by the grace period
+    (and published entries are never auto-deleted).
+    """
+    root = os.path.abspath(config.MEDIA_DIR)
+    showcase_dir = os.path.join(root, config.SHOWCASE_DIR_NAME)
+    if not os.path.isdir(root):
+        return False, f"MEDIA_DIR is missing or not a directory ({root})"
+    if not os.path.isdir(showcase_dir):
+        return False, f"showcase media directory is missing or not a directory ({showcase_dir})"
+    try:
+        rows = conn.execute("SELECT * FROM showcase_entries").fetchall()
+    except sqlite3.Error as exc:
+        return False, f"could not inspect showcase entries ({exc})"
+    if not rows:
+        return True, ""
+    if not os.access(showcase_dir, os.R_OK | os.W_OK | os.X_OK):
+        return False, f"showcase media directory is not readable/writable ({showcase_dir})"
+    for row in rows:
+        keys = row.keys()
+        for col in _SHOWCASE_REQUIRED_MEDIA_COLUMNS:
+            raw = row[col] if col in keys else None
+            if not raw:
+                continue
+            try:
+                abs_path = safe_media_path(raw)
+            except OSError:
+                abs_path = None
+            if abs_path and os.path.isfile(abs_path):
+                return True, ""
+    return False, (
+        f"showcase media looks empty/unmounted: none of the {len(rows)} "
+        f"public-gallery entr{'y' if len(rows) == 1 else 'ies'} has its media files on disk"
+    )
+
+
+def temp_media_storage_health(conn) -> tuple[bool, str]:
+    """Return ``(healthy, reason)`` for destructive temporary-media cleanup.
+
+    Never creates directories. Skips when ``MEDIA_DIR`` or its ``temp``
+    subdirectory is missing/unusable, or when rows still reference temporary
+    media but the temporary directory contains nothing at all (wrong/unmounted
+    volume). A non-empty temp root with individual missing files is healthy;
+    the DB pointers for those rows can still be expired and cleared.
+    """
+    try:
+        referenced = conn.execute(
+            "SELECT 1 FROM generations "
+            "WHERE original_media_path IS NOT NULL OR result_media_path IS NOT NULL "
+            "LIMIT 1"
+        ).fetchone()
+    except sqlite3.Error as exc:
+        return False, f"could not inspect generation media rows ({exc})"
+    if referenced is None:
+        # No row depends on temporary media: there is nothing to delete, so an
+        # as-yet-uncreated MEDIA_DIR/temp on a fresh install is not unhealthy.
+        return True, ""
+    root = os.path.abspath(config.MEDIA_DIR)
+    temp_dir = os.path.join(root, config.TEMP_MEDIA_DIR_NAME)
+    if not os.path.isdir(root):
+        return False, f"MEDIA_DIR is missing or not a directory ({root})"
+    if not os.path.isdir(temp_dir):
+        return False, f"temporary media directory is missing or not a directory ({temp_dir})"
+    if not os.access(temp_dir, os.R_OK | os.W_OK | os.X_OK):
+        return False, f"temporary media directory is not readable/writable ({temp_dir})"
+    try:
+        with os.scandir(temp_dir) as children:
+            has_entries = next(children, None) is not None
+    except OSError as exc:
+        return False, f"temporary media directory cannot be read ({exc})"
+    if not has_entries:
+        return False, (
+            "temporary media directory is empty while generations still "
+            "reference temporary media"
+        )
+    return True, ""
+
+
 def cleanup_generation_temp_files(conn, now: float | None = None) -> int:
     """Delete temporary full-res generation files older than the retention window.
 
     Called by the background worker; also removes files belonging to failed
     generations. Approved/pending public gallery files live in a separate directory
-    and are never touched here.
+    and are never touched here. Cleanup is skipped when MEDIA_DIR/temp looks
+    missing, empty or unmounted so DB pointers are not cleared while the real
+    files may simply be unavailable.
     """
     now = now if now is not None else time.time()
-    days = max(1, int(config.MEDIA_RETENTION_DAYS))
+    days = max(1, int(config.HISTORY_RETENTION_DAYS))
     cutoff = now - days * 86400
     rows = conn.execute(
         """
@@ -2974,6 +3181,12 @@ def cleanup_generation_temp_files(conn, now: float | None = None) -> int:
         WHERE original_media_path IS NOT NULL OR result_media_path IS NOT NULL
         """
     ).fetchall()
+    if not rows:
+        return 0
+    healthy, reason = temp_media_storage_health(conn)
+    if not healthy:
+        logger.warning("Skipping temporary generation media cleanup: %s", reason)
+        return 0
     removed = 0
     for row in rows:
         gen_id = row["id"]
@@ -3015,18 +3228,26 @@ def cleanup_expired_pending_entries(conn=None, now: float | None = None) -> int:
     """Delete pending submissions older than the review window and their files.
 
     Published and unpublished entries are kept untouched (support removal is
-    explicit via admin delete). Returns the number of entries removed.
+    explicit via admin delete). Cleanup is skipped when media storage looks
+    missing/empty/unmounted so rows are not removed while their files may be
+    unavailable. Returns the number of entries removed.
     """
     if conn is None:
         with db.db_connection() as own_conn:
             return cleanup_expired_pending_entries(own_conn, now=now)
     now = now if now is not None else time.time()
-    days = max(1, int(config.MEDIA_RETENTION_DAYS))
+    days = max(1, int(config.HISTORY_RETENTION_DAYS))
     cutoff = now - days * 86400
     rows = conn.execute(
         "SELECT * FROM showcase_entries WHERE status = 'pending' AND created_ts < ?",
         (cutoff,),
     ).fetchall()
+    if not rows:
+        return 0
+    healthy, reason = showcase_media_storage_health(conn)
+    if not healthy:
+        logger.warning("Skipping expired pending public-gallery cleanup: %s", reason)
+        return 0
     removed = 0
     for row in rows:
         entry_id = row["id"]
@@ -3038,6 +3259,7 @@ def cleanup_expired_pending_entries(conn=None, now: float | None = None) -> int:
             if cur.rowcount == 0:
                 continue
             _delete_entry_reports_in_tx(conn, entry_id)
+            _forget_missing_file_marker(conn, entry_id)
         delete_showcase_entry_paths(row)
         try:
             import landing_demo
@@ -3065,46 +3287,111 @@ def cleanup_expired_pending_entries(conn=None, now: float | None = None) -> int:
 
 
 def cleanup_expired_showcase_entries(conn, now: float | None = None) -> int:
-    """Clean expired pending submissions and entries whose files went missing."""
+    """Clean expired pending submissions and entries whose files went missing.
+
+    Safety rules:
+
+    - Skip everything when MEDIA_DIR/showcase looks missing, empty or
+      unmounted (see ``showcase_media_storage_health``).
+    - Old pending entries keep their normal age-based cleanup.
+    - Published public-gallery entries are NEVER auto-deleted because media is
+      missing; they are logged and left for support to restore or remove.
+    - Other entries whose required files are missing are removed only after the
+      files have been missing for ``SHOWCASE_MISSING_FILE_GRACE_SECONDS``.
+    """
+    now = now if now is not None else time.time()
+    rows = conn.execute("SELECT * FROM showcase_entries").fetchall()
+    if not rows:
+        return 0
+    healthy, reason = showcase_media_storage_health(conn)
+    if not healthy:
+        logger.warning(
+            "Skipping public gallery cleanup because media storage is unhealthy: %s",
+            reason,
+        )
+        return 0
     removed = cleanup_expired_pending_entries(conn, now=now)
-    rows = conn.execute(
-        "SELECT * FROM showcase_entries"
-    ).fetchall()
+    rows = conn.execute("SELECT * FROM showcase_entries").fetchall()
     for row in rows:
-        before = safe_media_path(row["before_full_path"])
-        after = safe_media_path(row["after_full_path"])
-        master = safe_media_path(row["after_master_path"])
-        if not before or not after or not master or not (
-            os.path.isfile(before) and os.path.isfile(after) and os.path.isfile(master)
-        ):
-            logger.warning("Removing public gallery entry %s with missing files", row["id"])
-            with db.transaction(conn):
-                cur = conn.execute(
-                    "DELETE FROM showcase_entries WHERE id = ?", (row["id"],)
+        entry_id = row["id"]
+        status = str(row["status"] or "")
+        missing = _missing_required_media(row)
+        if not missing:
+            if _missing_file_first_seen(conn, entry_id) is not None:
+                with db.transaction(conn):
+                    _forget_missing_file_marker(conn, entry_id)
+            continue
+        first_seen = _missing_file_first_seen(conn, entry_id)
+        summary = ", ".join(missing)
+        if status == "published":
+            if first_seen is None:
+                _remember_missing_file(conn, entry_id, now)
+                logger.error(
+                    "Published public gallery entry %s has missing media (%s); "
+                    "keeping it. Restore the files or remove the entry explicitly.",
+                    entry_id,
+                    summary,
                 )
-                if cur.rowcount:
-                    _delete_entry_reports_in_tx(conn, row["id"])
+            else:
+                logger.warning(
+                    "Published public gallery entry %s still has missing media (%s); "
+                    "keeping it (never auto-deleted).",
+                    entry_id,
+                    summary,
+                )
+            continue
+        if first_seen is None:
+            _remember_missing_file(conn, entry_id, now)
+            logger.warning(
+                "Public gallery entry %s (%s) has missing media (%s); cleanup will "
+                "retry after a %.0fh grace period.",
+                entry_id,
+                status,
+                summary,
+                SHOWCASE_MISSING_FILE_GRACE_SECONDS / 3600.0,
+            )
+            continue
+        if now - first_seen < SHOWCASE_MISSING_FILE_GRACE_SECONDS:
+            continue
+        logger.warning(
+            "Removing non-published public gallery entry %s (%s) after its media "
+            "was missing for %.1fh",
+            entry_id,
+            status,
+            max(0.0, (now - first_seen) / 3600.0),
+        )
+        with db.transaction(conn):
+            # Re-check the status in the write transaction: an admin may have
+            # published the entry between the scan and this delete.
+            cur = conn.execute(
+                "DELETE FROM showcase_entries WHERE id = ? AND status != 'published'",
+                (entry_id,),
+            )
             if cur.rowcount:
-                delete_showcase_entry_paths(row)
-                try:
-                    import landing_demo
+                _delete_entry_reports_in_tx(conn, entry_id)
+                _forget_missing_file_marker(conn, entry_id)
+        if not cur.rowcount:
+            continue
+        delete_showcase_entry_paths(row)
+        try:
+            import landing_demo
 
-                    landing_demo.remove_for_showcase_entry(row["id"])
-                except Exception:
-                    logger.exception(
-                        "Could not clean landing demo link for missing public gallery entry %s",
-                        row["id"],
-                    )
-                try:
-                    import landing_details
+            landing_demo.remove_for_showcase_entry(entry_id)
+        except Exception:
+            logger.exception(
+                "Could not clean landing demo link for missing public gallery entry %s",
+                entry_id,
+            )
+        try:
+            import landing_details
 
-                    landing_details.remove_for_showcase_entry(row["id"])
-                except Exception:
-                    logger.exception(
-                        "Could not clean detail spotlight link for missing public gallery entry %s",
-                        row["id"],
-                    )
-                removed += 1
+            landing_details.remove_for_showcase_entry(entry_id)
+        except Exception:
+            logger.exception(
+                "Could not clean detail spotlight link for missing public gallery entry %s",
+                entry_id,
+            )
+        removed += 1
     return removed
 
 

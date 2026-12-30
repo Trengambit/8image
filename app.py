@@ -72,6 +72,13 @@ def setup_logging():
 
 
 logger = setup_logging()
+if getattr(config, "MEDIA_RETENTION_OVERRIDE_IGNORED", False):
+    logger.warning(
+        "MEDIA_RETENTION_DAYS is ignored: temporary paid/admin media and pending "
+        "public-gallery submissions use the fixed %s-day retention window "
+        "(HISTORY_RETENTION_DAYS) aligned with Kie.",
+        config.HISTORY_RETENTION_DAYS,
+    )
 if config.SECRET_KEY == "dev-insecure-change-me":
     logger.warning(
         "SECRET_KEY is not set — using an insecure development key. "

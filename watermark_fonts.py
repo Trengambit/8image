@@ -40,6 +40,7 @@ import urllib.request
 import uuid
 
 import config
+import rate_limit
 
 try:  # Pillow is optional for catalog browsing; used to validate downloaded fonts.
     from PIL import ImageFont
@@ -190,12 +191,14 @@ class FontError(Exception):
     """Raised for invalid/unknown fonts or failed font metadata/file fetches.
 
     ``status`` is a hint for HTTP endpoints (400 invalid id, 404 unknown font,
-    502 upstream/download failure).
+    429 throttled/busy, 502 upstream/download failure). ``retry_after`` is an
+    optional number of seconds for the HTTP ``Retry-After`` header.
     """
 
-    def __init__(self, message: str, status: int = 502):
+    def __init__(self, message: str, status: int = 502, retry_after: int | None = None):
         super().__init__(message)
         self.status = int(status)
+        self.retry_after = retry_after
 
 
 # ── Bundled fonts (mirrors showcase.WATERMARK_FONTS) ───────────────────
@@ -1472,17 +1475,42 @@ def _validate_and_store_font(data: bytes, dest_path: str, font_id: str, weight: 
 
 
 def _download_font_file(url: str, dest_path: str, font_id: str, weight: int) -> None:
-    data = _http_fetch_font_bytes(url)
-    _validate_and_store_font(data, dest_path, font_id, weight)
+    # Cap simultaneous upstream downloads (each can be up to MAX_FONT_BYTES).
+    # The short wait lets a cold-cache catalog preview burst queue instead of
+    # dropping most previews; no slot within the budget means a 429.
+    lease = rate_limit.font_download_concurrency.acquire(
+        f"{font_id}:{weight}", timeout=rate_limit.FONT_DOWNLOAD_WAIT_SECONDS
+    )
+    if lease is None:
+        raise FontError(
+            "The font download service is busy. Please try again in a moment.",
+            status=429,
+            retry_after=max(1, int(round(rate_limit.FONT_DOWNLOAD_WAIT_SECONDS or 5))),
+        )
+    try:
+        data = _http_fetch_font_bytes(url)
+        _validate_and_store_font(data, dest_path, font_id, weight)
+    finally:
+        lease.release()
 
 
-def font_file_path(font_id: str, weight: int = 400) -> tuple[str, int]:
+def font_file_path(
+    font_id: str,
+    weight: int = 400,
+    *,
+    on_cache_miss=None,
+) -> tuple[str, int]:
     """Return ``(absolute_font_path, effective_weight)`` for PIL baking.
 
     Bundled fonts resolve to ``assets/fonts/<file>`` with the weight clamped
     to the variable font's range. Dynamic fonts resolve to a downloaded static
     font file named ``<font_id>-<weight>.ttf`` in the local font cache (TTF
     when available, otherwise the Fontsource WOFF2 fallback).
+
+    ``on_cache_miss`` is an optional callable invoked once (with the resolved
+    weight) before a cache-miss upstream download starts; it may raise
+    ``FontError`` (the font HTTP layer uses it for per-IP throttling). Cache
+    hits never call it and never touch the upstream download limit.
     """
     fid = normalize_font_id(font_id)
     if fid is None:
@@ -1525,6 +1553,10 @@ def font_file_path(font_id: str, weight: int = 400) -> tuple[str, int]:
     with lock:
         if _cached_font_file_ok(dest):
             return dest, effective
+        if on_cache_miss is not None:
+            # Per-IP cache-miss budget (e.g. HTTP layer). Cache hits above and
+            # here never consume it, so normal previews stay unaffected.
+            on_cache_miss(effective)
         last_error: FontError | None = None
         for index, font_url in enumerate(font_urls):
             if not _valid_http_url(font_url):
@@ -1536,6 +1568,10 @@ def font_file_path(font_id: str, weight: int = 400) -> tuple[str, int]:
                 _download_font_file(font_url, dest, fid, effective)
             except FontError as exc:
                 last_error = exc
+                if getattr(exc, "status", 0) == 429:
+                    # Throttled/busy: don't burn a fallback attempt (or the
+                    # caller's retry budget) on another upstream URL.
+                    raise
                 if index + 1 < len(font_urls):
                     logger.info(
                         "Font candidate unavailable for %s (%s @ %s), trying fallback: %s",

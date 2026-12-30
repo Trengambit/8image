@@ -42,6 +42,7 @@ import generation  # noqa: E402
 import kie_service  # noqa: E402
 import captcha  # noqa: E402
 import moderation  # noqa: E402
+import rate_limit  # noqa: E402
 import two_factor  # noqa: E402
 
 # The test harness must never point at the production database, even when the
@@ -306,6 +307,103 @@ class SaasBackendTest(unittest.TestCase):
                 kie_service.download_result,
             ) = orig
             generation._result_url_cache.clear()
+
+    @contextlib.contextmanager
+    def patched_attr(self, target, name, value):
+        old = getattr(target, name)
+        setattr(target, name, value)
+        try:
+            yield
+        finally:
+            setattr(target, name, old)
+
+    @contextlib.contextmanager
+    def isolated_media_env(self, prefix="8image-cleanup-", *, init_db=True):
+        """Isolated temp DB (+ MEDIA_DIR) for cleanup/migration tests.
+
+        The global worker thread keeps running against the real test DB, so
+        tests that call worker internals must not use this helper; cleanup
+        helpers that accept an explicit connection can safely run here.
+        """
+        tmpdir = tempfile.mkdtemp(prefix=prefix)
+        old_media = config.MEDIA_DIR
+        db_path = os.path.join(tmpdir, "test.db")
+        config.MEDIA_DIR = os.path.join(tmpdir, "media")
+        conn = None
+        try:
+            if init_db:
+                db.init_db(db_path)
+                conn = db.connect(db_path)
+            # The cleanup helpers also unlink landing rows through the
+            # request-scoped db.get_db(); give them an app context so those
+            # no-op lookups target the real test DB instead of logging errors.
+            with self.app.app_context():
+                yield conn, tmpdir
+        finally:
+            if conn is not None:
+                conn.close()
+            config.MEDIA_DIR = old_media
+            shutil.rmtree(tmpdir, ignore_errors=True)
+
+    def insert_showcase_entry(
+        self,
+        conn,
+        entry_id,
+        *,
+        status="published",
+        created_ts=None,
+        files=True,
+    ):
+        """Insert a public-gallery row and optionally create its media files.
+
+        Callers must use it with an isolated DB where ``config.MEDIA_DIR``
+        points at that DB's media root.
+        """
+        ts = time.time() if created_ts is None else float(created_ts)
+        dir_path = os.path.join(config.MEDIA_DIR, "showcase", entry_id)
+        before_rel = f"showcase/{entry_id}/before.png"
+        after_rel = f"showcase/{entry_id}/after.png"
+        master_rel = f"showcase/{entry_id}/after-master.png"
+        if files:
+            os.makedirs(dir_path, exist_ok=True)
+            for name, color in (
+                ("before.png", (10, 20, 30)),
+                ("after.png", (90, 120, 150)),
+                ("after-master.png", (90, 120, 150)),
+            ):
+                with open(os.path.join(dir_path, name), "wb") as fh:
+                    fh.write(make_png(color=color, size=(32, 24)))
+        published = status == "published"
+        with db.transaction(conn):
+            conn.execute(
+                """
+                INSERT INTO showcase_entries
+                    (id, user_id, generation_id, status, display_name, caption,
+                     featured, sort_order, is_admin,
+                     before_full_path, after_full_path, after_master_path,
+                     before_width, before_height, after_width, after_height,
+                     created_at, created_ts, published_at, published_ts,
+                     updated_at, updated_ts)
+                VALUES (?, NULL, ?, ?, ?, '', 0, 0, 0, ?, ?, ?, 32, 24, 32, 24,
+                        ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    entry_id,
+                    f"gen-{entry_id}",
+                    status,
+                    f"Entry {entry_id}",
+                    before_rel,
+                    after_rel,
+                    master_rel,
+                    db.now_iso(ts),
+                    ts,
+                    db.now_iso(ts) if published else None,
+                    ts if published else None,
+                    db.now_iso(ts),
+                    ts,
+                ),
+            )
+        return dir_path
 
     # ── configuration ─────────────────────────────────────────────────
     def test_config_saas_mode_packs_and_retention(self):
@@ -6565,6 +6663,781 @@ class SaasBackendTest(unittest.TestCase):
         self.assertIn(("pending", True), seen)
         self.assertIn(("full", True), seen)
 
+    # ── maintenance safety, retention clock, migration/repair atomicity ──
+    def test_cleanup_protects_published_gallery_entries_and_waits_grace(self):
+        """Missing media never auto-deletes published rows; other rows wait a
+        persistent grace period; old pending rows still get age-based cleanup."""
+        import showcase as showcase_mod
+
+        now = time.time()
+        with self.isolated_media_env(prefix="8image-gallery-safe-") as (conn, _tmpdir):
+            self.insert_showcase_entry(conn, "anchor-entry", status="published")
+            self.insert_showcase_entry(
+                conn, "published-missing", status="published", files=False
+            )
+            self.insert_showcase_entry(
+                conn, "unpublished-missing", status="unpublished", files=False
+            )
+            self.insert_showcase_entry(
+                conn,
+                "old-pending",
+                status="pending",
+                created_ts=now - 15 * 86400,
+            )
+
+            removed = showcase_mod.cleanup_expired_showcase_entries(conn, now=now)
+            self.assertEqual(removed, 1)
+            remaining = {
+                row["id"]
+                for row in conn.execute("SELECT id FROM showcase_entries").fetchall()
+            }
+            self.assertEqual(
+                remaining,
+                {"anchor-entry", "published-missing", "unpublished-missing"},
+            )
+            # Old pending entry and its files were cleaned up normally.
+            self.assertFalse(
+                os.path.isdir(
+                    os.path.join(config.MEDIA_DIR, "showcase", "old-pending")
+                )
+            )
+            # First missing observation starts the grace timer; nothing is
+            # deleted in the same run that discovers the missing files.
+            self.assertIsNotNone(
+                db.get_meta(conn, "showcase_missing_since_v1:published-missing")
+            )
+            self.assertIsNotNone(
+                db.get_meta(conn, "showcase_missing_since_v1:unpublished-missing")
+            )
+
+            grace = showcase_mod.SHOWCASE_MISSING_FILE_GRACE_SECONDS
+            self.assertEqual(
+                showcase_mod.cleanup_expired_showcase_entries(
+                    conn, now=now + grace - 60
+                ),
+                0,
+            )
+            self.assertEqual(
+                {
+                    row["id"]
+                    for row in conn.execute("SELECT id FROM showcase_entries").fetchall()
+                },
+                {"anchor-entry", "published-missing", "unpublished-missing"},
+            )
+
+            # After the grace period only the non-published broken row goes;
+            # published rows are never auto-deleted, no matter how old the loss.
+            removed = showcase_mod.cleanup_expired_showcase_entries(
+                conn, now=now + grace + 60
+            )
+            self.assertEqual(removed, 1)
+            remaining = {
+                row["id"]
+                for row in conn.execute("SELECT id FROM showcase_entries").fetchall()
+            }
+            self.assertEqual(remaining, {"anchor-entry", "published-missing"})
+            self.assertEqual(
+                showcase_mod.cleanup_expired_showcase_entries(
+                    conn, now=now + 10 * grace
+                ),
+                0,
+            )
+            self.assertIsNotNone(
+                conn.execute(
+                    "SELECT id FROM showcase_entries WHERE id = 'published-missing'"
+                ).fetchone()
+            )
+            # Marker stays for operator visibility; no cleanup state is lost.
+            self.assertIsNotNone(
+                db.get_meta(conn, "showcase_missing_since_v1:published-missing")
+            )
+
+    def test_cleanup_skips_unhealthy_media_storage(self):
+        """Absent/empty MEDIA_DIR or showcase/temp roots skip destructive work."""
+        import showcase as showcase_mod
+
+        now = time.time()
+        with self.isolated_media_env(prefix="8image-gallery-unhealthy-") as (
+            conn,
+            _tmpdir,
+        ):
+            self.insert_showcase_entry(
+                conn,
+                "old-pending",
+                status="pending",
+                created_ts=now - 15 * 86400,
+            )
+            self.insert_showcase_entry(
+                conn, "broken-published", status="published", files=False
+            )
+
+            showcase_root = os.path.join(config.MEDIA_DIR, "showcase")
+            # 1) showcase root absent entirely (wrong/unmounted MEDIA_DIR).
+            shutil.rmtree(showcase_root, ignore_errors=True)
+            self.assertEqual(
+                showcase_mod.cleanup_expired_showcase_entries(conn, now=now), 0
+            )
+            self.assertEqual(
+                showcase_mod.cleanup_expired_pending_entries(conn, now=now), 0
+            )
+            self.assertIsNotNone(
+                conn.execute(
+                    "SELECT id FROM showcase_entries WHERE id = 'old-pending'"
+                ).fetchone()
+            )
+            self.assertFalse(
+                os.path.exists(showcase_root),
+                "the media health check must not recreate MEDIA_DIR/showcase",
+            )
+
+            # 2) showcase root exists but is empty while rows exist.
+            os.makedirs(showcase_root, exist_ok=True)
+            self.assertEqual(
+                showcase_mod.cleanup_expired_showcase_entries(conn, now=now), 0
+            )
+            self.assertIsNotNone(
+                conn.execute(
+                    "SELECT id FROM showcase_entries WHERE id = 'old-pending'"
+                ).fetchone()
+            )
+
+            # 3) Temporary media: missing root, then empty root, then healthy.
+            temp_dir = os.path.join(config.MEDIA_DIR, "temp")
+            gen_id = "gen-health-guard"
+            user_ts = now - 30 * 86400
+            with db.transaction(conn):
+                conn.execute(
+                    "INSERT INTO users (email, password_hash, created_at, created_ts) "
+                    "VALUES ('temp-health@example.com', 'x', ?, ?)",
+                    (db.now_iso(user_ts), user_ts),
+                )
+                user_id = conn.execute(
+                    "SELECT id FROM users WHERE email = 'temp-health@example.com'"
+                ).fetchone()["id"]
+                conn.execute(
+                    """
+                    INSERT INTO generations
+                        (id, user_id, task_id, status, mode, tokens_charged,
+                         created_at, created_ts, finished_at, finished_ts,
+                         original_media_path, result_media_path, media_expires_ts,
+                         media_deleted, file_expired)
+                    VALUES (?, ?, 'task-health-guard', 'success', 'admin', 0,
+                            ?, ?, ?, ?, ?, ?, ?, 0, 0)
+                    """,
+                    (
+                        gen_id,
+                        user_id,
+                        db.now_iso(now - 20 * 86400),
+                        now - 20 * 86400,
+                        db.now_iso(now - 20 * 86400),
+                        now - 20 * 86400,
+                        f"temp/{gen_id}/original.png",
+                        f"temp/{gen_id}/result.png",
+                        now - 6 * 86400,
+                    ),
+                )
+
+            def temp_row():
+                return conn.execute(
+                    "SELECT * FROM generations WHERE id = ?", (gen_id,)
+                ).fetchone()
+
+            self.assertEqual(
+                showcase_mod.cleanup_generation_temp_files(conn, now=now), 0
+            )
+            self.assertIsNotNone(temp_row()["result_media_path"])
+            os.makedirs(temp_dir, exist_ok=True)
+            self.assertEqual(
+                showcase_mod.cleanup_generation_temp_files(conn, now=now), 0
+            )
+            self.assertIsNotNone(temp_row()["result_media_path"])
+            self.assertEqual(temp_row()["media_deleted"], 0)
+
+            gen_dir = os.path.join(temp_dir, gen_id)
+            os.makedirs(gen_dir, exist_ok=True)
+            for name in ("original.png", "result.png"):
+                with open(os.path.join(gen_dir, name), "wb") as fh:
+                    fh.write(make_png())
+            self.assertEqual(
+                showcase_mod.cleanup_generation_temp_files(conn, now=now), 1
+            )
+            self.assertIsNone(temp_row()["result_media_path"])
+            self.assertEqual(temp_row()["media_deleted"], 1)
+
+            # 4) Once a healthy anchor entry exists, normal gallery cleanup
+            # resumes (old pending deleted, broken published entry kept).
+            self.insert_showcase_entry(conn, "anchor-entry", status="published")
+            self.assertEqual(
+                showcase_mod.cleanup_expired_showcase_entries(conn, now=now), 1
+            )
+            self.assertIsNone(
+                conn.execute(
+                    "SELECT id FROM showcase_entries WHERE id = 'old-pending'"
+                ).fetchone()
+            )
+            self.assertIsNotNone(
+                conn.execute(
+                    "SELECT id FROM showcase_entries WHERE id = 'broken-published'"
+                ).fetchone()
+            )
+
+    def test_media_retention_window_is_fixed_and_coherent(self):
+        """An old MEDIA_RETENTION_DAYS override cannot diverge cleanup from 14d."""
+        import showcase as showcase_mod
+
+        self.assertEqual(config.MEDIA_RETENTION_DAYS, 14)
+        self.assertEqual(config.MEDIA_RETENTION_DAYS, config.HISTORY_RETENTION_DAYS)
+        with self.assertLogs("config", level="WARNING") as logs:
+            self.assertEqual(
+                config.resolve_media_retention_days(3), config.HISTORY_RETENTION_DAYS
+            )
+        self.assertTrue(
+            any(
+                "MEDIA_RETENTION_DAYS=3" in line and "ignored" in line
+                for line in logs.output
+            ),
+            logs.output,
+        )
+        self.assertEqual(
+            config.resolve_media_retention_days(14), config.HISTORY_RETENTION_DAYS
+        )
+
+        now = time.time()
+        # Simulate a stale runtime override: cleanup must still use 14 days.
+        with self.patched_attr(config, "MEDIA_RETENTION_DAYS", 3):
+            with self.isolated_media_env(prefix="8image-retention-clock-") as (
+                conn,
+                _tmpdir,
+            ):
+                self.insert_showcase_entry(
+                    conn,
+                    "pending-5d",
+                    status="pending",
+                    created_ts=now - 5 * 86400,
+                )
+                self.insert_showcase_entry(
+                    conn,
+                    "pending-15d",
+                    status="pending",
+                    created_ts=now - 15 * 86400,
+                )
+                self.assertEqual(
+                    showcase_mod.cleanup_expired_pending_entries(conn, now=now), 1
+                )
+                remaining = {
+                    row["id"]
+                    for row in conn.execute("SELECT id FROM showcase_entries").fetchall()
+                }
+                self.assertEqual(remaining, {"pending-5d"})
+
+                temp_dir = os.path.join(config.MEDIA_DIR, "temp")
+                user_ts = now - 30 * 86400
+                with db.transaction(conn):
+                    conn.execute(
+                        "INSERT INTO users (email, password_hash, created_at, created_ts) "
+                        "VALUES ('temp-clock@example.com', 'x', ?, ?)",
+                        (db.now_iso(user_ts), user_ts),
+                    )
+                    user_id = conn.execute(
+                        "SELECT id FROM users WHERE email = 'temp-clock@example.com'"
+                    ).fetchone()["id"]
+                    for gen_id, age_days in (("temp-5d", 5), ("temp-15d", 15)):
+                        gen_dir = os.path.join(temp_dir, gen_id)
+                        os.makedirs(gen_dir, exist_ok=True)
+                        for name in ("original.png", "result.png"):
+                            with open(os.path.join(gen_dir, name), "wb") as fh:
+                                fh.write(make_png())
+                        finished = now - age_days * 86400
+                        conn.execute(
+                            """
+                            INSERT INTO generations
+                                (id, user_id, task_id, status, mode, tokens_charged,
+                                 created_at, created_ts, finished_at, finished_ts,
+                                 original_media_path, result_media_path,
+                                 media_expires_ts, media_deleted, file_expired)
+                            VALUES (?, ?, ?, 'success', 'admin', 0, ?, ?, ?, ?, ?, ?, ?, 0, 0)
+                            """,
+                            (
+                                gen_id,
+                                user_id,
+                                f"task-{gen_id}",
+                                db.now_iso(finished),
+                                finished,
+                                db.now_iso(finished),
+                                finished,
+                                f"temp/{gen_id}/original.png",
+                                f"temp/{gen_id}/result.png",
+                                None,
+                            ),
+                        )
+                # media_expires_ts is NULL: expiry is derived from finished_ts
+                # plus the fixed 14-day window.
+                self.assertEqual(
+                    showcase_mod.cleanup_generation_temp_files(conn, now=now), 1
+                )
+                rows = {
+                    row["id"]: row
+                    for row in conn.execute("SELECT * FROM generations").fetchall()
+                }
+                self.assertIsNotNone(rows["temp-5d"]["result_media_path"])
+                self.assertIsNone(rows["temp-15d"]["result_media_path"])
+                self.assertEqual(rows["temp-15d"]["media_deleted"], 1)
+                self.assertTrue(os.path.isdir(os.path.join(temp_dir, "temp-5d")))
+                self.assertFalse(os.path.isdir(os.path.join(temp_dir, "temp-15d")))
+
+    def test_worker_retention_skips_unhealthy_temp_storage(self):
+        """_cleanup_expired keeps DB media pointers when MEDIA_DIR/temp is unavailable."""
+        gen_id = f"healthguard{time.time_ns()}"
+        old_ts = time.time() - 20 * 86400
+        with self.isolated_media_env(
+            prefix="8image-worker-guard-", init_db=False
+        ):
+            # config.MEDIA_DIR now points at a non-existent directory.
+            with db.db_connection() as conn:
+                admin = conn.execute(
+                    "SELECT id FROM users WHERE is_admin = 1 LIMIT 1"
+                ).fetchone()
+                self.assertIsNotNone(admin)
+                with db.transaction(conn):
+                    conn.execute(
+                        """
+                        INSERT INTO generations
+                            (id, user_id, task_id, status, mode, tokens_charged,
+                             created_at, created_ts, finished_at, finished_ts,
+                             original_media_path, result_media_path, media_expires_ts,
+                             media_deleted, file_expired)
+                        VALUES (?, ?, 'task-health-guard', 'success', 'admin', 0,
+                                ?, ?, ?, ?, ?, ?, ?, 0, 0)
+                        """,
+                        (
+                            gen_id,
+                            admin["id"],
+                            db.now_iso(old_ts),
+                            old_ts,
+                            db.now_iso(old_ts),
+                            old_ts,
+                            f"temp/{gen_id}/original.png",
+                            f"temp/{gen_id}/result.png",
+                            old_ts + 14 * 86400,
+                        ),
+                    )
+            try:
+                generation.worker._cleanup_expired(force=True)
+                with db.db_connection() as conn:
+                    row = conn.execute(
+                        "SELECT * FROM generations WHERE id = ?", (gen_id,)
+                    ).fetchone()
+                    self.assertEqual(
+                        row["original_media_path"], f"temp/{gen_id}/original.png"
+                    )
+                    self.assertEqual(
+                        row["result_media_path"], f"temp/{gen_id}/result.png"
+                    )
+                    self.assertEqual(row["media_deleted"], 0)
+                    self.assertEqual(row["file_expired"], 0)
+            finally:
+                with db.db_connection() as conn:
+                    with db.transaction(conn):
+                        conn.execute(
+                            "DELETE FROM generations WHERE id = ?", (gen_id,)
+                        )
+
+    def test_migration_restart_is_atomic_and_idempotent(self):
+        """A failed migration rolls back DDL/backfill/seeds; a retry applies once."""
+        tmpdir = tempfile.mkdtemp(prefix="8image-migrate-tx-")
+        path = os.path.join(tmpdir, "old.db")
+        now = time.time()
+        iso = db.now_iso(now)
+        try:
+            raw = sqlite3.connect(path)
+            try:
+                raw.executescript(
+                    """
+                    CREATE TABLE users (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                        password_hash TEXT,
+                        name TEXT,
+                        is_admin INTEGER NOT NULL DEFAULT 0,
+                        is_active INTEGER NOT NULL DEFAULT 1,
+                        token_balance INTEGER NOT NULL DEFAULT 0,
+                        free_generations_remaining INTEGER NOT NULL DEFAULT 2,
+                        signup_ip TEXT,
+                        signup_device TEXT,
+                        created_at TEXT NOT NULL,
+                        created_ts REAL NOT NULL
+                    );
+                    CREATE TABLE generations (
+                        id TEXT PRIMARY KEY,
+                        user_id INTEGER NOT NULL,
+                        task_id TEXT,
+                        status TEXT NOT NULL DEFAULT 'processing',
+                        mode TEXT NOT NULL,
+                        tokens_charged INTEGER NOT NULL DEFAULT 0,
+                        refunded INTEGER NOT NULL DEFAULT 0,
+                        watermark INTEGER NOT NULL DEFAULT 0,
+                        ip TEXT,
+                        created_at TEXT NOT NULL,
+                        created_ts REAL NOT NULL,
+                        finished_at TEXT,
+                        finished_ts REAL
+                    );
+                    CREATE TABLE purchases (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        user_id INTEGER NOT NULL,
+                        stripe_session_id TEXT NOT NULL UNIQUE,
+                        pack_id TEXT NOT NULL,
+                        amount_cents INTEGER NOT NULL,
+                        tokens INTEGER NOT NULL,
+                        currency TEXT NOT NULL DEFAULT 'usd',
+                        status TEXT NOT NULL DEFAULT 'pending',
+                        created_at TEXT NOT NULL,
+                        created_ts REAL NOT NULL
+                    );
+                    CREATE TABLE abuse_events (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        kind TEXT NOT NULL,
+                        scope TEXT NOT NULL,
+                        key TEXT NOT NULL,
+                        amount INTEGER NOT NULL DEFAULT 1,
+                        user_id INTEGER,
+                        ts REAL NOT NULL
+                    );
+                    """
+                )
+                raw.execute(
+                    "INSERT INTO users (email, password_hash, name, is_admin, "
+                    "token_balance, free_generations_remaining, signup_ip, "
+                    "signup_device, created_at, created_ts) VALUES "
+                    "('legacy@example.com', 'x', 'Legacy', 0, 0, 2, '203.0.113.7', "
+                    "'device-backfill', ?, ?)",
+                    (iso, now),
+                )
+                raw.execute(
+                    "INSERT INTO generations (id, user_id, task_id, status, mode, "
+                    "tokens_charged, ip, created_at, created_ts, finished_at, "
+                    "finished_ts) VALUES ('oldgen1', 1, 'task-old', 'success', "
+                    "'free', 0, '203.0.113.7', ?, ?, ?, ?)",
+                    (iso, now, iso, now),
+                )
+                raw.execute(
+                    "INSERT INTO purchases (user_id, stripe_session_id, pack_id, "
+                    "amount_cents, tokens, created_at, created_ts) VALUES "
+                    "(1, 'cs_old', 'pack_5', 500, 15, ?, ?)",
+                    (iso, now),
+                )
+                raw.commit()
+            finally:
+                raw.close()
+
+            original_set_meta = db.set_meta
+            fail_key = "abuse_events_backfilled_v1"
+
+            def failing_set_meta(conn, key, value):
+                if key == fail_key:
+                    raise RuntimeError("simulated crash before backfill marker")
+                return original_set_meta(conn, key, value)
+
+            db.set_meta = failing_set_meta
+            try:
+                with self.assertRaises(RuntimeError):
+                    db.init_db(path)
+            finally:
+                db.set_meta = original_set_meta
+
+            conn = db.connect(path)
+            try:
+                self.assertIsNone(db.get_meta(conn, fail_key))
+                self.assertIsNone(db.get_meta(conn, "landing_demo_seeded_v1"))
+                self.assertIsNone(db.get_meta(conn, "landing_details_seeded_v1"))
+                counts = {
+                    table: conn.execute(
+                        f"SELECT COUNT(*) AS c FROM {table}"
+                    ).fetchone()["c"]
+                    for table in (
+                        "abuse_events",
+                        "landing_demo_items",
+                        "landing_detail_items",
+                        "users",
+                        "generations",
+                        "purchases",
+                    )
+                }
+                self.assertEqual(counts["abuse_events"], 0)
+                self.assertEqual(counts["landing_demo_items"], 0)
+                self.assertEqual(counts["landing_detail_items"], 0)
+                self.assertEqual(counts["users"], 1)
+                self.assertEqual(counts["generations"], 1)
+                self.assertEqual(counts["purchases"], 1)
+                user_cols = {
+                    row["name"] for row in conn.execute("PRAGMA table_info(users)")
+                }
+                self.assertNotIn("session_version", user_cols)
+                self.assertNotIn("email_verified", user_cols)
+                gen_cols = {
+                    row["name"]
+                    for row in conn.execute("PRAGMA table_info(generations)")
+                }
+                self.assertNotIn("media_expires_ts", gen_cols)
+                purchase_cols = {
+                    row["name"]: row
+                    for row in conn.execute("PRAGMA table_info(purchases)")
+                }
+                self.assertNotIn("tax_cents", purchase_cols)
+                self.assertEqual(int(purchase_cols["user_id"]["notnull"]), 1)
+                abuse_cols = {
+                    row["name"]
+                    for row in conn.execute("PRAGMA table_info(abuse_events)")
+                }
+                self.assertNotIn("generation_id", abuse_cols)
+                abuse_indexes = {
+                    row["name"]
+                    for row in conn.execute("PRAGMA index_list(abuse_events)")
+                }
+                self.assertNotIn("idx_abuse_events_generation", abuse_indexes)
+            finally:
+                conn.close()
+
+            # Retry applies everything exactly once.
+            db.init_db(path)
+            conn = db.connect(path)
+            try:
+                self.assertEqual(db.get_meta(conn, fail_key), "1")
+                self.assertEqual(db.get_meta(conn, "landing_demo_seeded_v1"), "1")
+                self.assertEqual(db.get_meta(conn, "landing_details_seeded_v1"), "1")
+                events = conn.execute(
+                    "SELECT kind, scope, key, amount, user_id, ts FROM abuse_events "
+                    "ORDER BY id"
+                ).fetchall()
+                self.assertEqual(len(events), 6, [tuple(r) for r in events])
+                self.assertEqual(
+                    sorted((row["kind"], row["scope"]) for row in events),
+                    [
+                        ("free_gen", "ip"),
+                        ("free_gen", "subnet"),
+                        ("signup", "device"),
+                        ("signup", "ip"),
+                        ("signup", "subnet"),
+                        ("trial_grant", "ip"),
+                    ],
+                )
+                trial = next(row for row in events if row["kind"] == "trial_grant")
+                self.assertEqual(trial["amount"], 2)
+                user = conn.execute(
+                    "SELECT * FROM users WHERE email = 'legacy@example.com'"
+                ).fetchone()
+                self.assertEqual(user["email_verified"], 1)
+                self.assertEqual(user["email_canonical"], "legacy@example.com")
+                purchase = conn.execute(
+                    "SELECT * FROM purchases WHERE stripe_session_id = 'cs_old'"
+                ).fetchone()
+                self.assertIsNotNone(purchase)
+                self.assertEqual(purchase["user_id"], 1)
+                self.assertEqual(purchase["tax_cents"], 0)
+                purchase_cols = {
+                    row["name"]: row
+                    for row in conn.execute("PRAGMA table_info(purchases)")
+                }
+                self.assertEqual(int(purchase_cols["user_id"]["notnull"]), 0)
+                fks = [
+                    row
+                    for row in conn.execute("PRAGMA foreign_key_list(purchases)")
+                    if row["from"] == "user_id"
+                ]
+                self.assertTrue(fks)
+                self.assertEqual(str(fks[0]["on_delete"]).upper(), "SET NULL")
+                self.assertGreaterEqual(
+                    conn.execute(
+                        "SELECT COUNT(*) AS c FROM landing_demo_items"
+                    ).fetchone()["c"],
+                    1,
+                )
+                self.assertGreaterEqual(
+                    conn.execute(
+                        "SELECT COUNT(*) AS c FROM landing_detail_items"
+                    ).fetchone()["c"],
+                    1,
+                )
+            finally:
+                conn.close()
+
+            # Normal restart (marker present) is a no-op.
+            db.init_db(path)
+            conn = db.connect(path)
+            try:
+                self.assertEqual(
+                    conn.execute(
+                        "SELECT COUNT(*) AS c FROM abuse_events"
+                    ).fetchone()["c"],
+                    6,
+                )
+                # Even if the marker is lost, re-running the backfill does not
+                # double-count (covers old partially-backfilled databases too).
+                with db.transaction(conn):
+                    conn.execute(
+                        "DELETE FROM app_meta WHERE key = ?", (fail_key,)
+                    )
+            finally:
+                conn.close()
+            db.init_db(path)
+            conn = db.connect(path)
+            try:
+                self.assertEqual(
+                    conn.execute(
+                        "SELECT COUNT(*) AS c FROM abuse_events"
+                    ).fetchone()["c"],
+                    6,
+                )
+                self.assertEqual(db.get_meta(conn, fail_key), "1")
+            finally:
+                conn.close()
+        finally:
+            shutil.rmtree(tmpdir, ignore_errors=True)
+
+    def test_legacy_showcase_repair_retries_until_all_succeed(self):
+        """The clean-showcase marker is only written after every repair succeeds."""
+        import showcase as showcase_mod
+
+        suffix = str(time.time_ns())
+        good_id = f"legacygood{suffix}"
+        bad_id = f"legacybad{suffix}"
+        created = [good_id, bad_id]
+        dirs = []
+        with db.db_connection() as conn:
+            old_meta = db.get_meta(conn, "showcase_clean_invariant_v1")
+            try:
+                for entry_id in created:
+                    dir_path = os.path.join(
+                        config.MEDIA_DIR, "showcase", entry_id
+                    )
+                    os.makedirs(dir_path, exist_ok=True)
+                    dirs.append(dir_path)
+                    for name, color in (
+                        ("before.png", (10, 20, 30)),
+                        ("after-dirty.png", (200, 60, 20)),
+                        ("after-master.png", (60, 100, 140)),
+                    ):
+                        with open(os.path.join(dir_path, name), "wb") as fh:
+                            fh.write(make_png(color=color, size=(64, 48)))
+                    ts = time.time()
+                    with db.transaction(conn):
+                        conn.execute(
+                            """
+                            INSERT INTO showcase_entries
+                                (id, user_id, generation_id, status, display_name,
+                                 caption, featured, sort_order, is_admin,
+                                 before_full_path, after_full_path,
+                                 after_master_path, before_width, before_height,
+                                 after_width, after_height, created_at, created_ts,
+                                 published_at, published_ts, updated_at, updated_ts)
+                            VALUES (?, NULL, ?, 'published', ?, '', 0, 0, 0,
+                                    ?, ?, ?, 64, 48, 64, 48, ?, ?, ?, ?, ?, ?)
+                            """,
+                            (
+                                entry_id,
+                                f"legacy-gen-{entry_id}",
+                                f"Legacy {entry_id}",
+                                f"showcase/{entry_id}/before.png",
+                                f"showcase/{entry_id}/after-dirty.png",
+                                f"showcase/{entry_id}/after-master.png",
+                                db.now_iso(ts),
+                                ts,
+                                db.now_iso(ts),
+                                ts,
+                                db.now_iso(ts),
+                                ts,
+                            ),
+                        )
+                with db.transaction(conn):
+                    conn.execute(
+                        "DELETE FROM app_meta WHERE key = 'showcase_clean_invariant_v1'"
+                    )
+
+                original = showcase_mod.admin_restore_clean
+
+                def flaky_restore(entry_id, conn=None):
+                    if entry_id == bad_id:
+                        raise RuntimeError("simulated repair failure")
+                    return original(entry_id, conn=conn)
+
+                showcase_mod.admin_restore_clean = flaky_restore
+                try:
+                    restored = showcase_mod.restore_legacy_modified_entries()
+                finally:
+                    showcase_mod.admin_restore_clean = original
+                # One entry was repaired, one failed: the marker must stay unset.
+                self.assertEqual(restored, 1)
+                self.assertIsNone(db.get_meta(conn, "showcase_clean_invariant_v1"))
+                good_row = conn.execute(
+                    "SELECT * FROM showcase_entries WHERE id = ?", (good_id,)
+                ).fetchone()
+                bad_row = conn.execute(
+                    "SELECT * FROM showcase_entries WHERE id = ?", (bad_id,)
+                ).fetchone()
+                self.assertEqual(
+                    good_row["after_full_path"], good_row["after_master_path"]
+                )
+                self.assertNotEqual(
+                    bad_row["after_full_path"], bad_row["after_master_path"]
+                )
+                self.assertFalse(
+                    os.path.isfile(
+                        os.path.join(
+                            config.MEDIA_DIR,
+                            "showcase",
+                            bad_id,
+                            "marketing.png",
+                        )
+                    )
+                )
+
+                # Next startup retries only the failed entry and then marks success.
+                restored = showcase_mod.restore_legacy_modified_entries()
+                self.assertEqual(restored, 1)
+                self.assertEqual(
+                    db.get_meta(conn, "showcase_clean_invariant_v1"), "1"
+                )
+                bad_row = conn.execute(
+                    "SELECT * FROM showcase_entries WHERE id = ?", (bad_id,)
+                ).fetchone()
+                self.assertEqual(
+                    bad_row["after_full_path"], bad_row["after_master_path"]
+                )
+                self.assertTrue(
+                    os.path.isfile(
+                        os.path.join(
+                            config.MEDIA_DIR,
+                            "showcase",
+                            bad_id,
+                            "marketing.png",
+                        )
+                    )
+                )
+                # Once the marker is recorded, later startups are no-ops.
+                self.assertEqual(
+                    showcase_mod.restore_legacy_modified_entries(), 0
+                )
+            finally:
+                with db.transaction(conn):
+                    for entry_id in created:
+                        conn.execute(
+                            "DELETE FROM showcase_entries WHERE id = ?", (entry_id,)
+                        )
+                        conn.execute(
+                            "DELETE FROM app_meta WHERE key = ?",
+                            (f"showcase_missing_since_v1:{entry_id}",),
+                        )
+                    if old_meta is not None:
+                        db.set_meta(
+                            conn, "showcase_clean_invariant_v1", old_meta
+                        )
+                    else:
+                        db.set_meta(
+                            conn, "showcase_clean_invariant_v1", "1"
+                        )
+                for dir_path in dirs:
+                    shutil.rmtree(dir_path, ignore_errors=True)
+
     # ── landing detail spotlights + multi-featured showcase + font catalog ──
     def test_landing_details_admin_public_and_showcase_cleanup(self):
         self.logout()
@@ -7577,6 +8450,600 @@ class SaasBackendTest(unittest.TestCase):
                 except OSError:
                     pass
             self.logout()
+
+
+    # ── render resource caps, rate limits and concurrency guards ──────
+    def test_edit_output_caps_and_render_limits(self):
+        import showcase as showcase_mod
+
+        self.assertEqual(rate_limit.EDIT_MAX_OUTPUT_DIMENSION, 9984)
+        self.assertEqual(rate_limit.EDIT_MAX_OUTPUT_PIXELS, 8192 * 8192)
+
+        crop = {"x": 0.0, "y": 0.0, "w": 1.0, "h": 1.0}
+        base = {"crop": crop, "rotation": 0, "zoom": 1, "tilt": 0}
+
+        def parse(out_w, out_h):
+            return generation._parse_edit_payload(
+                {**base, "out_w": out_w, "out_h": out_h}
+            )
+
+        # Native 8K and the UI custom maximum both remain valid.
+        native = parse(9984, 6656)
+        self.assertEqual((native["out_w"], native["out_h"]), (9984, 6656))
+        custom = parse(8192, 8192)
+        self.assertEqual((custom["out_w"], custom["out_h"]), (8192, 8192))
+        for out_w, out_h in (
+            (16384, 16384),
+            (9984, 9984),
+            (9000, 9000),
+            (9990, 100),
+            (0, 100),
+        ):
+            with self.subTest(parse=(out_w, out_h)), self.assertRaises(ValueError):
+                parse(out_w, out_h)
+
+        # normalize_edit_recipe applies the same caps: sides are clamped to the
+        # shared max and explicit over-area output is rejected.
+        norm_native = showcase_mod.normalize_edit_recipe({"out_w": 9984, "out_h": 6656})
+        self.assertEqual((norm_native["out_w"], norm_native["out_h"]), (9984, 6656))
+        norm_custom = showcase_mod.normalize_edit_recipe({"out_w": 8192, "out_h": 8192})
+        self.assertEqual((norm_custom["out_w"], norm_custom["out_h"]), (8192, 8192))
+        self.assertEqual(
+            showcase_mod.normalize_edit_recipe({"out_w": 20000, "out_h": 100})["out_w"],
+            9984,
+        )
+        for out_w, out_h in ((16384, 16384), (9984, 9984), (9000, 9000)):
+            with self.subTest(normalize=(out_w, out_h)), self.assertRaises(ValueError):
+                showcase_mod.normalize_edit_recipe({"out_w": out_w, "out_h": out_h})
+
+        # bake_edit_file rejects oversized outputs before transforming/writing;
+        # shrinking the caps also proves the native-master default is checked
+        # before a full decode.
+        stamp = time.time_ns()
+        master = os.path.join(TMP_DATA, f"cap-master-{stamp}.png")
+        out = os.path.join(TMP_DATA, f"cap-out-{stamp}.png")
+        with open(master, "wb") as fh:
+            fh.write(make_png(size=(40, 40)))
+        try:
+            for recipe in (
+                {"out_w": 16384, "out_h": 16384},
+                {"out_w": 9000, "out_h": 9000},
+            ):
+                with self.subTest(bake=recipe), self.assertRaises(
+                    showcase_mod.ShowcaseError
+                ) as ctx:
+                    showcase_mod.bake_edit_file(master, out, {"crop": crop, **recipe})
+                self.assertEqual(ctx.exception.code, "invalid_edit")
+                self.assertEqual(ctx.exception.status, 400)
+                self.assertFalse(os.path.exists(out))
+            with self.patched_attr(rate_limit, "EDIT_MAX_OUTPUT_DIMENSION", 50), (
+                self.patched_attr(rate_limit, "EDIT_MAX_OUTPUT_PIXELS", 1000)
+            ):
+                with self.assertRaises(showcase_mod.ShowcaseError) as ctx:
+                    showcase_mod.bake_edit_file(master, out, {"crop": crop})
+                self.assertEqual(ctx.exception.code, "invalid_edit")
+                self.assertFalse(os.path.exists(out))
+                with self.assertRaises(showcase_mod.ShowcaseError):
+                    showcase_mod.bake_edit_file(
+                        master, out, {"crop": crop, "out_w": 40, "out_h": 40}
+                    )
+                self.assertFalse(os.path.exists(out))
+                meta = showcase_mod.bake_edit_file(
+                    master, out, {"crop": crop, "out_w": 30, "out_h": 30}
+                )
+                self.assertEqual((meta["width"], meta["height"]), (30, 30))
+        finally:
+            for path in (master, out):
+                try:
+                    os.remove(path)
+                except OSError:
+                    pass
+
+        # Signed-in render route: saving native 8K / custom-max recipes works,
+        # over-cap payloads fail before any bake, and the route enforces a
+        # per-user request window plus a per-user/global concurrency gate.
+        self.logout()
+        registered = self.register("render-limits@example.com")
+        uid = registered["user"]["id"]
+        self.logout()
+        self.login_admin()
+        r = self.client.post(
+            f"/api/admin/users/{uid}/tokens",
+            json={"delta": 2},
+            headers=self.headers(),
+        )
+        self.assertEqual(r.status_code, 200, r.get_json())
+        self.logout()
+        self.login("render-limits@example.com")
+        rate_limit.reset_all()
+        try:
+            with self.mock_kie(result_bytes=make_png(size=(64, 48))):
+                r = self.enhance(watermark="off")
+                self.assertEqual(r.status_code, 202, r.get_json())
+                gen = self.wait_generation(r.get_json()["generation"]["id"])
+                self.assertEqual(gen["status"], "success")
+                gid = gen["id"]
+
+                for out_w, out_h in ((9984, 6656), (8192, 8192)):
+                    r = self.client.post(
+                        f"/api/generations/{gid}/edits",
+                        json={**base, "out_w": out_w, "out_h": out_h},
+                        headers=self.headers(),
+                    )
+                    self.assertEqual(r.status_code, 201, r.get_json())
+                    edit = r.get_json()["edit"]
+                    self.assertEqual((edit["out_w"], edit["out_h"]), (out_w, out_h))
+
+                for out_w, out_h in ((16384, 16384), (9984, 9984), (9000, 9000)):
+                    for path in ("edits", "render"):
+                        r = self.client.post(
+                            f"/api/generations/{gid}/{path}",
+                            json={
+                                **base,
+                                "out_w": out_w,
+                                "out_h": out_h,
+                                "format": "png",
+                            },
+                            headers=self.headers(),
+                        )
+                        self.assertEqual(r.status_code, 400, r.get_json())
+                        self.assertEqual(r.get_json()["code"], "invalid_edit")
+
+                # Stub the heavy bake so legitimate 8K/custom-max payloads can
+                # be exercised at the API layer without allocating 66 MP images.
+                baked = []
+                orig_bake = showcase_mod.bake_edit_file
+
+                def fake_bake(master_abs, out_abs, edit_obj, **kwargs):
+                    baked.append((edit_obj["out_w"], edit_obj["out_h"]))
+                    os.makedirs(os.path.dirname(out_abs), exist_ok=True)
+                    with open(out_abs, "wb") as fh:
+                        fh.write(make_png(size=(8, 8)))
+                    return {
+                        "width": edit_obj["out_w"],
+                        "height": edit_obj["out_h"],
+                        "bytes": 1,
+                        "format": "png",
+                    }
+
+                showcase_mod.bake_edit_file = fake_bake
+                try:
+                    for out_w, out_h in ((9984, 6656), (8192, 8192)):
+                        r = self.client.post(
+                            f"/api/generations/{gid}/render",
+                            json={
+                                **base,
+                                "out_w": out_w,
+                                "out_h": out_h,
+                                "format": "png",
+                            },
+                            headers=self.headers(),
+                        )
+                        self.assertEqual(r.status_code, 200)
+                        self.assertEqual(r.mimetype, "image/png")
+                        r.close()
+                    self.assertEqual(baked, [(9984, 6656), (8192, 8192)])
+
+                    # Held per-user slot -> busy 429 + Retry-After, no bake.
+                    rate_limit.render_rate_limiter.reset()
+                    held = rate_limit.render_concurrency.try_acquire(f"user:{uid}")
+                    self.assertIsNotNone(held)
+                    try:
+                        r = self.client.post(
+                            f"/api/generations/{gid}/render",
+                            json={**base, "out_w": 320, "out_h": 240, "format": "png"},
+                            headers=self.headers(),
+                        )
+                        self.assertEqual(r.status_code, 429, r.get_json())
+                        self.assertEqual(r.get_json()["code"], "rate_limited")
+                        self.assertIn("already rendering", r.get_json()["error"])
+                        self.assertGreaterEqual(int(r.headers.get("Retry-After", "0")), 1)
+                    finally:
+                        held.release()
+                    self.assertEqual(len(baked), 2)
+
+                    # One allowed render, then the sliding window returns 429.
+                    rate_limit.render_rate_limiter.reset()
+                    old_limit = rate_limit.render_rate_limiter.limit
+                    rate_limit.render_rate_limiter.limit = 1
+                    try:
+                        r = self.client.post(
+                            f"/api/generations/{gid}/render",
+                            json={**base, "out_w": 320, "out_h": 240, "format": "png"},
+                            headers=self.headers(),
+                        )
+                        self.assertEqual(r.status_code, 200)
+                        r.close()
+                        r = self.client.post(
+                            f"/api/generations/{gid}/render",
+                            json={**base, "out_w": 320, "out_h": 240, "format": "png"},
+                            headers=self.headers(),
+                        )
+                        self.assertEqual(r.status_code, 429, r.get_json())
+                        self.assertEqual(r.get_json()["code"], "rate_limited")
+                        self.assertIn("Too many edit renders", r.get_json()["error"])
+                        self.assertGreaterEqual(int(r.headers.get("Retry-After", "0")), 1)
+                    finally:
+                        rate_limit.render_rate_limiter.limit = old_limit
+                finally:
+                    showcase_mod.bake_edit_file = orig_bake
+        finally:
+            rate_limit.reset_all()
+            self.logout()
+
+    def test_marketing_copy_rate_limit_concurrency_and_output_caps(self):
+        anon = self.app.test_client()
+        anon.environ_base["REMOTE_ADDR"] = "203.0.113.61"
+        entry_id = f"ratelimit{time.time_ns()}"
+        entry_dir = os.path.join(config.MEDIA_DIR, "showcase", entry_id)
+        os.makedirs(entry_dir, exist_ok=True)
+        before_rel = f"showcase/{entry_id}/before.png"
+        after_rel = f"showcase/{entry_id}/after.png"
+        with open(os.path.join(config.MEDIA_DIR, before_rel), "wb") as fh:
+            fh.write(make_png(size=(80, 60)))
+        with open(os.path.join(config.MEDIA_DIR, after_rel), "wb") as fh:
+            fh.write(make_png(color=(20, 100, 160), size=(80, 60)))
+        ts = time.time()
+        with db.db_connection() as conn:
+            with db.transaction(conn):
+                conn.execute(
+                    """
+                    INSERT INTO showcase_entries
+                        (id, user_id, generation_id, status, display_name, caption,
+                         featured, sort_order, is_admin,
+                         before_full_path, after_full_path, after_master_path,
+                         before_width, before_height, after_width, after_height,
+                         created_at, created_ts, published_at, published_ts,
+                         updated_at, updated_ts)
+                    VALUES (?, NULL, ?, 'published', 'Rate Limit Entry', '',
+                            0, 0, 1, ?, ?, ?, 80, 60, 80, 60, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        entry_id,
+                        f"ratelimit-gen-{entry_id}",
+                        before_rel,
+                        after_rel,
+                        after_rel,
+                        db.now_iso(ts),
+                        ts,
+                        db.now_iso(ts),
+                        ts,
+                        db.now_iso(ts),
+                        ts,
+                    ),
+                )
+        anon_headers = {
+            "X-CSRF-Token": anon.get("/api/auth/me").get_json()["csrf_token"]
+        }
+        crop = {"x": 0.0, "y": 0.0, "w": 1.0, "h": 1.0}
+        valid = {"config": {"enabled": False}}
+        rate_limit.reset_all()
+        try:
+            # Existing 40/hour/IP window is preserved by the shared limiter.
+            self.assertEqual(rate_limit.marketing_rate_limiter.limit, 40)
+            self.assertEqual(rate_limit.marketing_rate_limiter.window_seconds, 3600.0)
+
+            for out_w, out_h in ((16384, 16384), (9984, 9984), (9000, 9000)):
+                r = anon.post(
+                    f"/api/showcase/{entry_id}/marketing-copy",
+                    json={
+                        "config": valid["config"],
+                        "edit": {"crop": crop, "out_w": out_w, "out_h": out_h},
+                    },
+                    headers=anon_headers,
+                )
+                self.assertEqual(r.status_code, 400, r.get_json())
+                self.assertEqual(r.get_json()["code"], "invalid_edit")
+                self.assertIn("Output dimensions are too large", r.get_json()["error"])
+
+            # Held per-IP slot -> 429 before any bake.
+            rate_limit.marketing_rate_limiter.reset()
+            rate_key = "ip:203.0.113.61"
+            held = rate_limit.marketing_concurrency.try_acquire(rate_key)
+            self.assertIsNotNone(held)
+            try:
+                r = anon.post(
+                    f"/api/showcase/{entry_id}/marketing-copy",
+                    json=valid,
+                    headers=anon_headers,
+                )
+                self.assertEqual(r.status_code, 429, r.get_json())
+                self.assertEqual(r.get_json()["code"], "rate_limited")
+                self.assertIn("already running", r.get_json()["error"])
+                self.assertGreaterEqual(int(r.headers.get("Retry-After", "0")), 1)
+                r.close()
+            finally:
+                held.release()
+
+            # One allowed bake, then the per-IP window returns 429.
+            old_limit = rate_limit.marketing_rate_limiter.limit
+            rate_limit.marketing_rate_limiter.limit = 1
+            rate_limit.marketing_rate_limiter.reset()
+            try:
+                r = anon.post(
+                    f"/api/showcase/{entry_id}/marketing-copy",
+                    json=valid,
+                    headers=anon_headers,
+                )
+                self.assertEqual(r.status_code, 200)
+                self.assertEqual(r.mimetype, "image/png")
+                r.close()
+                r = anon.post(
+                    f"/api/showcase/{entry_id}/marketing-copy",
+                    json=valid,
+                    headers=anon_headers,
+                )
+                self.assertEqual(r.status_code, 429, r.get_json())
+                self.assertEqual(r.get_json()["code"], "rate_limited")
+                self.assertIn("Too many marketing copies", r.get_json()["error"])
+                self.assertGreaterEqual(int(r.headers.get("Retry-After", "0")), 1)
+            finally:
+                rate_limit.marketing_rate_limiter.limit = old_limit
+        finally:
+            rate_limit.reset_all()
+            with db.db_connection() as conn:
+                with db.transaction(conn):
+                    conn.execute(
+                        "DELETE FROM showcase_entries WHERE id = ?", (entry_id,)
+                    )
+            shutil.rmtree(entry_dir, ignore_errors=True)
+
+    def test_heic_convert_rate_and_concurrency_limits(self):
+        self.logout()
+        registered = self.register("heic-limits@example.com")
+        uid = registered["user"]["id"]
+        rate_limit.reset_all()
+        try:
+            self.assertEqual(rate_limit.heic_rate_limiter.limit, 20)
+            # Held per-user slot -> 429/Retry-After before reading/decoding the
+            # upload (the concurrency gate now also covers the body read).
+            held = rate_limit.heic_concurrency.try_acquire(f"user:{uid}")
+            self.assertIsNotNone(held)
+            try:
+                r = self.client.post(
+                    "/api/convert-heic?filename=busy.heic",
+                    data=PNG_BYTES,
+                    headers={
+                        **self.headers(),
+                        "Content-Type": "application/octet-stream",
+                    },
+                )
+                self.assertEqual(r.status_code, 429, r.get_json())
+                self.assertEqual(r.get_json()["code"], "rate_limited")
+                self.assertIn("already converting", r.get_json()["error"])
+                self.assertGreaterEqual(int(r.headers.get("Retry-After", "0")), 1)
+            finally:
+                held.release()
+            # The rate window is checked before the upload is decoded, so a
+            # cheap non-HEIC body proves the 429 without needing HEIC support.
+            rate_limit.heic_rate_limiter.reset()
+            old_limit = rate_limit.heic_rate_limiter.limit
+            rate_limit.heic_rate_limiter.limit = 1
+            try:
+                r = self.client.post(
+                    "/api/convert-heic?filename=not-heic.png",
+                    data=PNG_BYTES,
+                    headers={**self.headers(), "Content-Type": "application/octet-stream"},
+                )
+                self.assertEqual(r.status_code, 400, r.get_json())
+                self.assertEqual(r.get_json()["code"], "not_heic")
+                r = self.client.post(
+                    "/api/convert-heic?filename=not-heic.png",
+                    data=PNG_BYTES,
+                    headers={**self.headers(), "Content-Type": "application/octet-stream"},
+                )
+                self.assertEqual(r.status_code, 429, r.get_json())
+                self.assertEqual(r.get_json()["code"], "rate_limited")
+                self.assertIn("Too many HEIC conversions", r.get_json()["error"])
+                self.assertGreaterEqual(int(r.headers.get("Retry-After", "0")), 1)
+            finally:
+                rate_limit.heic_rate_limiter.limit = old_limit
+        finally:
+            rate_limit.reset_all()
+            self.logout()
+
+    def test_font_file_download_limits_and_cache_miss_guards(self):
+        import watermark_fonts as wf
+
+        anon = self.app.test_client()
+        anon.environ_base["REMOTE_ADDR"] = "203.0.113.62"
+        rate_limit.reset_all()
+        try:
+            # Cached/bundled font downloads share a generous per-IP window.
+            old_limit = rate_limit.font_file_rate_limiter.limit
+            rate_limit.font_file_rate_limiter.limit = 1
+            rate_limit.font_file_rate_limiter.reset()
+            try:
+                r = anon.get("/api/watermark/fonts/inter/700.ttf")
+                self.assertEqual(r.status_code, 200)
+                self.assertGreater(len(r.data), 1024)
+                r.close()
+                r = anon.get("/api/watermark/fonts/inter/700.ttf")
+                self.assertEqual(r.status_code, 429, r.get_data(as_text=True)[:200])
+                body = r.get_json()
+                self.assertEqual(body["code"], "rate_limited")
+                self.assertIn("Too many font downloads", body["error"])
+                self.assertGreaterEqual(int(r.headers.get("Retry-After", "0")), 1)
+            finally:
+                rate_limit.font_file_rate_limiter.limit = old_limit
+            rate_limit.reset_all()
+
+            # Deterministic dynamic-font cache misses; no real network calls.
+            orig_meta = wf.get_font_meta
+            orig_fetch = wf._http_fetch_font_bytes
+            orig_cache = config.FONT_CACHE_DIR
+            orig_wait = rate_limit.FONT_DOWNLOAD_WAIT_SECONDS
+            cache_dir = os.path.join(TMP_DATA, f"font-limit-cache-{time.time_ns()}")
+            config.FONT_CACHE_DIR = cache_dir
+            wf._META_MEMORY.clear()
+            with open(
+                os.path.join(config.ASSETS_DIR, "fonts", "Inter-Variable.ttf"), "rb"
+            ) as fh:
+                ttf_bytes = fh.read()
+
+            def fake_meta(font_id):
+                return {
+                    "id": font_id,
+                    "family": font_id.title(),
+                    "category": "sans-serif",
+                    "weights": [400],
+                    "variable": False,
+                    "license": "OFL-1.1",
+                    "builtin": False,
+                    "variants": {
+                        "400": {
+                            "normal": {
+                                "latin": {
+                                    "url": {
+                                        "ttf": f"https://example.test/{font_id}.ttf"
+                                    }
+                                }
+                            }
+                        }
+                    },
+                }
+
+            wf.get_font_meta = fake_meta
+            wf._http_fetch_font_bytes = lambda url: ttf_bytes
+            try:
+                # Cache misses consume the tighter budget; a cached hit does not.
+                old_miss_limit = rate_limit.font_download_rate_limiter.limit
+                rate_limit.font_download_rate_limiter.limit = 1
+                rate_limit.font_download_rate_limiter.reset()
+                try:
+                    r = anon.get("/api/watermark/fonts/font-limit-one/400.ttf")
+                    self.assertEqual(r.status_code, 200)
+                    r.close()
+                    r = anon.get("/api/watermark/fonts/font-limit-one/400.ttf")
+                    self.assertEqual(r.status_code, 200)
+                    r.close()
+                    r = anon.get("/api/watermark/fonts/font-limit-two/400.ttf")
+                    self.assertEqual(r.status_code, 429, r.get_data(as_text=True)[:200])
+                    body = r.get_json()
+                    self.assertEqual(body["code"], "rate_limited")
+                    self.assertIn("Too many new font downloads", body["error"])
+                    self.assertGreaterEqual(int(r.headers.get("Retry-After", "0")), 1)
+                finally:
+                    rate_limit.font_download_rate_limiter.limit = old_miss_limit
+                    rate_limit.font_download_rate_limiter.reset()
+                    rate_limit.font_file_rate_limiter.reset()
+
+                # Fill every global download slot: the next uncached font is
+                # busy (429 + Retry-After), and no fallback URL is attempted.
+                rate_limit.FONT_DOWNLOAD_WAIT_SECONDS = 0
+                leases = []
+                try:
+                    for index in range(
+                        rate_limit.font_download_concurrency.max_concurrent
+                    ):
+                        lease = rate_limit.font_download_concurrency.try_acquire(
+                            f"holder-{index}:400"
+                        )
+                        self.assertIsNotNone(lease)
+                        leases.append(lease)
+                    r = anon.get("/api/watermark/fonts/font-limit-busy/400.ttf")
+                    self.assertEqual(r.status_code, 429, r.get_data(as_text=True)[:200])
+                    body = r.get_json()
+                    self.assertEqual(body["code"], "rate_limited")
+                    self.assertIn("busy", body["error"].lower())
+                    self.assertGreaterEqual(int(r.headers.get("Retry-After", "0")), 1)
+                finally:
+                    for lease in leases:
+                        lease.release()
+                    rate_limit.FONT_DOWNLOAD_WAIT_SECONDS = orig_wait
+            finally:
+                wf.get_font_meta = orig_meta
+                wf._http_fetch_font_bytes = orig_fetch
+                config.FONT_CACHE_DIR = orig_cache
+                wf._META_MEMORY.clear()
+                shutil.rmtree(cache_dir, ignore_errors=True)
+        finally:
+            rate_limit.reset_all()
+
+    def test_rate_limit_primitives_are_bounded_and_thread_safe(self):
+        import threading
+
+        limiter = rate_limit.KeyedRateLimiter(limit=2, window_seconds=10, max_keys=3)
+        self.assertTrue(limiter.allow("a", now=100)[0])
+        self.assertTrue(limiter.allow("a", now=101)[0])
+        allowed, retry = limiter.allow("a", now=102)
+        self.assertFalse(allowed)
+        self.assertEqual(retry, 8)  # oldest event (100) expires at 110
+        self.assertTrue(limiter.allow("a", now=110)[0])
+
+        # The key map is strictly bounded and evicts least-recently-used keys.
+        bounded = rate_limit.KeyedRateLimiter(limit=5, window_seconds=60, max_keys=3)
+        for index in range(10):
+            self.assertTrue(bounded.allow(f"k{index}", now=1000 + index)[0])
+        self.assertEqual(bounded.key_count, 3)
+        self.assertTrue(bounded.allow("k0", now=1010)[0])
+
+        disabled = rate_limit.KeyedRateLimiter(limit=0, window_seconds=60)
+        for _ in range(5):
+            self.assertTrue(disabled.allow("x")[0])
+
+        # Concurrent attempts cannot exceed the configured limit.
+        shared = rate_limit.KeyedRateLimiter(limit=5, window_seconds=60)
+        barrier = threading.Barrier(16)
+        outcomes = []
+        outcomes_lock = threading.Lock()
+
+        def worker():
+            barrier.wait()
+            ok, _ = shared.allow("shared")
+            with outcomes_lock:
+                outcomes.append(ok)
+
+        threads = [threading.Thread(target=worker) for _ in range(16)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=5)
+        self.assertEqual(outcomes.count(True), 5)
+        self.assertEqual(outcomes.count(False), 11)
+
+        # Per-key + global semaphore; release is idempotent.
+        gate = rate_limit.ConcurrencyLimiter(max_concurrent=2, per_key=1)
+        first = gate.try_acquire("a")
+        self.assertIsNotNone(first)
+        self.assertIsNone(gate.try_acquire("a"))
+        second = gate.try_acquire("b")
+        self.assertIsNotNone(second)
+        self.assertIsNone(gate.try_acquire("c"))
+        self.assertEqual(gate.active, 2)
+        first.release()
+        first.release()
+        self.assertEqual(gate.active, 1)
+        third = gate.try_acquire("c")
+        self.assertIsNotNone(third)
+        self.assertIsNone(gate.acquire("d", timeout=0))
+        second.release()
+        third.release()
+        self.assertEqual(gate.active, 0)
+        self.assertEqual(gate.key_count, 0)
+
+        # A bounded wait succeeds once an active lease releases.
+        wait_gate = rate_limit.ConcurrencyLimiter(max_concurrent=1, per_key=1)
+        holder = wait_gate.try_acquire("holder")
+        self.assertIsNotNone(holder)
+        acquired = {}
+
+        def waiter():
+            acquired["lease"] = wait_gate.acquire("waiter", timeout=3.0)
+
+        thread = threading.Thread(target=waiter)
+        thread.start()
+        time.sleep(0.05)
+        holder.release()
+        thread.join(timeout=5)
+        self.assertFalse(thread.is_alive())
+        self.assertIsNotNone(acquired.get("lease"))
+        acquired["lease"].release()
+        self.assertEqual(wait_gate.active, 0)
+
+        self.assertEqual(rate_limit.retry_after_headers(0), {"Retry-After": "1"})
+        self.assertEqual(rate_limit.retry_after_headers(2.1), {"Retry-After": "3"})
+        self.assertEqual(rate_limit.retry_after_headers(None), {"Retry-After": "1"})
 
 
 if __name__ == "__main__":

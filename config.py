@@ -6,6 +6,7 @@ explicit shell overrides always win), then exposes typed settings and helper
 functions.
 """
 
+import logging
 import os
 from decimal import Decimal, ROUND_HALF_UP
 
@@ -258,12 +259,45 @@ MAX_ACTIVE_PER_USER = env_int("MAX_ACTIVE_PER_USER", 2)
 # ── Image retention ───────────────────────────────────────────────────
 # Kie.ai keeps task media for 14 days, so history access ends 14 days after
 # completion (intentionally fixed to match Kie's retention). Paid/admin
-# originals and results are also kept temporarily under MEDIA_DIR/temp for
-# MEDIA_RETENTION_DAYS (14 by default); free-trial media stays Kie-only and
-# approved public-gallery copies are permanent.
+# originals and results are also kept temporarily under MEDIA_DIR/temp, and
+# pending public-gallery submissions are kept, for the same fixed window;
+# free-trial media stays Kie-only and approved public-gallery copies are
+# permanent. MEDIA_RETENTION_DAYS remains a compatibility alias only: a
+# differing env value used to silently diverge temporary-media/pending cleanup
+# from the fixed 14-day History/Kie clock, so it is now ignored with a warning.
 KIE_MEDIA_RETENTION_DAYS = 14
 HISTORY_RETENTION_DAYS = KIE_MEDIA_RETENTION_DAYS
-MEDIA_RETENTION_DAYS = env_int("MEDIA_RETENTION_DAYS", 14)
+
+
+def resolve_media_retention_days(requested: int | None = None) -> int:
+    """Return the fixed temporary-media / pending-submission cleanup window.
+
+    The window always equals ``HISTORY_RETENTION_DAYS`` (14, matching Kie), so
+    temporary files cannot be deleted while History still offers them and
+    cannot outlive History either. Any other requested value (for example a
+    legacy ``MEDIA_RETENTION_DAYS`` environment override) is ignored with a
+    warning instead of creating a second, diverging retention clock.
+    """
+    if requested is None:
+        requested = env_int("MEDIA_RETENTION_DAYS", HISTORY_RETENTION_DAYS)
+    try:
+        requested = int(requested)
+    except (TypeError, ValueError):
+        requested = HISTORY_RETENTION_DAYS
+    if requested != HISTORY_RETENTION_DAYS:
+        logging.getLogger(__name__).warning(
+            "MEDIA_RETENTION_DAYS=%s is ignored: temporary media and pending "
+            "public-gallery submission cleanup use the fixed %s-day retention "
+            "window (HISTORY_RETENTION_DAYS) aligned with Kie.",
+            requested,
+            HISTORY_RETENTION_DAYS,
+        )
+    return HISTORY_RETENTION_DAYS
+
+
+_MEDIA_RETENTION_ENV = env_int("MEDIA_RETENTION_DAYS", HISTORY_RETENTION_DAYS)
+MEDIA_RETENTION_OVERRIDE_IGNORED = _MEDIA_RETENTION_ENV != HISTORY_RETENTION_DAYS
+MEDIA_RETENTION_DAYS = resolve_media_retention_days(_MEDIA_RETENTION_ENV)
 
 # ── Stripe ────────────────────────────────────────────────────────────
 STRIPE_SECRET_KEY = env_str("STRIPE_SECRET_KEY")

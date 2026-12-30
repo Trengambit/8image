@@ -45,6 +45,7 @@ import db
 import email_service
 import kie_service
 import moderation
+import rate_limit
 import showcase
 
 logger = logging.getLogger(__name__)
@@ -715,7 +716,7 @@ def mark_success(gen_id: str, credits_consumed, *, result_media_path: str | None
     credits = float(credits_consumed) if credits_consumed else float(config.KIE_CREDITS_PER_IMAGE)
     cost_usd = round(credits * config.KIE_CREDIT_USD_VALUE, 6)
     media_expires_ts = (
-        ts + max(1, int(config.MEDIA_RETENTION_DAYS)) * 86400
+        ts + max(1, int(config.HISTORY_RETENTION_DAYS)) * 86400
         if result_media_path
         else None
     )
@@ -1063,8 +1064,20 @@ def sweep_orphan_temp_dirs(
     """
     now = now if now is not None else time.time()
     safe_age = max(0.0, float(safe_age_seconds))
-    temp_root = os.path.join(showcase.media_root(), config.TEMP_MEDIA_DIR_NAME)
+    # Do not call showcase.media_root() here: it creates MEDIA_DIR, while this
+    # sweep must be a read-only no-op when the media volume is absent/unmounted.
+    temp_root = os.path.join(
+        os.path.abspath(config.MEDIA_DIR), config.TEMP_MEDIA_DIR_NAME
+    )
     if not os.path.isdir(temp_root):
+        return 0
+    try:
+        with os.scandir(temp_root) as children:
+            entries = list(children)
+    except OSError:
+        logger.exception("Could not scan temporary media directory")
+        return 0
+    if not entries:
         return 0
     try:
         with db.db_connection() as conn:
@@ -1079,8 +1092,21 @@ def sweep_orphan_temp_dirs(
     except Exception:
         logger.exception("Could not load generations for orphan temp sweep")
         return 0
+    if not rows:
+        # Temporary directories exist but the database has no generation rows
+        # at all: likely a wrong/empty DB or an unmounted media volume. Skipping
+        # avoids deleting another dataset's files; rows are never purged, so a
+        # healthy database always has at least one row once it has media.
+        logger.warning(
+            "Skipping orphan temporary media sweep: %d item%s exist in the "
+            "temporary media directory but the database has no generation rows "
+            "to validate ownership",
+            len(entries),
+            "" if len(entries) == 1 else "s",
+        )
+        return 0
 
-    retention_seconds = max(1, int(config.MEDIA_RETENTION_DAYS)) * 86400
+    retention_seconds = max(1, int(config.HISTORY_RETENTION_DAYS)) * 86400
     timeout_grace = max(3600.0, float(config.GENERATION_TIMEOUT_SECONDS) + 300.0)
     protected: set[str] = set()
     for row in rows:
@@ -1105,11 +1131,6 @@ def sweep_orphan_temp_dirs(
                     protected.add(row["id"])
 
     removed = 0
-    try:
-        entries = list(os.scandir(temp_root))
-    except OSError:
-        logger.exception("Could not scan temporary media directory")
-        return 0
     for entry in entries:
         try:
             if not entry.is_dir(follow_symlinks=False):
@@ -1358,6 +1379,22 @@ class GenerationWorker:
                     )
             except Exception:
                 logger.exception("Could not purge saved edits for free-trial generations")
+            try:
+                temp_healthy, temp_reason = showcase.temp_media_storage_health(conn)
+            except Exception:
+                temp_healthy = False
+                temp_reason = "could not verify temporary media storage health"
+                logger.exception("Could not verify temporary media storage health")
+            if not temp_healthy:
+                # Keep DB media pointers and expiry metadata untouched while
+                # MEDIA_DIR/temp looks missing, empty or unmounted: the files
+                # may simply be unavailable, not gone. Age-based History
+                # expiry still hides these rows dynamically.
+                logger.warning(
+                    "Retention: skipping temporary media cleanup because %s",
+                    temp_reason,
+                )
+                return
             try:
                 temp_removed = showcase.cleanup_generation_temp_files(conn, now=now)
                 if temp_removed:
@@ -1670,67 +1707,97 @@ def convert_heic():
     _user, error = _require_user()
     if error:
         return error
-    if request.mimetype == "multipart/form-data":
-        file = request.files.get("image")
-        if file is None:
-            return jsonify({"error": "No image file provided.", "code": "missing_file"}), 400
-        raw = file.read()
-        filename = file.filename or "photo.heic"
-    else:
-        raw = request.get_data(cache=False)
-        filename = request.args.get("filename") or "photo.heic"
-    if not raw:
-        return jsonify({"error": "The uploaded file is empty.", "code": "empty_file"}), 400
-    if len(raw) > config.MAX_UPLOAD_MB * 1024 * 1024:
-        return jsonify({
-            "error": f"Image is too large. Maximum size is {config.MAX_UPLOAD_MB} MB.",
-            "code": "too_large",
-        }), 413
-    _mime, ext = detect_image_type(raw)
-    if ext != "heic":
-        return jsonify({
-            "error": "That file is not a HEIC/HEIF photo.",
-            "code": "not_heic",
-        }), 400
-    if not HEIF_SUPPORTED:
-        return jsonify({
-            "error": "HEIC/HEIF photos aren't supported on this server yet.",
-            "code": "heic_unsupported",
-        }), 501
+    # Throttle before reading/decoding the upload (up to 80 MP per request).
+    rate_key = f"user:{_user['id']}"
+    allowed, retry_after = rate_limit.heic_rate_limiter.allow(rate_key)
+    if not allowed:
+        return (
+            jsonify({
+                "error": "Too many HEIC conversions. Please wait a moment and try again.",
+                "code": "rate_limited",
+            }),
+            429,
+            rate_limit.retry_after_headers(retry_after),
+        )
+    lease = rate_limit.heic_concurrency.try_acquire(rate_key)
+    if lease is None:
+        return (
+            jsonify({
+                "error": (
+                    "Another HEIC photo is already converting. "
+                    "Please wait for it to finish and try again."
+                ),
+                "code": "rate_limited",
+            }),
+            429,
+            rate_limit.retry_after_headers(5),
+        )
+    # Hold the slot while reading the body too: concurrent uploads up to
+    # MAX_UPLOAD_MB must not pile up in memory before reaching the decoder.
     try:
-        validate_image_dimensions(raw, "image/heic")
-        with Image.open(io.BytesIO(raw)) as src:
-            src.load()
-            img = ImageOps.exif_transpose(src)
-            if img.mode in ("RGBA", "LA") or (
-                img.mode == "P" and "transparency" in img.info
-            ):
-                rgba = img.convert("RGBA")
-                background = Image.new("RGB", rgba.size, (255, 255, 255))
-                background.paste(rgba, mask=rgba.split()[-1])
-                img = background
-            else:
-                img = img.convert("RGB")
-            max_edge = 4096
-            if max(img.size) > max_edge:
-                img.thumbnail((max_edge, max_edge), Image.Resampling.LANCZOS)
-            buf = io.BytesIO()
-            img.save(buf, format="JPEG", quality=92, optimize=True)
-            data = buf.getvalue()
-            width, height = img.size
-    except ValueError as exc:
-        return jsonify({"error": str(exc), "code": "invalid_image"}), 400
-    except Exception:
-        logger.exception("HEIC conversion failed for %s", filename)
-        return jsonify({
-            "error": "That HEIC photo could not be read. Please try another photo.",
-            "code": "heic_failed",
-        }), 400
-    response = Response(data, mimetype="image/jpeg")
-    response.headers["Cache-Control"] = "no-store"
-    response.headers["X-Image-Width"] = str(width)
-    response.headers["X-Image-Height"] = str(height)
-    return response
+        if request.mimetype == "multipart/form-data":
+            file = request.files.get("image")
+            if file is None:
+                return jsonify({"error": "No image file provided.", "code": "missing_file"}), 400
+            raw = file.read()
+            filename = file.filename or "photo.heic"
+        else:
+            raw = request.get_data(cache=False)
+            filename = request.args.get("filename") or "photo.heic"
+        if not raw:
+            return jsonify({"error": "The uploaded file is empty.", "code": "empty_file"}), 400
+        if len(raw) > config.MAX_UPLOAD_MB * 1024 * 1024:
+            return jsonify({
+                "error": f"Image is too large. Maximum size is {config.MAX_UPLOAD_MB} MB.",
+                "code": "too_large",
+            }), 413
+        _mime, ext = detect_image_type(raw)
+        if ext != "heic":
+            return jsonify({
+                "error": "That file is not a HEIC/HEIF photo.",
+                "code": "not_heic",
+            }), 400
+        if not HEIF_SUPPORTED:
+            return jsonify({
+                "error": "HEIC/HEIF photos aren't supported on this server yet.",
+                "code": "heic_unsupported",
+            }), 501
+        try:
+            validate_image_dimensions(raw, "image/heic")
+            with Image.open(io.BytesIO(raw)) as src:
+                src.load()
+                img = ImageOps.exif_transpose(src)
+                if img.mode in ("RGBA", "LA") or (
+                    img.mode == "P" and "transparency" in img.info
+                ):
+                    rgba = img.convert("RGBA")
+                    background = Image.new("RGB", rgba.size, (255, 255, 255))
+                    background.paste(rgba, mask=rgba.split()[-1])
+                    img = background
+                else:
+                    img = img.convert("RGB")
+                max_edge = 4096
+                if max(img.size) > max_edge:
+                    img.thumbnail((max_edge, max_edge), Image.Resampling.LANCZOS)
+                buf = io.BytesIO()
+                img.save(buf, format="JPEG", quality=92, optimize=True)
+                data = buf.getvalue()
+                width, height = img.size
+        except ValueError as exc:
+            return jsonify({"error": str(exc), "code": "invalid_image"}), 400
+        except Exception:
+            logger.exception("HEIC conversion failed for %s", filename)
+            return jsonify({
+                "error": "That HEIC photo could not be read. Please try another photo.",
+                "code": "heic_failed",
+            }), 400
+        response = Response(data, mimetype="image/jpeg")
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["X-Image-Width"] = str(width)
+        response.headers["X-Image-Height"] = str(height)
+        return response
+    finally:
+        lease.release()
 
 
 def _enhance_payload():
@@ -2318,8 +2385,10 @@ def _parse_edit_payload(data: dict, *, allow_watermark: bool = False) -> dict:
             out_h = int(out_h)
         except (TypeError, ValueError):
             raise ValueError("Output dimensions are invalid.")
-    if not (1 <= out_w <= 16384 and 1 <= out_h <= 16384):
-        raise ValueError("Output dimensions must be between 1 and 16384 px.")
+    # Shared caps (native 8K 9984x6656 and UI custom 8192x8192 both fit) keep
+    # saved recipes and server-side renders from requesting 16384x16384 work.
+    # The check runs before any master file is opened/transformed.
+    rate_limit.validate_edit_output_dimensions(out_w, out_h)
     label = " ".join(str(data.get("label", "")).split())[:80] or "Edited"
     preset_id = str(data.get("preset_id", "custom")).strip()[:40] or "custom"
     export_mode = str(data.get("export_mode", "max") or "max").strip()[:20] or "max"
@@ -2481,6 +2550,18 @@ def render_generation_edit(gen_id: str):
     user, error = _require_user()
     if error:
         return error
+    # Per-user request window + concurrency gate protect the heavy 8K transform.
+    rate_key = f"user:{user['id']}"
+    allowed, retry_after = rate_limit.render_rate_limiter.allow(rate_key)
+    if not allowed:
+        return (
+            jsonify({
+                "error": "Too many edit renders. Please wait a moment and try again.",
+                "code": "rate_limited",
+            }),
+            429,
+            rate_limit.retry_after_headers(retry_after),
+        )
     conn = db.get_db()
     row = conn.execute("SELECT * FROM generations WHERE id = ?", (gen_id,)).fetchone()
     if row is None or row["user_id"] != user["id"]:
@@ -2509,6 +2590,19 @@ def render_generation_edit(gen_id: str):
         if "branding_logo_png" in keys:
             logo_png_bytes = user["branding_logo_png"]
 
+    lease = rate_limit.render_concurrency.try_acquire(rate_key)
+    if lease is None:
+        return (
+            jsonify({
+                "error": (
+                    "Another edit is already rendering. "
+                    "Please wait for it to finish and try again."
+                ),
+                "code": "rate_limited",
+            }),
+            429,
+            rate_limit.retry_after_headers(5),
+        )
     temp_files = []
     try:
         master_abs = showcase.safe_media_path(
@@ -2576,6 +2670,7 @@ def render_generation_edit(gen_id: str):
                     os.remove(path)
             except OSError:
                 pass
+        lease.release()
 
     base = secure_filename(
         os.path.splitext(row["original_filename"] or "image")[0]

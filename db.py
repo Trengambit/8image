@@ -568,27 +568,82 @@ def _rebuild_financial_table(conn: sqlite3.Connection, table: str, ddl: str) -> 
     return True
 
 
+def _backfill_abuse_event(
+    conn: sqlite3.Connection,
+    kind: str,
+    scope: str,
+    key: str | None,
+    *,
+    amount: int = 1,
+    ts: float,
+    user_id: int | None = None,
+) -> bool:
+    """Insert one backfilled abuse event without ever double-counting it.
+
+    The one-time marker is written in the same transaction as the backfill, so
+    a rolled-back run leaves neither events nor marker. The duplicate check
+    additionally keeps a retry safe for databases that were left partially
+    backfilled by older, non-atomic releases (or after a marker is cleared).
+    """
+    key = str(key or "").strip()
+    amount = int(amount)
+    if not key or amount <= 0:
+        return False
+    existing = conn.execute(
+        "SELECT 1 FROM abuse_events "
+        "WHERE kind = ? AND scope = ? AND key = ? "
+        "AND COALESCE(user_id, -1) = COALESCE(?, -1) "
+        "AND ts = ? AND amount = ? LIMIT 1",
+        (kind, scope, key, user_id, ts, amount),
+    ).fetchone()
+    if existing is not None:
+        return False
+    conn.execute(
+        "INSERT INTO abuse_events "
+        "(kind, scope, key, amount, user_id, generation_id, ts) "
+        "VALUES (?, ?, ?, ?, ?, NULL, ?)",
+        (kind, scope, key, amount, user_id, ts),
+    )
+    return True
+
+
 def _migrate_financial_tables(conn: sqlite3.Connection) -> None:
+    """Rebuild legacy financial tables inside the caller's transaction.
+
+    ``_migrate`` wraps the whole migration batch in one IMMEDIATE transaction,
+    so both rebuilds commit or roll back together with the column additions,
+    backfills and seed markers. Callers must hold that transaction.
+    """
     if not (
         _needs_nullable_user_fk(conn, "purchases")
         or _needs_nullable_user_fk(conn, "token_transactions")
     ):
         return
-    conn.execute("BEGIN IMMEDIATE")
-    try:
-        _rebuild_financial_table(conn, "purchases", _PURCHASES_TABLE_DDL)
-        _rebuild_financial_table(
-            conn, "token_transactions", _TOKEN_TRANSACTIONS_TABLE_DDL
-        )
-    except Exception:
-        conn.execute("ROLLBACK")
-        raise
-    else:
-        conn.execute("COMMIT")
+    _rebuild_financial_table(conn, "purchases", _PURCHASES_TABLE_DDL)
+    _rebuild_financial_table(
+        conn, "token_transactions", _TOKEN_TRANSACTIONS_TABLE_DDL
+    )
 
 
 def _migrate(conn: sqlite3.Connection) -> None:
-    """Add columns introduced after the first release to existing databases."""
+    """Apply all startup migrations atomically.
+
+    Column additions, table rebuilds, one-time abuse backfills and landing
+    seed rows run in a single IMMEDIATE transaction together with their
+    ``app_meta`` markers. A failure rolls the whole batch back and leaves the
+    next startup to retry cleanly instead of half-applying a migration.
+    """
+    with transaction(conn):
+        _migrate_in_transaction(conn)
+
+
+def _migrate_in_transaction(conn: sqlite3.Connection) -> None:
+    """Add columns introduced after the first release to existing databases.
+
+    The caller (``_migrate``) must hold one IMMEDIATE transaction; every DDL
+    statement, rebuild, backfill and seed marker commits or rolls back as a
+    unit.
+    """
     _ensure_column(conn, "users", "session_version", "INTEGER NOT NULL DEFAULT 1")
     _ensure_column(conn, "users", "signup_ip", "TEXT")
     _ensure_column(conn, "users", "signup_subnet", "TEXT")
@@ -738,7 +793,7 @@ def _migrate(conn: sqlite3.Connection) -> None:
         ).fetchall():
             ip_info = abuse_mod.normalize_ip(row["signup_ip"])
             if ip_info["ip_key"]:
-                abuse_mod.record_event(
+                _backfill_abuse_event(
                     conn,
                     "signup",
                     "ip",
@@ -746,7 +801,7 @@ def _migrate(conn: sqlite3.Connection) -> None:
                     ts=row["created_ts"],
                     user_id=row["id"],
                 )
-                abuse_mod.record_event(
+                _backfill_abuse_event(
                     conn,
                     "signup",
                     "subnet",
@@ -756,7 +811,7 @@ def _migrate(conn: sqlite3.Connection) -> None:
                 )
                 remaining = int(row["free_generations_remaining"] or 0)
                 if remaining > 0:
-                    abuse_mod.record_event(
+                    _backfill_abuse_event(
                         conn,
                         "trial_grant",
                         "ip",
@@ -766,7 +821,7 @@ def _migrate(conn: sqlite3.Connection) -> None:
                         user_id=row["id"],
                     )
             if row["signup_device"]:
-                abuse_mod.record_event(
+                _backfill_abuse_event(
                     conn,
                     "signup",
                     "device",
@@ -779,7 +834,7 @@ def _migrate(conn: sqlite3.Connection) -> None:
         ).fetchall():
             ip_info = abuse_mod.normalize_ip(row["ip"])
             if ip_info["ip_key"]:
-                abuse_mod.record_event(
+                _backfill_abuse_event(
                     conn,
                     "free_gen",
                     "ip",
@@ -787,7 +842,7 @@ def _migrate(conn: sqlite3.Connection) -> None:
                     ts=row["created_ts"],
                     user_id=row["user_id"],
                 )
-                abuse_mod.record_event(
+                _backfill_abuse_event(
                     conn,
                     "free_gen",
                     "subnet",
