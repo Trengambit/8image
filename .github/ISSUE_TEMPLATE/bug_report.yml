@@ -1,0 +1,94 @@
+name: Bug report
+description: Something is broken or behaves differently than documented.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a bug.
+
+        **Do not include secrets or personal data** — never paste `.env` values, API keys, Stripe/SMTP credentials, admin passwords, session cookies, database dumps, or another person's data. For security issues, use the private reporting link on the previous screen (or [SECURITY.md](https://github.com/Trengambit/8image/blob/main/SECURITY.md)) instead of opening a public issue.
+
+        For account, billing, or hosted-service support, use the hosted [Contact page](https://image.8thfloorhq.com/contact).
+  - type: checkboxes
+    id: preflight
+    attributes:
+      label: Before you file
+      options:
+        - label: I searched existing issues and this is not already reported.
+          required: true
+        - label: I can reproduce this on the latest `main` (or on the live site for hosted-service bugs).
+          required: true
+        - label: I removed secrets and personal data from everything I am about to submit.
+          required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      description: Which part of 8image is affected?
+      options:
+        - Hosted service (image.8thfloorhq.com)
+        - Self-hosted deployment
+        - Landing page, public gallery, or Help hub
+        - Generator, editor, or downloads
+        - History, account, or authentication
+        - Billing, tokens, or Stripe
+        - Admin
+        - Other / not sure
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+      description: "Run `git rev-parse --short HEAD`, or write \"live site\" if you saw this on image.8thfloorhq.com."
+      placeholder: e.g. 41d3a35 or live site
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Browser, OS, and device
+      description: Browser/version and OS for UI bugs; Python/Node/deployment details if relevant for self-hosted bugs.
+      placeholder: e.g. Firefox 140 on Windows 11 desktop; Safari on iPhone 15
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: The smallest sequence of steps that reliably triggers the bug.
+      placeholder: |
+        1. Go to ...
+        2. Click ...
+        3. See ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+      description: What should have happened? Link the README, help, or docs claim if one is contradicted.
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+      description: What happened instead? Include the exact error message or status code if there is one.
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Logs, screenshots, or additional context (optional)
+      description: Paste relevant log lines or attach screenshots after submitting. Redact tokens, cookies, emails, and other personal data.
+      placeholder: Anything else that helps us reproduce or understand the bug.
+  - type: checkboxes
+    id: contribution
+    attributes:
+      label: Contribution
+      options:
+        - label: I'd be willing to help test a fix or open a PR.
+          required: false

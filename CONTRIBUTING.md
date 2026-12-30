@@ -10,12 +10,18 @@ fixes, UI polish and well-scoped features are welcome.
   contributing you agree that your contribution is licensed under the same
   terms. If you run a modified version as a network service, the AGPL requires
   you to publish the corresponding source.
+- **Code of Conduct:** Participation in this project — issues, pull requests,
+  reviews, and other project spaces — is governed by the
+  [Code of Conduct](CODE_OF_CONDUCT.md). Report unacceptable behavior privately
+  to <support@8thfloorhq.com>.
 - **No secrets, ever.** Never commit `.env`, API keys, Stripe keys, SMTP
   credentials, admin passwords, database backups, contact-form submissions, or
   screenshots that expose them. Use `.env.example` for documentation.
 - **Open an issue first** for anything larger than a small fix (new provider,
   schema change, billing change) so we can agree on the approach before you
-  write a lot of code.
+  write a lot of code. Use the bug-report or feature-request form, and fill in
+  the pull-request template when you open a PR. For security problems, follow
+  [SECURITY.md](SECURITY.md) instead of opening a public issue.
 - Be respectful and constructive. Harassment or abuse is not tolerated.
 
 ## Local development
@@ -148,13 +154,13 @@ when necessary.
 | `watermark_fonts.py`, `font_api.py` | Branding font catalog (bundled + Fontsource), static font cache/serving (TTF preferred, WOFF2 fallback) and weight snapping |
 | `captcha.py`, `moderation.py`, `email_service.py`, `two_factor.py` | Abuse gates and integrations |
 | `config.py`, `db.py` | Environment config, pricing/margin math, SQLite schema + helpers |
-| `.github/workflows/` | CI: backend tests, frontend build and full Chromium + targeted Firefox UI E2E |
+| `.github/` | CI workflow; bug-report and feature-request forms; PR template; the 1280×640 repository social preview card (`social-preview.png`) |
 | `frontend/` | React 18 + Vite + Tailwind UI (editorial landing, help hub, auth, generator/editor, history, billing, account, admin, legal) |
 | `frontend/public/help/` | Self-hosted help demo media (7× WebM + GIF + poster), `media-manifest.json`, written guide |
 | `frontend/src/components/landing/`, `frontend/src/pages/help/` | Landing sections + Help hub content/player/reference |
 | `frontend/src/components/ui/TouchRange.jsx` | Native range wrapper with the phone double-tap lock (desktop mouse/keyboard untouched) |
 | `deploy/` | Reference systemd unit, test- and UI-gated deploy script, backup script, monitor, logrotate config |
-| `tools/` | One-off asset generators (logo, OG image, landing samples, README GIFs) + `help_media/` real-UI recorder/encoder/QA |
+| `tools/` | One-off asset generators (logo, OG image, repo social preview, landing samples, README GIFs) + `help_media/` real-UI recorder/encoder/QA |
 | `tests/` | Backend integration tests and Playwright E2E checks |
 
 ## Where to wire a new feature
@@ -250,7 +256,8 @@ update tests. When behavior changes, update the matching legal pages in
 
 ## Pull requests
 
-1. Keep changes focused; one topic per PR.
+1. Keep changes focused; one topic per PR. Fill in the PR template and link the
+   issue if there is one.
 2. Run `python tests/test_saas_backend.py` and `npm run build` inside
    `frontend/` before pushing; run the targeted Playwright checks for UI changes
    (CI runs the full 383 Chromium / 156 Firefox matrix on every push and PR).

@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Help hub and written guide
+    url: https://image.8thfloorhq.com/help
+    about: Step-by-step guides, demo clips, and the searchable control reference.
+  - name: Hosted-service support
+    url: https://image.8thfloorhq.com/contact
+    about: Account, billing, or abuse questions about image.8thfloorhq.com.
+  - name: Report a security vulnerability
+    url: https://github.com/Trengambit/8image/security/policy
+    about: Please report security issues privately — do not open a public issue.

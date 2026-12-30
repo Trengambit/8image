@@ -929,13 +929,14 @@ preview thumbnail BLOBs).
 ├── tools/build_readme_assets.py  # rebuilds README hero GIF/WebP and stitches workflow GIF/WebP
 ├── tools/help_media/       # re-runnable real-UI recorder/encoder + QA for the 7 /help demo clips (see its README)
 ├── tools/make_og_image.py  # builds frontend/public/og-image.png (1200×630 share image)
+├── tools/make_repo_social_preview.py  # builds .github/social-preview.png (1280×640 GitHub repo link card)
 ├── make_icon.py            # derives .ico/.png/favicons from assets/logo.png
 ├── tests/test_saas_backend.py
 ├── tests/e2e_server.py + tests/ui_e2e.py  # mocked-server Playwright UI E2E
 ├── tests/fixtures/         # small binary fixtures (WOFF2 fallback coverage)
-├── .github/workflows/ci.yml # CI: backend tests, frontend build, full Chromium + targeted Firefox UI E2E
+├── .github/                # workflows/ci.yml (CI), ISSUE_TEMPLATE/ bug + feature forms, pull_request_template.md, social-preview.png (1280×640 repo link card, uploaded via Settings → Social preview)
 ├── deploy/                 # systemd unit, test+UI-gated deploy script, backup script, monitor, logrotate
-├── assets/                 # logo.png, bundled fonts + OFL, README media (assets/readme/)
+├── assets/                 # logo.png, bundled fonts + OFL, README media (assets/readme/), repo-card source pair (assets/github/)
 ├── instance/               # SQLite DB, app log, media/ (git-ignored; temporary + public-gallery media)
 ├── frontend/
 │   ├── public/             # logo/favicon assets, samples/*.webp (+ display/ and thumbs/ derivatives), fonts/*.ttf + OFL notices, help/ media (WebM + GIF + posters, manifest, written guide), og-image.png, site.webmanifest
@@ -2032,8 +2033,9 @@ Operational notes:
 - **Source:** the public repository is
   <https://github.com/Trengambit/8image>; the shared site footer links to **Source code
   (AGPL-3.0)** on public and signed-in pages.
-- Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md) and
-  [SECURITY.md](SECURITY.md).
+- Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md), our
+  [Code of Conduct](CODE_OF_CONDUCT.md), and [SECURITY.md](SECURITY.md). Bug reports and feature
+  requests can use the issue forms; PRs should follow the pull-request template.
 - Powered by [Kie.ai](https://kie.ai) and Google's **Nano Banana 3** model.
 - Bundled Branding fonts — Space Grotesk, Inter, Oswald, Playfair Display, Montserrat, Caveat and
   JetBrains Mono — are included under the SIL Open Font License 1.1. Their license notices
@@ -2041,5 +2043,8 @@ Operational notes:
 - Logo artwork generated with Nano Banana 3 via `tools/generate_logo.py`.
 - Built-in landing sample source photos are from Unsplash and were enhanced with 8image; the
   README before/after media shows real approved public-gallery entries, and the screenshots and
-  workflow animation are captures of the live production site.
+  workflow animation are captures of the live production site. The repository social preview
+  card (`.github/social-preview.png`) is built from a snapshot of the landing hero pair,
+  **"Street sedan, rebuilt"** (an approved public-gallery entry); its source snapshots live in
+  `assets/github/`.
 - Brand: [8thfloorhq.com](https://8thfloorhq.com).

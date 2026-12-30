@@ -1,0 +1,65 @@
+name: Feature request
+description: Suggest a focused improvement or new capability for 8image.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for suggesting an improvement. Use this form for product ideas and enhancements; report defects with the bug report form, and report security issues privately via [SECURITY.md](https://github.com/Trengambit/8image/blob/main/SECURITY.md). For account, billing, or hosted-service help, use the hosted [Contact page](https://image.8thfloorhq.com/contact).
+  - type: checkboxes
+    id: preflight
+    attributes:
+      label: Before you file
+      options:
+        - label: I searched existing issues and this is not already proposed.
+          required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      description: Which part of 8image would this change?
+      options:
+        - Hosted service (image.8thfloorhq.com)
+        - Self-hosted deployment
+        - Landing page, public gallery, or Help hub
+        - Generator, editor, or downloads
+        - History, account, or authentication
+        - Billing, tokens, or Stripe
+        - Admin
+        - Developer experience or tooling
+        - Documentation
+        - Other / not sure
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or opportunity
+      description: What are you trying to do, and what gets in the way today? Describe the need before the solution.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: What would you like to happen? Rough ideas are welcome — you don't need a full design.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives or workarounds considered (optional)
+      description: Other approaches, existing tools, or ways you work around this today.
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context (optional)
+      description: Mockups, links, or examples that help explain the idea. Do not include secrets or personal data.
+  - type: checkboxes
+    id: contribution
+    attributes:
+      label: Contribution
+      options:
+        - label: I'd be willing to help implement or test this.
+          required: false
