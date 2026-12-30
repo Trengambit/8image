@@ -340,11 +340,11 @@ export default function App() {
   }, [path, auth.loading, auth.user, auth.meFailed, refreshAuth]);
 
   // Keep the tab title, description and social meta aligned with SPA
-  // navigation. /showcase manages its own title/description effect.
+  // navigation. The public gallery uses the same server-aligned metadata
+  // (title, description, canonical, og:url, og/twitter tags) as every route.
   useEffect(() => {
     if (lastMetaPathRef.current === path) return;
     lastMetaPathRef.current = path;
-    if (SHOWCASE_PATHS.has(path)) return;
     applyRouteMeta(path);
   }, [path]);
 

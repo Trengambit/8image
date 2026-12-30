@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
   Check,
@@ -23,6 +23,7 @@ import { Button } from "@/components/ui/button";
 import { BrandingPanel } from "@/components/BrandingPanel";
 import { BusyProgress, InlineProgress, ProgressBar } from "@/components/ProgressBar";
 import { formatBytes } from "@/lib/api";
+import { getFocusable } from "@/lib/dialogA11y";
 import {
   brandingPrefillFromUser,
   defaultBrandingConfig,
@@ -102,6 +103,19 @@ function isMobileViewport() {
   );
 }
 
+function isEditableTarget(target) {
+  if (!target || typeof target !== "object") return false;
+  const tag = target.tagName;
+  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return true;
+  if (target.isContentEditable) return true;
+  if (target.getAttribute?.("role") === "textbox") return true;
+  try {
+    return !!target.closest?.("[contenteditable]");
+  } catch {
+    return false;
+  }
+}
+
 export function ImageEditor({
   open,
   image,
@@ -170,11 +184,16 @@ export function ImageEditor({
   const stageAreaRef = useRef(null);
   const stagePointerStartRef = useRef(null);
   const immersiveRef = useRef(false);
+  const valueRef = useRef(value);
   const dialogRef = useRef(null);
   const closeButtonRef = useRef(null);
   const dragCleanupRef = useRef(null);
   const onCancelRef = useRef(onCancel);
   const logoObjectUrlRef = useRef("");
+  const editorId = useId().replace(/:/g, "");
+  const tabElementId = (id) => `${editorId}-tab-${id}`;
+  const tabPanelId = `${editorId}-tabpanel`;
+  valueRef.current = value;
   useEffect(() => {
     onCancelRef.current = onCancel;
   }, [onCancel]);
@@ -219,7 +238,11 @@ export function ImageEditor({
     if (!open || !image) return;
     const W = sourceWidth || image.naturalWidth || image.width;
     const H = sourceHeight || image.naturalHeight || image.height;
-    const current = value || {};
+    // Read the latest `value` only when (re)opening. The parent can refresh
+    // `edit` in place after a download/save; treating that as a new initial
+    // value would reset the active tab and fullscreen preview right before
+    // "Keep editing" returns the user to the editor.
+    const current = valueRef.current || {};
     const initialPreset = current.presetId || ORIGINAL_PRESET;
     const safePreset =
       initialPreset === ORIGINAL_PRESET ||
@@ -300,8 +323,10 @@ export function ImageEditor({
     return () => {
       cancelled = true;
     };
+    // `value` is intentionally not a dependency: it is read through valueRef
+    // on open so in-place edit refreshes do not discard editor UI state.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, image, value, sourceWidth, sourceHeight, cropOnly, promoConfig, user?.id]);
+  }, [open, image, sourceWidth, sourceHeight, cropOnly, promoConfig, user?.id]);
 
   // Downscaled working image for fast live previews (full-resolution exports
   // are rendered server-side or from the master when available).
@@ -357,6 +382,9 @@ export function ImageEditor({
     }, 0);
     const onKey = (e) => {
       if (e.key === "Escape") {
+        // Let text fields, selects and contenteditable regions handle Escape
+        // themselves (e.g. closing a picker) instead of closing the editor.
+        if (isEditableTarget(e.target)) return;
         if (immersiveRef.current) {
           setImmersive(false);
         } else {
@@ -367,11 +395,7 @@ export function ImageEditor({
       if (e.key !== "Tab") return;
       const root = dialogRef.current;
       if (!root) return;
-      const focusable = Array.from(
-        root.querySelectorAll(
-          'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
-        )
-      ).filter((el) => el.getClientRects().length > 0);
+      const focusable = getFocusable(root);
       if (!focusable.length) {
         e.preventDefault();
         return;
@@ -916,6 +940,36 @@ export function ImageEditor({
     setLocalError("");
   };
 
+  // WAI-ARIA tabs keyboard support: roving tabindex + arrow/Home/End.
+  const handleTabListKeyDown = (event) => {
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    const target = event.target;
+    if (!target || typeof target.closest !== "function") return;
+    const current = target.closest('[role="tab"]');
+    if (!current || !event.currentTarget.contains(current)) return;
+    const currentId = current.getAttribute("data-tab-id");
+    const index = tabs.findIndex((tab) => tab.id === currentId);
+    if (index < 0) return;
+    let nextIndex = index;
+    if (event.key === "ArrowRight" || event.key === "ArrowDown") {
+      nextIndex = (index + 1) % tabs.length;
+    } else if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
+      nextIndex = (index - 1 + tabs.length) % tabs.length;
+    } else if (event.key === "Home") {
+      nextIndex = 0;
+    } else if (event.key === "End") {
+      nextIndex = tabs.length - 1;
+    } else {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    const next = tabs[nextIndex];
+    setActiveTab(next.id);
+    setSheetCollapsed(false);
+    document.getElementById(tabElementId(next.id))?.focus();
+  };
+
   const handleLogoFile = async (file) => {
     setLogoState((prev) => ({ ...prev, loading: true, error: "" }));
     try {
@@ -1316,6 +1370,8 @@ export function ImageEditor({
             <div
               role="tablist"
               aria-label="Editing steps"
+              aria-orientation="horizontal"
+              onKeyDown={handleTabListKeyDown}
               className={cn(
                 "order-4 flex shrink-0 gap-1 overflow-x-auto border-t border-border/70 bg-[#0b0b0c] px-1.5 py-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] lg:order-none lg:border-b lg:border-t-0 lg:bg-black/40 lg:px-4",
                 immersive && "hidden"
@@ -1328,9 +1384,13 @@ export function ImageEditor({
                   <button
                     key={tab.id}
                     type="button"
+                    id={tabElementId(tab.id)}
                     role="tab"
                     aria-selected={active}
+                    aria-controls={tabPanelId}
                     aria-label={tab.label}
+                    tabIndex={active ? 0 : -1}
+                    data-tab-id={tab.id}
                     data-testid={`editor-tab-${tab.id}`}
                     onClick={() => {
                       setActiveTab(tab.id);
@@ -1551,6 +1611,10 @@ export function ImageEditor({
                   </button>
                 </div>
                 <div
+                  role="tabpanel"
+                  id={tabPanelId}
+                  aria-labelledby={tabElementId(activeTab)}
+                  data-testid="editor-tabpanel"
                   className={cn(
                     "p-3 pt-2 pb-5 sm:p-5 sm:pt-3 lg:p-0",
                     sheetCollapsed && "hidden lg:block"

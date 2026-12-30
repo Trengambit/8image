@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   ChevronLeft,
   ChevronRight,
@@ -9,7 +9,6 @@ import {
   Infinity as InfinityIcon,
   MoveHorizontal,
   SquareStack,
-  Stamp,
   X,
 } from "lucide-react";
 import { LoadingImage } from "@/components/LoadingImage";
@@ -175,6 +174,9 @@ export function BeforeAfterViewer({
   const closeRef = useRef(null);
   const onCloseRef = useRef(onClose);
   const goRef = useRef(null);
+  const viewerId = useId().replace(/:/g, "");
+  const modeTabId = (id) => `${viewerId}-mode-${id}`;
+  const stagePanelId = `${viewerId}-stage-panel`;
 
   const go = useCallback(
     (delta) => {
@@ -255,6 +257,16 @@ export function BeforeAfterViewer({
           target.getAttribute?.("role") === "textbox");
       if (isEditable) return;
       const key = typeof e.key === "string" ? e.key : "";
+      // The view-mode tablist handles its own arrow keys; leave global
+      // previous/next browsing to the rest of the viewer.
+      if (
+        (key === "ArrowLeft" || key === "ArrowRight") &&
+        target &&
+        typeof target.closest === "function" &&
+        target.closest('[role="tablist"]')
+      ) {
+        return;
+      }
       if (key === "ArrowLeft") {
         e.preventDefault();
         goRef.current?.(-1);
@@ -373,6 +385,35 @@ export function BeforeAfterViewer({
     }
   };
 
+  // WAI-ARIA tabs keyboard support: roving tabindex + arrow/Home/End.
+  const handleModeTabKeyDown = (event) => {
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    const target = event.target;
+    if (!target || typeof target.closest !== "function") return;
+    const current = target.closest('[role="tab"]');
+    if (!current || !event.currentTarget.contains(current)) return;
+    const currentId = current.getAttribute("data-mode");
+    const index = MODES.findIndex((m) => m.id === currentId);
+    if (index < 0) return;
+    let nextIndex = index;
+    if (event.key === "ArrowRight" || event.key === "ArrowDown") {
+      nextIndex = (index + 1) % MODES.length;
+    } else if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
+      nextIndex = (index - 1 + MODES.length) % MODES.length;
+    } else if (event.key === "Home") {
+      nextIndex = 0;
+    } else if (event.key === "End") {
+      nextIndex = MODES.length - 1;
+    } else {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    const next = MODES[nextIndex];
+    setMode(next.id);
+    document.getElementById(modeTabId(next.id))?.focus();
+  };
+
   return (
     <div
       ref={dialogRef}
@@ -412,13 +453,19 @@ export function BeforeAfterViewer({
             className="flex items-center rounded-full border border-border/80 bg-card/70 p-1"
             role="tablist"
             aria-label="View mode"
+            aria-orientation="horizontal"
+            onKeyDown={handleModeTabKeyDown}
           >
             {MODES.map((m) => (
               <button
                 key={m.id}
                 type="button"
+                id={modeTabId(m.id)}
                 role="tab"
                 aria-selected={mode === m.id}
+                aria-controls={stagePanelId}
+                tabIndex={mode === m.id ? 0 : -1}
+                data-mode={m.id}
                 onClick={() => setMode(m.id)}
                 className={cn(
                   "inline-flex min-h-11 items-center rounded-full px-3.5 py-2 font-display text-[11px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400",
@@ -445,6 +492,9 @@ export function BeforeAfterViewer({
 
       {/* Main stage */}
       <div
+        id={stagePanelId}
+        role="tabpanel"
+        aria-labelledby={modeTabId(mode)}
         className="relative flex min-h-0 flex-1 items-center justify-center p-2 sm:p-5"
         onTouchStart={onTouchStart}
         onTouchEnd={onTouchEnd}

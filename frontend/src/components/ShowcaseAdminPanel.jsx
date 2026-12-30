@@ -11,7 +11,6 @@ import {
   Flag,
   Images,
 
-  Maximize2,
   Pencil,
   RefreshCw,
   RotateCcw,

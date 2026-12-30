@@ -3,9 +3,9 @@
  *
  * The server renders the correct initial title/description/canonical for the
  * first request (see app.py's ROUTE_META). Once the visitor navigates
- * client-side we keep the tab title and meta description in sync with the
- * active route, using the same strings as the server map. The public gallery
- * page owns its metadata effect, so App skips it here.
+ * client-side we keep the tab title, description, canonical URL and
+ * OG/Twitter tags in sync with the active route, using the same strings as
+ * the server map (including /showcase).
  */
 
 export const PUBLIC_INDEX_PATHS = new Set([

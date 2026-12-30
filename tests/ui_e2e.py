@@ -230,6 +230,15 @@ def test_public_pages(browser):
         and page.locator('footer a[href="/privacy"]').count() >= 1
         and page.locator('footer a[href="/contact"]').count() >= 1,
     )
+    source_link = page.locator('footer a[href="https://github.com/Trengambit/8image"]')
+    check(
+        "landing footer offers the AGPL source code on GitHub",
+        source_link.count() == 1
+        and source_link.get_attribute("target") == "_blank"
+        and "noopener" in (source_link.get_attribute("rel") or "")
+        and "AGPL-3.0" in source_link.inner_text(),
+        source_link.count(),
+    )
     landing_text = page.locator("body").inner_text().lower()
     check(
         "landing calls out that website previews are downscaled",
@@ -237,6 +246,95 @@ def test_public_pages(browser):
         and "full 8k resolution is available via download only" in landing_text,
     )
     ui.screenshot("01-landing")
+
+    # SPA navigation must keep canonical + OG/Twitter metadata aligned with the
+    # route (the server renders the same values on first load). The navigation
+    # runs in a light separate context (/contact -> /showcase -> /terms, with
+    # the gallery list mocked empty so no heavy media loads) so it cannot
+    # disturb the landing page state used by the demo checks below.
+    def read_route_meta(page_obj):
+        return page_obj.evaluate(
+            """() => {
+                const content = (sel) => document.querySelector(sel)?.getAttribute('content') || '';
+                const canonical = document.querySelector('link[rel="canonical"]');
+                return {
+                    title: document.title,
+                    description: content('meta[name="description"]'),
+                    canonical: canonical ? canonical.getAttribute('href') : '',
+                    ogTitle: content('meta[property="og:title"]'),
+                    ogDescription: content('meta[property="og:description"]'),
+                    ogUrl: content('meta[property="og:url"]'),
+                    twitterTitle: content('meta[name="twitter:title"]'),
+                    twitterDescription: content('meta[name="twitter:description"]'),
+                };
+            }"""
+        )
+
+    origin = page.evaluate("() => window.location.origin")
+    landing_meta = read_route_meta(page)
+    check(
+        "landing route metadata starts on the canonical root URL",
+        landing_meta["canonical"] == origin + "/"
+        and landing_meta["ogUrl"] == origin + "/"
+        and landing_meta["title"] == "8image — Turn phone photos into DSLR-quality 8K images",
+        landing_meta,
+    )
+    meta_ui = UI(browser)
+    meta_page = meta_ui.page
+    meta_page.route(
+        "**/api/showcase?*",
+        lambda route: route.fulfill(
+            status=200,
+            content_type="application/json",
+            body=json.dumps(
+                {"items": [], "total": 0, "limit": 24, "offset": 0, "has_more": False}
+            ),
+        ),
+    )
+    meta_page.goto(BASE + "/contact", wait_until="networkidle")
+    meta_page.locator('footer a[href="/showcase"]').click()
+    meta_page.wait_for_function("() => window.location.pathname === '/showcase'")
+    meta_page.locator("h1").filter(has_text="Public gallery").wait_for(timeout=15000)
+    gallery_meta = read_route_meta(meta_page)
+    check(
+        "showcase SPA navigation refreshes canonical, OG and Twitter metadata",
+        gallery_meta["canonical"] == origin + "/showcase"
+        and gallery_meta["ogUrl"] == origin + "/showcase"
+        and gallery_meta["title"] == "Public gallery — Real 8image before & after results"
+        and gallery_meta["description"]
+        == "Browse real 8image before/after results from approved public gallery entries. View and download the full-resolution results."
+        and gallery_meta["ogTitle"] == "Public gallery — 8image before & after results"
+        and gallery_meta["ogDescription"]
+        == "See real before/after results enhanced with 8image and view the public gallery."
+        and gallery_meta["twitterTitle"] == gallery_meta["ogTitle"]
+        and gallery_meta["twitterDescription"] == gallery_meta["ogDescription"],
+        gallery_meta,
+    )
+    check(
+        "public gallery footer keeps the AGPL source link",
+        meta_page.locator('footer a[href="https://github.com/Trengambit/8image"]').count() == 1,
+    )
+    meta_page.locator('footer a[href="/terms"]').click()
+    meta_page.wait_for_function("() => window.location.pathname === '/terms'")
+    meta_page.get_by_role("heading", name="Terms of Service", level=1).wait_for(
+        timeout=10000
+    )
+    terms_meta = read_route_meta(meta_page)
+    check(
+        "SPA navigation away from the public gallery refreshes canonical and social metadata",
+        terms_meta["canonical"] == origin + "/terms"
+        and terms_meta["ogUrl"] == origin + "/terms"
+        and terms_meta["title"] == "Terms of Service — 8image"
+        and terms_meta["description"]
+        == "Terms of Service for 8image, the AI photo enhancement service operated by 8thfloorhq."
+        and terms_meta["ogTitle"] == "Terms of Service — 8image"
+        and terms_meta["ogDescription"] == "Terms of Service for 8image."
+        and terms_meta["twitterTitle"] == terms_meta["ogTitle"]
+        and terms_meta["twitterDescription"] == terms_meta["ogDescription"],
+        terms_meta,
+    )
+    meta_ui.check_errors("showcase metadata")
+    meta_ui.close()
 
     # Curated demo order with the old default sample ("street") at position 5
     # must still open on the first image, and the thumbnail strip must advance
@@ -285,7 +383,17 @@ def test_public_pages(browser):
             body=json.dumps(mock_demo),
         ),
     )
-    page.goto(BASE + "/", wait_until="networkidle")
+    # Firefox can leave cached landing thumbnails pending after a reload, which
+    # stalls networkidle for 30s; wait explicitly for the mocked demo catalogue.
+    page.goto(BASE + "/", wait_until="domcontentloaded")
+    page.locator('[aria-label="Choose a demo sample"]').wait_for(timeout=15000)
+    try:
+        page.wait_for_function(
+            """() => document.querySelector('[aria-label="Choose a demo sample"] [aria-pressed="true"]')?.getAttribute('title') === 'Alpine lake'""",
+            timeout=10000,
+        )
+    except PlaywrightTimeoutError:
+        pass
     active_demo = page.locator('[aria-label="Choose a demo sample"] [aria-pressed="true"]')
     check(
         "landing demo opens on the first curated image, not item 5",
@@ -476,6 +584,81 @@ def test_public_pages(browser):
         "public gallery cards expose an Editing mode button",
         page.get_by_role("button", name="Editing mode", exact=True).count() >= 1,
         page.get_by_role("button", name="Editing mode", exact=True).count(),
+    )
+
+    # Fullscreen viewer: tab semantics, keyboard navigation, focus trap/restore.
+    viewer_trigger = page.get_by_role(
+        "button", name=re.compile("^Open fullscreen before and after viewer")
+    ).first
+    viewer_trigger.click()
+    viewer = page.get_by_role("dialog", name=re.compile("before and after viewer$"))
+    viewer.wait_for(state="visible", timeout=8000)
+    viewer_tabs = viewer.evaluate(
+        """el => {
+            const tabs = Array.from(el.querySelectorAll('[role="tab"]'));
+            const panel = el.querySelector('[role="tabpanel"]');
+            const selectedIndex = tabs.findIndex((t) => t.getAttribute('aria-selected') === 'true');
+            return {
+                modal: el.getAttribute('aria-modal'),
+                count: tabs.length,
+                ids: tabs.map((t) => t.id),
+                controls: tabs.map((t) => t.getAttribute('aria-controls')),
+                panelId: panel ? panel.id : '',
+                labelledBy: panel ? panel.getAttribute('aria-labelledby') : '',
+                selectedId: selectedIndex >= 0 ? tabs[selectedIndex].id : '',
+                selectedIndex,
+                tabIndexes: tabs.map((t) => t.tabIndex),
+            };
+        }"""
+    )
+    check(
+        "before/after viewer exposes a labelled aria-controls tabpanel and roving tabs",
+        viewer_tabs["modal"] == "true"
+        and viewer_tabs["count"] == 3
+        and bool(viewer_tabs["panelId"])
+        and all(control == viewer_tabs["panelId"] for control in viewer_tabs["controls"])
+        and viewer_tabs["labelledBy"] == viewer_tabs["selectedId"]
+        and viewer_tabs["selectedIndex"] == 2
+        and viewer_tabs["tabIndexes"] == [-1, -1, 0],
+        viewer_tabs,
+    )
+    viewer.get_by_role("tab", name="Both", exact=True).focus()
+    page.keyboard.press("ArrowRight")
+    check(
+        "viewer tablist arrow keys wrap to Before with focus on the selected tab",
+        viewer.get_by_role("tab", name="Before", exact=True).get_attribute("aria-selected") == "true"
+        and viewer.get_by_role("tab", name="Before", exact=True).evaluate(
+            "el => el === document.activeElement"
+        ),
+    )
+    page.keyboard.press("End")
+    end_ok = (
+        viewer.get_by_role("tab", name="Both", exact=True).get_attribute("aria-selected") == "true"
+        and viewer.get_by_role("tab", name="Both", exact=True).evaluate(
+            "el => el === document.activeElement"
+        )
+    )
+    page.keyboard.press("Home")
+    home_ok = (
+        viewer.get_by_role("tab", name="Before", exact=True).get_attribute("aria-selected") == "true"
+        and viewer.get_by_role("tab", name="Before", exact=True).evaluate(
+            "el => el === document.activeElement"
+        )
+    )
+    page.keyboard.press("ArrowRight")
+    after_ok = (
+        viewer.get_by_role("tab", name="After", exact=True).get_attribute("aria-selected") == "true"
+    )
+    check(
+        "viewer tablist End/Home/ArrowRight move selection and focus",
+        end_ok and home_ok and after_ok,
+        (end_ok, home_ok, after_ok),
+    )
+    page.keyboard.press("Escape")
+    viewer.wait_for(state="detached", timeout=4000)
+    check(
+        "Escape closes the before/after viewer and restores focus to its trigger",
+        viewer_trigger.evaluate("el => el === document.activeElement"),
     )
 
     # Public editing mode (no login): crop, adjust + branding, editable text,
@@ -1285,6 +1468,10 @@ def test_paid_generator_editor_and_history(browser):
     me = page.request.get(BASE + "/api/auth/me").json()
     before_tokens = me["user"]["token_balance"]
     check("seeded paid user has tokens", before_tokens > 0, before_tokens)
+    check(
+        "signed-in shell footer keeps the AGPL source link",
+        page.locator('footer a[href="https://github.com/Trengambit/8image"]').count() == 1,
+    )
 
     # The "Try a sample photo" shortcut is gone.
     check(
@@ -1373,11 +1560,53 @@ def test_paid_generator_editor_and_history(browser):
         )
         page.get_by_role("button", name="Done", exact=True).click()
 
-    # Fullscreen compare lightbox works.
-    page.get_by_test_id("compare-button").click()
-    page.get_by_role("button", name="Close maximized image").wait_for(state="visible", timeout=5000)
-    check("Compare opens compare lightbox", True)
-    page.get_by_role("button", name="Close maximized image").click()
+    # Fullscreen compare lightbox and single-image preview are accessible modal
+    # dialogs: role/name, focus moved inside, Tab trapped, Escape restores focus.
+    compare_button = page.get_by_test_id("compare-button")
+    compare_button.click()
+    compare_lightbox = page.get_by_role(
+        "dialog", name="Compare original and enhanced images"
+    )
+    compare_lightbox.wait_for(state="visible", timeout=5000)
+    check(
+        "Compare opens a modal lightbox with focus moved inside",
+        compare_lightbox.get_attribute("aria-modal") == "true"
+        and page.evaluate(
+            "() => !!document.activeElement?.closest('[role=\"dialog\"][aria-modal=\"true\"]')"
+        ),
+    )
+    trapped = True
+    for _ in range(5):
+        page.keyboard.press("Tab")
+        if not page.evaluate(
+            "() => !!document.activeElement?.closest('[role=\"dialog\"][aria-modal=\"true\"]')"
+        ):
+            trapped = False
+    check("compare lightbox traps Tab focus inside the dialog", trapped)
+    page.keyboard.press("Escape")
+    compare_lightbox.wait_for(state="detached", timeout=4000)
+    check(
+        "Escape closes the compare lightbox and restores focus to Compare",
+        compare_button.evaluate("el => el === document.activeElement"),
+    )
+
+    maximize_enhanced = page.get_by_role(
+        "button", name="Maximize enhanced image", exact=True
+    )
+    maximize_enhanced.click()
+    enhanced_lightbox = page.get_by_role("dialog", name="Enhanced preview")
+    enhanced_lightbox.wait_for(state="visible", timeout=5000)
+    check(
+        "single image lightbox is a labelled modal dialog",
+        enhanced_lightbox.get_attribute("aria-modal") == "true"
+        and enhanced_lightbox.get_by_role("button", name="Close maximized image").count() == 1,
+    )
+    page.keyboard.press("Escape")
+    enhanced_lightbox.wait_for(state="detached", timeout=4000)
+    check(
+        "Escape closes the image lightbox and restores focus to Maximize",
+        maximize_enhanced.evaluate("el => el === document.activeElement"),
+    )
 
     # Editor: crop, export size, adjust (rotation/zoom/lean) and custom size.
     page.get_by_test_id("open-editor").click()
@@ -1388,6 +1617,74 @@ def test_paid_generator_editor_and_history(browser):
         "editor is full-screen on desktop",
         dialog.evaluate("el => { const r = el.getBoundingClientRect(); return r.width >= window.innerWidth - 2 && r.height >= window.innerHeight - 2; }"),
     )
+    editor_tabs = dialog.evaluate(
+        """el => {
+            const tabs = Array.from(el.querySelectorAll('[role="tab"]'));
+            const panel = el.querySelector('[role="tabpanel"]');
+            const selectedIndex = tabs.findIndex((t) => t.getAttribute('aria-selected') === 'true');
+            return {
+                count: tabs.length,
+                controls: tabs.map((t) => t.getAttribute('aria-controls')),
+                panelId: panel ? panel.id : '',
+                panelLabelledBy: panel ? panel.getAttribute('aria-labelledby') : '',
+                selectedId: selectedIndex >= 0 ? tabs[selectedIndex].id : '',
+                selectedIndex,
+                tabIndexes: tabs.map((t) => t.tabIndex),
+            };
+        }"""
+    )
+    check(
+        "editor tabs expose roving tabindex and a labelled aria-controls tabpanel",
+        editor_tabs["count"] == 4
+        and bool(editor_tabs["panelId"])
+        and all(control == editor_tabs["panelId"] for control in editor_tabs["controls"])
+        and editor_tabs["panelLabelledBy"] == editor_tabs["selectedId"]
+        and editor_tabs["selectedIndex"] == 0
+        and editor_tabs["tabIndexes"] == [0, -1, -1, -1],
+        editor_tabs,
+    )
+    dialog.get_by_test_id("editor-tab-size").focus()
+    page.keyboard.press("ArrowRight")
+    check(
+        "editor tablist ArrowRight moves selection and focus to Crop & ratio",
+        dialog.get_by_test_id("editor-tab-crop").get_attribute("aria-selected") == "true"
+        and dialog.get_by_test_id("editor-tab-crop").evaluate(
+            "el => el === document.activeElement"
+        )
+        and dialog.get_by_test_id("editor-panel-crop").is_visible()
+        and dialog.get_by_test_id("editor-tab-crop").get_attribute("tabindex") == "0"
+        and dialog.get_by_test_id("editor-tab-size").get_attribute("tabindex") == "-1",
+    )
+    page.keyboard.press("End")
+    end_ok = (
+        dialog.get_by_test_id("editor-tab-branding").get_attribute("aria-selected") == "true"
+        and dialog.get_by_test_id("editor-tab-branding").evaluate(
+            "el => el === document.activeElement"
+        )
+    )
+    page.keyboard.press("Home")
+    home_ok = (
+        dialog.get_by_test_id("editor-tab-size").get_attribute("aria-selected") == "true"
+        and dialog.get_by_test_id("editor-tab-size").evaluate(
+            "el => el === document.activeElement"
+        )
+    )
+    check(
+        "editor tablist End/Home jump to Branding and Export size",
+        end_ok and home_ok,
+        (end_ok, home_ok),
+    )
+    page.keyboard.press("ArrowLeft")
+    wrap_left = dialog.get_by_test_id("editor-tab-branding").get_attribute("aria-selected") == "true"
+    page.keyboard.press("ArrowRight")
+    wrap_right = dialog.get_by_test_id("editor-tab-size").get_attribute("aria-selected") == "true"
+    check("editor tablist arrow keys wrap between first and last tabs", wrap_left and wrap_right)
+    page.keyboard.press("Escape")
+    dialog.wait_for(state="detached", timeout=4000)
+    check("Escape closes the editor when focus is not in an editable field", True)
+    page.get_by_test_id("open-editor").click()
+    dialog = page.get_by_role("dialog", name="Edit and crop image")
+    dialog.wait_for(state="visible", timeout=5000)
     dialog.get_by_test_id("editor-tab-adjust").click()
     page.get_by_test_id("editor-rotation").evaluate(
         """(el) => {
@@ -1451,6 +1748,12 @@ def test_paid_generator_editor_and_history(browser):
     dialog.get_by_test_id("editor-tab-size").click()
     page.get_by_test_id("editor-custom-w").fill("10")
     page.get_by_test_id("editor-custom-h").fill("10")
+    page.get_by_test_id("editor-custom-w").focus()
+    page.keyboard.press("Escape")
+    check(
+        "Escape while typing in an editor text input keeps the editor open",
+        dialog.is_visible() and page.get_by_test_id("editor-custom-w").input_value() == "10",
+    )
     page.get_by_text("Enter whole numbers between", exact=False).wait_for(timeout=4000)
     check("custom size rejects out-of-range dimensions", page.get_by_test_id("editor-download").is_disabled())
     page.get_by_test_id("editor-custom-w").fill("640")
@@ -1525,8 +1828,55 @@ def test_paid_generator_editor_and_history(browser):
             "8image-edited-1080x1080" in dl.suggested_filename,
             dl.suggested_filename,
         )
-        dialog.get_by_role("button", name="Done", exact=True).click()
+        # "Keep editing" must not send the user back to Export size: the
+        # in-place `edit` refresh after a download used to reset the editor.
+        dialog.get_by_role("button", name="Keep editing", exact=True).click()
+        page.wait_for_timeout(200)
+        check(
+            "Keep editing keeps the active Adjust tab after a download",
+            dialog.get_by_test_id("editor-tab-adjust").get_attribute("aria-selected") == "true"
+            and dialog.get_by_test_id("editor-panel-adjust").is_visible()
+            and dialog.get_by_test_id("editor-rotation").input_value() == "37",
+            (
+                dialog.get_by_test_id("editor-tab-adjust").get_attribute("aria-selected"),
+                dialog.get_by_test_id("editor-panel-adjust").count(),
+            ),
+        )
+        dialog.get_by_role("button", name="Close editor", exact=True).click()
         dialog.wait_for(state="detached", timeout=5000)
+
+    # Keep editing must also preserve an active fullscreen preview. Immersive
+    # mode hides the download action, so trigger it programmatically to exercise
+    # the in-place edit refresh that previously reset `immersive` + activeTab.
+    page.set_viewport_size({"width": 900, "height": 900})
+    page.get_by_test_id("open-editor").click()
+    dialog = page.get_by_role("dialog", name="Edit and crop image")
+    dialog.wait_for(state="visible", timeout=5000)
+    dialog.get_by_test_id("editor-tab-adjust").click()
+    dialog.get_by_test_id("editor-fullscreen-toggle").click()
+    dialog.get_by_test_id("editor-fullscreen-exit").wait_for(state="visible", timeout=4000)
+    with page.expect_download(timeout=60000) as fullscreen_dl:
+        page.evaluate(
+            "() => document.querySelector('[data-testid=\"editor-download-mobile\"]')?.click()"
+        )
+    fullscreen_dl.value
+    dialog.get_by_test_id("editor-success").wait_for(state="visible", timeout=15000)
+    dialog.get_by_role("button", name="Keep editing", exact=True).click()
+    page.wait_for_timeout(250)
+    check(
+        "Keep editing keeps the fullscreen preview after a download",
+        dialog.get_by_test_id("editor-fullscreen-exit").is_visible(),
+    )
+    dialog.get_by_test_id("editor-fullscreen-exit").click()
+    page.wait_for_timeout(250)
+    check(
+        "leaving fullscreen after Keep editing still shows the active Adjust tab",
+        dialog.get_by_test_id("editor-tab-adjust").get_attribute("aria-selected") == "true"
+        and dialog.get_by_test_id("editor-panel-adjust").is_visible(),
+    )
+    dialog.get_by_role("button", name="Close editor", exact=True).click()
+    dialog.wait_for(state="detached", timeout=5000)
+    page.set_viewport_size({"width": 1440, "height": 950})
 
     hist = page.request.get(BASE + "/api/history").json()
     latest = hist["items"][0]
@@ -1555,6 +1905,34 @@ def test_paid_generator_editor_and_history(browser):
         requests,
     )
     check("history did not request full-res /file on load", not any(url.split("?")[0].endswith("/file") for url in requests), requests)
+
+    # History image preview: focus-trapped dialog with Escape + focus restore.
+    history_trigger = page.get_by_role("button", name="Maximize image", exact=True).first
+    history_trigger.click()
+    history_lightbox = page.get_by_role("dialog", name="Image preview", exact=True)
+    history_lightbox.wait_for(state="visible", timeout=5000)
+    check(
+        "history image preview is a modal dialog with focus moved inside",
+        history_lightbox.get_attribute("aria-modal") == "true"
+        and page.evaluate(
+            "() => !!document.activeElement?.closest('[role=\"dialog\"][aria-modal=\"true\"]')"
+        ),
+    )
+    trapped = True
+    for _ in range(8):
+        page.keyboard.press("Tab")
+        if not page.evaluate(
+            "() => !!document.activeElement?.closest('[role=\"dialog\"][aria-modal=\"true\"]')"
+        ):
+            trapped = False
+    check("history image preview traps Tab focus inside the dialog", trapped)
+    page.keyboard.press("Escape")
+    history_lightbox.wait_for(state="detached", timeout=4000)
+    check(
+        "Escape closes the history preview and restores focus to its trigger",
+        history_trigger.evaluate("el => el === document.activeElement"),
+    )
+
     card = page.locator("main").locator("div.rounded-2xl").filter(has_text="Edited").first
     check(
         "history card exposes submit to public gallery, download original, download 8K, editing mode",
@@ -1746,6 +2124,13 @@ def test_paid_marketing_watermark(browser):
         )
         editor.get_by_test_id("branding-content-section").locator("button").first.click()
         editor.get_by_test_id("watermark-text").fill("E2E Brand")
+        editor.get_by_test_id("watermark-text").focus()
+        page.keyboard.press("Escape")
+        check(
+            "Escape while typing in the branding textarea keeps the editor open",
+            editor.is_visible()
+            and editor.get_by_test_id("watermark-text").input_value() == "E2E Brand",
+        )
         editor.get_by_test_id("watermark-text").blur()
         page.wait_for_timeout(500)
         preview_src = editor.get_by_role("img", name="Edited output preview").get_attribute("src") or ""
@@ -2019,6 +2404,38 @@ def test_admin_ui(browser):
     page.get_by_role("button", name="Apply", exact=True).click()
     page.wait_for_timeout(700)
     check("admin generation source filter shows paid rows", page.locator("tbody tr", has_text="Paid").count() >= 1)
+
+    # Admin generation image preview: labelled dialog, Tab trap, Escape + restore.
+    view_button = page.locator('button[title="View full image"]').first
+    check(
+        "admin generations expose image preview buttons",
+        view_button.count() == 1,
+        view_button.count(),
+    )
+    view_button.click()
+    admin_lightbox = page.get_by_role("dialog", name="Generated image preview")
+    admin_lightbox.wait_for(state="visible", timeout=5000)
+    check(
+        "admin image lightbox is a modal dialog with focus moved inside",
+        admin_lightbox.get_attribute("aria-modal") == "true"
+        and page.evaluate(
+            "() => !!document.activeElement?.closest('[role=\"dialog\"][aria-modal=\"true\"]')"
+        ),
+    )
+    trapped = True
+    for _ in range(6):
+        page.keyboard.press("Tab")
+        if not page.evaluate(
+            "() => !!document.activeElement?.closest('[role=\"dialog\"][aria-modal=\"true\"]')"
+        ):
+            trapped = False
+    check("admin image lightbox traps Tab focus inside the dialog", trapped)
+    page.keyboard.press("Escape")
+    admin_lightbox.wait_for(state="detached", timeout=4000)
+    check(
+        "Escape closes the admin lightbox and restores focus to its trigger",
+        view_button.evaluate("el => el === document.activeElement"),
+    )
 
     # Purchases tab shows seed paid + pending fake checkout.
     page.get_by_role("button", name="Purchases", exact=True).click()

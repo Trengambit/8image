@@ -2,6 +2,11 @@
   "name": "8image-frontend",
   "private": true,
   "version": "1.0.0",
+  "license": "AGPL-3.0-only",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Trengambit/8image.git"
+  },
   "type": "module",
   "scripts": {
     "dev": "vite",

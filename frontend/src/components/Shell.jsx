@@ -428,15 +428,29 @@ export function Footer() {
           </a>
         ))}
       </nav>
-      <p>
-        Powered by{" "}
+      <p className="flex flex-wrap items-center justify-center gap-x-1.5">
+        <span>
+          Powered by{" "}
+          <a
+            href="https://8thfloorhq.com"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex min-h-11 items-center px-1 text-orange-400/80 underline-offset-4 transition-colors hover:text-orange-400 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60"
+          >
+            8thfloorhq.com
+          </a>
+        </span>
+        <span aria-hidden="true" className="text-muted-foreground/40">
+          ·
+        </span>
         <a
-          href="https://8thfloorhq.com"
+          href="https://github.com/Trengambit/8image"
           target="_blank"
           rel="noopener noreferrer"
+          title="8image source code on GitHub — AGPL-3.0"
           className="inline-flex min-h-11 items-center px-1 text-orange-400/80 underline-offset-4 transition-colors hover:text-orange-400 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60"
         >
-          8thfloorhq.com
+          Source code (AGPL-3.0)
         </a>
       </p>
     </footer>

@@ -1,30 +1,15 @@
 import { useEffect, useId, useRef } from "react";
 import { X } from "lucide-react";
 import { cn } from "@/lib/utils";
-
-const FOCUSABLE_SELECTOR = [
-  "a[href]",
-  "button:not([disabled])",
-  "textarea:not([disabled])",
-  "input:not([disabled]):not([type='hidden'])",
-  "select:not([disabled])",
-  "[tabindex]:not([tabindex='-1'])",
-].join(",");
-
-const modalStack = [];
-let bodyLockCount = 0;
-let savedBodyOverflow = "";
-
-function getFocusable(container) {
-  if (!container) return [];
-  return Array.from(container.querySelectorAll(FOCUSABLE_SELECTOR)).filter((el) => {
-    if (el.hasAttribute("disabled")) return false;
-    if (el.getAttribute("aria-hidden") === "true") return false;
-    if (el.closest("[hidden]")) return false;
-    // getClientRects() is empty for display:none / visually collapsed nodes.
-    return el.getClientRects().length > 0 || el === document.activeElement;
-  });
-}
+import {
+  focusElement,
+  getFocusable,
+  hasOpenDialogs,
+  isTopDialog,
+  registerDialog,
+  restoreFocus,
+  unregisterDialog,
+} from "@/lib/dialogA11y";
 
 export function Modal({
   open,
@@ -53,12 +38,7 @@ export function Modal({
   useEffect(() => {
     if (!open) return undefined;
     const id = modalIdRef.current;
-    modalStack.push(id);
-    if (bodyLockCount === 0) {
-      savedBodyOverflow = document.body.style.overflow;
-      document.body.style.overflow = "hidden";
-    }
-    bodyLockCount += 1;
+    registerDialog(id);
 
     const previousFocus = document.activeElement;
     const panel = panelRef.current;
@@ -66,17 +46,13 @@ export function Modal({
       // Respect React's autoFocus on an inner control (e.g. the delete-account
       // password field); otherwise move focus into the dialog itself.
       if (!panel.contains(document.activeElement)) {
-        try {
-          panel.focus({ preventScroll: true });
-        } catch {
-          panel.focus();
-        }
+        focusElement(panel);
       }
     }
 
     const onKeyDown = (event) => {
       // Only the topmost dialog handles keyboard input.
-      if (modalStack[modalStack.length - 1] !== id) return;
+      if (!isTopDialog(id)) return;
       if (event.key === "Escape") {
         if (typeof onCloseRef.current === "function") {
           event.preventDefault();
@@ -91,11 +67,7 @@ export function Modal({
       const focusable = getFocusable(currentPanel);
       if (focusable.length === 0) {
         event.preventDefault();
-        try {
-          currentPanel.focus({ preventScroll: true });
-        } catch {
-          currentPanel.focus();
-        }
+        focusElement(currentPanel);
         return;
       }
       const first = focusable[0];
@@ -118,26 +90,9 @@ export function Modal({
     document.addEventListener("keydown", onKeyDown, true);
     return () => {
       document.removeEventListener("keydown", onKeyDown, true);
-      const index = modalStack.lastIndexOf(id);
-      if (index >= 0) modalStack.splice(index, 1);
-      bodyLockCount = Math.max(0, bodyLockCount - 1);
-      if (bodyLockCount === 0) {
-        document.body.style.overflow = savedBodyOverflow;
-        savedBodyOverflow = "";
-      }
+      unregisterDialog(id);
       // Restore focus to the trigger unless another dialog is now on top.
-      if (
-        modalStack.length === 0 &&
-        previousFocus &&
-        typeof previousFocus.focus === "function" &&
-        document.contains(previousFocus)
-      ) {
-        try {
-          previousFocus.focus({ preventScroll: true });
-        } catch {
-          previousFocus.focus();
-        }
-      }
+      if (!hasOpenDialogs()) restoreFocus(previousFocus);
     };
   }, [open]);
 

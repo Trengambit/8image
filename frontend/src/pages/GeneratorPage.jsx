@@ -4,9 +4,7 @@ import {
   Upload,
   Sparkles,
   RotateCcw,
-  RotateCw,
   Crop,
-  Undo2,
   Download,
   RefreshCw,
   CheckCircle2,
@@ -55,11 +53,8 @@ import {
   renderEditedCanvas,
 } from "@/lib/editor";
 import { ensureWatermarkFont, normalizeWatermarkConfig } from "@/lib/watermark";
-import {
-  brandingPrefillFromUser,
-  loadImageFromUrl,
-  profileLogoUrl,
-} from "@/lib/branding";
+import { loadImageFromUrl, profileLogoUrl } from "@/lib/branding";
+import { useDialogA11y } from "@/lib/dialogA11y";
 import { cn } from "@/lib/utils";
 
 const XHR_TIMEOUT_MS = 180000;
@@ -218,6 +213,8 @@ export default function GeneratorPage({ user, refreshUser, config }) {
   const [renderAverage, setRenderAverage] = useState(() => readAverageRenderSeconds());
   const [status, setStatus] = useState({ type: "", message: "" });
   const [lightbox, setLightbox] = useState(null);
+  const lightboxDialogRef = useRef(null);
+  const lightboxCloseRef = useRef(null);
 
   // Photo pick UX, huge-photo handling and diagnostics state.
   const previewCardRef = useRef(null);
@@ -526,19 +523,16 @@ export default function GeneratorPage({ user, refreshUser, config }) {
     };
   }, [user?.id, user?.branding?.has_logo, user?.branding?.logo_version]);
 
+  useDialogA11y({
+    open: !!lightbox,
+    onClose: () => setLightbox(null),
+    dialogRef: lightboxDialogRef,
+    initialFocusRef: lightboxCloseRef,
+  });
+
   useEffect(() => {
-    if (!lightbox) return;
-    dismissPhotoNotice();
-    const onKeyDown = (e) => {
-      if (e.key === "Escape") setLightbox(null);
-    };
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    window.addEventListener("keydown", onKeyDown);
-    return () => {
-      document.body.style.overflow = previousOverflow;
-      window.removeEventListener("keydown", onKeyDown);
-    };
+    if (lightbox) dismissPhotoNotice();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lightbox]);
 
   // Load the generated image for editing.
@@ -2353,13 +2347,23 @@ export default function GeneratorPage({ user, refreshUser, config }) {
         {lightbox && (
           <motion.div
             key="lightbox"
+            ref={lightboxDialogRef}
+            tabIndex={-1}
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={() => setLightbox(null)}
+            role="dialog"
+            aria-modal="true"
+            aria-label={
+              lightbox.mode === "compare"
+                ? "Compare original and enhanced images"
+                : `${lightbox.label || "Image"} preview`
+            }
             className="fixed inset-0 z-50 flex items-center justify-center bg-black/95 p-3 sm:p-6 backdrop-blur-sm"
           >
             <button
+              ref={lightboxCloseRef}
               type="button"
               onClick={() => setLightbox(null)}
               aria-label="Close maximized image"

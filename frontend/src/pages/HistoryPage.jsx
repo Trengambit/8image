@@ -29,14 +29,10 @@ import { RenderProgress, readAverageRenderSeconds } from "@/components/RenderPro
 import ShowcaseSubmitModal from "@/components/ShowcaseSubmitModal";
 import ShowcaseCreditBadge from "@/components/ShowcaseCreditBadge";
 import { api, apiBlob, formatBytes, formatDateTime, formatDuration, navigate } from "@/lib/api";
-import {
-  FULL_CROP,
-  ORIGINAL_PRESET,
-  defaultEdit,
-  renderEditedCanvas,
-} from "@/lib/editor";
+import { defaultEdit, renderEditedCanvas } from "@/lib/editor";
 import { ensureWatermarkFont, normalizeWatermarkConfig } from "@/lib/watermark";
 import { loadImageFromUrl, profileLogoUrl } from "@/lib/branding";
+import { useDialogA11y } from "@/lib/dialogA11y";
 import {
   editorEditFromSaved,
   downloadBlob,
@@ -244,7 +240,7 @@ export default function HistoryPage({ config, user, refreshUser }) {
   const availableRef = useRef(true);
   const pollingRef = useRef(false);
   const lightboxCloseRef = useRef(null);
-  const lightboxPrevFocusRef = useRef(null);
+  const lightboxDialogRef = useRef(null);
   const refreshUserRef = useRef(refreshUser);
   refreshUserRef.current = refreshUser;
 
@@ -415,37 +411,12 @@ export default function HistoryPage({ config, user, refreshUser }) {
   }, [processingKey]);
 
   const lightboxOpen = !!lightbox;
-  useEffect(() => {
-    if (!lightboxOpen) return undefined;
-    lightboxPrevFocusRef.current = document.activeElement;
-    const onKey = (e) => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        setLightbox(null);
-      }
-    };
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    window.addEventListener("keydown", onKey);
-    try {
-      lightboxCloseRef.current?.focus({ preventScroll: true });
-    } catch {
-      lightboxCloseRef.current?.focus();
-    }
-    return () => {
-      document.body.style.overflow = prev;
-      window.removeEventListener("keydown", onKey);
-      const previous = lightboxPrevFocusRef.current;
-      lightboxPrevFocusRef.current = null;
-      if (previous && typeof previous.focus === "function" && document.contains(previous)) {
-        try {
-          previous.focus({ preventScroll: true });
-        } catch {
-          previous.focus();
-        }
-      }
-    };
-  }, [lightboxOpen]);
+  useDialogA11y({
+    open: lightboxOpen,
+    onClose: () => setLightbox(null),
+    dialogRef: lightboxDialogRef,
+    initialFocusRef: lightboxCloseRef,
+  });
 
   const retentionDays = config?.historyRetentionDays ?? 14;
 
@@ -1096,6 +1067,8 @@ export default function HistoryPage({ config, user, refreshUser }) {
 
       {lightbox && (
         <div
+          ref={lightboxDialogRef}
+          tabIndex={-1}
           className="fixed inset-0 z-[90] flex items-center justify-center bg-black/95 p-3 backdrop-blur-sm sm:p-6"
           onClick={() => setLightbox(null)}
           role="dialog"

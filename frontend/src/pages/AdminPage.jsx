@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ShieldCheck,
   Users,
@@ -57,6 +57,7 @@ import {
   setCsrfToken,
 } from "@/lib/api";
 import { formatUnitPrice } from "@/lib/editor";
+import { useDialogA11y } from "@/lib/dialogA11y";
 import { cn } from "@/lib/utils";
 
 const INPUT =
@@ -361,29 +362,28 @@ function TokenModal({ state, currentBalance, onClose, onSaved }) {
 }
 
 function ImageLightbox({ item, onClose }) {
-  useEffect(() => {
-    if (!item) return undefined;
-    const onKey = (e) => {
-      if (e.key === "Escape") onClose();
-    };
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    window.addEventListener("keydown", onKey);
-    return () => {
-      document.body.style.overflow = prev;
-      window.removeEventListener("keydown", onKey);
-    };
-  }, [item, onClose]);
+  const dialogRef = useRef(null);
+  const closeRef = useRef(null);
+  useDialogA11y({
+    open: !!item,
+    onClose,
+    dialogRef,
+    initialFocusRef: closeRef,
+  });
 
   if (!item) return null;
   return (
     <div
+      ref={dialogRef}
+      tabIndex={-1}
       className="fixed inset-0 z-[90] flex items-center justify-center bg-black/95 p-3 backdrop-blur-sm sm:p-6"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
+      aria-label="Generated image preview"
     >
       <button
+        ref={closeRef}
         type="button"
         onClick={onClose}
         aria-label="Close image preview"

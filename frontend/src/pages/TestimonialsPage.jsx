@@ -319,24 +319,6 @@ export default function TestimonialsPage({ user, auth, refreshUser } = {}) {
     };
   }, [reloadTick]);
 
-  // Keep the tab title / meta description relevant while on the public gallery page.
-  useEffect(() => {
-    const prevTitle = document.title;
-    const meta = document.querySelector('meta[name="description"]');
-    const prevDescription = meta?.getAttribute("content");
-    document.title = "Public gallery — Real 8image before & after results";
-    meta?.setAttribute(
-      "content",
-      "Browse real before-and-after results generated with 8image. Every public gallery entry is public: download the original photo and the full-resolution 8K PNG free, or edit and brand your own copy, no login, use commercially with no attribution."
-    );
-    return () => {
-      document.title = prevTitle;
-      if (meta && prevDescription !== null) {
-        meta.setAttribute("content", prevDescription);
-      }
-    };
-  }, []);
-
   const viewerEntries = useMemo(
     () => items.map(beforeAfterItemFromEntry).filter(Boolean),
     [items]
