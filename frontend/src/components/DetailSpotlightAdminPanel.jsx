@@ -1114,7 +1114,7 @@ export function DetailSpotlightAdminPanel() {
       <PageHeading
         eyebrow="Landing page"
         title="Detail spotlights"
-        description="Curate zoomed side-by-side detail crops for the landing page. Pick an original/enhanced pair, use Tracking or Free crop mode, and add copy now or leave it blank to write later."
+        description="Curate the landing page's 12 hand-picked zoomed side-by-side detail crops. Pick an original/enhanced pair, use Tracking or Free crop mode, and add copy now or leave it blank to write later."
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <Button
@@ -1152,10 +1152,11 @@ export function DetailSpotlightAdminPanel() {
 
       <p className="rounded-xl border border-border/60 bg-card/30 px-3.5 py-2.5 text-[11px] leading-relaxed text-muted-foreground">
         <ZoomIn className="mr-1 inline h-3.5 w-3.5 align-[-3px] text-orange-400" />
-        Spotlights appear on the public landing page in this order (all active spotlights are
-        shown) and are hidden automatically if their public gallery entry is unpublished or deleted.
-        Blank-title
-        spotlights stay hidden until copy is added; use the position number to move one directly.
+        The landing page shows 12 hand-picked spotlights in this order (all active spotlights are
+        shown) and they are hidden automatically if their public gallery entry is unpublished or
+        deleted. The after side is the creator&apos;s final edit; the before side stays the original
+        photo. Blank-title spotlights stay hidden until copy is added; use the position number to
+        move one directly.
       </p>
 
       {loading && !data ? (

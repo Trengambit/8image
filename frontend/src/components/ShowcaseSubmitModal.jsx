@@ -14,14 +14,73 @@ import { api, formatDateTime } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 const CONSENT_TEXT =
-  "By submitting this image to the 8image public gallery, you agree that the original photo and the 8K result become public: anyone can view, download both full-resolution files, share, modify and use them for any purpose, including commercially, with no attribution, permanently — even if you delete your account. Only submit photos you own or have the rights to. Removal via support stops future listing but cannot undo copies already downloaded. Your quarter credit is awarded only if an admin approves your submission.";
+  "By submitting this image to the 8image public gallery, you agree that the original photo, the raw 8K result, and your final edited version (without any branding or watermark) become public: anyone can view, download all three full-resolution files, share, modify and use them for any purpose, including commercially, with no attribution, permanently — even if you delete your account. Only submit photos you own or have the rights to. Removal via support stops future listing but cannot undo copies already downloaded. Your quarter credit is awarded only if an admin approves your submission.";
+
+const UPDATE_CONSENT_TEXT =
+  "By updating this public gallery entry, you agree that the original photo, the raw 8K result, and your new final edited version (without any branding or watermark) become public: anyone can view, download all three full-resolution files, share, modify and use them for any purpose, including commercially, with no attribution, permanently — even if you delete your account. Only submit photos you own or have the rights to. Customer updates go back through admin review before the entry is published again; admin updates go live immediately. Removal via support stops future listing but cannot undo copies already downloaded.";
 
 const AUTO_CLOSE_MS = 2200;
 
-function SubmitForm({ generation, onClose, onSubmitted, busyRef, onCloseRef }) {
+function modeCopy(update) {
+  if (update) {
+    return {
+      modalTitle: "Update public gallery entry",
+      modalSubtitle:
+        "Publish your finalized edit and updated details for this existing entry.",
+      previewBadge: "Your updated final edit",
+      previewAlt: "Your updated final edit preview",
+      previewNote:
+        "Your final edited version — without any branding — replaces the image on your public gallery entry. The original photo and raw 8K stay public.",
+      expiresNote:
+        "Update before then — after that this entry can no longer be updated.",
+      consentHeading: "Public gallery update — read before submitting",
+      consentText: UPDATE_CONSENT_TEXT,
+      consentLabel: "I own this photo and agree to the public gallery terms",
+      submitLabel: "Update public gallery",
+      submittingLabel: "Updating…",
+      submitTitle: "Update this public gallery entry with your finalized edit",
+      submitTitleBlocked:
+        "Tick the consent checkbox to enable updating the public gallery entry",
+    };
+  }
+  return {
+    modalTitle: "Submit to the public gallery",
+    modalSubtitle: "Share this before/after with everyone on the 8image public gallery.",
+    previewBadge: "Your final edit",
+    previewAlt: "Your final edit preview",
+    previewNote:
+      "Your original photo, the raw 8K result and your final edited version — without any branding — are copied to the public gallery when you submit.",
+    expiresNote:
+      "Submit before then — after that this result can no longer be added to the public gallery.",
+    consentHeading: "Public gallery — read before submitting",
+    consentText: CONSENT_TEXT,
+    consentLabel: "I own this photo and agree to the public gallery terms",
+    submitLabel: "Submit to public gallery",
+    submittingLabel: "Submitting…",
+    submitTitle: "Submit this result to the public gallery",
+    submitTitleBlocked:
+      "Tick the consent checkbox to enable submission",
+  };
+}
+
+function SubmitForm({
+  generation,
+  update,
+  initialName,
+  initialCaption,
+  previewSrc: initialPreviewSrc,
+  onClose,
+  onSubmitted,
+  busyRef,
+  onCloseRef,
+}) {
   const [consent, setConsent] = useState(false);
-  const [displayName, setDisplayName] = useState("");
-  const [caption, setCaption] = useState("");
+  const [displayName, setDisplayName] = useState(() =>
+    String(initialName || "").slice(0, 60)
+  );
+  const [caption, setCaption] = useState(() =>
+    String(initialCaption || "").slice(0, 240)
+  );
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [errorCode, setErrorCode] = useState("");
@@ -39,12 +98,18 @@ function SubmitForm({ generation, onClose, onSubmitted, busyRef, onCloseRef }) {
     };
   }, [busyRef]);
 
+  const copy = modeCopy(update);
+  // Prefer the caller's unbranded final-edit preview (what will actually be
+  // published); fall back to the generation's result media if it is missing.
   const previewCandidates = Array.from(
-    new Set([generation?.thumb_url, generation?.file_url].filter(Boolean))
+    new Set(
+      [initialPreviewSrc, generation?.thumb_url, generation?.file_url].filter(Boolean)
+    )
   );
   const previewSrc = previewCandidates[previewStage] || "";
   const expiresAt =
     generation?.showcase?.expires_at || generation?.expires_at || null;
+  const entryId = generation?.showcase?.entry_id || null;
   const locked = submitting || !!result;
 
   const setBusy = (value) => {
@@ -59,14 +124,19 @@ function SubmitForm({ generation, onClose, onSubmitted, busyRef, onCloseRef }) {
     setError("");
     setErrorCode("");
     try {
+      const body = {
+        generation_id: generation.id,
+        display_name: displayName.trim(),
+        caption: caption.trim(),
+        consent: true,
+      };
+      if (update) {
+        body.update = true;
+        if (entryId) body.entry_id = entryId;
+      }
       const data = await api("/api/showcase/submissions", {
         method: "POST",
-        body: {
-          generation_id: generation.id,
-          display_name: displayName.trim(),
-          caption: caption.trim(),
-          consent: true,
-        },
+        body,
       });
       onSubmitted?.(data);
       if (!mountedRef.current) return;
@@ -80,7 +150,9 @@ function SubmitForm({ generation, onClose, onSubmitted, busyRef, onCloseRef }) {
       if (!mountedRef.current) return;
       setError(
         err?.message ||
-          "Could not submit this image to the public gallery. Please try again."
+          (update
+            ? "Could not update this public gallery entry. Please try again."
+            : "Could not submit this image to the public gallery. Please try again.")
       );
       setErrorCode(err?.code || "");
       setSubmitting(false);
@@ -88,16 +160,25 @@ function SubmitForm({ generation, onClose, onSubmitted, busyRef, onCloseRef }) {
     }
   };
 
+  const resultPublished = result?.entry?.status === "published";
+  const resultNote = update
+    ? resultPublished
+      ? "Your updated entry is live on the public gallery."
+      : "Your update is pending admin review — the entry will be published again once approved."
+    : resultPublished
+    ? "Your result is live on the public gallery."
+    : "An admin will review it before it appears publicly.";
+
   return (
     <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
-        {/* Compact result preview + temp-file expiry */}
+        {/* Compact final-edit preview + temp-file expiry */}
         <div className="flex items-center gap-3 rounded-xl border border-border/70 bg-black/40 p-2.5">
           <div className="flex h-20 w-24 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-border/60 bg-black/60">
             {previewSrc ? (
               <img
                 src={previewSrc}
-                alt="Your 8K result preview"
+                alt={copy.previewAlt}
                 loading="lazy"
                 onError={() => {
                   if (previewStage < previewCandidates.length) {
@@ -112,7 +193,7 @@ function SubmitForm({ generation, onClose, onSubmitted, busyRef, onCloseRef }) {
           </div>
           <div className="min-w-0 flex-1">
             <p className="font-display text-[10px] font-semibold uppercase tracking-[0.16em] text-orange-400">
-              Your 8K result
+              {copy.previewBadge}
             </p>
             {expiresAt ? (
               <p className="mt-1 flex items-start gap-1.5 text-xs leading-relaxed text-muted-foreground">
@@ -122,14 +203,12 @@ function SubmitForm({ generation, onClose, onSubmitted, busyRef, onCloseRef }) {
                   <span className="font-medium text-foreground">
                     {formatDateTime(expiresAt)}
                   </span>
-                  . Submit before then — after that this result can no longer
-                  be added to the public gallery.
+                  . {copy.expiresNote}
                 </span>
               </p>
             ) : (
               <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                Both the original photo and this 8K result will be copied to the
-                public gallery when you submit.
+                {copy.previewNote}
               </p>
             )}
           </div>
@@ -140,11 +219,17 @@ function SubmitForm({ generation, onClose, onSubmitted, busyRef, onCloseRef }) {
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-orange-400" />
           <div className="min-w-0 space-y-2">
             <p className="font-display text-[11px] font-semibold uppercase tracking-[0.14em] text-orange-300">
-              Public gallery — read before submitting
+              {copy.consentHeading}
             </p>
             <p className="text-[12.5px] leading-relaxed text-orange-50/90">
-              {CONSENT_TEXT}
+              {copy.consentText}
             </p>
+            {update && (
+              <p className="text-[11px] leading-relaxed text-orange-100/80">
+                Customer updates go back through admin review before the entry is
+                published again; admin updates are live immediately.
+              </p>
+            )}
             <p className="text-[11px] leading-relaxed text-orange-100/70">
               Read the{" "}
               <a
@@ -183,13 +268,14 @@ function SubmitForm({ generation, onClose, onSubmitted, busyRef, onCloseRef }) {
           <input
             id="showcase-consent"
             type="checkbox"
+            data-testid="showcase-consent"
             checked={consent}
             onChange={(e) => setConsent(e.target.checked)}
             disabled={locked}
             className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer rounded border-border bg-black accent-orange-500"
           />
           <span className="text-sm font-medium leading-snug text-white">
-            I own this photo and agree to the public gallery terms
+            {copy.consentLabel}
           </span>
         </label>
 
@@ -208,6 +294,7 @@ function SubmitForm({ generation, onClose, onSubmitted, busyRef, onCloseRef }) {
           </span>
           <input
             type="text"
+            data-testid="showcase-display-name"
             value={displayName}
             onChange={(e) => setDisplayName(e.target.value.slice(0, 60))}
             maxLength={60}
@@ -236,6 +323,7 @@ function SubmitForm({ generation, onClose, onSubmitted, busyRef, onCloseRef }) {
             </span>
           </span>
           <textarea
+            data-testid="showcase-caption"
             value={caption}
             onChange={(e) => setCaption(e.target.value.slice(0, 240))}
             maxLength={240}
@@ -263,10 +351,21 @@ function SubmitForm({ generation, onClose, onSubmitted, busyRef, onCloseRef }) {
                   else to do — you can close this window.
                 </span>
               )}
+              {errorCode === "edit_not_finalized" && (
+                <span className="mt-1 block text-red-200/75">
+                  Press Finalize in the editor, then submit again.
+                </span>
+              )}
               {errorCode === "temp_expired" && (
                 <span className="mt-1 block text-red-200/75">
                   Full-resolution files are only kept for 14 days after a
                   generation succeeds.
+                </span>
+              )}
+              {errorCode === "not_found" && update && (
+                <span className="mt-1 block text-red-200/75">
+                  This gallery entry could not be found. Reload History and try
+                  again.
                 </span>
               )}
             </span>
@@ -281,13 +380,13 @@ function SubmitForm({ generation, onClose, onSubmitted, busyRef, onCloseRef }) {
             <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
             <div className="min-w-0 flex-1">
               <p className="font-medium">
-                {result.message || "Submitted to the public gallery."}
+                {result.message ||
+                  (update
+                    ? "Public gallery entry updated."
+                    : "Submitted to the public gallery.")}
               </p>
               <p className="mt-0.5 text-[11px] leading-relaxed text-emerald-200/70">
-                {result.entry?.status === "published"
-                  ? "Your result is live on the public gallery."
-                  : "An admin will review it before it appears publicly."}{" "}
-                Closing…
+                {resultNote} Closing…
               </p>
             </div>
             <Button
@@ -314,12 +413,9 @@ function SubmitForm({ generation, onClose, onSubmitted, busyRef, onCloseRef }) {
             <Button
               type="submit"
               size="sm"
+              data-testid="showcase-submit"
               disabled={!consent || submitting || !generation?.id}
-              title={
-                consent
-                  ? "Submit this result to the public gallery"
-                  : "Tick the consent checkbox to enable submission"
-              }
+              title={consent ? copy.submitTitle : copy.submitTitleBlocked}
               className="h-11 px-4 sm:h-9"
             >
               {submitting ? (
@@ -327,7 +423,7 @@ function SubmitForm({ generation, onClose, onSubmitted, busyRef, onCloseRef }) {
               ) : (
                 <Sparkles className="h-3.5 w-3.5" />
               )}
-              {submitting ? "Submitting…" : "Submit to public gallery"}
+              {submitting ? copy.submittingLabel : copy.submitLabel}
             </Button>
           </div>
         )}
@@ -339,11 +435,16 @@ function SubmitForm({ generation, onClose, onSubmitted, busyRef, onCloseRef }) {
 export default function ShowcaseSubmitModal({
   open,
   generation,
+  update = false,
+  initialName,
+  initialCaption,
+  previewSrc = "",
   onClose,
   onSubmitted,
 }) {
   const busyRef = useRef(false);
   const onCloseRef = useRef(onClose);
+  const copy = modeCopy(update);
 
   useEffect(() => {
     onCloseRef.current = onClose;
@@ -355,20 +456,34 @@ export default function ShowcaseSubmitModal({
   };
 
   const isOpen = !!open && !!generation;
+  // Prefer explicit props; fall back to the existing entry's details exposed
+  // on generation.showcase (present for owner updates) so the form can prefill.
+  const resolvedName =
+    initialName !== undefined
+      ? initialName
+      : generation?.showcase?.display_name || "";
+  const resolvedCaption =
+    initialCaption !== undefined
+      ? initialCaption
+      : generation?.showcase?.caption || "";
 
   return (
     <Modal
       open={isOpen}
       onClose={requestClose}
-      title="Submit to the public gallery"
-      subtitle="Share this before/after with everyone on the 8image public gallery."
+      title={copy.modalTitle}
+      subtitle={copy.modalSubtitle}
       className="flex max-h-[calc(100dvh-2rem)] w-full max-w-lg flex-col"
       bodyClassName="flex min-h-0 flex-1 flex-col p-0"
     >
       {isOpen ? (
         <SubmitForm
-          key={generation.id}
+          key={`${generation.id}:${update ? "update" : "create"}`}
           generation={generation}
+          update={update}
+          initialName={resolvedName}
+          initialCaption={resolvedCaption}
+          previewSrc={previewSrc}
           onClose={requestClose}
           onSubmitted={onSubmitted}
           busyRef={busyRef}

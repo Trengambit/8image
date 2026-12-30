@@ -25,6 +25,7 @@ import { FinalCta } from "@/components/landing/FinalCta";
 import { api, navigate } from "@/lib/api";
 import { formatUnitPrice } from "@/lib/editor";
 import { track } from "@/lib/analytics";
+import { publicEntryEditedUrl } from "@/lib/showcase";
 
 const HEADER_OFFSET = 84;
 const ANCHOR_IDS = ["samples", "details", "how-it-works", "showcase", "pricing", "faq"];
@@ -263,7 +264,7 @@ function buildProofStats({ retentionDays }) {
       icon: Clock,
       value: `${retentionDays}d`,
       label: "Full-res history",
-      detail: "Original + 8K kept. Re-crop and re-download.",
+      detail: "Original + 8K kept. Re-crop and re-download in Edit & finalize.",
     },
     {
       icon: Zap,
@@ -313,11 +314,11 @@ function buildFaqs({
     },
     {
       q: "What resolution and file format do I get?",
-      a: `Paid generations are delivered as 8K PNG files, and paid/admin full-resolution files stay downloadable from your History for ${retentionDays} days. Images shown on the website (demo images and public gallery previews) are downscaled compressed previews so pages load quickly; full 8K resolution is available through Download only. Editing mode lets you crop, resize, rotate, straighten, lean and brand for Instagram, YouTube, Shorts, stories and other formats — the original and clean 8K stay untouched.`,
+      a: `Paid generations are delivered as 8K PNG files, and paid/admin full-resolution files stay available in your History for ${retentionDays} days. Downloads go through Edit & finalize: press Finalize to unlock Original, Raw 8K and Download final image; free-trial results keep their direct watermarked download. Images shown on the website (demo images and public gallery previews) are downscaled compressed previews so pages load quickly; full-resolution files are available through Download only. The editor lets you crop, resize, rotate, adjust perspective, zoom and brand for Instagram, YouTube, Shorts, stories and other formats — the original and clean 8K stay untouched, and the finalized edit is what gets submitted to the public gallery.`,
     },
     {
       q: "Are the images displayed on the website full resolution?",
-      a: "No. Demo images and public gallery previews are downscaled so the site loads quickly — displaying full 8K files directly would be too heavy for normal browsing. Full 8K resolution is download-only: use the Download buttons in the public gallery viewer or in your History to get the original and the 8K PNG. Built-in demo images are illustrative previews; download real 8K results from the public gallery or your own History.",
+      a: "No. Demo images and public gallery previews are downscaled so the site loads quickly — displaying full-resolution files directly would be too heavy for normal browsing. Full resolution is download-only: the public gallery viewer offers the original, the raw 8K and the creator's final edit for any entry. For your own paid or admin results, open Edit & finalize and press Finalize to download the Original, Raw 8K or final image; free-trial results keep their direct watermarked download. Built-in demo images are illustrative previews; download real results from the public gallery or from your own finalized results.",
     },
     {
       q: "Will 8image change my face or the scene?",
@@ -325,15 +326,15 @@ function buildFaqs({
     },
     {
       q: "What is the public gallery?",
-      a: "It's a gallery of real 8image results that customers chose to submit and our team approved. Successful paid or admin results can be submitted while their full-resolution files are still available; free trial results aren't eligible. Approved customer entries earn a quarter credit, and 4 credits add 1 token to your account. You can ask support to remove an entry: that stops future listing on 8image, but copies already downloaded can't be recalled.",
+      a: "It's a gallery of real 8image results that customers chose to submit and our team approved. Each entry shows the creator's final edit (without branding) over the original photo. Successful paid or admin results can be submitted while their full-resolution files are still available; free trial results aren't eligible. Approved customer entries earn a quarter credit, and 4 credits add 1 token to your account. You can ask support to remove an entry: that stops future listing on 8image, but copies already downloaded can't be recalled.",
     },
     {
       q: "Can I use images from the public gallery?",
-      a: "Yes. Approved public gallery entries are public and permanent: anyone can view, download the full-resolution original and 8K result, share, modify and use them for any purpose including commercially, with no attribution. Only submit photos you own or have the rights to use.",
+      a: "Yes. Approved public gallery entries are public and permanent: anyone can view, download the full-resolution original, raw 8K and final edit, share, modify and use them for any purpose including commercially, with no attribution. Only submit photos you own or have the rights to use.",
     },
     {
       q: "How long are my images kept?",
-      a: `Paid and admin results keep the full-resolution original and 8K PNG on 8image for ${retentionDays} days, so you can edit, re-crop and download them in that window (free trial results are not stored at full resolution). After ${retentionDays} days those files are deleted and can no longer be downloaded. Approved public gallery entries are kept permanently under the public gallery terms.`,
+      a: `Paid and admin results keep the full-resolution original and 8K PNG on 8image for ${retentionDays} days, so you can reopen Edit & finalize to edit, re-crop and download the Original, Raw 8K or final image in that window (free trial results are not stored at full resolution). After ${retentionDays} days those files are deleted and can no longer be downloaded. Approved public gallery entries are kept permanently under the public gallery terms.`,
     },
     {
       q: "Is 8image private?",
@@ -356,7 +357,8 @@ function normalizeResultEntries(items) {
     .filter((entry) => {
       if (!entry) return false;
       const before = entry.before?.thumb_url || entry.before?.display_url;
-      const after = entry.after?.thumb_url || entry.after?.display_url;
+      // The landing grid displays the creator's final edit (edited || after).
+      const after = publicEntryEditedUrl(entry, "thumb");
       return Boolean(before && after);
     })
     .slice(0, LANDING_SHOWCASE_LIMIT);
@@ -571,9 +573,9 @@ export default function LandingPage({ auth }) {
     };
   }, []);
 
-  // Featured entries sort first, followed by the curated public gallery order. Showing
-  // all published entries (not just the featured ones) lets the landing showcase
-  // render a full multi-card grid; an empty response falls back to the CTA state.
+  // Public gallery order is purely newest-published-first (server default). The
+  // landing grid shows the latest 12 entries in that order; an empty response
+  // falls back to the CTA state.
   useEffect(() => {
     let cancelled = false;
 
@@ -756,7 +758,7 @@ export default function LandingPage({ auth }) {
         {/* 04 — Why 8image: the orange proof band */}
         <ProofBand stats={proofStats} />
 
-        {/* 05 — Public gallery: 12 curated results in server order */}
+        {/* 05 — Public gallery: the latest 12 results in newest-first server order */}
         <GallerySection
           results={results}
           resultsStatus={resultsStatus}

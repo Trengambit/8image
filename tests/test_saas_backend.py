@@ -65,6 +65,26 @@ def make_jpeg(color=(90, 140, 60), size=(320, 200)):
     return buf.getvalue()
 
 
+def make_gradient_png(size=(400, 300)):
+    """Non-uniform PNG so crop/rotate/tilt renders are visibly distinguishable."""
+    width, height = size
+    img = Image.new("RGB", size)
+    px = img.load()
+    denom_x = max(1, width - 1)
+    denom_y = max(1, height - 1)
+    denom_sum = max(1, (width - 1) + (height - 1))
+    for y in range(height):
+        for x in range(width):
+            px[x, y] = (
+                (x * 255) // denom_x,
+                (y * 255) // denom_y,
+                ((x + y) * 255) // denom_sum,
+            )
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    return buf.getvalue()
+
+
 def make_heic(color=(30, 90, 160), size=(64, 48)):
     img = Image.new("RGB", size, color)
     buf = io.BytesIO()
@@ -3278,6 +3298,10 @@ class SaasBackendTest(unittest.TestCase):
         self.assertEqual(payload["user"]["email"], "export@example.com")
         self.assertEqual(len(payload["generations"]), 1)
         self.assertEqual(len(payload["generations"][0]["edits"]), 1)
+        exported_edit = payload["generations"][0]["edits"][0]
+        self.assertEqual(exported_edit["tilt_side"], 0.0)
+        self.assertFalse(exported_edit["finalized"])
+        self.assertIsNone(exported_edit["finalized_at"])
         self.assertGreaterEqual(len(payload["token_transactions"]), 2)
         self.assertEqual(len(payload["purchases"]), 1)
         raw = r.get_data(as_text=True)
@@ -3819,8 +3843,9 @@ class SaasBackendTest(unittest.TestCase):
             self.assertIn("text/plain", guide.headers.get("Content-Type", ""))
             guide_text = guide.get_data(as_text=True)
             self.assertGreater(len(guide_text), 10000)
-            self.assertIn("Export size", guide_text)
-            self.assertIn("double-tap", guide_text.lower())
+            self.assertIn("Finalize", guide_text)
+            self.assertIn("Press one more time to unlock", guide_text)
+            self.assertIn("Raw 8K", guide_text)
             self.assertIn("logo-only", guide_text.lower())
             guide.close()
 
@@ -4362,6 +4387,8 @@ class SaasBackendTest(unittest.TestCase):
 
     def test_existing_database_migrates_new_columns(self):
         """Old databases must migrate cleanly before new indexes are created."""
+        import showcase as showcase_mod
+
         tmpdir = tempfile.mkdtemp(prefix="8image-migrate-")
         path = os.path.join(tmpdir, "old.db")
         conn = sqlite3.connect(path)
@@ -4395,6 +4422,107 @@ class SaasBackendTest(unittest.TestCase):
                 )
                 """
             )
+            # Pre-final-edit generation_edits / showcase_entries schemas: the
+            # startup migration must add the new columns without touching rows.
+            conn.execute(
+                """
+                CREATE TABLE generation_edits (
+                    id TEXT PRIMARY KEY,
+                    generation_id TEXT NOT NULL,
+                    user_id INTEGER NOT NULL,
+                    label TEXT NOT NULL,
+                    preset_id TEXT NOT NULL,
+                    rotation REAL NOT NULL DEFAULT 0,
+                    crop_x REAL NOT NULL DEFAULT 0,
+                    crop_y REAL NOT NULL DEFAULT 0,
+                    crop_w REAL NOT NULL DEFAULT 1,
+                    crop_h REAL NOT NULL DEFAULT 1,
+                    out_w INTEGER NOT NULL,
+                    out_h INTEGER NOT NULL,
+                    zoom REAL NOT NULL DEFAULT 1,
+                    tilt REAL NOT NULL DEFAULT 0,
+                    export_mode TEXT,
+                    watermark_config TEXT,
+                    created_at TEXT NOT NULL,
+                    created_ts REAL NOT NULL
+                )
+                """
+            )
+            conn.execute(
+                """
+                CREATE TABLE showcase_entries (
+                    id TEXT PRIMARY KEY,
+                    user_id INTEGER,
+                    generation_id TEXT NOT NULL UNIQUE,
+                    status TEXT NOT NULL DEFAULT 'pending',
+                    display_name TEXT,
+                    caption TEXT,
+                    featured INTEGER NOT NULL DEFAULT 0,
+                    sort_order INTEGER NOT NULL DEFAULT 0,
+                    is_admin INTEGER NOT NULL DEFAULT 0,
+                    before_full_path TEXT NOT NULL,
+                    after_full_path TEXT NOT NULL,
+                    after_master_path TEXT NOT NULL,
+                    before_display_path TEXT,
+                    after_display_path TEXT,
+                    before_thumb_path TEXT,
+                    after_thumb_path TEXT,
+                    before_width INTEGER,
+                    before_height INTEGER,
+                    after_width INTEGER,
+                    after_height INTEGER,
+                    before_bytes INTEGER,
+                    after_bytes INTEGER,
+                    watermark_config TEXT,
+                    credit_awarded INTEGER NOT NULL DEFAULT 0,
+                    approved_by_user_id INTEGER,
+                    created_at TEXT NOT NULL,
+                    created_ts REAL NOT NULL,
+                    reviewed_at TEXT,
+                    reviewed_ts REAL,
+                    published_at TEXT,
+                    published_ts REAL,
+                    updated_at TEXT,
+                    updated_ts REAL
+                )
+                """
+            )
+            ts = time.time()
+            conn.execute(
+                """
+                INSERT INTO generation_edits
+                    (id, generation_id, user_id, label, preset_id, rotation,
+                     crop_x, crop_y, crop_w, crop_h, out_w, out_h, zoom, tilt,
+                     export_mode, watermark_config, created_at, created_ts)
+                VALUES ('legacy-edit', 'legacy-gen', 1, 'Legacy', 'custom', 5,
+                        0, 0, 1, 1, 32, 24, 1, 7, 'max', NULL, ?, ?)
+                """,
+                (db.now_iso(ts), ts),
+            )
+            conn.execute(
+                """
+                INSERT INTO showcase_entries
+                    (id, user_id, generation_id, status, display_name, caption,
+                     featured, sort_order, is_admin,
+                     before_full_path, after_full_path, after_master_path,
+                     before_width, before_height, after_width, after_height,
+                     before_bytes, after_bytes, created_at, created_ts,
+                     published_at, published_ts, updated_at, updated_ts)
+                VALUES ('legacy-entry', NULL, 'legacy-gen', 'published', 'Legacy',
+                        '', 0, 0, 0, 'showcase/legacy-entry/before.png',
+                        'showcase/legacy-entry/after.png',
+                        'showcase/legacy-entry/after.png', 32, 24, 32, 24, 10, 10,
+                        ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    db.now_iso(ts),
+                    ts,
+                    db.now_iso(ts),
+                    ts,
+                    db.now_iso(ts),
+                    ts,
+                ),
+            )
             conn.commit()
         finally:
             conn.close()
@@ -4415,6 +4543,54 @@ class SaasBackendTest(unittest.TestCase):
                     row["name"] for row in conn.execute("PRAGMA table_info(purchases)")
                 }
                 self.assertIn("refunded_by_user_id", purchase_cols)
+                edit_cols = {
+                    row["name"]
+                    for row in conn.execute("PRAGMA table_info(generation_edits)")
+                }
+                for col in ("tilt_side", "finalized_at", "finalized_ts"):
+                    self.assertIn(col, edit_cols)
+                showcase_cols = {
+                    row["name"]
+                    for row in conn.execute("PRAGMA table_info(showcase_entries)")
+                }
+                for col in (
+                    "edited_full_path",
+                    "edited_display_path",
+                    "edited_thumb_path",
+                    "edited_width",
+                    "edited_height",
+                    "edited_bytes",
+                    "edit_recipe",
+                ):
+                    self.assertIn(col, showcase_cols)
+
+                # Migrated legacy rows stay valid: defaults + legacy fallback.
+                legacy_edit = conn.execute(
+                    "SELECT * FROM generation_edits WHERE id = 'legacy-edit'"
+                ).fetchone()
+                self.assertEqual(legacy_edit["tilt_side"], 0)
+                self.assertIsNone(legacy_edit["finalized_at"])
+                self.assertIsNone(legacy_edit["finalized_ts"])
+                edit_data = generation.serialize_edit(legacy_edit)
+                self.assertEqual(edit_data["tilt"], 7.0)
+                self.assertEqual(edit_data["tilt_side"], 0.0)
+                self.assertFalse(edit_data["finalized"])
+                self.assertIsNone(edit_data["finalized_at"])
+                legacy_entry = conn.execute(
+                    "SELECT * FROM showcase_entries WHERE id = 'legacy-entry'"
+                ).fetchone()
+                self.assertIsNone(legacy_entry["edited_full_path"])
+                pub_entry = showcase_mod.serialize_public_entry(legacy_entry)
+                self.assertFalse(pub_entry["edited"]["has_edit"])
+                self.assertEqual(pub_entry["edited"]["width"], 32)
+                self.assertEqual(pub_entry["edited"]["height"], 24)
+                self.assertEqual(pub_entry["edited"]["bytes"], 10)
+                self.assertIn(
+                    "/media/edited/display", pub_entry["edited"]["display_url"]
+                )
+                self.assertIn(
+                    "/download/edited", pub_entry["edited"]["download_url"]
+                )
             finally:
                 conn.close()
         finally:
@@ -4886,6 +5062,25 @@ class SaasBackendTest(unittest.TestCase):
             self.assertEqual(added["label"], "Demo Person")
             self.assertEqual(added["note"], "Demo caption")
             self.assertEqual(payload["items"][-1]["id"], added["id"])
+            # Admin + public "after" surfaces all point at the final-edit route
+            # (which falls back to raw after for this legacy, edited-less row).
+            self.assertIn(
+                f"/api/showcase/{entry_id}/media/edited/display",
+                added["after"],
+            )
+            catalog_item = next(
+                entry
+                for entry in payload["showcase_catalog"]
+                if entry["id"] == entry_id
+            )
+            self.assertIn(
+                f"/api/showcase/{entry_id}/media/edited/display",
+                catalog_item["after"]["display_url"],
+            )
+            self.assertIn(
+                f"/api/showcase/{entry_id}/media/edited/thumb",
+                catalog_item["after"]["thumb_url"],
+            )
             r = self.client.post(
                 "/api/admin/landing-demo/from-showcase",
                 json={"showcase_entry_id": entry_id},
@@ -4901,9 +5096,15 @@ class SaasBackendTest(unittest.TestCase):
             self.assertEqual(pub[-1]["note"], "Demo caption")
             self.assertTrue(
                 pub[-1]["after"].startswith(
-                    f"/api/showcase/{entry_id}/media/after/display"
+                    f"/api/showcase/{entry_id}/media/edited/display"
                 ),
                 pub[-1]["after"],
+            )
+            self.assertTrue(
+                pub[-1]["after_thumb"].startswith(
+                    f"/api/showcase/{entry_id}/media/edited/thumb"
+                ),
+                pub[-1]["after_thumb"],
             )
             media = anon.get(pub[-1]["after"])
             self.assertEqual(media.status_code, 200)
@@ -5370,7 +5571,41 @@ class SaasBackendTest(unittest.TestCase):
         anon = self.app.test_client()
         anon.environ_base["REMOTE_ADDR"] = "203.0.113.200"
 
+        default_edit = {
+            "label": "Original",
+            "preset_id": "original",
+            "rotation": 0,
+            "zoom": 1,
+            "tilt": 0,
+            "tilt_side": 0,
+            "crop": {"x": 0, "y": 0, "w": 1, "h": 1},
+            "out_w": 400,
+            "out_h": 300,
+            "export_mode": "max",
+        }
+
+        def finalize_default_edit(generation_id, client=None, **overrides):
+            client = client or user_client
+            detail = client.get(f"/api/generations/{generation_id}")
+            dims = {"out_w": 400, "out_h": 300}
+            if detail.status_code == 200:
+                gen = detail.get_json().get("generation") or {}
+                dims = {
+                    "out_w": int(gen.get("result_width") or 400),
+                    "out_h": int(gen.get("result_height") or 300),
+                }
+            return client.post(
+                f"/api/generations/{generation_id}/finalize",
+                json={**default_edit, **dims, **overrides},
+                headers=self.headers(client),
+            )
+
         def submit(generation_id, consent=True, **extra):
+            # Submissions require a finalized edit; create a no-op one when the
+            # test has not already saved/finalized a specific edit. Failures
+            # (free-trial, non-owner, expired, ...) are left for submit_entry
+            # to report exactly as before.
+            finalize_default_edit(generation_id)
             return user_client.post(
                 "/api/showcase/submissions",
                 json={
@@ -5479,6 +5714,9 @@ class SaasBackendTest(unittest.TestCase):
                 "generation"
             ]["showcase"]
             self.assertEqual(status["status"], "pending")
+            self.assertTrue(status["can_update"])
+            self.assertEqual(status["display_name"], "Alex")
+            self.assertEqual(status["caption"], "Golden hour")
 
             # 4) Non-admins cannot access admin showcase endpoints.
             self.assertEqual(
@@ -5718,6 +5956,8 @@ class SaasBackendTest(unittest.TestCase):
             self.assertEqual(admin_gen_resp.status_code, 202, admin_gen_resp.get_json())
             admin_gen = self.wait_generation(admin_gen_resp.get_json()["generation"]["id"])
             self.assertEqual(admin_gen["mode"], "admin")
+            r = finalize_default_edit(admin_gen["id"], client=self.client)
+            self.assertEqual(r.status_code, 200, r.get_json())
             r = user_client.post(
                 "/api/showcase/submissions",
                 json={"generation_id": admin_gen["id"], "consent": True},
@@ -6026,6 +6266,7 @@ class SaasBackendTest(unittest.TestCase):
                 f"/api/generations/{gen_ids[0]}"
             ).get_json()["generation"]
             self.assertFalse(expired_detail["showcase"]["eligible"])
+            self.assertFalse(expired_detail["showcase"]["can_update"])
             r = submit(gen_ids[0])
             self.assertEqual(r.status_code, 409, r.get_json())
             self.assertEqual(r.get_json()["code"], "already_submitted")
@@ -6077,6 +6318,8 @@ class SaasBackendTest(unittest.TestCase):
                 del_gen_ids.append(gid)
                 gg = self.wait_generation(gid, client=del_client)
                 self.assertEqual(gg["status"], "success")
+                r = finalize_default_edit(gid, client=del_client)
+                self.assertEqual(r.status_code, 200, r.get_json())
                 r = del_client.post(
                     "/api/showcase/submissions",
                     json={"generation_id": gid, "consent": True},
@@ -6157,6 +6400,22 @@ class SaasBackendTest(unittest.TestCase):
                     self.assertEqual(r.status_code, 202, r.get_json())
                     gen = self.wait_generation(r.get_json()["generation"]["id"])
                     self.assertEqual(gen["status"], "success")
+                    r = self.client.post(
+                        f"/api/generations/{gen['id']}/finalize",
+                        json={
+                            "label": "Original",
+                            "preset_id": "original",
+                            "rotation": 0,
+                            "zoom": 1,
+                            "tilt": 0,
+                            "tilt_side": 0,
+                            "crop": {"x": 0, "y": 0, "w": 1, "h": 1},
+                            "out_w": 240,
+                            "out_h": 180,
+                        },
+                        headers=self.headers(),
+                    )
+                    self.assertEqual(r.status_code, 200, r.get_json())
                     r = self.client.post(
                         "/api/showcase/submissions",
                         json={
@@ -7762,6 +8021,18 @@ class SaasBackendTest(unittest.TestCase):
                     for source in admin["sources"]
                 )
             )
+            admin_source = next(
+                source
+                for source in admin["sources"]
+                if source.get("showcase_entry_id") == entry_id
+            )
+            self.assertIn(
+                f"/api/showcase/{entry_id}/media/edited/display",
+                admin_source["after"],
+            )
+            # Legacy rows without edited files report the after dimensions.
+            self.assertEqual(admin_source["after_width"], 640)
+            self.assertEqual(admin_source["after_height"], 480)
             r = self.client.post(
                 "/api/admin/landing-details",
                 json={
@@ -7786,10 +8057,34 @@ class SaasBackendTest(unittest.TestCase):
                 f"/api/showcase/{entry_id}/media/before/display",
                 pub_sc["before"]["src"],
             )
+            # Public Detail "after" must be the final edit (route falls back to
+            # raw after for legacy rows) and report its dimensions.
+            self.assertIn(
+                f"/api/showcase/{entry_id}/media/edited/display",
+                pub_sc["after"]["src"],
+            )
+            self.assertEqual(pub_sc["after"]["width"], 640)
+            self.assertEqual(pub_sc["after"]["height"], 480)
+            after_media = anon.get(pub_sc["after"]["src"])
+            self.assertEqual(after_media.status_code, 200)
+            with Image.open(io.BytesIO(after_media.data)) as after_img:
+                self.assertEqual(after_img.size, (640, 480))
+            after_media.close()
             media = anon.get(pub_sc["before"]["src"])
             self.assertEqual(media.status_code, 200)
             self.assertEqual(media.mimetype, "image/png")
             media.close()
+
+            admin_after = self.client.get("/api/admin/landing-details").get_json()
+            admin_item = next(
+                item for item in admin_after["items"] if item["id"] == showcase_item_id
+            )
+            self.assertIn(
+                f"/api/showcase/{entry_id}/media/edited/display",
+                admin_item["after"],
+            )
+            self.assertEqual(admin_item["after_width"], 640)
+            self.assertEqual(admin_item["after_height"], 480)
 
             # Unpublishing hides the public spotlight while keeping it in admin.
             r = self.client.post(
@@ -8359,6 +8654,7 @@ class SaasBackendTest(unittest.TestCase):
                 "rotation": 12,
                 "zoom": 1.35,
                 "tilt": 15,
+                "tilt_side": 10,
                 "crop": {"x": 0.1, "y": 0.1, "w": 0.8, "h": 0.8},
                 "export_mode": "custom",
                 "out_w": 320,
@@ -8383,8 +8679,32 @@ class SaasBackendTest(unittest.TestCase):
             edit = r.get_json()["edit"]
             self.assertAlmostEqual(edit["zoom"], 1.35)
             self.assertAlmostEqual(edit["tilt"], 15)
+            self.assertAlmostEqual(edit["tilt_side"], 10)
             self.assertEqual(edit["export_mode"], "custom")
             self.assertTrue(edit["watermark_config"]["logo"])
+            self.assertFalse(edit["finalized"])
+            self.assertIsNone(edit["finalized_at"])
+
+            # Draft edits are not downloadable/final until finalized.
+            r = self.client.post(
+                f"/api/generations/{gen['id']}/render",
+                json={**edit_payload, "format": "png"},
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 409, r.get_json())
+            self.assertEqual(r.get_json()["code"], "edit_not_finalized")
+            r = self.client.post(
+                f"/api/generations/{gen['id']}/finalize",
+                json=edit_payload,
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+            finalized_edit = r.get_json()["edit"]
+            self.assertTrue(r.get_json()["finalized"])
+            self.assertTrue(finalized_edit["finalized"])
+            self.assertIsNotNone(finalized_edit["finalized_at"])
+            self.assertEqual(finalized_edit["id"], edit["id"])
+            self.assertAlmostEqual(finalized_edit["tilt_side"], 10)
 
             # Server-side full-resolution edited render using the profile logo.
             r = self.client.post(
@@ -8394,21 +8714,30 @@ class SaasBackendTest(unittest.TestCase):
             )
             self.assertEqual(r.status_code, 200, r.get_json())
             self.assertEqual(r.mimetype, "image/png")
+            branded_render = r.data
             with Image.open(io.BytesIO(r.data)) as rendered:
                 self.assertEqual(rendered.size, (320, 240))
-            blank = self.client.post(
+            # /render only reads ``format``: a tampered request body (different
+            # crop/rotation/out dims, no watermark) still renders the finalized
+            # saved recipe, including its enabled branding.
+            ignored = self.client.post(
                 f"/api/generations/{gen['id']}/render",
-                json={**edit_payload, "watermark": None, "format": "png"},
+                json={
+                    "crop": {"x": 0.0, "y": 0.0, "w": 0.2, "h": 0.2},
+                    "rotation": 999,
+                    "zoom": 3,
+                    "tilt": -30,
+                    "tilt_side": 40,
+                    "out_w": 100,
+                    "out_h": 100,
+                    "watermark": None,
+                    "format": "png",
+                },
                 headers=self.headers(),
             )
-            self.assertEqual(blank.status_code, 200)
-            self.assertNotEqual(blank.data, r.data)
-            r = self.client.post(
-                f"/api/generations/{gen['id']}/render",
-                json={**edit_payload, "rotation": 999},
-                headers=self.headers(),
-            )
-            self.assertEqual(r.status_code, 400)
+            self.assertEqual(ignored.status_code, 200, ignored.get_json())
+            self.assertEqual(ignored.mimetype, "image/png")
+            self.assertEqual(ignored.data, branded_render)
 
             # Public gallery edited downloads render from the clean 8K master
             # without changing the published entry.
@@ -8470,6 +8799,62 @@ class SaasBackendTest(unittest.TestCase):
                 (pub["after"]["width"], pub["after"]["height"]),
                 before_dims,
             )
+            # The public "edited" version is the unbranded render of the saved
+            # recipe, while the raw after/8K version is untouched.
+            self.assertTrue(pub["edited"]["has_edit"])
+            self.assertEqual(
+                (pub["edited"]["width"], pub["edited"]["height"]), (320, 240)
+            )
+            self.assertIn(
+                f"/api/showcase/{entry_id}/media/edited/display",
+                pub["edited"]["display_url"],
+            )
+            self.assertIn(
+                f"/api/showcase/{entry_id}/download/edited",
+                pub["edited"]["download_url"],
+            )
+            dl_edited = anon.get(pub["edited"]["download_url"])
+            self.assertEqual(dl_edited.status_code, 200)
+            self.assertIn(
+                "final-edit", dl_edited.headers.get("Content-Disposition", "")
+            )
+            self.assertEqual(dl_edited.mimetype, "image/png")
+            edited_render = dl_edited.data
+            dl_edited.close()
+            self.assertNotEqual(edited_render, branded_render)
+            with Image.open(io.BytesIO(edited_render)) as edited_img:
+                self.assertEqual(edited_img.size, (320, 240))
+                edited_pixels = edited_img.convert("RGB").tobytes()
+            conn = db.connect()
+            try:
+                entry_row = conn.execute(
+                    "SELECT * FROM showcase_entries WHERE id = ?", (entry_id,)
+                ).fetchone()
+            finally:
+                conn.close()
+            recipe = json.loads(entry_row["edit_recipe"])
+            master_abs = os.path.join(
+                config.MEDIA_DIR, "showcase", entry_id, "after-master.png"
+            )
+            ref_path = os.path.join(TMP_DATA, f"heic-edited-ref-{time.time_ns()}.png")
+            try:
+                showcase_mod.bake_edit_file(master_abs, ref_path, recipe, fmt="png")
+                with open(ref_path, "rb") as fh:
+                    ref_bytes = fh.read()
+            finally:
+                try:
+                    os.remove(ref_path)
+                except OSError:
+                    pass
+            with Image.open(io.BytesIO(ref_bytes)) as ref_img:
+                ref_pixels = ref_img.convert("RGB").tobytes()
+            # Same geometry as the authoritative unbranded bake of the saved
+            # recipe, with branding fully stripped from the public version.
+            self.assertEqual(edited_pixels, ref_pixels)
+            raw_after = anon.get(pub["after"]["download_url"])
+            self.assertEqual(raw_after.status_code, 200)
+            self.assertEqual(raw_after.mimetype, "image/png")
+            raw_after.close()
 
         # Font catalog exposes extra style categories sorted by popularity.
         wf = __import__("watermark_fonts")
@@ -8520,6 +8905,21 @@ class SaasBackendTest(unittest.TestCase):
         self.assertEqual(cfg["logo_side"], "right")
         cfg = showcase_mod.normalize_watermark_config({"logo_side": "diagonal"})
         self.assertEqual(cfg["logo_side"], "left")
+        # Branding rotation preserves one decimal (0.1-degree editor step);
+        # whole-degree inputs behave exactly as before.
+        self.assertEqual(
+            showcase_mod.normalize_watermark_config({"rotation": 12.3})[
+                "rotation"
+            ],
+            12.3,
+        )
+        self.assertEqual(
+            showcase_mod.normalize_watermark_config({"rotation": 12})["rotation"], 12
+        )
+        self.assertEqual(
+            showcase_mod.normalize_watermark_config({"rotation": 999})["rotation"],
+            180,
+        )
 
         self.logout()
         self.login_admin()
@@ -8531,6 +8931,7 @@ class SaasBackendTest(unittest.TestCase):
                     "logo": True,
                     "mark": False,
                     "logo_side": "right",
+                    "rotation": 12.3,
                     "enabled": True,
                 }
             },
@@ -8539,6 +8940,7 @@ class SaasBackendTest(unittest.TestCase):
         self.assertEqual(r.status_code, 200, r.get_json())
         saved = r.get_json()["branding"]["config"]
         self.assertEqual(saved["logo_side"], "right")
+        self.assertEqual(saved["rotation"], 12.3)
         self.assertEqual(
             self.client.get("/api/branding").get_json()["branding"]["config"][
                 "logo_side"
@@ -8554,6 +8956,7 @@ class SaasBackendTest(unittest.TestCase):
             "left": os.path.join(TMP_DATA, f"infinity-left-{stamp}.png"),
             "right": os.path.join(TMP_DATA, f"infinity-right-{stamp}.png"),
             "plain": os.path.join(TMP_DATA, f"infinity-plain-{stamp}.png"),
+            "frac": os.path.join(TMP_DATA, f"infinity-frac-{stamp}.png"),
         }
         with open(master_path, "wb") as fh:
             fh.write(make_png(color=(40, 40, 40), size=(480, 320)))
@@ -8579,15 +8982,23 @@ class SaasBackendTest(unittest.TestCase):
             showcase_mod.bake_watermark_file(
                 master_path, paths["plain"], {**base_cfg, "logo": False}
             )
+            showcase_mod.bake_watermark_file(
+                master_path,
+                paths["frac"],
+                {**base_cfg, "logo": False, "rotation": 12.3},
+            )
             with open(paths["left"], "rb") as fh:
                 left_bytes = fh.read()
             with open(paths["right"], "rb") as fh:
                 right_bytes = fh.read()
             with open(paths["plain"], "rb") as fh:
                 plain_bytes = fh.read()
+            with open(paths["frac"], "rb") as fh:
+                frac_bytes = fh.read()
             self.assertNotEqual(left_bytes, plain_bytes)
             self.assertNotEqual(right_bytes, plain_bytes)
             self.assertNotEqual(left_bytes, right_bytes)
+            self.assertNotEqual(frac_bytes, plain_bytes)
             for key in ("left", "right"):
                 with Image.open(paths[key]) as baked:
                     rgb = baked.convert("RGB")
@@ -9052,9 +9463,10 @@ class SaasBackendTest(unittest.TestCase):
                 except OSError:
                     pass
 
-        # Signed-in render route: saving native 8K / custom-max recipes works,
-        # over-cap payloads fail before any bake, and the route enforces a
-        # per-user request window plus a per-user/global concurrency gate.
+        # Signed-in render route: it renders the finalized saved recipe (request
+        # geometry/out dims/watermark are ignored; only format is read), over-cap
+        # recipes fail at save/finalize time, and the route enforces a per-user
+        # request window plus a per-user/global concurrency gate.
         self.logout()
         registered = self.register("render-limits@example.com")
         uid = registered["user"]["id"]
@@ -9088,7 +9500,7 @@ class SaasBackendTest(unittest.TestCase):
                     self.assertEqual((edit["out_w"], edit["out_h"]), (out_w, out_h))
 
                 for out_w, out_h in ((16384, 16384), (9984, 9984), (9000, 9000)):
-                    for path in ("edits", "render"):
+                    for path in ("edits", "finalize"):
                         r = self.client.post(
                             f"/api/generations/{gid}/{path}",
                             json={
@@ -9101,6 +9513,37 @@ class SaasBackendTest(unittest.TestCase):
                         )
                         self.assertEqual(r.status_code, 400, r.get_json())
                         self.assertEqual(r.get_json()["code"], "invalid_edit")
+                    # /render ignores the request's out dims, but the saved
+                    # draft is not finalized, so it is blocked with 409 first.
+                    r = self.client.post(
+                        f"/api/generations/{gid}/render",
+                        json={
+                            **base,
+                            "out_w": out_w,
+                            "out_h": out_h,
+                            "format": "png",
+                        },
+                        headers=self.headers(),
+                    )
+                    self.assertEqual(r.status_code, 409, r.get_json())
+                    self.assertEqual(r.get_json()["code"], "edit_not_finalized")
+
+                # A draft (not finalized) edit cannot be rendered.
+                r = self.client.post(
+                    f"/api/generations/{gid}/render",
+                    json={**base, "out_w": 64, "out_h": 48, "format": "png"},
+                    headers=self.headers(),
+                )
+                self.assertEqual(r.status_code, 409, r.get_json())
+                self.assertEqual(r.get_json()["code"], "edit_not_finalized")
+                # Finalize the last saved recipe (8192x8192); render never writes.
+                r = self.client.post(
+                    f"/api/generations/{gid}/finalize",
+                    json={**base, "out_w": 8192, "out_h": 8192},
+                    headers=self.headers(),
+                )
+                self.assertEqual(r.status_code, 200, r.get_json())
+                self.assertTrue(r.get_json()["finalized"])
 
                 # Stub the heavy bake so legitimate 8K/custom-max payloads can
                 # be exercised at the API layer without allocating 66 MP images.
@@ -9121,6 +9564,9 @@ class SaasBackendTest(unittest.TestCase):
 
                 showcase_mod.bake_edit_file = fake_bake
                 try:
+                    # /render always uses the finalized saved recipe: even
+                    # over-cap request out dims are ignored and only ``format``
+                    # is read, so every call bakes the saved 8192x8192 recipe.
                     for out_w, out_h in ((9984, 6656), (8192, 8192)):
                         r = self.client.post(
                             f"/api/generations/{gid}/render",
@@ -9135,16 +9581,58 @@ class SaasBackendTest(unittest.TestCase):
                         self.assertEqual(r.status_code, 200)
                         self.assertEqual(r.mimetype, "image/png")
                         r.close()
-                    self.assertEqual(baked, [(9984, 6656), (8192, 8192)])
+                    r = self.client.post(
+                        f"/api/generations/{gid}/render",
+                        json={
+                            "crop": {"x": 0.2, "y": 0.2, "w": 0.3, "h": 0.3},
+                            "rotation": 99,
+                            "zoom": 3,
+                            "tilt": 40,
+                            "tilt_side": -40,
+                            "out_w": 10,
+                            "out_h": 10,
+                            "format": "png",
+                        },
+                        headers=self.headers(),
+                    )
+                    self.assertEqual(r.status_code, 200)
+                    r.close()
+                    self.assertEqual(
+                        baked, [(8192, 8192), (8192, 8192), (8192, 8192)]
+                    )
+
+                    # A finalized native-8K saved recipe renders too (the
+                    # request body is still ignored; only the saved row is used).
+                    r = self.client.post(
+                        f"/api/generations/{gid}/edits",
+                        json={**base, "out_w": 9984, "out_h": 6656},
+                        headers=self.headers(),
+                    )
+                    self.assertEqual(r.status_code, 201, r.get_json())
+                    r = self.client.post(
+                        f"/api/generations/{gid}/finalize",
+                        json={**base, "out_w": 9984, "out_h": 6656},
+                        headers=self.headers(),
+                    )
+                    self.assertEqual(r.status_code, 200, r.get_json())
+                    r = self.client.post(
+                        f"/api/generations/{gid}/render",
+                        json={"format": "png"},
+                        headers=self.headers(),
+                    )
+                    self.assertEqual(r.status_code, 200)
+                    r.close()
+                    self.assertEqual(baked[-1], (9984, 6656))
 
                     # Held per-user slot -> busy 429 + Retry-After, no bake.
                     rate_limit.render_rate_limiter.reset()
                     held = rate_limit.render_concurrency.try_acquire(f"user:{uid}")
                     self.assertIsNotNone(held)
+                    before_busy = len(baked)
                     try:
                         r = self.client.post(
                             f"/api/generations/{gid}/render",
-                            json={**base, "out_w": 320, "out_h": 240, "format": "png"},
+                            json={"format": "png"},
                             headers=self.headers(),
                         )
                         self.assertEqual(r.status_code, 429, r.get_json())
@@ -9153,7 +9641,7 @@ class SaasBackendTest(unittest.TestCase):
                         self.assertGreaterEqual(int(r.headers.get("Retry-After", "0")), 1)
                     finally:
                         held.release()
-                    self.assertEqual(len(baked), 2)
+                    self.assertEqual(len(baked), before_busy)
 
                     # One allowed render, then the sliding window returns 429.
                     rate_limit.render_rate_limiter.reset()
@@ -9162,14 +9650,14 @@ class SaasBackendTest(unittest.TestCase):
                     try:
                         r = self.client.post(
                             f"/api/generations/{gid}/render",
-                            json={**base, "out_w": 320, "out_h": 240, "format": "png"},
+                            json={"format": "png"},
                             headers=self.headers(),
                         )
                         self.assertEqual(r.status_code, 200)
                         r.close()
                         r = self.client.post(
                             f"/api/generations/{gid}/render",
-                            json={**base, "out_w": 320, "out_h": 240, "format": "png"},
+                            json={"format": "png"},
                             headers=self.headers(),
                         )
                         self.assertEqual(r.status_code, 429, r.get_json())
@@ -9182,6 +9670,1964 @@ class SaasBackendTest(unittest.TestCase):
                     showcase_mod.bake_edit_file = orig_bake
         finally:
             rate_limit.reset_all()
+            self.logout()
+
+    # ── Phase 2: tilt_side + finalize gate + edited gallery versions ──────
+    def test_edit_tilt_side_validation_math_render_and_finalize_gating(self):
+        import math
+
+        import showcase as showcase_mod
+
+        # ── Homography math: both axes are real perspective transforms and a
+        # combined tilt keeps the whole output inside the source (no corners).
+        W, H = 400, 300
+        crop = {"x": 0.0, "y": 0.0, "w": 1.0, "h": 1.0}
+        base_edit = {"crop": crop, "rotation": 0, "zoom": 1, "tilt": 0, "tilt_side": 0}
+
+        def mapped_corners(edit):
+            a, b, c, d, e, f, g, h = showcase_mod._edit_homography(W, H, edit, W, H)
+            out = {}
+            for x in (0.0, float(W)):
+                for y in (0.0, float(H)):
+                    denom = g * x + h * y + 1.0
+                    out[(x, y)] = (
+                        (a * x + b * y + c) / denom,
+                        (d * x + e * y + f) / denom,
+                    )
+            return out
+
+        def assert_inside(mapping):
+            for (x, y), (sx, sy) in mapping.items():
+                self.assertGreaterEqual(sx, -1e-6, (x, y, sx, sy))
+                self.assertLessEqual(sx, W + 1e-6, (x, y, sx, sy))
+                self.assertGreaterEqual(sy, -1e-6, (x, y, sx, sy))
+                self.assertLessEqual(sy, H + 1e-6, (x, y, sx, sy))
+
+        # tilt_side=0 leaves the previous tilt-only homography byte-identical.
+        with_side_zero = {
+            "crop": crop,
+            "rotation": 17,
+            "zoom": 1.2,
+            "tilt": 17,
+            "tilt_side": 0,
+        }
+        without_key = {"crop": crop, "rotation": 17, "zoom": 1.2, "tilt": 17}
+        self.assertEqual(
+            showcase_mod._edit_homography(W, H, with_side_zero, W, H),
+            showcase_mod._edit_homography(W, H, without_key, W, H),
+        )
+        # A zero edit maps the output exactly onto itself.
+        for corner, (sx, sy) in mapped_corners(base_edit).items():
+            self.assertAlmostEqual(sx, corner[0], places=5)
+            self.assertAlmostEqual(sy, corner[1], places=5)
+
+        # Positive tilt_side: right edge maps to itself (auto-cover), left edge
+        # is compressed inward; the vertical midpoint stays on its own row.
+        def map_point(edit, x, y):
+            a, b, c, d, e, f, g, h = showcase_mod._edit_homography(W, H, edit, W, H)
+            denom = g * x + h * y + 1.0
+            return ((a * x + b * y + c) / denom, (d * x + e * y + f) / denom)
+
+        side_edit = {**base_edit, "tilt_side": 20}
+        side_corners = mapped_corners(side_edit)
+        assert_inside(side_corners)
+        right_mid = map_point(side_edit, float(W), H / 2.0)
+        left_mid = map_point(side_edit, 0.0, H / 2.0)
+        self.assertAlmostEqual(right_mid[0], W, places=4)
+        self.assertLess(left_mid[0], W * 0.25)
+        self.assertAlmostEqual(left_mid[1], H / 2.0, places=4)
+        self.assertLess(side_corners[(0.0, 0.0)][0], side_corners[(float(W), 0.0)][0])
+
+        # Forward/back tilt alone still auto-covers, and both tilts compose as
+        # tilt_m @ side_m (forward/back applied after side-to-side).
+        tilt_corners = mapped_corners({**base_edit, "tilt": 17})
+        assert_inside(tilt_corners)
+        combined = mapped_corners({**base_edit, "tilt": 17, "tilt_side": 20})
+        assert_inside(combined)
+        self.assertNotEqual(
+            combined[(0.0, 0.0)], side_corners[(0.0, 0.0)]
+        )
+        self.assertNotEqual(
+            combined[(float(W), 0.0)], tilt_corners[(float(W), 0.0)]
+        )
+
+        def tilt_point(u, v, theta, side):
+            c = math.cos(theta)
+            s = math.sin(theta)
+            z = (1.0 + abs(s) / 3.0) / max(0.0001, c)
+            denom = z * c - (s / 3.0) * (u if side else v)
+            if side:
+                return (u / denom, c * v / denom)
+            return (c * u / denom, v / denom)
+
+        u0, v0 = tilt_point(-1.0, -1.0, math.radians(20), True)
+        u1, v1 = tilt_point(u0, v0, math.radians(17), False)
+        got = combined[(0.0, 0.0)]
+        self.assertAlmostEqual(got[0], (u1 + 1.0) * W / 2.0, places=4)
+        self.assertAlmostEqual(got[1], (v1 + 1.0) * H / 2.0, places=4)
+
+        # Bake: no black/transparent corners under both tilts; tilt_side=0 is
+        # still the pixel-identical full fast path; side-only differs from
+        # forward/back-only.
+        stamp = time.time_ns()
+        master = os.path.join(TMP_DATA, f"tilt-master-{stamp}.png")
+        out = os.path.join(TMP_DATA, f"tilt-out-{stamp}.png")
+        noop = os.path.join(TMP_DATA, f"tilt-noop-{stamp}.png")
+        out_side = os.path.join(TMP_DATA, f"tilt-side-{stamp}.png")
+        out_fb = os.path.join(TMP_DATA, f"tilt-fb-{stamp}.png")
+        grad_master = os.path.join(TMP_DATA, f"tilt-grad-{stamp}.png")
+        with open(master, "wb") as fh:
+            fh.write(make_png(color=(240, 200, 100), size=(160, 120)))
+        with open(grad_master, "wb") as fh:
+            fh.write(make_gradient_png(size=(160, 120)))
+        try:
+            meta = showcase_mod.bake_edit_file(
+                master,
+                out,
+                {
+                    "crop": crop,
+                    "rotation": 0,
+                    "zoom": 1,
+                    "tilt": 12,
+                    "tilt_side": 18,
+                    "out_w": 160,
+                    "out_h": 120,
+                },
+                fmt="png",
+            )
+            self.assertEqual((meta["width"], meta["height"]), (160, 120))
+            self.assertEqual(meta["bytes"], os.path.getsize(out))
+            with Image.open(out) as img:
+                rgb = img.convert("RGB")
+                for xy in ((0, 0), (159, 0), (0, 119), (159, 119), (80, 60)):
+                    self.assertGreater(sum(rgb.getpixel(xy)), 300, xy)
+
+            showcase_mod.bake_edit_file(
+                master,
+                noop,
+                {
+                    "crop": crop,
+                    "rotation": 0,
+                    "zoom": 1,
+                    "tilt": 0,
+                    "tilt_side": 0,
+                    "out_w": 160,
+                    "out_h": 120,
+                },
+                fmt="png",
+            )
+            with Image.open(master) as src_img, Image.open(noop) as noop_img:
+                self.assertEqual(
+                    src_img.convert("RGB").tobytes(),
+                    noop_img.convert("RGB").tobytes(),
+                )
+
+            showcase_mod.bake_edit_file(
+                grad_master,
+                out_side,
+                {
+                    "crop": crop,
+                    "rotation": 0,
+                    "zoom": 1,
+                    "tilt": 0,
+                    "tilt_side": 18,
+                    "out_w": 160,
+                    "out_h": 120,
+                },
+                fmt="png",
+            )
+            showcase_mod.bake_edit_file(
+                grad_master,
+                out_fb,
+                {
+                    "crop": crop,
+                    "rotation": 0,
+                    "zoom": 1,
+                    "tilt": 12,
+                    "tilt_side": 0,
+                    "out_w": 160,
+                    "out_h": 120,
+                },
+                fmt="png",
+            )
+            with Image.open(out_side) as side_img, Image.open(out_fb) as fb_img:
+                self.assertNotEqual(
+                    side_img.convert("RGB").tobytes(),
+                    fb_img.convert("RGB").tobytes(),
+                )
+        finally:
+            for path in (master, grad_master, out, noop, out_side, out_fb):
+                try:
+                    os.remove(path)
+                except OSError:
+                    pass
+
+        # ── API: validation, draft/finalize, render gating ────────────────
+        self.logout()
+        registered = self.register("tilt-side@example.com")
+        uid = registered["user"]["id"]
+        self.logout()
+        self.login_admin()
+        r = self.client.post(
+            f"/api/admin/users/{uid}/tokens",
+            json={"delta": 2, "reason": "tilt-side test"},
+            headers=self.headers(),
+        )
+        self.assertEqual(r.status_code, 200, r.get_json())
+        self.logout()
+        self.login("tilt-side@example.com")
+        with self.mock_kie(result_bytes=make_png(color=(40, 180, 90), size=(400, 300))):
+            r = self.enhance(watermark="off")
+            self.assertEqual(r.status_code, 202, r.get_json())
+            gen = self.wait_generation(r.get_json()["generation"]["id"])
+            self.assertEqual(gen["status"], "success")
+            gid = gen["id"]
+
+            edit_payload = {
+                "label": "Tilted",
+                "preset_id": "custom",
+                "crop": {"x": 0.0, "y": 0.0, "w": 1.0, "h": 1.0},
+                "out_w": 360,
+                "out_h": 270,
+                "export_mode": "custom",
+            }
+            for bad in (46, -46, 45.5, "nan", "abc", None):
+                r = self.client.post(
+                    f"/api/generations/{gid}/edits",
+                    json={**edit_payload, "tilt_side": bad},
+                    headers=self.headers(),
+                )
+                self.assertEqual(r.status_code, 400, (bad, r.get_json()))
+                self.assertEqual(r.get_json()["code"], "invalid_edit")
+
+            # Both range endpoints are accepted and serialized as floats.
+            for limit in (45, -45):
+                r = self.client.post(
+                    f"/api/generations/{gid}/edits",
+                    json={**edit_payload, "tilt_side": limit},
+                    headers=self.headers(),
+                )
+                self.assertEqual(r.status_code, 201, r.get_json())
+                self.assertAlmostEqual(r.get_json()["edit"]["tilt_side"], limit)
+
+            full_payload = {
+                **edit_payload,
+                "rotation": 5,
+                "zoom": 1.1,
+                "tilt": 10,
+                "tilt_side": 20,
+                "watermark": {
+                    "enabled": True,
+                    "text": "Creator mark",
+                    "font": "space-grotesk",
+                    "weight": 700,
+                },
+            }
+            r = self.client.post(
+                f"/api/generations/{gid}/edits",
+                json=full_payload,
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 201, r.get_json())
+            draft = r.get_json()["edit"]
+            self.assertAlmostEqual(draft["tilt"], 10)
+            self.assertAlmostEqual(draft["tilt_side"], 20)
+            self.assertFalse(draft["finalized"])
+            self.assertIsNone(draft["finalized_at"])
+
+            # Draft -> render is 409 edit_not_finalized.
+            r = self.client.post(
+                f"/api/generations/{gid}/render",
+                json={**full_payload, "format": "png"},
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 409, r.get_json())
+            self.assertEqual(r.get_json()["code"], "edit_not_finalized")
+            self.assertIn("Press Finalize", r.get_json()["error"])
+
+            # Finalize updates the same recipe row and returns 200.
+            r = self.client.post(
+                f"/api/generations/{gid}/finalize",
+                json=full_payload,
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+            body = r.get_json()
+            self.assertTrue(body["finalized"])
+            self.assertTrue(body["edit"]["finalized"])
+            self.assertIsNotNone(body["edit"]["finalized_at"])
+            self.assertEqual(body["edit"]["id"], draft["id"])
+            self.assertAlmostEqual(body["edit"]["tilt_side"], 20)
+
+            # Render now works from the finalized saved recipe (keeping the
+            # creator's saved branding); a request body with different geometry,
+            # out dims or watermark is ignored, and finalized_at is never cleared.
+            r = self.client.post(
+                f"/api/generations/{gid}/render",
+                json={**full_payload, "format": "png"},
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+            branded = r.data
+            self.assertEqual(r.mimetype, "image/png")
+            with Image.open(io.BytesIO(branded)) as rendered:
+                self.assertEqual(rendered.size, (360, 270))
+            tampered = self.client.post(
+                f"/api/generations/{gid}/render",
+                json={
+                    "crop": {"x": 0.4, "y": 0.4, "w": 0.1, "h": 0.1},
+                    "rotation": 77,
+                    "zoom": 3.5,
+                    "tilt": -35,
+                    "tilt_side": 40,
+                    "out_w": 100,
+                    "out_h": 100,
+                    "watermark": None,
+                    "format": "png",
+                },
+                headers=self.headers(),
+            )
+            self.assertEqual(tampered.status_code, 200, tampered.get_json())
+            self.assertEqual(tampered.data, branded)
+            conn = db.connect()
+            try:
+                row = conn.execute(
+                    "SELECT finalized_at, tilt_side FROM generation_edits WHERE generation_id = ?",
+                    (gid,),
+                ).fetchone()
+                self.assertIsNotNone(row["finalized_at"])
+                self.assertAlmostEqual(row["tilt_side"], 20.0)
+            finally:
+                conn.close()
+
+            # Any later draft save clears finalization again; render is locked
+            # until a fresh Finalize.
+            r = self.client.post(
+                f"/api/generations/{gid}/edits",
+                json={**full_payload, "tilt_side": 25},
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 201, r.get_json())
+            self.assertFalse(r.get_json()["edit"]["finalized"])
+            self.assertIsNone(r.get_json()["edit"]["finalized_at"])
+            r = self.client.post(
+                f"/api/generations/{gid}/render",
+                json={**full_payload, "tilt_side": 25, "format": "png"},
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 409, r.get_json())
+            self.assertEqual(r.get_json()["code"], "edit_not_finalized")
+            r = self.client.post(
+                f"/api/generations/{gid}/finalize",
+                json={**full_payload, "tilt_side": 25},
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+            self.assertAlmostEqual(r.get_json()["edit"]["tilt_side"], 25)
+            r = self.client.post(
+                f"/api/generations/{gid}/render",
+                json={**full_payload, "tilt_side": 25, "format": "png"},
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+            r.close()
+
+            # The saved recipe's watermark state wins over the request: save +
+            # finalize the same geometry without branding, then send a request
+            # that still asks for watermarking -> unbranded result.
+            no_wm_payload = {
+                key: value
+                for key, value in full_payload.items()
+                if key != "watermark"
+            }
+            r = self.client.post(
+                f"/api/generations/{gid}/edits",
+                json=no_wm_payload,
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 201, r.get_json())
+            self.assertIsNone(r.get_json()["edit"]["watermark_config"])
+            r = self.client.post(
+                f"/api/generations/{gid}/finalize",
+                json=no_wm_payload,
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+            r = self.client.post(
+                f"/api/generations/{gid}/render",
+                json={**full_payload, "format": "png"},
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+            unbranded = r.data
+            self.assertNotEqual(unbranded, branded)
+
+            # A failure while rendering the final edit must not leave a gallery
+            # row or partial showcase files behind.
+            showcase_root = os.path.join(config.MEDIA_DIR, "showcase")
+            dirs_before = (
+                set(os.listdir(showcase_root)) if os.path.isdir(showcase_root) else set()
+            )
+            orig_render = showcase_mod._render_edited_assets
+            showcase_mod._render_edited_assets = lambda *a, **k: (_ for _ in ()).throw(
+                RuntimeError("simulated final-edit render failure")
+            )
+            try:
+                r = self.client.post(
+                    "/api/showcase/submissions",
+                    json={"generation_id": gid, "consent": True},
+                    headers=self.headers(),
+                )
+                self.assertEqual(r.status_code, 500, r.get_json())
+            finally:
+                showcase_mod._render_edited_assets = orig_render
+            dirs_after = (
+                set(os.listdir(showcase_root)) if os.path.isdir(showcase_root) else set()
+            )
+            self.assertEqual(dirs_after, dirs_before)
+            conn = db.connect()
+            try:
+                self.assertIsNone(
+                    conn.execute(
+                        "SELECT id FROM showcase_entries WHERE generation_id = ?",
+                        (gid,),
+                    ).fetchone()
+                )
+            finally:
+                conn.close()
+
+    def test_public_gallery_edited_versions_branding_stripped_and_legacy_fallback(self):
+        import showcase as showcase_mod
+
+        self.logout()
+        user_client = self.app.test_client()
+        user_client.environ_base["REMOTE_ADDR"] = "198.51.100.77"
+        reg = self.register(
+            "edited-version@example.com",
+            device_token="e11e" * 8,
+            client=user_client,
+        )
+        uid = reg["user"]["id"]
+        self.logout(user_client)
+        self.login("edited-version@example.com", client=user_client)
+        self.logout()
+        self.login_admin()
+        r = self.client.post(
+            f"/api/admin/users/{uid}/tokens",
+            json={"delta": 2, "reason": "edited-version test"},
+            headers=self.headers(),
+        )
+        self.assertEqual(r.status_code, 200, r.get_json())
+
+        raw_after = make_gradient_png(size=(400, 300))
+        raw_before = make_png(color=(120, 40, 30), size=(320, 240))
+        anon = self.app.test_client()
+        anon.environ_base["REMOTE_ADDR"] = "203.0.113.240"
+        entry_id = None
+        legacy_id = None
+        demo_item_id = None
+        detail_item_id = None
+        try:
+            with self.mock_kie(result_bytes=raw_after):
+                r = self.enhance(
+                    client=user_client,
+                    raw=raw_before,
+                    watermark="off",
+                    device_token="e11e" * 8,
+                )
+                self.assertEqual(r.status_code, 202, r.get_json())
+                gen = self.wait_generation(
+                    r.get_json()["generation"]["id"], client=user_client
+                )
+                self.assertEqual(gen["status"], "success")
+                gid = gen["id"]
+
+                branding = {
+                    "enabled": True,
+                    "text": "MY BRAND",
+                    "font": "oswald",
+                    "weight": 700,
+                    "color": "#ff0000",
+                    "mark": False,
+                    "logo": False,
+                    "case": "uppercase",
+                    "scale": 0.9,
+                    "x": 0.5,
+                    "y": 0.5,
+                }
+                edit_payload = {
+                    "label": "Final edit",
+                    "preset_id": "custom",
+                    "rotation": 8,
+                    "zoom": 1.2,
+                    "tilt": 10,
+                    "tilt_side": 16,
+                    "crop": {"x": 0.1, "y": 0.1, "w": 0.8, "h": 0.8},
+                    "export_mode": "custom",
+                    "out_w": 360,
+                    "out_h": 270,
+                    "watermark": branding,
+                }
+                # A draft (unfinalized) edit cannot be submitted to the gallery.
+                r = user_client.post(
+                    f"/api/generations/{gid}/edits",
+                    json=edit_payload,
+                    headers=self.headers(user_client),
+                )
+                self.assertEqual(r.status_code, 201, r.get_json())
+                draft_edit = r.get_json()["edit"]
+                self.assertFalse(draft_edit["finalized"])
+                r = user_client.post(
+                    "/api/showcase/submissions",
+                    json={
+                        "generation_id": gid,
+                        "display_name": "Alice",
+                        "caption": "First caption",
+                        "consent": True,
+                    },
+                    headers=self.headers(user_client),
+                )
+                self.assertEqual(r.status_code, 409, r.get_json())
+                self.assertEqual(r.get_json()["code"], "edit_not_finalized")
+
+                r = user_client.post(
+                    f"/api/generations/{gid}/finalize",
+                    json=edit_payload,
+                    headers=self.headers(user_client),
+                )
+                self.assertEqual(r.status_code, 200, r.get_json())
+                self.assertEqual(r.get_json()["edit"]["id"], draft_edit["id"])
+                self.assertTrue(r.get_json()["edit"]["finalized"])
+
+                # Shrink derivative caps so edited display/thumb sizes prove
+                # they honour SHOWCASE_DISPLAY_MAX_DIM / THUMB_MAX_DIM.
+                old_display_max = config.SHOWCASE_DISPLAY_MAX_DIM
+                old_thumb_max = config.SHOWCASE_THUMB_MAX_DIM
+                config.SHOWCASE_DISPLAY_MAX_DIM = 300
+                config.SHOWCASE_THUMB_MAX_DIM = 160
+                try:
+                    r = user_client.post(
+                        "/api/showcase/submissions",
+                        json={
+                            "generation_id": gid,
+                            "display_name": "Alice",
+                            "caption": "First caption",
+                            "consent": True,
+                        },
+                        headers=self.headers(user_client),
+                    )
+                finally:
+                    config.SHOWCASE_DISPLAY_MAX_DIM = old_display_max
+                    config.SHOWCASE_THUMB_MAX_DIM = old_thumb_max
+                self.assertEqual(r.status_code, 201, r.get_json())
+                entry = r.get_json()["entry"]
+                entry_id = entry["id"]
+                self.assertEqual(entry["status"], "pending")
+                self.assertTrue(entry["edited"]["has_edit"])
+                self.assertEqual(
+                    (entry["edited"]["width"], entry["edited"]["height"]), (360, 270)
+                )
+                self.assertGreater(entry["edited"]["bytes"], 0)
+                # Raw after dims stay the unedited 8K master's.
+                self.assertEqual(
+                    (entry["after"]["width"], entry["after"]["height"]), (400, 300)
+                )
+
+                # The creator's own final download keeps branding enabled.
+                r = user_client.post(
+                    f"/api/generations/{gid}/render",
+                    json={**edit_payload, "format": "png"},
+                    headers=self.headers(user_client),
+                )
+                self.assertEqual(r.status_code, 200, r.get_json())
+                creator_branded_render = r.data
+
+                entry_dir = os.path.join(config.MEDIA_DIR, "showcase", entry_id)
+                conn = db.connect()
+                try:
+                    row = conn.execute(
+                        "SELECT * FROM showcase_entries WHERE id = ?", (entry_id,)
+                    ).fetchone()
+                finally:
+                    conn.close()
+                recipe = json.loads(row["edit_recipe"])
+                self.assertNotIn("watermark", recipe)
+                self.assertNotIn("brand", json.dumps(recipe).lower())
+                self.assertAlmostEqual(recipe["tilt_side"], 16.0)
+                self.assertAlmostEqual(recipe["tilt"], 10.0)
+                self.assertAlmostEqual(recipe["rotation"], 8.0)
+                self.assertEqual((recipe["out_w"], recipe["out_h"]), (360, 270))
+                self.assertIsNone(row["watermark_config"])
+                edited_files = sorted(
+                    name for name in os.listdir(entry_dir) if name.startswith("edited-")
+                )
+                self.assertEqual(len(edited_files), 3)
+                self.assertTrue(
+                    any(name.endswith("-display.webp") for name in edited_files)
+                )
+                self.assertTrue(any(name.endswith("-thumb.webp") for name in edited_files))
+                full_names = [name for name in edited_files if name.endswith(".png")]
+                self.assertEqual(len(full_names), 1)
+                self.assertTrue(full_names[0].startswith("edited-"))
+
+                r = self.client.post(
+                    f"/api/admin/showcase/{entry_id}/approve",
+                    headers=self.headers(),
+                )
+                self.assertEqual(r.status_code, 200, r.get_json())
+                self.assertEqual(r.get_json()["entry"]["status"], "published")
+
+                listed = anon.get("/api/showcase?limit=100").get_json()["items"]
+                pub_entry = next(item for item in listed if item["id"] == entry_id)
+                self.assertEqual(
+                    (pub_entry["after"]["width"], pub_entry["after"]["height"]),
+                    (400, 300),
+                )
+                self.assertTrue(pub_entry["edited"]["has_edit"])
+                self.assertEqual(
+                    (pub_entry["edited"]["width"], pub_entry["edited"]["height"]),
+                    (360, 270),
+                )
+                for key in ("display_url", "thumb_url", "download_url"):
+                    self.assertIn(
+                        f"/api/showcase/{entry_id}/", pub_entry["edited"][key]
+                    )
+
+                # Raw downloads are untouched.
+                dl_after = anon.get(pub_entry["after"]["download_url"])
+                self.assertEqual(dl_after.status_code, 200)
+                self.assertEqual(dl_after.data, raw_after)
+                dl_after.close()
+                dl_before = anon.get(pub_entry["before"]["download_url"])
+                self.assertEqual(dl_before.status_code, 200)
+                self.assertEqual(dl_before.data, raw_before)
+                dl_before.close()
+
+                # Edited derivatives: 300x225 / 160x120 from the display/thumb caps.
+                disp = anon.get(pub_entry["edited"]["display_url"])
+                self.assertEqual(disp.status_code, 200)
+                self.assertEqual(disp.mimetype, "image/webp")
+                self.assertTrue(
+                    disp.headers.get("Cache-Control", "").startswith("public")
+                )
+                self.assertIn("?v=", pub_entry["edited"]["display_url"])
+                disp_bytes = disp.data
+                with Image.open(io.BytesIO(disp_bytes)) as disp_img:
+                    self.assertEqual(disp_img.size, (300, 225))
+                disp.close()
+                thumb = anon.get(pub_entry["edited"]["thumb_url"])
+                self.assertEqual(thumb.status_code, 200)
+                self.assertEqual(thumb.mimetype, "image/webp")
+                with Image.open(io.BytesIO(thumb.data)) as thumb_img:
+                    self.assertEqual(thumb_img.size, (160, 120))
+                thumb.close()
+                raw_disp = anon.get(pub_entry["after"]["display_url"])
+                self.assertEqual(raw_disp.status_code, 200)
+                raw_disp_bytes = raw_disp.data
+                self.assertNotEqual(raw_disp_bytes, disp_bytes)
+                raw_disp.close()
+                raw_thumb = anon.get(pub_entry["after"]["thumb_url"])
+                self.assertEqual(raw_thumb.status_code, 200)
+                raw_thumb_bytes = raw_thumb.data
+                raw_thumb.close()
+
+                # Download final edit: attachment named *-final-edit.png.
+                dl_edit = anon.get(pub_entry["edited"]["download_url"])
+                self.assertEqual(dl_edit.status_code, 200)
+                self.assertIn(
+                    "attachment", dl_edit.headers.get("Content-Disposition", "")
+                )
+                self.assertIn(
+                    "final-edit", dl_edit.headers.get("Content-Disposition", "")
+                )
+                self.assertEqual(dl_edit.mimetype, "image/png")
+                self.assertTrue(
+                    dl_edit.headers.get("Cache-Control", "").startswith("public")
+                )
+                edited_bytes = dl_edit.data
+                dl_edit.close()
+                self.assertNotEqual(edited_bytes, creator_branded_render)
+                with Image.open(io.BytesIO(edited_bytes)) as edited_img:
+                    self.assertEqual(edited_img.size, (360, 270))
+
+                # Independent reference bakes: public edited == unbranded bake,
+                # and differs from the same recipe with the edit's enabled
+                # watermark (i.e. public files never contain branding).
+                master_abs = os.path.join(entry_dir, "after-master.png")
+                bake_recipe = {
+                    "crop": recipe["crop"],
+                    "rotation": recipe["rotation"],
+                    "zoom": recipe["zoom"],
+                    "tilt": recipe["tilt"],
+                    "tilt_side": recipe["tilt_side"],
+                    "out_w": recipe["out_w"],
+                    "out_h": recipe["out_h"],
+                    "preset_id": recipe["preset_id"],
+                    "export_mode": recipe["export_mode"],
+                    "label": recipe["label"],
+                }
+                stamp = time.time_ns()
+                ref_plain = os.path.join(TMP_DATA, f"edited-ref-{stamp}.png")
+                ref_branded = os.path.join(
+                    TMP_DATA, f"edited-ref-branded-{stamp}.png"
+                )
+                try:
+                    showcase_mod.bake_edit_file(
+                        master_abs, ref_plain, bake_recipe, fmt="png"
+                    )
+                    showcase_mod.bake_edit_file(
+                        master_abs,
+                        ref_branded,
+                        {**bake_recipe, "watermark": branding},
+                        fmt="png",
+                    )
+                    with open(ref_plain, "rb") as fh:
+                        plain_ref = fh.read()
+                    with open(ref_branded, "rb") as fh:
+                        branded_ref = fh.read()
+                finally:
+                    for path in (ref_plain, ref_branded):
+                        try:
+                            os.remove(path)
+                        except OSError:
+                            pass
+                self.assertEqual(edited_bytes, plain_ref)
+                self.assertNotEqual(edited_bytes, branded_ref)
+                self.assertNotEqual(plain_ref, branded_ref)
+
+                # /render follows the saved finalized recipe: save+finalize the
+                # same geometry with the watermark disabled, then send a
+                # tampered request body -> the download matches the public final
+                # edit (request geometry/out dims/watermark ignored).
+                r = user_client.post(
+                    f"/api/generations/{gid}/edits",
+                    json={**edit_payload, "watermark": None},
+                    headers=self.headers(user_client),
+                )
+                self.assertEqual(r.status_code, 201, r.get_json())
+                r = user_client.post(
+                    f"/api/generations/{gid}/finalize",
+                    json={**edit_payload, "watermark": None},
+                    headers=self.headers(user_client),
+                )
+                self.assertEqual(r.status_code, 200, r.get_json())
+                r = user_client.post(
+                    f"/api/generations/{gid}/render",
+                    json={
+                        "crop": {"x": 0.0, "y": 0.0, "w": 0.2, "h": 0.2},
+                        "rotation": 90,
+                        "zoom": 3,
+                        "tilt": -30,
+                        "tilt_side": 40,
+                        "out_w": 50,
+                        "out_h": 50,
+                        "watermark": branding,
+                        "format": "png",
+                    },
+                    headers=self.headers(user_client),
+                )
+                self.assertEqual(r.status_code, 200, r.get_json())
+                self.assertEqual(r.mimetype, "image/png")
+                self.assertEqual(r.data, edited_bytes)
+
+                # Dangling edited files fall back to the raw after media at the
+                # route level (legacy fallback) instead of 404ing.
+                dangling = []
+                for rel in (
+                    row["edited_full_path"],
+                    row["edited_display_path"],
+                    row["edited_thumb_path"],
+                ):
+                    abs_path = os.path.join(config.MEDIA_DIR, rel)
+                    backup = abs_path + ".dangling"
+                    os.replace(abs_path, backup)
+                    dangling.append((abs_path, backup))
+                try:
+                    fb_disp = anon.get(pub_entry["edited"]["display_url"])
+                    self.assertEqual(fb_disp.status_code, 200)
+                    self.assertEqual(fb_disp.mimetype, "image/webp")
+                    self.assertEqual(fb_disp.data, raw_disp_bytes)
+                    fb_disp.close()
+                    fb_thumb = anon.get(pub_entry["edited"]["thumb_url"])
+                    self.assertEqual(fb_thumb.status_code, 200)
+                    self.assertEqual(fb_thumb.mimetype, "image/webp")
+                    self.assertEqual(fb_thumb.data, raw_thumb_bytes)
+                    fb_thumb.close()
+                    fb_dl = anon.get(pub_entry["edited"]["download_url"])
+                    self.assertEqual(fb_dl.status_code, 200)
+                    self.assertEqual(fb_dl.data, raw_after)
+                    self.assertIn(
+                        "final-edit", fb_dl.headers.get("Content-Disposition", "")
+                    )
+                    fb_dl.close()
+                finally:
+                    for abs_path, backup in dangling:
+                        os.replace(backup, abs_path)
+
+                # Landing demo + Detail spotlight "after" surfaces use the edit.
+                self.logout()
+                self.login_admin()
+                r = self.client.post(
+                    "/api/admin/landing-demo/from-showcase",
+                    json={"showcase_entry_id": entry_id},
+                    headers=self.headers(),
+                )
+                self.assertEqual(r.status_code, 200, r.get_json())
+                demo_item = next(
+                    item
+                    for item in r.get_json()["items"]
+                    if item.get("showcase_entry_id") == entry_id
+                )
+                demo_item_id = demo_item["id"]
+                self.assertIn(
+                    f"/api/showcase/{entry_id}/media/edited/display",
+                    demo_item["after"],
+                )
+                self.assertIn(
+                    f"/api/showcase/{entry_id}/media/edited/thumb",
+                    demo_item["after_thumb"],
+                )
+                r = self.client.post(
+                    "/api/admin/landing-details",
+                    json={
+                        "kind": "showcase",
+                        "showcase_entry_id": entry_id,
+                        "title": "Edited detail",
+                        "description": "Final edit detail",
+                        "crop": {"x": 0.2, "y": 0.2, "w": 0.4, "h": 0.4},
+                    },
+                    headers=self.headers(),
+                )
+                self.assertEqual(r.status_code, 200, r.get_json())
+                detail_item = next(
+                    item
+                    for item in r.get_json()["items"]
+                    if item.get("showcase_entry_id") == entry_id
+                )
+                detail_item_id = detail_item["id"]
+                self.assertIn(
+                    f"/api/showcase/{entry_id}/media/edited/display",
+                    detail_item["after"],
+                )
+                self.assertEqual(
+                    (detail_item["after_width"], detail_item["after_height"]),
+                    (360, 270),
+                )
+                pub_demo = anon.get("/api/landing/demo").get_json()["items"]
+                demo_pub = next(
+                    item for item in pub_demo if item["id"] == demo_item_id
+                )
+                self.assertIn(
+                    f"/api/showcase/{entry_id}/media/edited/display",
+                    demo_pub["after"],
+                )
+                self.assertIn(
+                    f"/api/showcase/{entry_id}/media/edited/thumb",
+                    demo_pub["after_thumb"],
+                )
+                demo_media = anon.get(demo_pub["after"])
+                self.assertEqual(demo_media.status_code, 200)
+                self.assertEqual(demo_media.mimetype, "image/webp")
+                with Image.open(io.BytesIO(demo_media.data)) as demo_img:
+                    self.assertEqual(demo_img.size, (300, 225))
+                demo_media.close()
+                pub_details = anon.get("/api/landing/details").get_json()["items"]
+                detail_pub = next(
+                    item for item in pub_details if item["id"] == detail_item_id
+                )
+                self.assertIn(
+                    f"/api/showcase/{entry_id}/media/edited/display",
+                    detail_pub["after"]["src"],
+                )
+                self.assertEqual(
+                    (detail_pub["after"]["width"], detail_pub["after"]["height"]),
+                    (360, 270),
+                )
+                detail_media = anon.get(detail_pub["after"]["src"])
+                self.assertEqual(detail_media.status_code, 200)
+                self.assertEqual(detail_media.mimetype, "image/webp")
+                detail_media.close()
+
+                # Legacy rows (no edited files) fall back to raw after on all
+                # the edited routes and report has_edit:false + after metadata.
+                legacy_id = f"legacyedited{time.time_ns()}"
+                legacy_before = make_png(color=(11, 22, 33), size=(64, 48))
+                legacy_after = make_png(color=(99, 88, 77), size=(128, 96))
+                legacy_dir = os.path.join(config.MEDIA_DIR, "showcase", legacy_id)
+                os.makedirs(legacy_dir, exist_ok=True)
+                with open(os.path.join(legacy_dir, "before.png"), "wb") as fh:
+                    fh.write(legacy_before)
+                with open(os.path.join(legacy_dir, "after.png"), "wb") as fh:
+                    fh.write(legacy_after)
+                legacy_ts = time.time()
+                with db.db_connection() as conn:
+                    with db.transaction(conn):
+                        conn.execute(
+                            """
+                            INSERT INTO showcase_entries
+                                (id, user_id, generation_id, status, display_name,
+                                 caption, featured, sort_order, is_admin,
+                                 before_full_path, after_full_path, after_master_path,
+                                 before_width, before_height, after_width, after_height,
+                                 before_bytes, after_bytes, created_at, created_ts,
+                                 published_at, published_ts, updated_at, updated_ts)
+                            VALUES (?, NULL, ?, 'published', 'Legacy Entry', '',
+                                    0, 0, 0, ?, ?, ?, 64, 48, 128, 96, ?, ?,
+                                    ?, ?, ?, ?, ?, ?)
+                            """,
+                            (
+                                legacy_id,
+                                f"legacy-gen-{legacy_id}",
+                                f"showcase/{legacy_id}/before.png",
+                                f"showcase/{legacy_id}/after.png",
+                                f"showcase/{legacy_id}/after.png",
+                                len(legacy_before),
+                                len(legacy_after),
+                                db.now_iso(legacy_ts),
+                                legacy_ts,
+                                db.now_iso(legacy_ts),
+                                legacy_ts,
+                                db.now_iso(legacy_ts),
+                                legacy_ts,
+                            ),
+                        )
+                legacy_listed = anon.get("/api/showcase?limit=100").get_json()["items"]
+                legacy_pub = next(
+                    item for item in legacy_listed if item["id"] == legacy_id
+                )
+                self.assertFalse(legacy_pub["edited"]["has_edit"])
+                self.assertEqual(
+                    (legacy_pub["edited"]["width"], legacy_pub["edited"]["height"]),
+                    (128, 96),
+                )
+                self.assertEqual(legacy_pub["edited"]["bytes"], len(legacy_after))
+                for suffix in ("display", "thumb"):
+                    resp = anon.get(
+                        f"/api/showcase/{legacy_id}/media/edited/{suffix}"
+                    )
+                    self.assertEqual(resp.status_code, 200)
+                    self.assertEqual(resp.data, legacy_after)
+                    resp.close()
+                legacy_dl = anon.get(legacy_pub["edited"]["download_url"])
+                self.assertEqual(legacy_dl.status_code, 200)
+                self.assertEqual(legacy_dl.data, legacy_after)
+                self.assertIn(
+                    "final-edit", legacy_dl.headers.get("Content-Disposition", "")
+                )
+                legacy_dl.close()
+
+                # Cleanup/storage helpers understand edited_*: missing edited
+                # files are reported, legacy rows without them are not.
+                conn = db.connect()
+                try:
+                    new_row = conn.execute(
+                        "SELECT * FROM showcase_entries WHERE id = ?", (entry_id,)
+                    ).fetchone()
+                    legacy_row = conn.execute(
+                        "SELECT * FROM showcase_entries WHERE id = ?", (legacy_id,)
+                    ).fetchone()
+                finally:
+                    conn.close()
+                self.assertEqual(showcase_mod._missing_required_media(new_row), [])
+                self.assertEqual(showcase_mod._missing_required_media(legacy_row), [])
+                for name in os.listdir(entry_dir):
+                    if name.startswith("edited-") and name.endswith("-thumb.webp"):
+                        os.remove(os.path.join(entry_dir, name))
+                missing = showcase_mod._missing_required_media(new_row)
+                self.assertEqual(len(missing), 1)
+                self.assertIn("edited-", missing[0])
+        finally:
+            try:
+                self.logout()
+                self.login_admin()
+                if detail_item_id:
+                    try:
+                        self.client.delete(
+                            f"/api/admin/landing-details/{detail_item_id}",
+                            headers=self.headers(),
+                        )
+                    except Exception:
+                        pass
+                if demo_item_id:
+                    try:
+                        self.client.delete(
+                            f"/api/admin/landing-demo/{demo_item_id}",
+                            headers=self.headers(),
+                        )
+                    except Exception:
+                        pass
+                for eid in (entry_id, legacy_id):
+                    if eid:
+                        try:
+                            self.client.delete(
+                                f"/api/admin/showcase/{eid}", headers=self.headers()
+                            )
+                        except Exception:
+                            pass
+            except Exception:
+                pass
+            self.logout()
+
+    def test_showcase_update_flow_can_update_pending_admin_and_credit(self):
+        import showcase as showcase_mod
+
+        self.logout()
+        user_client = self.app.test_client()
+        user_client.environ_base["REMOTE_ADDR"] = "198.51.100.88"
+        reg = self.register(
+            "update-flow@example.com",
+            device_token="f00d" * 8,
+            client=user_client,
+        )
+        uid = reg["user"]["id"]
+        self.logout(user_client)
+        self.login("update-flow@example.com", client=user_client)
+        self.logout()
+        self.login_admin()
+        admin_uid = self.client.get("/api/auth/me").get_json()["user"]["id"]
+        r = self.client.post(
+            f"/api/admin/users/{uid}/tokens",
+            json={"delta": 2, "reason": "update-flow test"},
+            headers=self.headers(),
+        )
+        self.assertEqual(r.status_code, 200, r.get_json())
+
+        raw_after = make_gradient_png(size=(400, 300))
+        raw_before = make_png(color=(150, 80, 40), size=(320, 240))
+        anon = self.app.test_client()
+        anon.environ_base["REMOTE_ADDR"] = "203.0.113.241"
+        entry_id = None
+        admin_entry_id = None
+        try:
+            with self.mock_kie(result_bytes=raw_after):
+                r = self.enhance(
+                    client=user_client,
+                    raw=raw_before,
+                    watermark="off",
+                    device_token="f00d" * 8,
+                )
+                self.assertEqual(r.status_code, 202, r.get_json())
+                gen = self.wait_generation(
+                    r.get_json()["generation"]["id"], client=user_client
+                )
+                gid = gen["id"]
+                # Second paid generation (same owner) for entry/generation
+                # mismatch checks and "no existing entry" update flow.
+                r = self.enhance(
+                    client=user_client,
+                    raw=raw_before,
+                    watermark="off",
+                    device_token="f00d" * 8,
+                )
+                self.assertEqual(r.status_code, 202, r.get_json())
+                gen2 = self.wait_generation(
+                    r.get_json()["generation"]["id"], client=user_client
+                )
+                gen2_id = gen2["id"]
+
+                default_edit = {
+                    "label": "Original",
+                    "preset_id": "original",
+                    "rotation": 0,
+                    "zoom": 1,
+                    "tilt": 0,
+                    "tilt_side": 0,
+                    "crop": {"x": 0, "y": 0, "w": 1, "h": 1},
+                    "out_w": 400,
+                    "out_h": 300,
+                }
+                r = user_client.post(
+                    f"/api/generations/{gid}/finalize",
+                    json=default_edit,
+                    headers=self.headers(user_client),
+                )
+                self.assertEqual(r.status_code, 200, r.get_json())
+                r = user_client.post(
+                    "/api/showcase/submissions",
+                    json={
+                        "generation_id": gid,
+                        "display_name": "Alice",
+                        "caption": "First caption",
+                        "consent": True,
+                    },
+                    headers=self.headers(user_client),
+                )
+                self.assertEqual(r.status_code, 201, r.get_json())
+                entry_id = r.get_json()["entry"]["id"]
+                self.assertEqual(r.get_json()["entry"]["status"], "pending")
+
+                # can_update + prefilled metadata are exposed to the owner only.
+                info = user_client.get(
+                    f"/api/generations/{gid}"
+                ).get_json()["generation"]["showcase"]
+                self.assertFalse(info["eligible"])
+                self.assertEqual(info["status"], "pending")
+                self.assertEqual(info["entry_id"], entry_id)
+                self.assertTrue(info["can_update"])
+                self.assertEqual(info["display_name"], "Alice")
+                self.assertEqual(info["caption"], "First caption")
+                admin_view = self.client.get(
+                    f"/api/generations/{gid}"
+                ).get_json()["generation"]["showcase"]
+                self.assertEqual(admin_view["status"], "pending")
+                self.assertFalse(admin_view["can_update"])
+                self.assertIsNone(admin_view["display_name"])
+                self.assertIsNone(admin_view["caption"])
+
+                entry_dir = os.path.join(config.MEDIA_DIR, "showcase", entry_id)
+                before_path = os.path.join(entry_dir, "before.png")
+                master_path = os.path.join(entry_dir, "after-master.png")
+                old_edited = sorted(
+                    name for name in os.listdir(entry_dir) if name.startswith("edited-")
+                )
+                self.assertEqual(len(old_edited), 3)
+                with open(before_path, "rb") as fh:
+                    stored_before = fh.read()
+                with open(master_path, "rb") as fh:
+                    stored_master = fh.read()
+                conn = db.connect()
+                try:
+                    row_before = conn.execute(
+                        "SELECT * FROM showcase_entries WHERE id = ?", (entry_id,)
+                    ).fetchone()
+                finally:
+                    conn.close()
+
+                # A new draft edit does NOT unlock an update.
+                new_edit = {
+                    "label": "Updated",
+                    "preset_id": "custom",
+                    "rotation": 3,
+                    "zoom": 1.05,
+                    "tilt": 5,
+                    "tilt_side": 9,
+                    "crop": {"x": 0.05, "y": 0.05, "w": 0.9, "h": 0.9},
+                    "out_w": 350,
+                    "out_h": 262,
+                    "export_mode": "custom",
+                }
+                r = user_client.post(
+                    f"/api/generations/{gid}/edits",
+                    json=new_edit,
+                    headers=self.headers(user_client),
+                )
+                self.assertEqual(r.status_code, 201, r.get_json())
+                self.assertFalse(r.get_json()["edit"]["finalized"])
+                r = user_client.post(
+                    "/api/showcase/submissions",
+                    json={
+                        "generation_id": gid,
+                        "entry_id": entry_id,
+                        "update": True,
+                        "display_name": "Alice Updated",
+                        "caption": "Second caption",
+                        "consent": True,
+                    },
+                    headers=self.headers(user_client),
+                )
+                self.assertEqual(r.status_code, 409, r.get_json())
+                self.assertEqual(r.get_json()["code"], "edit_not_finalized")
+                # Failed update left the pending entry + its files untouched.
+                conn = db.connect()
+                try:
+                    row_after_reject = conn.execute(
+                        "SELECT * FROM showcase_entries WHERE id = ?", (entry_id,)
+                    ).fetchone()
+                finally:
+                    conn.close()
+                self.assertEqual(
+                    row_after_reject["edited_full_path"],
+                    row_before["edited_full_path"],
+                )
+                self.assertEqual(
+                    sorted(
+                        name
+                        for name in os.listdir(entry_dir)
+                        if name.startswith("edited-")
+                    ),
+                    old_edited,
+                )
+                # A plain (non-update) resubmission still reports already_submitted.
+                r = user_client.post(
+                    "/api/showcase/submissions",
+                    json={"generation_id": gid, "consent": True},
+                    headers=self.headers(user_client),
+                )
+                self.assertEqual(r.status_code, 409, r.get_json())
+                self.assertEqual(r.get_json()["code"], "already_submitted")
+
+                # Finalize, then owner errors: mismatch / missing / non-owner.
+                r = user_client.post(
+                    f"/api/generations/{gid}/finalize",
+                    json=new_edit,
+                    headers=self.headers(user_client),
+                )
+                self.assertEqual(r.status_code, 200, r.get_json())
+                # A render failure during update returns 500 and leaves the
+                # existing entry row, metadata and files untouched.
+                orig_render_edited = showcase_mod._render_edited_assets
+
+                def boom_render(*args, **kwargs):
+                    raise RuntimeError("simulated update render failure")
+
+                showcase_mod._render_edited_assets = boom_render
+                try:
+                    r = user_client.post(
+                        "/api/showcase/submissions",
+                        json={
+                            "generation_id": gid,
+                            "entry_id": entry_id,
+                            "update": True,
+                            "display_name": "Should Not Apply",
+                            "caption": "Should not apply",
+                            "consent": True,
+                        },
+                        headers=self.headers(user_client),
+                    )
+                    self.assertEqual(r.status_code, 500, r.get_json())
+                    self.assertEqual(r.get_json()["code"], "render_failed")
+                finally:
+                    showcase_mod._render_edited_assets = orig_render_edited
+                conn = db.connect()
+                try:
+                    row_failed = conn.execute(
+                        "SELECT * FROM showcase_entries WHERE id = ?", (entry_id,)
+                    ).fetchone()
+                finally:
+                    conn.close()
+                self.assertEqual(
+                    row_failed["edited_full_path"], row_before["edited_full_path"]
+                )
+                self.assertEqual(row_failed["display_name"], "Alice")
+                self.assertEqual(row_failed["caption"], "First caption")
+                self.assertEqual(row_failed["status"], "pending")
+                self.assertEqual(
+                    sorted(
+                        name
+                        for name in os.listdir(entry_dir)
+                        if name.startswith("edited-")
+                    ),
+                    old_edited,
+                )
+                for payload, expected_status, expected_code in (
+                    (
+                        {
+                            "generation_id": gen2_id,
+                            "entry_id": entry_id,
+                            "update": True,
+                            "consent": True,
+                        },
+                        409,
+                        "entry_mismatch",
+                    ),
+                    (
+                        {
+                            "generation_id": gid,
+                            "entry_id": "missing-entry",
+                            "update": True,
+                            "consent": True,
+                        },
+                        404,
+                        "not_found",
+                    ),
+                    (
+                        {
+                            "generation_id": gen2_id,
+                            "update": True,
+                            "consent": True,
+                        },
+                        404,
+                        "not_found",
+                    ),
+                ):
+                    r = user_client.post(
+                        "/api/showcase/submissions",
+                        json=payload,
+                        headers=self.headers(user_client),
+                    )
+                    self.assertEqual(
+                        r.status_code, expected_status, (payload, r.get_json())
+                    )
+                    self.assertEqual(r.get_json()["code"], expected_code)
+                other = self.app.test_client()
+                self.register(
+                    "update-flow-other@example.com",
+                    device_token="0ff0" * 8,
+                    client=other,
+                )
+                r = other.post(
+                    "/api/showcase/submissions",
+                    json={
+                        "generation_id": gid,
+                        "entry_id": entry_id,
+                        "update": True,
+                        "consent": True,
+                    },
+                    headers=self.headers(other),
+                )
+                self.assertEqual(r.status_code, 404, r.get_json())
+                self.assertEqual(r.get_json()["code"], "not_found")
+
+                # Customer update by entry_id -> pending review, re-rendered
+                # edited files, metadata updated, raw media untouched.
+                r = user_client.post(
+                    "/api/showcase/submissions",
+                    json={
+                        "generation_id": gid,
+                        "entry_id": entry_id,
+                        "update": True,
+                        "display_name": "Alice Updated",
+                        "caption": "Second caption",
+                        "consent": True,
+                    },
+                    headers=self.headers(user_client),
+                )
+                self.assertEqual(r.status_code, 200, r.get_json())
+                body = r.get_json()
+                updated = body["entry"]
+                self.assertEqual(updated["status"], "pending")
+                self.assertEqual(updated["display_name"], "Alice Updated")
+                self.assertEqual(updated["caption"], "Second caption")
+                self.assertEqual(
+                    (updated["edited"]["width"], updated["edited"]["height"]),
+                    (350, 262),
+                )
+                self.assertIn("review", body["message"].lower())
+                self.assertIn("user", body)
+                with open(before_path, "rb") as fh:
+                    self.assertEqual(fh.read(), stored_before)
+                with open(master_path, "rb") as fh:
+                    self.assertEqual(fh.read(), stored_master)
+                new_edited = sorted(
+                    name for name in os.listdir(entry_dir) if name.startswith("edited-")
+                )
+                self.assertEqual(len(new_edited), 3)
+                self.assertTrue(set(new_edited).isdisjoint(set(old_edited)))
+                for name in old_edited:
+                    self.assertFalse(os.path.exists(os.path.join(entry_dir, name)))
+                conn = db.connect()
+                try:
+                    row = conn.execute(
+                        "SELECT * FROM showcase_entries WHERE id = ?", (entry_id,)
+                    ).fetchone()
+                finally:
+                    conn.close()
+                self.assertEqual(row["status"], "pending")
+                self.assertIsNone(row["published_at"])
+                self.assertIsNone(row["published_ts"])
+                self.assertIsNone(row["reviewed_at"])
+                self.assertIsNone(row["reviewed_ts"])
+                self.assertIsNone(row["approved_by_user_id"])
+                self.assertEqual(row["credit_awarded"], 0)
+                self.assertIn("edited-", row["edited_full_path"])
+                self.assertEqual(row["edited_width"], 350)
+                self.assertEqual(row["edited_height"], 262)
+                recipe = json.loads(row["edit_recipe"])
+                self.assertAlmostEqual(recipe["tilt_side"], 9.0)
+                self.assertNotIn("watermark", recipe)
+                self.assertNotIn(
+                    entry_id,
+                    [item["id"] for item in anon.get("/api/showcase").get_json()["items"]],
+                )
+                info = user_client.get(
+                    f"/api/generations/{gid}"
+                ).get_json()["generation"]["showcase"]
+                self.assertTrue(info["can_update"])
+                self.assertEqual(info["display_name"], "Alice Updated")
+                self.assertEqual(info["caption"], "Second caption")
+
+                # Omitting entry_id (lookup by generation) and display_name/
+                # caption (keep stored values) works too.
+                r = user_client.post(
+                    "/api/showcase/submissions",
+                    json={"generation_id": gid, "update": True, "consent": True},
+                    headers=self.headers(user_client),
+                )
+                self.assertEqual(r.status_code, 200, r.get_json())
+                kept = r.get_json()["entry"]
+                self.assertEqual(kept["status"], "pending")
+                self.assertEqual(kept["display_name"], "Alice Updated")
+                self.assertEqual(kept["caption"], "Second caption")
+
+                # Admin approval publishes the updated final edit + awards once.
+                r = self.client.post(
+                    f"/api/admin/showcase/{entry_id}/approve",
+                    headers=self.headers(),
+                )
+                self.assertEqual(r.status_code, 200, r.get_json())
+                award = r.get_json()["award"]
+                self.assertTrue(award["quarter_awarded"])
+                self.assertFalse(award["token_awarded"])
+                pub_entry = next(
+                    item
+                    for item in anon.get("/api/showcase?limit=100").get_json()["items"]
+                    if item["id"] == entry_id
+                )
+                self.assertTrue(pub_entry["edited"]["has_edit"])
+                self.assertEqual(
+                    (pub_entry["edited"]["width"], pub_entry["edited"]["height"]),
+                    (350, 262),
+                )
+                conn = db.connect()
+                try:
+                    row = conn.execute(
+                        "SELECT * FROM showcase_entries WHERE id = ?", (entry_id,)
+                    ).fetchone()
+                finally:
+                    conn.close()
+                self.assertEqual(row["status"], "published")
+                self.assertEqual(row["credit_awarded"], 1)
+                self.assertEqual(row["approved_by_user_id"], admin_uid)
+                me = user_client.get("/api/auth/me").get_json()["user"]
+                self.assertEqual(me["showcase_quarters"], 1)
+                self.assertEqual(me["showcase_approved_total"], 1)
+
+                # Featured is an old curation flag: a customer update must
+                # clear it so it cannot survive pending/re-approval.
+                r = self.client.post(
+                    f"/api/admin/showcase/{entry_id}/feature",
+                    json={"featured": True},
+                    headers=self.headers(),
+                )
+                self.assertEqual(r.status_code, 200, r.get_json())
+                self.assertTrue(r.get_json()["entry"]["featured"])
+
+                # Editing a live entry again -> pending + hidden; re-approval
+                # does not award credit twice.
+                third_edit = {
+                    **new_edit,
+                    "out_w": 300,
+                    "out_h": 225,
+                    "tilt_side": 4,
+                }
+                r = user_client.post(
+                    f"/api/generations/{gid}/edits",
+                    json=third_edit,
+                    headers=self.headers(user_client),
+                )
+                self.assertEqual(r.status_code, 201, r.get_json())
+                r = user_client.post(
+                    f"/api/generations/{gid}/finalize",
+                    json=third_edit,
+                    headers=self.headers(user_client),
+                )
+                self.assertEqual(r.status_code, 200, r.get_json())
+                r = user_client.post(
+                    "/api/showcase/submissions",
+                    json={
+                        "generation_id": gid,
+                        "entry_id": entry_id,
+                        "update": True,
+                        "consent": True,
+                    },
+                    headers=self.headers(user_client),
+                )
+                self.assertEqual(r.status_code, 200, r.get_json())
+                self.assertEqual(r.get_json()["entry"]["status"], "pending")
+                self.assertFalse(r.get_json()["entry"]["featured"])
+                self.assertEqual(
+                    (
+                        r.get_json()["entry"]["edited"]["width"],
+                        r.get_json()["entry"]["edited"]["height"],
+                    ),
+                    (300, 225),
+                )
+                self.assertNotIn(
+                    entry_id,
+                    [item["id"] for item in anon.get("/api/showcase").get_json()["items"]],
+                )
+                conn = db.connect()
+                try:
+                    row = conn.execute(
+                        "SELECT * FROM showcase_entries WHERE id = ?", (entry_id,)
+                    ).fetchone()
+                finally:
+                    conn.close()
+                self.assertEqual(row["featured"], 0)
+                r = self.client.post(
+                    f"/api/admin/showcase/{entry_id}/approve",
+                    headers=self.headers(),
+                )
+                self.assertEqual(r.status_code, 200, r.get_json())
+                self.assertFalse(r.get_json()["award"]["quarter_awarded"])
+                self.assertFalse(r.get_json()["award"]["token_awarded"])
+                self.assertFalse(r.get_json()["entry"]["featured"])
+                me = user_client.get("/api/auth/me").get_json()["user"]
+                self.assertEqual(me["showcase_quarters"], 1)
+                self.assertEqual(me["showcase_approved_total"], 1)
+                info = user_client.get(
+                    f"/api/generations/{gid}"
+                ).get_json()["generation"]["showcase"]
+                self.assertTrue(info["can_update"])
+                self.assertFalse(info["eligible"])
+
+                # Update/delete race: if the entry disappears while the slow
+                # final edit is rendering, the UPDATE affects no row -> 404 and
+                # the newly rendered files are cleaned up (old files remain).
+                race_dir = os.path.join(config.MEDIA_DIR, "showcase", entry_id)
+                race_old = sorted(
+                    name for name in os.listdir(race_dir) if name.startswith("edited-")
+                )
+                orig_render_race = showcase_mod._render_edited_assets
+
+                def render_then_delete_entry(*args, **kwargs):
+                    meta = orig_render_race(*args, **kwargs)
+                    race_conn = db.connect()
+                    try:
+                        with db.transaction(race_conn):
+                            race_conn.execute(
+                                "DELETE FROM showcase_entries WHERE id = ?",
+                                (entry_id,),
+                            )
+                    finally:
+                        race_conn.close()
+                    return meta
+
+                showcase_mod._render_edited_assets = render_then_delete_entry
+                try:
+                    r = user_client.post(
+                        "/api/showcase/submissions",
+                        json={
+                            "generation_id": gid,
+                            "entry_id": entry_id,
+                            "update": True,
+                            "consent": True,
+                        },
+                        headers=self.headers(user_client),
+                    )
+                finally:
+                    showcase_mod._render_edited_assets = orig_render_race
+                self.assertEqual(r.status_code, 404, r.get_json())
+                self.assertEqual(r.get_json()["code"], "not_found")
+                self.assertEqual(
+                    sorted(
+                        name
+                        for name in os.listdir(race_dir)
+                        if name.startswith("edited-")
+                    ),
+                    race_old,
+                )
+                conn = db.connect()
+                try:
+                    self.assertIsNone(
+                        conn.execute(
+                            "SELECT id FROM showcase_entries WHERE id = ?",
+                            (entry_id,),
+                        ).fetchone()
+                    )
+                finally:
+                    conn.close()
+                # The row is gone (simulated race), so clean its directory
+                # directly; admin delete would correctly 404.
+                shutil.rmtree(race_dir, ignore_errors=True)
+
+                # Admin's own entry: update goes live immediately, no review,
+                # no credit award, published_ts bumps.
+                r = self.enhance(watermark="off")
+                self.assertEqual(r.status_code, 202, r.get_json())
+                admin_gen = self.wait_generation(
+                    r.get_json()["generation"]["id"]
+                )
+                self.assertEqual(admin_gen["mode"], "admin")
+                admin_edit = {
+                    "label": "Admin edit",
+                    "preset_id": "custom",
+                    "rotation": -5,
+                    "zoom": 1.1,
+                    "tilt": 6,
+                    "tilt_side": -8,
+                    "crop": {"x": 0.1, "y": 0.1, "w": 0.8, "h": 0.8},
+                    "out_w": 300,
+                    "out_h": 225,
+                    "export_mode": "custom",
+                }
+                r = self.client.post(
+                    f"/api/generations/{admin_gen['id']}/finalize",
+                    json=admin_edit,
+                    headers=self.headers(),
+                )
+                self.assertEqual(r.status_code, 200, r.get_json())
+                r = self.client.post(
+                    "/api/showcase/submissions",
+                    json={
+                        "generation_id": admin_gen["id"],
+                        "display_name": "Admin Entry",
+                        "caption": "Admin first",
+                        "consent": True,
+                    },
+                    headers=self.headers(),
+                )
+                self.assertEqual(r.status_code, 201, r.get_json())
+                admin_entry = r.get_json()["entry"]
+                admin_entry_id = admin_entry["id"]
+                self.assertEqual(admin_entry["status"], "published")
+                self.assertEqual(
+                    (admin_entry["edited"]["width"], admin_entry["edited"]["height"]),
+                    (300, 225),
+                )
+                conn = db.connect()
+                try:
+                    first_row = conn.execute(
+                        "SELECT * FROM showcase_entries WHERE id = ?", (admin_entry_id,)
+                    ).fetchone()
+                finally:
+                    conn.close()
+                first_published_ts = first_row["published_ts"]
+                r = self.client.post(
+                    f"/api/admin/showcase/{admin_entry_id}/feature",
+                    json={"featured": True},
+                    headers=self.headers(),
+                )
+                self.assertEqual(r.status_code, 200, r.get_json())
+                self.assertTrue(r.get_json()["entry"]["featured"])
+
+                admin_edit2 = {
+                    **admin_edit,
+                    "rotation": 4,
+                    "tilt_side": 3,
+                    "out_w": 280,
+                    "out_h": 210,
+                }
+                r = self.client.post(
+                    f"/api/generations/{admin_gen['id']}/edits",
+                    json=admin_edit2,
+                    headers=self.headers(),
+                )
+                self.assertEqual(r.status_code, 201, r.get_json())
+                r = self.client.post(
+                    "/api/showcase/submissions",
+                    json={
+                        "generation_id": admin_gen["id"],
+                        "entry_id": admin_entry_id,
+                        "update": True,
+                        "display_name": "Admin Updated",
+                        "caption": "Admin second",
+                        "consent": True,
+                    },
+                    headers=self.headers(),
+                )
+                self.assertEqual(r.status_code, 409, r.get_json())
+                self.assertEqual(r.get_json()["code"], "edit_not_finalized")
+                r = self.client.post(
+                    f"/api/generations/{admin_gen['id']}/finalize",
+                    json=admin_edit2,
+                    headers=self.headers(),
+                )
+                self.assertEqual(r.status_code, 200, r.get_json())
+                r = self.client.post(
+                    "/api/showcase/submissions",
+                    json={
+                        "generation_id": admin_gen["id"],
+                        "entry_id": admin_entry_id,
+                        "update": True,
+                        "display_name": "Admin Updated",
+                        "caption": "Admin second",
+                        "consent": True,
+                    },
+                    headers=self.headers(),
+                )
+                self.assertEqual(r.status_code, 200, r.get_json())
+                admin_body = r.get_json()
+                admin_updated = admin_body["entry"]
+                self.assertEqual(admin_updated["status"], "published")
+                self.assertEqual(admin_updated["display_name"], "Admin Updated")
+                self.assertEqual(admin_updated["caption"], "Admin second")
+                self.assertEqual(
+                    (
+                        admin_updated["edited"]["width"],
+                        admin_updated["edited"]["height"],
+                    ),
+                    (280, 210),
+                )
+                self.assertIn("updated", admin_body["message"].lower())
+                self.assertNotIn("review", admin_body["message"].lower())
+                conn = db.connect()
+                try:
+                    row = conn.execute(
+                        "SELECT * FROM showcase_entries WHERE id = ?", (admin_entry_id,)
+                    ).fetchone()
+                finally:
+                    conn.close()
+                self.assertEqual(row["status"], "published")
+                self.assertIsNotNone(row["reviewed_at"])
+                self.assertIsNotNone(row["reviewed_ts"])
+                self.assertEqual(row["approved_by_user_id"], admin_uid)
+                self.assertEqual(row["credit_awarded"], 0)
+                self.assertGreater(row["published_ts"], first_published_ts)
+                self.assertEqual(row["edited_width"], 280)
+                # Admin updates keep the featured flag (only customer updates
+                # clear it); the admin branch also has no credit award.
+                self.assertEqual(row["featured"], 1)
+                self.assertTrue(admin_updated["featured"])
+                admin_listed = anon.get("/api/showcase?limit=100").get_json()["items"]
+                admin_pub = next(
+                    item for item in admin_listed if item["id"] == admin_entry_id
+                )
+                self.assertEqual(
+                    (admin_pub["edited"]["width"], admin_pub["edited"]["height"]),
+                    (280, 210),
+                )
+
+                # Race #2: the entry vanishes while the render is failing ->
+                # still 404 (not 500), old files untouched, no partial new
+                # files or recreated directory left behind.
+                race_dir2 = os.path.join(config.MEDIA_DIR, "showcase", admin_entry_id)
+                race_old2 = sorted(
+                    name for name in os.listdir(race_dir2) if name.startswith("edited-")
+                )
+
+                def delete_entry_then_fail(*args, **kwargs):
+                    race_conn = db.connect()
+                    try:
+                        with db.transaction(race_conn):
+                            race_conn.execute(
+                                "DELETE FROM showcase_entries WHERE id = ?",
+                                (admin_entry_id,),
+                            )
+                    finally:
+                        race_conn.close()
+                    raise RuntimeError("simulated delete during rendering")
+
+                showcase_mod._render_edited_assets = delete_entry_then_fail
+                try:
+                    r = self.client.post(
+                        "/api/showcase/submissions",
+                        json={
+                            "generation_id": admin_gen["id"],
+                            "entry_id": admin_entry_id,
+                            "update": True,
+                            "consent": True,
+                        },
+                        headers=self.headers(),
+                    )
+                finally:
+                    showcase_mod._render_edited_assets = orig_render_race
+                self.assertEqual(r.status_code, 404, r.get_json())
+                self.assertEqual(r.get_json()["code"], "not_found")
+                self.assertEqual(
+                    sorted(
+                        name
+                        for name in os.listdir(race_dir2)
+                        if name.startswith("edited-")
+                    ),
+                    race_old2,
+                )
+                shutil.rmtree(race_dir2, ignore_errors=True)
+                admin_entry_id = None
+        finally:
+            try:
+                self.logout()
+                self.login_admin()
+                for eid in (entry_id, admin_entry_id):
+                    if eid:
+                        try:
+                            self.client.delete(
+                                f"/api/admin/showcase/{eid}", headers=self.headers()
+                            )
+                        except Exception:
+                            pass
+            except Exception:
+                pass
+            self.logout()
+
+    def test_showcase_submission_uses_render_throttle_and_concurrency_gate(self):
+        self.logout()
+        user_client = self.app.test_client()
+        user_client.environ_base["REMOTE_ADDR"] = "198.51.100.99"
+        reg = self.register(
+            "submission-throttle@example.com",
+            device_token="9a9a" * 8,
+            client=user_client,
+        )
+        uid = reg["user"]["id"]
+        self.logout(user_client)
+        self.login("submission-throttle@example.com", client=user_client)
+        self.logout()
+        self.login_admin()
+        r = self.client.post(
+            f"/api/admin/users/{uid}/tokens",
+            json={"delta": 2, "reason": "submission throttle test"},
+            headers=self.headers(),
+        )
+        self.assertEqual(r.status_code, 200, r.get_json())
+        rate_limit.reset_all()
+        entry_id = None
+        try:
+            with self.mock_kie(
+                result_bytes=make_png(color=(60, 120, 180), size=(400, 300))
+            ):
+                r = self.enhance(
+                    client=user_client,
+                    watermark="off",
+                    device_token="9a9a" * 8,
+                )
+                self.assertEqual(r.status_code, 202, r.get_json())
+                gen = self.wait_generation(
+                    r.get_json()["generation"]["id"], client=user_client
+                )
+                gid = gen["id"]
+                edit_payload = {
+                    "label": "Original",
+                    "preset_id": "original",
+                    "rotation": 0,
+                    "zoom": 1,
+                    "tilt": 0,
+                    "tilt_side": 0,
+                    "crop": {"x": 0, "y": 0, "w": 1, "h": 1},
+                    "out_w": 400,
+                    "out_h": 300,
+                    "export_mode": "max",
+                }
+                r = user_client.post(
+                    f"/api/generations/{gid}/finalize",
+                    json=edit_payload,
+                    headers=self.headers(user_client),
+                )
+                self.assertEqual(r.status_code, 200, r.get_json())
+
+                # 1) The shared render window limiter gates submissions before
+                #    any work: deny via a monkeypatched allow -> 429 + Retry-After.
+                orig_allow = rate_limit.render_rate_limiter.allow
+                allow_keys = []
+
+                def deny_allow(key, **kwargs):
+                    allow_keys.append(key)
+                    return False, 37
+
+                rate_limit.render_rate_limiter.allow = deny_allow
+                try:
+                    r = user_client.post(
+                        "/api/showcase/submissions",
+                        json={"generation_id": gid, "consent": True},
+                        headers=self.headers(user_client),
+                    )
+                finally:
+                    rate_limit.render_rate_limiter.allow = orig_allow
+                self.assertEqual(r.status_code, 429, r.get_json())
+                self.assertEqual(r.get_json()["code"], "rate_limited")
+                self.assertIn("Too many edit renders", r.get_json()["error"])
+                self.assertEqual(r.headers.get("Retry-After"), "37")
+                self.assertEqual(allow_keys, [f"user:{uid}"])
+                conn = db.connect()
+                try:
+                    self.assertIsNone(
+                        conn.execute(
+                            "SELECT id FROM showcase_entries WHERE generation_id = ?",
+                            (gid,),
+                        ).fetchone()
+                    )
+                finally:
+                    conn.close()
+
+                # 2) The shared per-user concurrency lease gates create.
+                held = rate_limit.render_concurrency.try_acquire(f"user:{uid}")
+                self.assertIsNotNone(held)
+                try:
+                    r = user_client.post(
+                        "/api/showcase/submissions",
+                        json={"generation_id": gid, "consent": True},
+                        headers=self.headers(user_client),
+                    )
+                    self.assertEqual(r.status_code, 429, r.get_json())
+                    self.assertEqual(r.get_json()["code"], "rate_limited")
+                    self.assertIn("already rendering", r.get_json()["error"])
+                    self.assertGreaterEqual(int(r.headers.get("Retry-After", "0")), 1)
+                finally:
+                    held.release()
+                conn = db.connect()
+                try:
+                    self.assertIsNone(
+                        conn.execute(
+                            "SELECT id FROM showcase_entries WHERE generation_id = ?",
+                            (gid,),
+                        ).fetchone()
+                    )
+                finally:
+                    conn.close()
+
+                # 3) After release, a real create works; the lease is released
+                #    in finally even when the request is rejected (409 draft).
+                r = user_client.post(
+                    "/api/showcase/submissions",
+                    json={"generation_id": gid, "consent": True},
+                    headers=self.headers(user_client),
+                )
+                self.assertEqual(r.status_code, 201, r.get_json())
+                entry_id = r.get_json()["entry"]["id"]
+                r = user_client.post(
+                    f"/api/generations/{gid}/edits",
+                    json={**edit_payload, "tilt_side": 4},
+                    headers=self.headers(user_client),
+                )
+                self.assertEqual(r.status_code, 201, r.get_json())
+                r = user_client.post(
+                    "/api/showcase/submissions",
+                    json={
+                        "generation_id": gid,
+                        "entry_id": entry_id,
+                        "update": True,
+                        "consent": True,
+                    },
+                    headers=self.headers(user_client),
+                )
+                self.assertEqual(r.status_code, 409, r.get_json())
+                self.assertEqual(r.get_json()["code"], "edit_not_finalized")
+                self.assertEqual(rate_limit.render_concurrency.active, 0)
+                probe = rate_limit.render_concurrency.try_acquire(f"user:{uid}")
+                self.assertIsNotNone(probe)
+                probe.release()
+
+                # 4) Update path shares the same gate.
+                r = user_client.post(
+                    f"/api/generations/{gid}/finalize",
+                    json={**edit_payload, "tilt_side": 4},
+                    headers=self.headers(user_client),
+                )
+                self.assertEqual(r.status_code, 200, r.get_json())
+                held = rate_limit.render_concurrency.try_acquire(f"user:{uid}")
+                self.assertIsNotNone(held)
+                try:
+                    r = user_client.post(
+                        "/api/showcase/submissions",
+                        json={
+                            "generation_id": gid,
+                            "entry_id": entry_id,
+                            "update": True,
+                            "consent": True,
+                        },
+                        headers=self.headers(user_client),
+                    )
+                    self.assertEqual(r.status_code, 429, r.get_json())
+                    self.assertEqual(r.get_json()["code"], "rate_limited")
+                    self.assertIn("already rendering", r.get_json()["error"])
+                finally:
+                    held.release()
+                r = user_client.post(
+                    "/api/showcase/submissions",
+                    json={
+                        "generation_id": gid,
+                        "entry_id": entry_id,
+                        "update": True,
+                        "display_name": "Throttle Owner",
+                        "consent": True,
+                    },
+                    headers=self.headers(user_client),
+                )
+                self.assertEqual(r.status_code, 200, r.get_json())
+                self.assertEqual(
+                    r.get_json()["entry"]["display_name"], "Throttle Owner"
+                )
+        finally:
+            rate_limit.reset_all()
+            try:
+                self.logout()
+                self.login_admin()
+                if entry_id:
+                    self.client.delete(
+                        f"/api/admin/showcase/{entry_id}", headers=self.headers()
+                    )
+            except Exception:
+                pass
             self.logout()
 
     def test_marketing_copy_rate_limit_concurrency_and_output_caps(self):

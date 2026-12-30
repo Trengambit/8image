@@ -15,7 +15,6 @@ import {
   RefreshCw,
   RotateCcw,
   Stamp,
-  Star,
   Trash2,
   X,
 } from "lucide-react";
@@ -34,8 +33,8 @@ import { api, formatDateTime } from "@/lib/api";
 import { normalizeWatermarkConfig } from "@/lib/watermark";
 import { FULL_CROP } from "@/lib/editor";
 import { loadImageFromBlob } from "@/lib/media";
+import { publicEntryEditedUrl } from "@/lib/showcase";
 import { cn } from "@/lib/utils";
-import { PositionSelect } from "@/components/PositionSelect";
 
 const STATUS_META = {
   pending: {
@@ -158,16 +157,19 @@ function buildAwardMessage(award, action) {
   return `${prefix} — now visible on the public gallery.`;
 }
 
-function sortByOrder(list) {
+// Public gallery order is purely newest-published-first; mirror that in the
+// moderation list so admins review entries in the order visitors see them.
+function sortNewestFirst(list) {
   const stamp = (entry) => {
-    const parsed = Date.parse(entry?.created_at || "");
+    const parsed = Date.parse(entry?.published_at || entry?.created_at || "");
     return Number.isNaN(parsed) ? 0 : parsed;
   };
   return [...list].sort((a, b) => {
-    const ao = Number(a.sort_order ?? 0);
-    const bo = Number(b.sort_order ?? 0);
-    if (ao !== bo) return ao - bo;
-    return stamp(b) - stamp(a);
+    const diff = stamp(b) - stamp(a);
+    if (diff !== 0) return diff;
+    const created = Date.parse(b?.created_at || "") - Date.parse(a?.created_at || "");
+    if (Number.isFinite(created) && created !== 0) return created;
+    return String(b?.id || "").localeCompare(String(a?.id || ""));
   });
 }
 
@@ -248,19 +250,15 @@ function EntryCard({
   pending = false,
   busy = false,
   busyAction = "",
-  index = 0,
-  total = 1,
   afterSrc,
   onView,
   onApprove,
   onReject,
   onPublish,
-  onFeature,
   onEditImage,
   imageEditLoading = false,
   onEdit,
   onResolveReport,
-  onMoveTo,
   onRestoreClean,
   onDownloadMarketing,
   onDelete,
@@ -277,12 +275,6 @@ function EntryCard({
   const reportCount = Number(entry.report_count || 0);
   const unresolvedReports = Number(entry.unresolved_report_count || 0);
   const reports = Array.isArray(entry.reports) ? entry.reports : [];
-  const featureDisabled = !isPublished && !entry.featured;
-  const featureTitle = featureDisabled
-    ? "Publish this entry before featuring it in the public gallery."
-    : entry.featured
-    ? "Remove this entry from the featured group at the top of the public gallery."
-    : "Feature this entry so it appears first in the public gallery and landing public gallery grid.";
 
   const renderIcon = (action, Icon) =>
     busyAction === action ? (
@@ -306,7 +298,8 @@ function EntryCard({
             beforeSrc={beforeSrc}
             afterSrc={afterSrc}
             beforeAlt={`Before: ${displayName || "Customer result"}`}
-            afterAlt={`After: ${displayName || "Customer result"}`}
+            afterAlt={`Final edit: ${displayName || "Customer result"}`}
+            afterLabel="Final edit · preview"
             aspectClass="aspect-[4/3]"
             onOpen={() => onView(entry)}
           />
@@ -325,12 +318,6 @@ function EntryCard({
                 className="border-purple-500/30 bg-purple-500/10 text-purple-300"
               >
                 Admin-generated
-              </Pill>
-            )}
-            {entry.featured && (
-              <Pill className="border-orange-500/40 bg-orange-500/10 text-orange-300">
-                <Star className="h-3 w-3 fill-current" />
-                Featured
               </Pill>
             )}
             {marketingAvailable && (
@@ -493,7 +480,7 @@ function EntryCard({
               onClick={() => onEditImage(entry)}
               disabled={busy || imageEditLoading}
               data-testid="showcase-image-editor"
-              title="Make a cropped/watermarked edited copy — the public gallery stays clean original → generated"
+              title="Make a separate cropped/watermarked marketing copy — the public gallery keeps showing the creator's final edit"
             >
               {imageEditLoading ? (
                 <InlineProgress active estimateMs={1800} />
@@ -538,27 +525,6 @@ function EntryCard({
                     Publish
                   </Button>
                 )}
-                <span title={featureTitle} className="inline-flex">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={() => onFeature(entry)}
-                    disabled={busy || featureDisabled}
-                    title={featureTitle}
-                    className={cn(
-                      entry.featured &&
-                        "border-orange-500/50 bg-orange-500/10 text-orange-300 hover:border-orange-400 hover:bg-orange-500/15"
-                    )}
-                  >
-                    {busyAction === "feature" ? (
-                      <InlineProgress active estimateMs={1800} />
-                    ) : (
-                      <Star className={cn("h-3.5 w-3.5", entry.featured && "fill-current")} />
-                    )}
-                    {entry.featured ? "Unfeature" : "Feature"}
-                  </Button>
-                </span>
                 <Button
                   type="button"
                   size="sm"
@@ -566,7 +532,7 @@ function EntryCard({
                   onClick={() => onEditImage(entry)}
                   disabled={busy || imageEditLoading}
                   data-testid="showcase-image-editor"
-                  title="Make a cropped/watermarked edited copy — the public gallery stays clean original → generated"
+                  title="Make a separate cropped/watermarked marketing copy — the public gallery keeps showing the creator's final edit"
                 >
                   {imageEditLoading ? (
                     <InlineProgress active estimateMs={1800} />
@@ -595,7 +561,7 @@ function EntryCard({
                     variant="outline"
                     onClick={() => onRestoreClean(entry)}
                     disabled={busy}
-                    title="Restore the clean generated image as the public gallery image"
+                    title="Restore the clean generated master for the raw 8K image"
                   >
                     {busyAction === "restore" ? (
                       <InlineProgress active estimateMs={1800} />
@@ -617,14 +583,6 @@ function EntryCard({
                   Edit
                 </Button>
                 <div className="ml-auto flex items-center gap-1">
-                  <PositionSelect
-                    value={index + 1}
-                    total={total}
-                    onChange={onMoveTo}
-                    disabled={busy}
-                    busy={busyAction === "move"}
-                    label={`Move ${displayName || entry.label || "entry"} to position`}
-                  />
                   <Button
                     type="button"
                     size="sm"
@@ -714,7 +672,7 @@ export function ShowcaseAdminPanel({ onPendingCountChange }) {
     setNotice({ tone, text });
   }, []);
 
-  const orderedEntries = useMemo(() => sortByOrder(entries), [entries]);
+  const orderedEntries = useMemo(() => sortNewestFirst(entries), [entries]);
   const pendingEntries = useMemo(
     () => entries.filter((entry) => entry.status === "pending"),
     [entries]
@@ -779,68 +737,6 @@ export function ShowcaseAdminPanel({ onPendingCountChange }) {
         "error",
         err.message || `Could not ${published ? "publish" : "unpublish"} this entry.`
       );
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  const toggleFeatured = async (entry) => {
-    if (busy) return;
-    const next = !entry.featured;
-    setBusy({ id: entry.id, action: "feature" });
-    setNotice(null);
-    try {
-      const data = await api(`/api/admin/showcase/${entry.id}/feature`, {
-        method: "POST",
-        body: { featured: next },
-      });
-      applyEntry(data?.entry);
-      showNotice(
-        "success",
-        data?.entry?.featured
-          ? "Featured — now shown first in the public gallery and landing grid."
-          : "Removed from the featured group."
-      );
-      await load({ silent: true });
-    } catch (err) {
-      showNotice("error", err.message || "Could not update the featured status.");
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  const reorderEntryTo = async (entry, targetPosition) => {
-    if (busy) return;
-    const current = sortByOrder(entries);
-    const matchesScope = (item) =>
-      filter === "all" ? item.status !== "pending" : item.status === filter;
-    const visible = current.filter(matchesScope);
-    const from = visible.findIndex((item) => item.id === entry.id);
-    if (from < 0) return;
-    const to = Math.max(0, Math.min(visible.length - 1, Number(targetPosition) - 1));
-    if (to === from) return;
-    const nextVisible = [...visible];
-    const [moved] = nextVisible.splice(from, 1);
-    nextVisible.splice(to, 0, moved);
-    let visibleIndex = 0;
-    const next = current.map((item) =>
-      matchesScope(item) ? nextVisible[visibleIndex++] : item
-    );
-    setBusy({ id: entry.id, action: "move" });
-    setNotice(null);
-    try {
-      const data = await api("/api/admin/showcase/reorder", {
-        method: "POST",
-        body: { ids: next.map((item) => item.id) },
-      });
-      if (Array.isArray(data?.entries)) {
-        setEntries(data.entries);
-        setCounts(normalizeCounts(data.counts, data.entries));
-      }
-      await load({ silent: true });
-      showNotice("success", `Moved "${entry.display_name || entry.label || "entry"}" to position ${to + 1}.`);
-    } catch (err) {
-      showNotice("error", err.message || "Could not save the new public gallery order.");
     } finally {
       setBusy(null);
     }
@@ -950,8 +846,8 @@ export function ShowcaseAdminPanel({ onPendingCountChange }) {
       showNotice(
         "success",
         updated.marketing?.available
-          ? "Edited copy saved — the public gallery stays clean original → generated."
-          : "Edited copy cleared — the public gallery stays clean original → generated."
+          ? "Edited copy saved — marketing copy is ready; the public gallery keeps showing the creator's final edit."
+          : "Edited copy cleared — the public gallery keeps showing the creator's final edit."
       );
       load({ silent: true });
     } catch (err) {
@@ -972,9 +868,9 @@ export function ShowcaseAdminPanel({ onPendingCountChange }) {
       if (data?.entry) applyEntry(data.entry);
       setMediaVersions((prev) => ({ ...prev, [entry.id]: Date.now() }));
       await load({ silent: true });
-      showNotice("success", "Public gallery restored to the clean generated image.");
+      showNotice("success", "Raw 8K restored to the clean generated master.");
     } catch (err) {
-      showNotice("error", err.message || "Could not restore the clean generated image.");
+      showNotice("error", err.message || "Could not restore the clean generated master.");
     } finally {
       setBusy(null);
     }
@@ -1095,9 +991,6 @@ export function ShowcaseAdminPanel({ onPendingCountChange }) {
   const confirmBusy = !!busy && !!confirm && busy.id === confirm.entry.id;
 
   const renderCard = (entry, pending) => {
-    const listIndex = pending
-      ? 0
-      : managedList.findIndex((item) => item.id === entry.id);
     return (
       <EntryCard
         key={entry.id}
@@ -1105,22 +998,20 @@ export function ShowcaseAdminPanel({ onPendingCountChange }) {
         pending={pending}
         busy={!!busy}
         busyAction={busy?.id === entry.id ? busy.action : ""}
-        index={Math.max(0, listIndex)}
-        total={pending ? 1 : managedList.length}
+        // Admin previews show the creator's final edit (edited || after); the
+        // clean generated master stays on entry.after for marketing tools.
         afterSrc={withVersion(
-          entry.after?.display_url || entry.after?.thumb_url || "",
+          publicEntryEditedUrl(entry, "display"),
           mediaVersions[entry.id]
         )}
         onView={openViewer}
         onApprove={approveEntry}
         onReject={(target) => openConfirm("reject", target)}
         onPublish={(target) => togglePublished(target, target.status !== "published")}
-        onFeature={toggleFeatured}
         onEditImage={openImageEditor}
         imageEditLoading={imageEditLoadingId === entry.id}
         onEdit={openMetaEditor}
         onResolveReport={resolveReport}
-        onMoveTo={(position) => reorderEntryTo(entry, position)}
         onRestoreClean={restoreCleanImage}
         onDownloadMarketing={downloadMarketingCopy}
         onDelete={(target) => openConfirm("delete", target)}
@@ -1133,7 +1024,7 @@ export function ShowcaseAdminPanel({ onPendingCountChange }) {
       <PageHeading
         eyebrow="Public gallery"
         title="Public gallery moderation"
-        description="Approve customer submissions, curate the public gallery order and featured slot, edit public names and captions, and review reports. The public gallery always displays the clean original → generated pair; optional crop/watermark edited copies are kept separate and never replace the public gallery images."
+        description="Approve customer submissions, edit public names and captions, and review reports. Public entries are ordered automatically newest-published-first — no feature or position controls. Each entry displays the creator's final edit (without branding) over the original photo; optional crop/watermark marketing copies are kept separate and never replace the public gallery images."
         actions={
           <Button
             type="button"
@@ -1204,7 +1095,7 @@ export function ShowcaseAdminPanel({ onPendingCountChange }) {
                 tone="amber"
                 title="Pending approval"
                 count={pendingEntries.length}
-                hint="Review each before/after preview. Approving publishes the entry and awards public gallery credit automatically; rejecting permanently deletes the entry and its files."
+                hint="Review each before/after preview — the after image is the creator's final edit, shown without branding. Approving publishes the entry (newest-published first) and awards public gallery credit automatically; rejecting permanently deletes the entry and its files."
               />
               {pendingEntries.map((entry) => renderCard(entry, true))}
             </section>
@@ -1224,10 +1115,10 @@ export function ShowcaseAdminPanel({ onPendingCountChange }) {
                 count={managedList.length}
                 hint={
                   filter === "published"
-                    ? "Live on the public gallery in display order. Feature entries to move them to the front of the public gallery and landing grid (multiple entries can be featured)."
+                    ? "Live on the public gallery, ordered automatically newest-published-first. Review the creator's final edit; no feature or position controls are needed."
                     : filter === "unpublished"
                     ? "Hidden from the public gallery. Publish to re-list; republishing does not award public gallery credit again."
-                    : "Published and unpublished entries in public gallery order. Set a position number to move an entry within the current view; unpublished entries keep their place for later."
+                    : "Published and unpublished entries, newest-published first. Ordering is automatic — publishing an entry places it at the front of the public gallery."
                 }
               />
               {managedList.map((entry) => renderCard(entry, false))}
@@ -1293,7 +1184,7 @@ export function ShowcaseAdminPanel({ onPendingCountChange }) {
           isAdmin
           promoConfig={imageEditTarget.promoConfig}
           title="Edited copy — crop & branding"
-          subtitle="Creates a separate cropped/branded edited copy for any public gallery image. The public gallery always stays clean original → generated."
+          subtitle="Creates a separate cropped/branded marketing copy for any public gallery image. The public gallery keeps showing the creator's final edit."
           applyLabel="Save edited copy"
           onApply={saveImageEditor}
           onCancel={() => {
@@ -1428,15 +1319,16 @@ export function ShowcaseAdminPanel({ onPendingCountChange }) {
               <span>
                 {confirm.type === "reject" ? (
                   <>
-                    Rejecting permanently deletes this public gallery entry and its before/after image
-                    files. This cannot be undone, and the customer will not receive public gallery
-                    credit.
+                    Rejecting permanently deletes this public gallery entry and its original, raw
+                    8K and final-edit image files. This cannot be undone, and the customer will not
+                    receive public gallery credit.
                   </>
                 ) : (
                   <>
-                    This permanently removes the public gallery entry and its before/after image files.
-                    If the entry is published, it disappears from the public gallery immediately.
-                    Copies already downloaded or shared by visitors cannot be recalled.
+                    This permanently removes the public gallery entry and its original, raw 8K and
+                    final-edit image files. If the entry is published, it disappears from the public
+                    gallery immediately. Copies already downloaded or shared by visitors cannot be
+                    recalled.
                   </>
                 )}
               </span>

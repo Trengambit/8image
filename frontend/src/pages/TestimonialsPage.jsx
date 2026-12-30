@@ -9,7 +9,6 @@ import {
   Image as ImageIcon,
   Info,
   Maximize2,
-  Pencil,
   RefreshCw,
   ShieldCheck,
   Sparkles,
@@ -23,19 +22,10 @@ import {
   BeforeAfterViewer,
   beforeAfterItemFromEntry,
 } from "@/components/BeforeAfterViewer";
-import { ImageEditor } from "@/components/ImageEditor";
 import { LoadingImage } from "@/components/LoadingImage";
 import { InlineProgress } from "@/components/ProgressBar";
-import { api, apiBlob, formatBytes, navigate } from "@/lib/api";
-import { defaultEdit } from "@/lib/editor";
-import { loadImageFromBlob } from "@/lib/media";
-import {
-  brandingPrefillFromUser,
-  defaultBrandingConfig,
-} from "@/lib/branding";
-import {
-  normalizeWatermarkConfig,
-} from "@/lib/watermark";
+import { api, formatBytes, navigate } from "@/lib/api";
+import { publicEntryEdited, publicEntryEditedUrl } from "@/lib/showcase";
 import { cn } from "@/lib/utils";
 
 const PUBLIC_LABEL = "Customer result";
@@ -78,13 +68,15 @@ function ShowcaseCard({
   index,
   onOpen,
   onReport,
-  onEditingMode,
-  editingBusy = false,
 }) {
   const before = entry.before || {};
-  const after = entry.after || {};
-  // Larger display derivatives for the bigger gallery cards.
-  const afterThumb = after.display_url || after.thumb_url || "";
+  const raw = entry.after || {};
+  // The public "after" is always the creator's final edit (unbranded); the raw
+  // 8K stays available as its own download. Larger display derivatives are
+  // used for the bigger gallery cards.
+  const finalEdit = publicEntryEdited(entry) || {};
+  const afterThumb = publicEntryEditedUrl(entry, "display");
+  const afterThumbFallback = finalEdit.thumb_url || raw.thumb_url || "";
   const beforeThumb = before.display_url || before.thumb_url || "";
   const name = (entry.display_name || "").trim();
   const caption = (entry.caption || "").trim();
@@ -97,7 +89,8 @@ function ShowcaseCard({
     return parts.join(" · ");
   };
   const originalMeta = dimensionMeta(before);
-  const afterMeta = dimensionMeta(after);
+  const rawMeta = dimensionMeta(raw);
+  const finalMeta = dimensionMeta(finalEdit);
 
   return (
     <Card className="group flex flex-col overflow-hidden rounded-2xl transition-colors hover:border-orange-500/40">
@@ -111,11 +104,11 @@ function ShowcaseCard({
           {afterThumb ? (
             <LoadingImage
               src={afterThumb}
-              alt={`After preview: ${title}`}
+              alt={`Final edit preview: ${title}`}
               loading="lazy"
               className="absolute inset-0 h-full w-full"
               imgClassName="h-full w-full object-contain group-hover:scale-[1.02]"
-              onError={(e) => fallbackImage(e, after.thumb_url)}
+              onError={(e) => fallbackImage(e, afterThumbFallback)}
             />
           ) : (
             <div className="flex h-full w-full items-center justify-center text-muted-foreground/60">
@@ -134,7 +127,7 @@ function ShowcaseCard({
             />
           )}
           <span className="pointer-events-none absolute left-2.5 top-2.5 rounded-full bg-orange-500 px-2.5 py-1 font-display text-[10px] font-semibold uppercase tracking-wider text-black transition-opacity duration-200 group-hover:opacity-0 group-focus-visible:opacity-0">
-            After · preview
+            Final edit · preview
           </span>
           <span className="pointer-events-none absolute left-2.5 top-2.5 rounded-full border border-white/15 bg-black/70 px-2.5 py-1 font-display text-[10px] font-semibold uppercase tracking-wider text-white opacity-0 backdrop-blur transition-opacity duration-200 group-hover:opacity-100 group-focus-visible:opacity-100">
             Before
@@ -170,52 +163,52 @@ function ShowcaseCard({
       </button>
 
       <div className="mt-auto flex flex-col gap-1.5 px-3.5 pb-3.5 pt-3">
-        <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+        <div className="grid grid-cols-3 gap-1.5">
           <a
             href={before.download_url}
             download
+            data-testid="showcase-download-original"
             onClick={(e) => e.stopPropagation()}
             title={
               originalMeta
                 ? `Download the original photo · ${originalMeta}`
                 : "Download the original photo"
             }
-            className="inline-flex h-10 items-center justify-center gap-1.5 rounded-lg border border-border bg-black/40 px-2.5 text-[11px] font-medium text-foreground transition-colors hover:border-orange-500/50 hover:text-orange-300 sm:h-9"
+            className="inline-flex h-10 items-center justify-center gap-1.5 rounded-lg border border-border bg-black/40 px-1.5 text-[11px] font-medium text-foreground transition-colors hover:border-orange-500/50 hover:text-orange-300 sm:h-9 sm:px-2.5"
           >
-            <Download className="h-3.5 w-3.5" />
-            Download Original
+            <Download className="h-3.5 w-3.5 shrink-0" />
+            Original
           </a>
           <a
-            href={after.download_url}
+            href={raw.download_url}
             download
+            data-testid="showcase-download-raw"
             onClick={(e) => e.stopPropagation()}
             title={
-              afterMeta
-                ? `Download the full-resolution 8K PNG · ${afterMeta}`
-                : "Download the full-resolution 8K PNG"
+              rawMeta
+                ? `Download the raw, unedited full-resolution 8K result · ${rawMeta}`
+                : "Download the raw, unedited full-resolution 8K result"
             }
-            className="inline-flex h-10 items-center justify-center gap-1.5 rounded-lg bg-orange-500 px-2.5 text-[11px] font-semibold text-black transition-colors hover:bg-orange-400 sm:h-9"
+            className="inline-flex h-10 items-center justify-center gap-1.5 rounded-lg border border-border bg-black/40 px-1.5 text-[11px] font-medium text-foreground transition-colors hover:border-orange-500/50 hover:text-orange-300 sm:h-9 sm:px-2.5"
           >
-            <Download className="h-3.5 w-3.5" />
-            Download 8K
+            <Download className="h-3.5 w-3.5 shrink-0" />
+            Raw 8K
           </a>
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onEditingMode?.(entry);
-            }}
-            disabled={editingBusy}
-            title="Open editing mode — crop, adjust and brand this public gallery image"
-            className="col-span-2 inline-flex h-10 items-center justify-center gap-1.5 rounded-lg border border-border bg-black/40 px-2.5 text-[11px] font-medium text-foreground transition-colors hover:border-orange-500/50 hover:text-orange-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/50 disabled:cursor-wait disabled:opacity-60 sm:col-span-1 sm:h-9"
+          <a
+            href={finalEdit.download_url}
+            download
+            data-testid="showcase-download-edited"
+            onClick={(e) => e.stopPropagation()}
+            title={
+              finalMeta
+                ? `Download the creator's final edit (without branding) · ${finalMeta}`
+                : "Download the creator's final edit (without branding)"
+            }
+            className="inline-flex h-10 items-center justify-center gap-1.5 rounded-lg bg-orange-500 px-1.5 text-[11px] font-semibold text-black transition-colors hover:bg-orange-400 sm:h-9 sm:px-2.5"
           >
-            {editingBusy ? (
-              <InlineProgress active estimateMs={2200} />
-            ) : (
-              <Pencil className="h-3.5 w-3.5" />
-            )}
-            Editing mode
-          </button>
+            <Download className="h-3.5 w-3.5 shrink-0" />
+            Final edit
+          </a>
         </div>
         <button
           type="button"
@@ -263,7 +256,7 @@ function SkeletonGrid() {
   );
 }
 
-export default function TestimonialsPage({ user, auth, refreshUser } = {}) {
+export default function TestimonialsPage({ user, auth } = {}) {
   const [items, setItems] = useState([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -278,12 +271,6 @@ export default function TestimonialsPage({ user, auth, refreshUser } = {}) {
   const [reportSubmitting, setReportSubmitting] = useState(false);
   const [reportError, setReportError] = useState("");
   const [reportDone, setReportDone] = useState(false);
-  const [editingTarget, setEditingTarget] = useState(null);
-  const [editingOpeningId, setEditingOpeningId] = useState(null);
-  const [editingApplying, setEditingApplying] = useState(false);
-  const [editingProgress, setEditingProgress] = useState(null);
-  const [editingError, setEditingError] = useState("");
-  const [editingOpenError, setEditingOpenError] = useState("");
 
   useEffect(() => {
     let cancelled = false;
@@ -402,154 +389,12 @@ export default function TestimonialsPage({ user, auth, refreshUser } = {}) {
   const currentUser = user || auth?.user || null;
   const signedIn = !!currentUser;
 
-  const openEditingMode = async (entry) => {
-    if (!entry || editingOpeningId) return;
-    setEditingOpeningId(entry.id);
-    setEditingOpenError("");
-    try {
-      // Use the fast display derivative for interactive previews, but keep the
-      // true full-resolution 8K dimensions. The server always renders the
-      // download from the clean 8K master, so the public gallery stays untouched.
-      const src = entry.after?.display_url || entry.after?.download_url || "";
-      if (!src) throw new Error("This public gallery image is unavailable.");
-      const response = await fetch(src, {
-        credentials: "same-origin",
-        headers: { Accept: "image/*" },
-      });
-      if (!response.ok) throw new Error("Could not load this public gallery image.");
-      const blob = await response.blob();
-      const image = await loadImageFromBlob(blob);
-      const fullWidth = Math.max(
-        1,
-        Math.round(Number(entry.after?.width) || image.naturalWidth)
-      );
-      const fullHeight = Math.max(
-        1,
-        Math.round(Number(entry.after?.height) || image.naturalHeight)
-      );
-      const base = defaultEdit(fullWidth, fullHeight);
-      // Editing mode on the public gallery always starts fresh for this image;
-      // branding settings are prefilled from the signed-in user's last profile
-      // (or image.8thfloorhq.com defaults) but only added when they choose to.
-      const wm = currentUser
-        ? brandingPrefillFromUser(currentUser, { enabled: false })
-        : defaultBrandingConfig();
-      setEditingTarget({
-        entry,
-        image,
-        sourceWidth: fullWidth,
-        sourceHeight: fullHeight,
-        value: {
-          ...base,
-          watermark: wm,
-        },
-      });
-      setEditingError("");
-    } catch (err) {
-      setEditingOpenError(err?.message || "Could not load this public gallery image.");
-    } finally {
-      setEditingOpeningId(null);
-    }
-  };
-
-  const downloadPublicEdit = async (nextEdit) => {
-    if (!editingTarget?.entry || editingApplying) return;
-    const startedAt = Date.now();
-    setEditingApplying(true);
-    setEditingError("");
-    setEditingProgress({
-      phase: "preparing",
-      loaded: 0,
-      total: 0,
-      startedAt,
-      estimateMs: 7500,
-    });
-    try {
-      const cfg = normalizeWatermarkConfig({
-        ...(nextEdit?.watermark || {}),
-        case: "original",
-        logo: !!(nextEdit?.watermark?.logo && nextEdit?.watermark?.enabled),
-        enabled: !!nextEdit?.watermark?.enabled,
-        crop: null,
-      });
-      const edit = {
-        crop: nextEdit?.crop,
-        rotation: Number(nextEdit?.rotation || 0),
-        zoom: Math.max(1, Number(nextEdit?.zoom || 1)),
-        tilt: Number(nextEdit?.tilt || 0),
-        out_w: Math.max(1, Math.round(nextEdit?.outW || editingTarget.sourceWidth)),
-        out_h: Math.max(1, Math.round(nextEdit?.outH || editingTarget.sourceHeight)),
-        preset_id: nextEdit?.presetId || "original",
-        export_mode: nextEdit?.exportMode || "max",
-        label: nextEdit?.label || "Edited",
-        watermark: cfg,
-      };
-      const body = {
-        config: cfg,
-        edit,
-        format: "png",
-      };
-      if (nextEdit?.logoPngBase64) body.logo_png_base64 = nextEdit.logoPngBase64;
-      const { blob, filename } = await apiBlob(
-        `/api/showcase/${editingTarget.entry.id}/marketing-copy`,
-        {
-          method: "POST",
-          body,
-          onProgress: ({ loaded, total }) => {
-            setEditingProgress((prev) => ({
-              phase: "downloading",
-              loaded: Number(loaded) || 0,
-              total: Number(total) || 0,
-              startedAt: prev?.startedAt || startedAt,
-            }));
-          },
-        }
-      );
-      setEditingProgress((prev) => ({
-        phase: "finishing",
-        loaded: Number(prev?.loaded) || blob.size || 0,
-        total: Number(prev?.total) || blob.size || 0,
-        startedAt: prev?.startedAt || startedAt,
-      }));
-      const finalName =
-        filename || `8image-edited-${String(editingTarget.entry.id).slice(0, 8)}.png`;
-      const objectUrl = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = objectUrl;
-      link.download = finalName;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 10000);
-      return {
-        filename: finalName,
-        size: blob.size,
-        width: edit.out_w,
-        height: edit.out_h,
-      };
-    } catch (err) {
-      throw new Error(
-        err?.message || "Could not create the edited image. Please try again."
-      );
-    } finally {
-      setEditingApplying(false);
-      setEditingProgress(null);
-    }
-  };
-
-  const openViewerEditingMode = () => {
-    if (selectedIndex === null) return;
-    const entry = items[selectedIndex];
-    closeViewer();
-    if (entry) openEditingMode(entry);
-  };
-
   return (
     <div className="flex flex-col gap-5 sm:gap-6">
       <PageHeading
         eyebrow="Public gallery"
         title="Public gallery — real before & after results"
-        description="Before-and-after enhancements created with 8image and shared publicly by their owners. Every entry is public — anyone can download the original and full-resolution 8K free, or open Editing mode to crop, adjust and brand their own copy, with no login, and use it commercially with no attribution."
+        description="Before-and-after enhancements created with 8image and shared publicly by their owners. Every entry is public: the before is the original photo and the after is the creator's final edit, shown without branding. Download the Original, Raw 8K or Final edit free — no login, commercial use allowed, no attribution."
         actions={
           <Button
             type="button"
@@ -566,8 +411,8 @@ export default function TestimonialsPage({ user, auth, refreshUser } = {}) {
       <div className="flex flex-col gap-2.5 rounded-2xl border border-orange-500/25 bg-orange-500/[0.06] px-4 py-3.5 text-xs leading-relaxed text-orange-50/85 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-5 sm:gap-y-2">
         <span className="inline-flex items-start gap-1.5 font-medium text-orange-100 sm:items-center">
           <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-orange-400 sm:mt-0" />
-          Images on this page are downscaled previews for fast loading — full 8K resolution is
-          download-only.
+          Images on this page are downscaled previews for fast loading — full-resolution files
+          are download-only.
         </span>
         <span className="inline-flex items-start gap-1.5 sm:items-center">
           <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-orange-400 sm:mt-0" />
@@ -575,11 +420,12 @@ export default function TestimonialsPage({ user, auth, refreshUser } = {}) {
         </span>
         <span className="inline-flex items-start gap-1.5 sm:items-center">
           <Download className="mt-0.5 h-3.5 w-3.5 shrink-0 text-orange-400 sm:mt-0" />
-          Both full-resolution files are free to download — no login needed.
+          Original, Raw 8K and Final edit are all free to download — no login needed.
         </span>
         <span className="inline-flex items-start gap-1.5 sm:items-center">
           <Stamp className="mt-0.5 h-3.5 w-3.5 shrink-0 text-orange-400 sm:mt-0" />
-          Open Editing mode on any entry to crop, adjust and brand your own copy — free, no login.
+          Every after image is the creator&apos;s own final edit, cropped and adjusted as they
+          chose — shown without any branding.
         </span>
         <span className="inline-flex items-start gap-1.5 sm:items-center">
           <BadgeCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-orange-400 sm:mt-0" />
@@ -590,24 +436,6 @@ export default function TestimonialsPage({ user, auth, refreshUser } = {}) {
           <InlineLink href="/privacy">Privacy Policy</InlineLink>.
         </span>
       </div>
-
-      {editingOpenError && (
-        <div
-          role="alert"
-          className="flex items-center gap-2 rounded-xl border border-red-500/30 bg-red-500/5 px-3.5 py-2.5 text-sm text-red-300"
-        >
-          <AlertCircle className="h-4 w-4 shrink-0" />
-          <span className="flex-1">{editingOpenError}</span>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            onClick={() => setEditingOpenError("")}
-          >
-            Dismiss
-          </Button>
-        </div>
-      )}
 
       {loading && items.length === 0 ? (
         <SkeletonGrid />
@@ -637,9 +465,9 @@ export default function TestimonialsPage({ user, auth, refreshUser } = {}) {
             No public gallery entries yet — be the first
           </h2>
           <p className="mt-1.5 max-w-md text-sm text-muted-foreground">
-            Enhance a photo with 8image, then choose “Submit to public gallery” on an
-            eligible result in your History. Once an admin approves it, your
-            before/after appears here for everyone to view and download.
+            Enhance a photo with 8image, press Finalize in the editor, then choose “Add to
+            public gallery” on an eligible result. Once an admin approves it, your before,
+            raw 8K and final edit appear here for everyone to view and download.
           </p>
           <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
             {signedIn ? (
@@ -717,8 +545,6 @@ export default function TestimonialsPage({ user, auth, refreshUser } = {}) {
                 index={index}
                 onOpen={setSelectedIndex}
                 onReport={openReport}
-                onEditingMode={openEditingMode}
-                editingBusy={editingOpeningId === entry.id}
               />
             ))}
           </div>
@@ -748,11 +574,12 @@ export default function TestimonialsPage({ user, auth, refreshUser } = {}) {
                 Have an 8image result you want to share?
               </h2>
               <p className="mt-1 max-w-2xl text-xs leading-relaxed text-muted-foreground">
-                Open History and choose{" "}
+                Press{" "}
                 <span className="font-medium text-orange-300">
-                  Submit to public gallery
+                  Finalize
                 </span>{" "}
-                on any eligible paid result. Every approved submission earns
+                in the editor, then choose “Add to public gallery” on any eligible paid
+                result. Every approved submission earns
                 0.25 public gallery credit — four approvals add 1 free token. Only
                 submit photos you own or have the rights to; public gallery entries
                 are public and anyone can download and reuse them permanently.
@@ -779,36 +606,11 @@ export default function TestimonialsPage({ user, auth, refreshUser } = {}) {
           onIndexChange={setSelectedIndex}
           onClose={closeViewer}
           showDownloads
-                  onEditingMode={openViewerEditingMode}
-        />
-      )}
-
-      {editingTarget && (
-        <ImageEditor
-          open={!!editingTarget}
-          image={editingTarget.image}
-          value={editingTarget.value}
-          sourceWidth={editingTarget.sourceWidth}
-          sourceHeight={editingTarget.sourceHeight}
-          allowBranding
-          user={currentUser}
-          signedIn={signedIn}
-          onUserUpdated={refreshUser}
-          title="Editing mode"
-          subtitle={`Edit ${
-            editingTarget.entry.display_name || "this public gallery image"
-          } — full-resolution 8K (${editingTarget.sourceWidth} × ${editingTarget.sourceHeight} px). The preview is downscaled for speed; the downloaded PNG is rendered from the full-resolution 8K image and never changes the public gallery.`}
-          applyingLabel="Downloading edited PNG…"
-          applyingProgressLabel="Preparing edited 8K PNG"
-          applyingProgress={editingProgress}
-          onDownload={downloadPublicEdit}
-          onCancel={() => {
-            if (editingApplying) return;
-            setEditingTarget(null);
-            setEditingError("");
+          downloadTestIds={{
+            original: "showcase-download-original",
+            raw: "showcase-download-raw",
+            edited: "showcase-download-edited",
           }}
-          applying={editingApplying}
-          errorMessage={editingError}
         />
       )}
 

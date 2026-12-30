@@ -387,7 +387,9 @@ export function normalizeWatermarkConfig(raw) {
     align: ["left", "center", "right"].includes(alignValue)
       ? alignValue
       : WATERMARK_DEFAULTS.align,
-    rotation: Math.round(clampNumber(src.rotation, -180, 180, WATERMARK_DEFAULTS.rotation)),
+    // Keep tenths of a degree: the Branding panel rotation slider steps by
+    // 0.1° and the server-side normalizer/bake preserve the same precision.
+    rotation: Math.round(clampNumber(src.rotation, -180, 180, WATERMARK_DEFAULTS.rotation) * 10) / 10,
     crop: normalizeWatermarkCrop(src.crop),
   };
 }

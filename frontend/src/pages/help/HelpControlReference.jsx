@@ -118,7 +118,7 @@ export default function HelpControlReference({ groups }) {
               type="search"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              placeholder="Search controls — e.g. crop, outline, edge, double-tap, original…"
+          placeholder="Search controls — e.g. Finalize, outline, tilt, press one more time, original…"
               autoComplete="off"
               className="h-11 w-full rounded-xl border border-border bg-[#0a0a0b] pl-9 pr-10 text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground/60 focus:border-orange-500/60 focus:ring-2 focus:ring-orange-500/20"
             />
@@ -203,7 +203,7 @@ export default function HelpControlReference({ groups }) {
             No controls match “{query.trim()}”
           </p>
           <p className="mx-auto mt-1.5 max-w-md text-sm text-muted-foreground">
-            Try a shorter word like “crop”, “outline”, “logo”, “double-tap” or “download” — or ask
+            Try a shorter word like “Finalize”, “outline”, “logo”, “tilt”, “toast” or “download” — or ask
             us through the{" "}
             <a
               href="/contact"

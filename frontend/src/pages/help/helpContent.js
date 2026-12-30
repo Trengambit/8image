@@ -9,6 +9,10 @@
  * Numbers that depend on live configuration (free trial count, upload limit,
  * retention window, token packs) are built from the `config` object that App
  * passes down from /api/auth/me, falling back to the shipped defaults.
+ *
+ * Phase 2 flow (current editor): Size → Crop → Adjust → Brand → Finalize.
+ * Finalize is the only gate for downloads and gallery sharing; paid/admin
+ * results and History cards expose a single "Edit & finalize" action.
  */
 
 export const HELP_UPDATED = "December 2026";
@@ -47,31 +51,31 @@ export const QUICK_TASKS = [
     id: "enhance",
     icon: "sparkles",
     label: "Make my first 8K image",
-    hint: "Upload → Enhance → Download",
+    hint: "Upload → Enhance → Edit & finalize",
   },
   {
     id: "editor",
     icon: "crop",
     label: "Crop, resize or straighten",
-    hint: "Export size · Crop · Adjust",
+    hint: "Size · Crop · Adjust → Finalize",
   },
   {
     id: "branding",
     icon: "stamp",
     label: "Add a logo or watermark",
-    hint: "Logo-only, fonts, exact edges",
+    hint: "Logo-only, exact edges, Finalize",
   },
   {
     id: "mobile",
     icon: "smartphone",
     label: "Use 8image on my phone",
-    hint: "Tabs, fullscreen, double-tap sliders",
+    hint: "Five tabs, fullscreen, press-twice sliders",
   },
   {
     id: "troubleshooting",
     icon: "lifebuoy",
     label: "Fix a problem",
-    hint: "Failed render, expiry, uploads",
+    hint: "No download button, expiry, uploads",
   },
 ];
 
@@ -91,14 +95,14 @@ export const WORKFLOW_STEPS = [
   {
     id: "editor",
     n: "03",
-    title: "Edit & brand",
-    text: "Crop, resize, rotate, lean, add a logo or text watermark — all non-destructive.",
+    title: "Edit & finalize",
+    text: "Size → Crop → Adjust → Brand → Finalize. Drafts auto-save; Finalize commits the edit.",
   },
   {
     id: "download",
     n: "04",
     title: "Download & share",
-    text: "Clean 8K PNG, kept in History for 14 days. Or submit to the public gallery.",
+    text: "After Finalize: Download final image, Original, Raw 8K — or add / update the public gallery.",
   },
 ];
 
@@ -122,7 +126,7 @@ export function quickFacts(config = DEFAULT_CONFIG) {
       id: "keep",
       label: "Keep",
       value: `${c.historyRetentionDays} days`,
-      text: "Paid/admin originals + 8K stay re-downloadable in History, then are deleted.",
+      text: "Paid/admin originals, Raw 8K and the saved edit recipe stay re-downloadable in History, then are deleted.",
     },
     {
       id: "gallery",
@@ -150,22 +154,22 @@ export function trialRows(config = DEFAULT_CONFIG) {
     {
       label: "Watermark",
       trial: "An image.8thfloorhq.com watermark is included.",
-      paid: "Clean, unwatermarked 8K PNG. Any branding you add is your own.",
+      paid: "Clean, unwatermarked 8K PNG. Branding you add is optional and goes only into your final image.",
     },
     {
       label: "Editing",
-      trial: "Read-only — no Editing mode, crop or branding.",
-      paid: "Editing mode: Export size, Crop & ratio, Adjust and Branding. Save the recipe and re-download.",
+      trial: "Read-only — no editor, crop, branding or Finalize. Download the watermarked 8K directly.",
+      paid: "Edit & finalize: five steps — Size → Crop → Adjust → Brand → Finalize. Drafts auto-save.",
     },
     {
       label: "Files kept",
       trial: "Not stored at full resolution.",
-      paid: `Original + clean 8K kept ${days} days in History, then deleted automatically.`,
+      paid: `Original + Raw 8K + your saved edit recipe kept ${days} days in History, then deleted automatically.`,
     },
     {
       label: "Public gallery",
       trial: "Not eligible to submit.",
-      paid: "Eligible while files are available. Approved customer entries earn 0.25 credit (4 = 1 token).",
+      paid: "Add or update an entry from the Finalize step. Approved customer entries earn 0.25 credit (4 = 1 token).",
     },
   ];
 }
@@ -190,36 +194,24 @@ export function enhanceSteps(config = DEFAULT_CONFIG) {
       text: "One token is reserved (or a free-trial credit). Upload, render and fetch stages show in the progress card. Close the tab if you like — it keeps rendering and lands in History.",
     },
     {
-      title: "Use your result",
-      text: "You get four actions: Submit to public gallery, Download 8K unedited, Editing mode and Compare.",
+      title: "Paid/admin: Edit & finalize",
+      text: "The result offers just two actions: Edit & finalize and Compare. There is no direct download or submit button — editing, downloading and sharing all live behind Finalize.",
+    },
+    {
+      title: "Free trial: download directly",
+      text: "Free-trial results stay read-only. They keep the direct Download watermarked 8K button and Compare — no editor, no Finalize and no gallery submission.",
     },
   ];
 }
 
 export const RESULT_ACTIONS = [
   {
-    id: "submit",
-    icon: "sparkles",
-    label: "Submit to public gallery",
-    summary: "Share the clean before/after with everyone.",
-    detail:
-      "Paid/admin only. Optional display name and caption, tick consent, submit for admin review. The entry uses the clean original + clean 8K — not your local crop or branding. Approved customer entries earn 0.25 credit (4 = 1 token).",
-  },
-  {
-    id: "download",
-    icon: "download",
-    label: "Download 8K unedited",
-    summary: "The full-resolution result, exactly as generated.",
-    detail:
-      "The full-resolution result as generated — no crop, adjust or branding. Clean for paid/admin, watermarked for free trial. A Download complete dialog confirms name, dimensions and size.",
-  },
-  {
     id: "edit",
     icon: "pencil",
-    label: "Editing mode",
-    summary: "Crop, resize, adjust and brand without touching the original.",
+    label: "Edit & finalize",
+    summary: "The one way into the editor — and the only route to your final image.",
     detail:
-      "Paid/admin only. Opens the editor with your saved recipe restored. Save stores it in History; Download edited PNG renders it. The original and clean 8K stay untouched.",
+      "Paid/admin only. Opens the five-step editor (Size → Crop → Adjust → Brand → Finalize) with your saved draft restored. Nothing downloads, submits or updates from here: press Finalize first, then Download final image, Original, Raw 8K or Add / Update public gallery.",
   },
   {
     id: "compare",
@@ -227,7 +219,7 @@ export const RESULT_ACTIONS = [
     label: "Compare",
     summary: "A quick before-and-after lightbox.",
     detail:
-      "A side-by-side original vs enhanced lightbox. Esc or the close button returns. For a draggable slider, use the public gallery viewer or History preview → Compare.",
+      "A side-by-side original vs enhanced lightbox. Esc or the close button returns. History preview opens the fuller viewer with Before / After / Both modes; the public gallery viewer adds the download buttons.",
   },
 ];
 
@@ -235,25 +227,25 @@ export const EDITOR_TABS = [
   {
     id: "size",
     n: "1",
-    label: "Export size",
+    label: "Size",
     short: "Size",
-    tagline: "Decide how big the PNG comes out.",
+    tagline: "Set the format, aspect and pixel size first.",
     points: [
-      "Max quality keeps the full native resolution of the crop — a full 8K master is 9984 × 6656 px.",
-      "Platform upload downscales to the chosen preset's size (e.g. Instagram Post 1080 × 1080); it needs a preset from Crop & ratio.",
-      "Custom size takes exact pixels — 64 to 8192 per side. PNG is lossless; the Output card shows the target dimensions.",
+      "One list sets everything: Original, a platform preset — e.g. Instagram Post 1:1 · 1080 × 1080 px, YouTube Thumbnail 16:9 · 1280 × 720 px, TikTok 9:16 · 1080 × 1920 px — or Custom size….",
+      "Original keeps the source aspect at the crop's native pixel size (no downscaling). A platform preset sets both the target pixels and the crop aspect; Custom size… takes exact Width and Height (64–8192 px per side).",
+      "The Output card and header readout show the target, e.g. 1080 × 1080 px. Choosing a format re-fits the crop to its aspect — this replaces the old Max quality / Platform upload / Custom size switch.",
     ],
   },
   {
     id: "crop",
     n: "2",
-    label: "Crop & ratio",
+    label: "Crop",
     short: "Crop",
-    tagline: "Pick a shape, then frame the shot.",
+    tagline: "Frame the shot inside the Size target's aspect.",
     points: [
-      "Original, or a preset: Instagram, Facebook, X, LinkedIn, Pinterest, YouTube, TikTok, wallpapers — or Custom size… Choosing one fits an orange crop frame to that ratio.",
-      "Drag the frame to move it; drag a corner dot to resize at the chosen ratio. Arrow keys move, Alt + arrows resize; Shift = larger steps.",
-      "Crop stays locked on Adjust. Return here to change it; Custom size fits the crop to your width : height.",
+      "Crop no longer has its own list of ratios. It shows the Crop target from Size — “Original — the frame is locked to this aspect” — and the target pixels.",
+      "Drag the orange frame to move the crop, or a corner dot to resize it while keeping the aspect. Focused frame: arrow keys move, Alt + arrow keys resize (Shift = larger steps).",
+      "Crop stays locked on Adjust and later steps. Return here to reframe; to change the shape or pixel size, pick a different target in Size — the frame re-fits to the new aspect.",
     ],
   },
   {
@@ -261,23 +253,37 @@ export const EDITOR_TABS = [
     n: "3",
     label: "Adjust",
     short: "Adjust",
-    tagline: "Straighten, zoom and lean — without black corners.",
+    tagline: "Four sliders — tilt, rotate, side tilt and zoom — with 0.1° control.",
     points: [
-      "Rotation −180° to +180° with −90° / 0° / +90° shortcuts; Zoom 1× (Auto fill) to 3× for a tighter crop.",
-      "Lean back / forward −30° to +30° (5° step buttons). The image auto-zooms to fill the frame — no black corners, and the crop stays locked.",
-      "Rotation, zoom and lean are stored as editable settings and carry through to Branding and export — pixels are never overwritten.",
+      "Tilt forward / back (−30° to +30°), Rotate (−180° to +180°), Tilt side-to-side (−30° to +30°) and Zoom (1× Auto fill to 3×). Angles move in 0.1° steps; zoom in 0.01× steps.",
+      "Each angle slider has a quick row: −1° / −0.1° / 0° / +0.1° / +1°. The ± values nudge relative to the current value; 0° resets that slider only. Tilt forward/back and Tilt side-to-side can apply together.",
+      "The preview shows the final cropped output at your Size target — not the whole photo. Tilt and rotation auto-zoom to fill, so no black corners appear; every value stays editable and non-destructive.",
+      "On a phone the sliders are locked red and read “Locked — tap twice to adjust”. The first tap changes nothing and shows the corner toast “Press one more time to unlock”; press again to unlock, drag, then release re-locks. Desktop mouse and keyboard are never locked.",
     ],
   },
   {
     id: "branding",
     n: "4",
-    label: "Branding",
+    label: "Brand",
     short: "Brand",
-    tagline: "Add your text, logo and style — once, then reuse it.",
+    tagline: "Add text, logo and style once — then reuse it.",
     points: [
-      "Click Add branding. Signed-in text, logo and style are prefilled from your profile and saved back when you save or download.",
+      "Click Add branding. Signed-in text, logo and style are prefilled from your profile and saved back when you Finalize (or download the final image).",
       "Five collapsible groups: Content, Logo, Font, Style, and Size, weight & position. On phones only one opens at a time.",
-      "Live preview; Remove branding gives a clean export. Logo-only marks and exact-edge placement get their own chapter next.",
+      "Live preview on the Brand tab and the Finalize step. With branding on it is included in Download final image; with it off the final image is clean. Branding is never added to Original, Raw 8K or the public gallery final edit.",
+    ],
+  },
+  {
+    id: "finalize",
+    n: "5",
+    label: "Finalize",
+    short: "Finalize",
+    tagline: "Review, commit — and only then download or share.",
+    points: [
+      "Shows the Final preview (with branding when on) and a Summary: Target, Adjustments (Tilt · Rotate · Side · Zoom), Branding (Included / Off) and Status — Draft or Finalized.",
+      "Drafts auto-save about half a second after you stop changing a value; reopening Edit & finalize restores them. A draft is not final: the download and gallery actions stay hidden until you press Finalize.",
+      "Press Finalize to commit. The status turns Finalized and the actions appear: Download final image, Add or Update public gallery, Original, Raw 8K, Done and Keep editing.",
+      "Any later change clears Finalize and hides those actions again — press Finalize once more. Keep editing jumps back to Adjust; Done closes the editor. There is no Save or Download button in the top or bottom bar.",
     ],
   },
 ];
@@ -294,51 +300,55 @@ export const BRANDING_RULES = [
     body: "Without a background box, the visible ink — glyphs, logo or mark, outline — is positioned. Invisible padding no longer stops it, so it reaches any edge and never extends past the image. With a background box on, the box is the visible block and stays fully inside. Quick-position cells sit about 4% inside the corner.",
   },
   {
-    title: "Snap, sliders and nudges",
+    title: "Snap, sliders and touch",
     icon: "magnet",
-    body: "Nine quick positions (top/middle/bottom × left/centre/right) also set text alignment. Snap to guides magnetises to the centre and thirds while dragging — hold Alt to bypass. Horizontal and vertical sliders give 0–100%; arrow keys nudge 1% (Shift = 5%).",
+    body: "Nine quick positions (top/middle/bottom × left/centre/right) also set text alignment. Snap to guides magnetises to the centre and thirds while dragging — hold Alt to bypass. Horizontal and vertical sliders give 0–100%; arrow keys nudge 1% (Shift = 5%). On touch, press a slider once for the toast, then again to unlock and drag.",
   },
   {
     title: "Background box, outline and contrast",
     icon: "palette",
-    body: "Add an outline, or a Background box (Black, Orange, White or custom hex) with opacity, corner radius, padding and text alignment. Use a background on busy photos; use none when the mark itself should touch the edge. Preview and the downloaded PNG share the same layout.",
+    body: "Add an outline, or a Background box (Black, Orange, White or custom hex) with opacity, corner radius, padding and text alignment. Use a background on busy photos; use none when the mark itself should touch the edge. Branding appears in the Finalize preview and Download final image — never in Original, Raw 8K or the public gallery entry.",
   },
 ];
 
 export const DOWNLOAD_GUIDE = [
   {
-    title: "Three downloads, three jobs",
-    text: "Download 8K unedited (result page) is the clean full-resolution PNG with no edits. History → Download 8K applies your saved recipe (or the clean 8K with no edit). History → Download original returns your full-resolution source with EXIF/GPS metadata stripped and orientation applied (converted to PNG when the photo needed rotating). Download edited PNG in Editing mode renders a fresh PNG from the 8K master.",
+    title: "Finalize is the gate — there is no Save or Download bar",
+    text: "On paid and admin results the editor has no Save or Download button in the top bar or a bottom action bar. Go to the Finalize step and press Finalize. Only then do Download final image, Original, Raw 8K and the public-gallery add / update action appear. Free-trial results keep their direct Download watermarked 8K button.",
+  },
+  {
+    title: "After Finalize: the final image, plus the two clean versions",
+    text: "Download final image renders your edit at the Size target: crop, tilt forward/back, rotate, tilt side-to-side, zoom and branding (when on). Original is the full-resolution source photo with EXIF/GPS stripped and orientation applied (a rotated JPEG becomes PNG). Raw 8K is the clean, unedited 8K PNG. Original and Raw 8K are plain links in the Finalize actions.",
   },
   {
     title: "Names, sizes and Download complete",
-    text: "Edited downloads are named for their dimensions (e.g. 8image-edited-1080x1080.png). The Download complete screen shows the file name, pixel dimensions and size; the editor's screen offers Keep editing (same tab and fullscreen state), Done (close) and Submit to public gallery when eligible.",
+    text: "The final file is named <base>-8image-edited-<width>x<height>.png (e.g. valley-before-8image-edited-1080x1080.png). Download complete confirms the file name, pixel dimensions and size; choose Done to close the editor or Keep editing to go back. Public-gallery entries also offer Original, Raw 8K and Final edit from the gallery viewer.",
   },
   {
-    title: "Keep editing, Save and Done",
-    text: "Save stores the recipe in History without downloading and closes the editor. Keep editing returns to your tab and fullscreen state. Done closes the editor. X or Cancel discards unsaved changes. The original and clean 8K are never modified.",
+    title: "Drafts, Done and Keep editing",
+    text: "Edits auto-save as a draft while you work. Closing the editor (X or Esc) keeps that draft; reopening Edit & finalize restores it. Finalize commits it; any later change returns the status to Draft and hides the final actions until you press Finalize again. Done closes the editor; Keep editing from the Finalize step jumps back to Adjust.",
   },
   {
     title: "History, expiry and re-editing",
-    text: "Newest first, with status, file name, expiry date, edit label and any saved recipe. Paid/admin originals and 8K stay available for 14 days from success, then are deleted — expired cards read “Expired — images are kept for 14 days”. Editing mode always restores the one current recipe; saving again replaces it. Approved gallery entries stay permanently.",
+    text: "History lists every enhancement, newest first. Paid/admin cards expose a single Edit & finalize action and show an “Edited” badge once a draft or finalized recipe exists. Originals, Raw 8K and the saved edit recipe are kept for 14 days from success, then deleted — expired cards read “Expired — images are kept for 14 days”. Approved gallery entries stay permanent.",
   },
 ];
 
 export const GALLERY_GUIDE = {
   intro:
-    "The public gallery at /showcase collects real 8image results that customers chose to share and our team approved. Every entry is public: anyone can view it, download the original and full-resolution 8K PNG, or open Editing mode — no login, no attribution.",
+    "The public gallery at /showcase shows approved 8image results newest-published first. Every entry is public: the Before image is the original photo and the After image is the creator's final edit — their crop, tilt, rotate and zoom, shown without any branding. Download the Original, Raw 8K or Final edit for free, no login. The gallery is view-and-download only: there is no visitor Editing mode.",
   watch: [
     {
-      title: "Browse and compare",
-      text: "Cards preview the enhanced result; hover or focus reveals the Before image. Click the preview to open the fullscreen before/after viewer.",
+      title: "Browse newest first",
+      text: "Cards preview the creator's final edit; hover or focus reveals the Before image. The newest published entries lead — there is no featured, pinned or sort control. Click the preview to open the fullscreen viewer.",
     },
     {
       title: "The viewer",
-      text: "Before / After / Both on top. In Both, drag the orange handle (Slider) or choose Side by side. Arrows or ← / → browse results; 1 / 2 / 3 switch modes; S toggles slider / side-by-side; Esc closes.",
+      text: "Before / After / Both on top. In Both, drag the orange handle (Slider) or choose Side by side. Arrows or ← / → browse results; 1 / 2 / 3 switch modes; S toggles slider / side-by-side; Esc closes. There is no Editing mode button for visitors.",
     },
     {
-      title: "Download and edit a copy",
-      text: "Download Original returns the full-resolution source upload (EXIF/GPS stripped); Download 8K returns the clean full-resolution PNG — both work signed out. Editing mode opens a fresh editor for your own copy, rendered from the 8K master; it never changes the gallery entry or your History.",
+      title: "Three free downloads",
+      text: "Original is the owner's full-resolution source upload (EXIF/GPS stripped); Raw 8K is the clean, unedited full-resolution result; Final edit is the creator's finalized image with branding removed. All three work signed out; the on-page images are downscaled previews.",
     },
     {
       title: "Report or request removal",
@@ -346,20 +356,20 @@ export const GALLERY_GUIDE = {
     },
   ],
   rights: [
-    "Approved entries are public and permanent: anyone can view, download, share, modify and use them commercially, with no attribution.",
-    "Only submit photos you own or have the rights to use. Submitting makes the original and clean 8K public.",
-    "Gallery entries use the clean original + clean 8K — not your local crop, adjust or branding.",
-    "Admins review submissions. Paid/admin results can be submitted once while files are available; free-trial results can't. Approved customer entries earn 0.25 credit (4 = 1 token); admin entries don't.",
+    "Approved entries are public and permanent: anyone can view, download and use the Original, Raw 8K and Final edit — including commercially, with no attribution.",
+    "Only submit photos you own or have the rights to use. Submitting makes the original photo, raw 8K result and final edited version public.",
+    "The gallery entry shows your finalized edit (crop, tilt, rotate, zoom at your Size target) with all branding and watermarks stripped; original and Raw 8K stay available alongside it.",
+    "Admins review submissions; customer updates go back to pending review and are hidden publicly until re-approved. Paid/admin results are eligible while their files are within the 14-day window. Approved customer entries earn 0.25 credit (4 = 1 token); admin entries and updates don't earn extra credit.",
   ],
 };
 
 export const MOBILE_GUIDE = {
   intro:
-    "The editor is the same on a phone, rearranged for thumbs: the preview takes the stage, tabs move to the bottom, controls collapse into a sheet, and touch has a few extra safeguards. Use Chrome, Safari, Firefox or Edge; on Brave for Android, turn Shields off for this site if uploads stall.",
+    "The editor is the same on a phone, rearranged for thumbs: the preview takes the stage, five tabs move to the bottom, controls collapse into a sheet, and touch sliders have a deliberate lock. Use Chrome, Safari, Firefox or Edge; on Brave for Android, turn Shields off for this site if uploads stall.",
   items: [
     {
-      title: "Top bar & bottom tabs",
-      text: "Header: Close (X), Reset, Save and Download. Bottom rail: Size, Crop, Adjust, Brand — the controls sheet opens to that tab. Size → Crop → Adjust → Brand matches desktop.",
+      title: "Top bar & five bottom tabs",
+    text: "Header: Close (X) and Reset crop, size & adjustments — there is no Save or Download button. Branding settings are kept. Bottom rail: Size, Crop, Adjust, Brand, Finalize; the controls sheet opens to that tab. Same order as desktop.",
     },
     {
       title: "Collapsible controls sheet",
@@ -370,12 +380,16 @@ export const MOBILE_GUIDE = {
       text: "Tap the preview or the expand button in the sheet header to hide tabs and controls. Tap the image again or the exit button to return. Taps on the crop frame or branding block toggle it too; drags don't.",
     },
     {
-      title: "Double-tap sliders",
-      text: "Rotation, zoom, lean and every Branding slider are locked on touch. Double-tap to arm (“Drag to adjust now”), drag to set, then let go to re-lock. Single taps and scrolls never change a value; mouse and keyboard skip the lock.",
+      title: "Sliders are locked red — press twice to unlock",
+      text: "Adjust and Branding sliders start locked and read red — “Locked — tap twice to adjust”. The first tap changes nothing and shows the corner toast “Press one more time to unlock”. Press again to unlock (“Drag to adjust now”), drag to set the value, then lift your finger — it re-locks. A scroll that starts on a locked slider scrolls the page; mouse and keyboard on desktop are never locked.",
     },
     {
       title: "Touch-drag branding and crop handles",
-      text: "Drag branding with a finger — enlarged hit area, and padding still won't stop it reaching the edge. Drag the crop frame to move it and the corner dots to resize; crop stays locked on Adjust.",
+      text: "Drag branding with a finger — enlarged hit area, and padding still won't stop it reaching the edge. Drag the crop frame to move it and the corner dots to resize; the crop stays locked to the Size target's aspect on Adjust.",
+    },
+    {
+      title: "Finalize, then download or share",
+      text: "Tap Finalize for the final preview and summary, then press Finalize. Download final image, Add / Update public gallery, Original and Raw 8K appear. Tap Download final image to save; changing any slider afterwards needs Finalize again.",
     },
     {
       title: "Large photos and HEIC",
@@ -393,11 +407,11 @@ export function pricingNotes(config = DEFAULT_CONFIG) {
     },
     {
       title: "Free trial",
-      text: `Up to ${c.freeGenerations} free watermarked enhancement${Number(c.freeGenerations) === 1 ? "" : "s"} per account, limited per account, device and network and not guaranteed. Email verification may be required. Free-trial results are read-only and not gallery-eligible.`,
+      text: `Up to ${c.freeGenerations} free watermarked enhancement${Number(c.freeGenerations) === 1 ? "" : "s"} per account, limited per account, device and network and not guaranteed. Email verification may be required. Free-trial results are read-only (direct watermarked download only) and not gallery-eligible.`,
     },
     {
       title: "Packs & showcase credits",
-      text: "Packs are one-off purchases; bigger packs cost less per image. Approved customer gallery entries earn 0.25 showcase credit and 4 credits add 1 token automatically. Admin entries don't earn credits.",
+      text: "Packs are one-off purchases; bigger packs cost less per image. Approved customer gallery entries earn 0.25 showcase credit and 4 credits add 1 token automatically. Admin entries and updates to an existing entry don't earn extra credit.",
     },
     {
       title: "Receipts, refunds & billing",
@@ -422,7 +436,7 @@ export function controlGroups(config = DEFAULT_CONFIG) {
     {
       id: "start",
       title: "Navigation & upload",
-      intro: "The signed-in app shell and the first step on Enhance a photo.",
+      intro: "The signed-in app shell, the first step on Enhance a photo, and where things live.",
       rows: [
         {
           control: "Enhance",
@@ -433,13 +447,13 @@ export function controlGroups(config = DEFAULT_CONFIG) {
         {
           control: "History",
           where: "Header / bottom navigation / PublicHeader",
-          what: "Your library of every enhancement, with downloads, saved edits and gallery submissions.",
+          what: "Your library of every enhancement. Paid/admin cards open the editor with Edit & finalize; drafts, expiry dates and gallery status show here.",
           tags: ["desktop", "phone"],
         },
         {
           control: "Public gallery",
           where: "Header / bottom navigation / footer",
-          what: "Browse approved before/after results and download or edit them without signing in.",
+          what: "Browse approved results newest first and download Original, Raw 8K or the Final edit — no login and no visitor editor.",
           tags: ["desktop", "phone"],
         },
         {
@@ -488,31 +502,31 @@ export function controlGroups(config = DEFAULT_CONFIG) {
     },
     {
       id: "result",
-      title: "Result actions & downloads",
-      intro: "The four actions under a finished enhancement, plus download dialogs.",
+      title: "Result actions & final downloads",
+      intro: "The two actions under a finished enhancement — and what Finalize unlocks after them.",
       rows: [
         {
-          control: "Submit to public gallery",
+          control: "Edit & finalize",
           where: "Result actions / History card / History preview",
-          what: "Opens the submission form for an eligible paid or admin result. Optional display name and caption, consent checkbox, then submit for admin review.",
-          tags: ["desktop", "phone"],
-        },
-        {
-          control: "Download 8K unedited",
-          where: "Result actions",
-          what: "Downloads the full-resolution result exactly as generated — no crop, adjust or branding. Clean for paid/admin, watermarked for free trial.",
-          tags: ["desktop", "phone"],
-        },
-        {
-          control: "Editing mode",
-          where: "Result actions / History card / History preview / Gallery card / Gallery viewer",
-          what: "Opens the full-screen editor. From a result or History it restores your saved recipe; from the public gallery it starts fresh and never changes the gallery entry.",
+          what: "Paid/admin results only. Opens the five-step editor (Size → Crop → Adjust → Brand → Finalize) with your saved draft restored. It is the only way to download or share a paid/admin result now.",
           tags: ["desktop", "phone"],
         },
         {
           control: "Compare",
           where: "Result actions / History preview",
-          what: "Opens a before/after viewer. On the result page it shows original vs enhanced side by side; from History it uses the full viewer with Before / After / Both modes and downloads.",
+          what: "Opens a before/after viewer. On the result page it shows the original and enhanced images side by side; from History it uses the full viewer with Before / After / Both modes and downloads.",
+          tags: ["desktop", "phone"],
+        },
+        {
+          control: "Result action row",
+          where: "Under a finished paid/admin result",
+          what: "Shows just Edit & finalize and Compare (plus a gallery status pill if it has an entry). There is no direct Download 8K, Submit to public gallery or Editing mode button on the result page any more — those live behind Finalize.",
+          tags: ["desktop", "phone"],
+        },
+        {
+          control: "Download watermarked 8K (free trial)",
+          where: "Result actions / History card / History preview",
+          what: "Free-trial results stay read-only and keep this direct download of the watermarked 8K PNG. There is no editor, Finalize, Original / Raw 8K link or gallery submission for a free-trial result.",
           tags: ["desktop", "phone"],
         },
         {
@@ -523,70 +537,94 @@ export function controlGroups(config = DEFAULT_CONFIG) {
         },
         {
           control: "Download complete dialog",
-          where: "After a download",
-          what: "Confirms the file name, dimensions and size. Buttons: Done, Editing mode and (when eligible) Submit to public gallery. From the editor's download screen: Done closes the editor, Keep editing returns to your tab and fullscreen state.",
+          where: "After Download final image",
+          what: "Confirms the final file name, pixel dimensions and size. Buttons: Done (close the editor), Keep editing (back to the editor) and Add / Update public gallery when available. The free-trial watermarked download uses the result-page dialog.",
           tags: ["desktop", "phone"],
-        },
-        {
-          control: "Keep editing",
-          where: "Editor → Download complete",
-          what: "Returns to the editor without resetting your active tab, crop or fullscreen preview. Use it to make another variation.",
-          tags: ["desktop"],
         },
         {
           control: "Public gallery status pill",
           where: "Result actions / History",
-          what: "After submitting, the action is replaced by “Public gallery — pending review” or “Published in the public gallery” (or an unpublished label). Each result can be submitted once.",
+          what: "Shows “Public gallery — pending review” or “Published in the public gallery”. When an entry already exists, the Finalize action becomes Update public gallery so the owner can replace the entry while files are available.",
           tags: ["desktop", "phone"],
         },
       ],
     },
     {
       id: "editor-shell",
-      title: "Editor shell & actions",
-      intro: "The full-screen editor frame — header, tabs, preview and sticky action bar.",
+      title: "Editor shell, steps & Finalize",
+      intro: "The full-screen editor: five steps, one Finalize gate, drafts that save themselves.",
       rows: [
         {
           control: "Editing steps tabs",
-          where: "Editor — top strip (desktop) / bottom rail (phone)",
-          what: "Export size → Crop & ratio → Adjust → Branding. On phones the short labels are Size, Crop, Adjust, Brand. Arrow keys switch tabs when a tab is focused; Home / End jump to the first / last tab.",
+          where: "Editor — left rail (desktop) / bottom rail (phone)",
+          what: "Five steps in order: Size → Crop → Adjust → Brand → Finalize. Arrow keys switch tabs when a tab is focused; Home / End jump to the first / last tab.",
           tags: ["desktop", "phone"],
         },
         {
           control: "Close editor (X)",
           where: "Editor header",
-          what: "Leaves Editing mode without saving unsaved changes. Esc also closes the editor unless you are typing in a text field.",
+          what: "Leaves the editor. Draft edits have already auto-saved, so reopening Edit & finalize restores them; Esc also closes unless you are typing in a text field.",
           tags: ["desktop", "phone"],
         },
         {
-          control: "Reset (↺)",
-          where: "Editor header (phone) / action bar (desktop)",
-          what: "Resets crop, export size, rotation, zoom and lean to defaults (full image, Max quality, 0°, 1×, 0°). Branding settings are kept.",
+    control: "Reset crop, size & adjustments (↺)",
+          where: "Editor header",
+          what: "Resets the Size target, crop, rotation, zoom and both tilts to defaults (Original, full image, 0.0°, Auto fill). Branding settings are kept. Any change means Finalize is needed again.",
           tags: ["desktop", "phone"],
-        },
-        {
-          control: "Save / Save edit",
-          where: "Action bar (desktop) / header icon (phone)",
-          what: "Saves the current recipe to History and closes the editor. The original and clean 8K stay untouched; reopen Editing mode to change it again.",
-          tags: ["desktop", "phone"],
-        },
-        {
-          control: "Download edited PNG",
-          where: "Action bar (desktop) / header Download (phone)",
-          what: "Renders the current recipe from the full-resolution 8K master and downloads the PNG. Shows progress, then the Download complete screen.",
-          tags: ["desktop", "phone"],
-        },
-        {
-          control: "Cancel",
-          where: "Action bar (desktop)",
-          what: "Closes the editor and discards unsaved changes — the same as the X.",
-          tags: ["desktop"],
         },
         {
           control: "Target dimensions readout",
-          where: "Editor header (desktop)",
-          what: "Shows the output width × height for the current crop, export mode and custom size.",
-          tags: ["desktop"],
+          where: "Editor header",
+          what: "Shows the output width × height set by the Size step — for example 1,200 × 1,600 px or 1,080 × 1,080 px.",
+          tags: ["desktop", "phone"],
+        },
+        {
+          control: "Draft auto-save",
+          where: "Editor — after any change / History “Edited” badge",
+          what: "Changes save as a draft about half a second after you stop adjusting. Drafts restore when you reopen Edit & finalize and are labelled “Edited” in History — but they are not final until you press Finalize.",
+          tags: ["desktop", "phone"],
+        },
+        {
+          control: "Finalize",
+          where: "Finalize step — the only gate",
+          what: "Saves and commits the current edit, sets the status to Finalized and unlocks Download final image, Original, Raw 8K and Add / Update public gallery. There is no Save or Download button in the top bar or a bottom bar.",
+          tags: ["desktop", "phone"],
+        },
+        {
+          control: "Finalize summary & final preview",
+          where: "Finalize step",
+          what: "Shows the Final preview (with branding when on) and a Summary: Target, Adjustments (Tilt · Rotate · Side · Zoom), Branding (Included / Off) and Status — “Draft — not finalized” or “Finalized”. Changing any value after Finalize returns the status to Draft and hides the final actions.",
+          tags: ["desktop", "phone"],
+        },
+        {
+          control: "Download final image",
+          where: "Finalize step — after Finalize",
+          what: "Renders the full-resolution final image at the Size target with crop, tilt, rotate, zoom and branding (when on). Shows progress, then Download complete with the file name, dimensions and size.",
+          tags: ["desktop", "phone"],
+        },
+        {
+          control: "Original",
+          where: "Finalize step — after Finalize",
+          what: "Downloads your full-resolution source photo with EXIF/GPS metadata stripped and orientation applied (a rotated JPEG is saved as PNG). The uploaded photo is never edited.",
+          tags: ["desktop", "phone"],
+        },
+        {
+          control: "Raw 8K",
+          where: "Finalize step — after Finalize",
+          what: "Downloads the clean, unedited full-resolution 8K PNG — no crop, tilt, zoom or branding.",
+          tags: ["desktop", "phone"],
+        },
+        {
+          control: "Done",
+          where: "Finalize step / Download complete",
+          what: "Closes the editor after you finalize (or from Download complete). Your finalized edit stays in History; the original and Raw 8K are never modified.",
+          tags: ["desktop", "phone"],
+        },
+        {
+          control: "Keep editing",
+          where: "Finalize step / Download complete",
+          what: "Returns to the editor without resetting your work: from Download complete it returns to the Finalize step, from Finalize it jumps back to Adjust. Any change needs Finalize again.",
+          tags: ["desktop", "phone"],
         },
         {
           control: "Controls sheet handle",
@@ -602,64 +640,70 @@ export function controlGroups(config = DEFAULT_CONFIG) {
         },
         {
           control: "Non-destructive · original stays clean",
-          where: "Editor tab strip (desktop)",
-          what: "Reminder that every tab stores settings as a recipe: the uploaded photo and the clean 8K result are never overwritten.",
+          where: "Editor rail (desktop)",
+          what: "Reminder that every step stores settings as a recipe: the uploaded photo and the clean 8K result are never overwritten. Only Download final image creates the edited file.",
           tags: ["desktop"],
         },
       ],
     },
     {
-      id: "export",
-      title: "Export size",
-      intro: "How large the downloaded PNG will be.",
+      id: "size",
+      title: "Size — format, aspect & pixels",
+      intro: "The first step: choose what shape and pixel size the final image will be.",
       rows: [
         {
-          control: "Max quality",
-          where: "Export size",
-          what: "Keeps the full native resolution of the crop — no downscaling (up to the 8K master).",
+          control: "Target format, aspect & pixels",
+          where: "Size",
+          what: "One list sets format, aspect and pixel size: Original, a platform preset, or Custom size…. Each preset shows its ratio and pixel size. Choosing one re-fits the crop to that aspect.",
           tags: ["desktop", "phone"],
         },
         {
-          control: "Platform upload",
-          where: "Export size",
-          what: "Downscales to the recommended upload size of the preset chosen in Crop & ratio (e.g. Instagram Post 1080 × 1080, YouTube Thumbnail 1280 × 720). Disabled until a preset is selected.",
+          control: "Original",
+          where: "Size",
+          what: "Keeps the source aspect and the native pixel size of the crop — no downscaling. A 1200 × 1600 result stays 1200 × 1600 px.",
           tags: ["desktop", "phone"],
         },
         {
-          control: "Custom size",
-          where: "Export size",
-          what: "Type an exact width and height: whole numbers from 64 to 8192 px per side. Picking Custom size from the ratio list fits the crop to your new width : height.",
+          control: "Platform presets",
+          where: "Size",
+          what: "Social, video and wallpaper targets, e.g. Instagram Post — 1:1 · 1080 × 1080 px, Facebook Post — 1.91:1 · 1200 × 630 px, X (Twitter) Post — 16:9 · 1600 × 900 px, YouTube Thumbnail — 16:9 · 1280 × 720 px, TikTok — 9:16 · 1080 × 1920 px, 4K Wallpaper — 16:9 · 3840 × 2160 px.",
+          tags: ["desktop", "phone"],
+        },
+        {
+          control: "Custom size…",
+          where: "Size",
+          what: "Reveals Width (px) and Height (px) fields — whole numbers from 64 to 8192 per side — and fits the crop frame to your width : height.",
           tags: ["desktop", "phone"],
         },
         {
           control: "Width (px) / Height (px)",
-          where: "Export size → Custom size",
-          what: "The custom output dimensions. Invalid or out-of-range values show an inline error and disable Download.",
+          where: "Size → Custom size",
+          what: "The custom output dimensions. Invalid or out-of-range values show an inline error and disable Finalize.",
           tags: ["desktop", "phone"],
         },
         {
           control: "Output",
-          where: "Export size",
-          what: "Confirms the final target dimensions, that PNG is lossless, and the 64–8192 px range.",
+          where: "Size",
+          what: "Confirms the target width × height and the chosen label (e.g. “Instagram Post · 1080 × 1080 px”). Explains that changing the target fits the crop to the new aspect; framing is preserved when the aspect stays the same.",
           tags: ["desktop", "phone"],
         },
       ],
     },
     {
       id: "crop",
-      title: "Crop & ratio",
-      intro: "Pick a platform shape and frame the photo.",
+      title: "Crop — frame within the Size target",
+      intro: "Frame the shot. The crop aspect always follows the Size step.",
       rows: [
         {
-          control: "Platform / crop ratio",
-          where: "Crop & ratio",
-          what: "Original (full image), Custom size…, Social presets (Instagram Post / Portrait / Landscape / Story & Reels, Facebook Post / Cover, X Post / Header, LinkedIn Post / Banner, Pinterest Pin), Video presets (YouTube Thumbnail / Banner / Shorts, TikTok) and Screens & Wallpapers (HD, 4K, Phone). Choosing one fits the crop frame to that ratio.",
+          control: "Crop target",
+          where: "Crop",
+          what: "Shows the target width × height from Size and explains that the frame is locked to this aspect. Change the target in Size to change the shape.",
           tags: ["desktop", "phone"],
         },
         {
           control: "Crop frame",
-          where: "Editor preview — Crop & ratio tab",
-          what: "Drag the orange frame to move the crop, or drag a corner dot to resize while keeping the chosen ratio. The area outside is dimmed. Focused frame: arrow keys move, Alt + arrow keys resize (Shift = larger steps).",
+          where: "Editor preview — Crop tab",
+          what: "Drag the orange frame to move the crop, or drag a corner dot to resize while keeping the Size aspect. The area outside is dimmed. Focused frame: arrow keys move, Alt + arrow keys resize (Shift = larger steps).",
           tags: ["desktop", "phone"],
         },
         {
@@ -669,71 +713,83 @@ export function controlGroups(config = DEFAULT_CONFIG) {
           tags: ["desktop", "phone"],
         },
         {
-          control: "Crop lock on Adjust",
-          where: "Adjust tab",
-          what: "The crop stays visible but locked while you rotate, zoom or lean. Return to Crop & ratio to change the framing.",
+          control: "Crop lock on Adjust & later steps",
+          where: "Adjust, Brand, Finalize",
+          what: "The crop is fixed once you leave Crop. The Adjust preview shows only the cropped output at the Size target — not the full photo.",
           tags: ["desktop", "phone"],
         },
         {
-          control: "Custom size… (ratio list)",
-          where: "Crop & ratio",
-          what: "Switches Export size to Custom size and fits the crop to the width : height you enter there.",
+          control: "Changing the target",
+          where: "Size ↔ Crop",
+          what: "Pick a different format in Size and the frame refits to the new aspect. Return to Crop to reframe; the old framing is preserved when the aspect stays the same.",
           tags: ["desktop", "phone"],
         },
       ],
     },
     {
       id: "adjust",
-      title: "Adjust",
-      intro: "Rotation, zoom and perspective lean — all non-destructive.",
+      title: "Adjust — four sliders",
+      intro: "Tilt forward/back, rotate, tilt side-to-side and zoom — all non-destructive, on the cropped output.",
       rows: [
         {
-          control: "Rotation",
+          control: "Tilt forward / back",
           where: "Adjust",
-          what: "Slider from −180° to +180°. Rotation auto-zooms to fill the frame so no black corners appear. On touch screens: double-tap to unlock, drag, then it re-locks.",
+          what: "−30° to +30° slider (Back ↔ Straight ↔ Forward) in 0.1° steps. Perspective tilt for looking up or down at the subject. Auto-zooms to fill the frame so no black corners appear.",
           tags: ["desktop", "phone"],
         },
         {
-          control: "−90° / 0° / +90°",
+          control: "Rotate",
           where: "Adjust",
-          what: "Quick rotation buttons: turn left 90°, reset to 0°, or turn right 90°.",
+          what: "−180° to +180° slider in 0.1° steps. Rotation auto-zooms to fill so no black corners appear; the crop stays locked.",
+          tags: ["desktop", "phone"],
+        },
+        {
+          control: "Tilt side-to-side",
+          where: "Adjust",
+          what: "−30° to +30° slider (Left ↔ Straight ↔ Right) in 0.1° steps. A horizontal perspective lean; it can be combined with Tilt forward/back.",
           tags: ["desktop", "phone"],
         },
         {
           control: "Zoom",
           where: "Adjust",
-          what: "1× (Auto fill) to 3×. Zooms into the current crop for a tighter frame; the readout shows the multiplier.",
+          what: "1× (Auto fill) to 3× in 0.01× steps. Zooms into the cropped output for a tighter frame; the readout shows the multiplier or “Auto fill”.",
           tags: ["desktop", "phone"],
         },
         {
-          control: "Lean forward / back",
-          where: "Adjust",
-          what: "Perspective tilt from −30° to +30° (lean back ↔ lean forward). The image auto-zooms so the frame stays filled at every angle.",
+          control: "Quick rows: −1° / −0.1° / 0° / +0.1° / +1°",
+          where: "Adjust — under each angle slider",
+          what: "Relative nudges for Tilt forward/back, Rotate and Tilt side-to-side. −1° and +1° move from the current value; −0.1° and +0.1° fine-tune; 0° resets that slider only.",
           tags: ["desktop", "phone"],
         },
         {
-          control: "Lean back / 0° / Lean forward",
-          where: "Adjust",
-          what: "Step the lean by 5° per click, or reset it to 0°.",
-          tags: ["desktop", "phone"],
-        },
-        {
-          control: "Slider lock hint",
+          control: "Slider lock & unlock toast",
           where: "Phone — Adjust and Branding sliders",
-          what: "Locked sliders read “Double-tap to adjust”. A double-tap arms the slider (“Drag to adjust now”); drag to change the value; lifting your finger re-locks it. Single taps and scrolls never change a value.",
+          what: "Touch sliders start locked and read red — “Locked — tap twice to adjust”. The first tap changes nothing and shows the corner toast “Press one more time to unlock”. Press again to unlock (“Drag to adjust now”), drag to set the value, then lift your finger — it re-locks. A scroll started on a locked slider scrolls the page.",
           tags: ["phone"],
+        },
+        {
+          control: "Adjust preview note",
+          where: "Adjust",
+          what: "“This preview is the final cropped output at your target size. Tilt and rotation auto-zoom so the frame never shows black corners; every value stays editable and non-destructive.”",
+          tags: ["desktop", "phone"],
+        },
+        {
+          control: "Live slider readouts",
+          where: "Adjust",
+          what: "Each slider shows its value next to the label — e.g. +0.0°, −1.2° or 2.00× — and updates while you drag, nudge or use the arrow keys.",
+          tags: ["desktop", "phone"],
         },
       ],
     },
     {
       id: "branding",
       title: "Branding",
-      intro: "Text, logo, font, colour, background box and placement.",
+      intro: "Text, logo, font, colour, background box and placement — optional, for your final image.",
       rows: [
         {
           control: "Add branding / Remove branding",
-          where: "Branding tab",
-          what: "Turns your watermark on or off for this image. When on, it is included in Save and Download; when off, the export is clean. Your settings and logo are prefilled from your profile when signed in.",
+          where: "Brand tab",
+          what: "Turns your overlay on or off for this image. When on it appears in the Finalize preview and in Download final image; when off, the final image is clean. Branding is never included in Original, Raw 8K or the public gallery final edit.",
           tags: ["desktop", "phone"],
         },
         {
@@ -835,12 +891,12 @@ export function controlGroups(config = DEFAULT_CONFIG) {
         {
           control: "Horizontal / Vertical position",
           where: "Size, weight & position",
-          what: "0–100% sliders for the branding centre. On touch screens, double-tap to unlock before dragging.",
+          what: "0–100% sliders for the branding centre. On touch screens the sliders are locked red (“Locked — tap twice to adjust”): first tap shows the toast, second press unlocks, then drag; release re-locks.",
           tags: ["desktop", "phone"],
         },
         {
           control: "Branding block on the preview",
-          where: "Editor preview — Branding tab",
+          where: "Editor preview — Brand tab",
           what: "Drag the dashed orange block (or the logo-only mark) to position it. Visible ink can reach any image edge and never extends outside; a background box stays fully inside. Focused block: arrow keys nudge 1% (Shift = 5%).",
           tags: ["desktop", "phone"],
         },
@@ -849,54 +905,48 @@ export function controlGroups(config = DEFAULT_CONFIG) {
     {
       id: "history",
       title: "History",
-      intro: "Your library of enhancements, downloads and saved edits.",
+      intro: "Your library of enhancements, drafts and saved edits.",
       rows: [
         {
           control: "History card",
           where: "History",
-          what: `Shows the preview, status (processing / failed / success), file name, duration, expiry date, any edit label (“Edited”, “Edited + branding”), gallery status and the created time. Files are kept for ${days} days.`,
+          what: `Shows the preview, status (processing / failed / success), file name, duration, expiry date, an “Edited” badge when a draft or finalized edit exists, gallery status and the created time. Files are kept for ${days} days.`,
           tags: ["desktop", "phone"],
         },
         {
-          control: "Maximize image",
+          control: "Edit & finalize",
+          where: "History card / preview",
+          what: "The single primary action on paid/admin results. Opens the editor with the saved draft or finalized recipe; Finalize is then needed to download the final image, Original / Raw 8K or update the public gallery.",
+          tags: ["desktop", "phone"],
+        },
+        {
+          control: "Maximize image (History preview)",
           where: "History card preview",
-          what: "Opens the image preview dialog with metadata and actions: Compare, Submit to public gallery (when eligible), Download 8K, Editing mode, Close. Esc closes it.",
+          what: "Opens the image preview dialog with metadata and actions: Compare, Edit & finalize and Close. Esc closes it.",
           tags: ["desktop", "phone"],
         },
         {
-          control: "Download original",
-          where: "History card / preview",
-          what: "Downloads your full-resolution uploaded source with EXIF/GPS metadata stripped and orientation applied (a rotated JPEG is saved as PNG). Available for paid and admin results while the file is kept.",
+          control: "Draft & Edited badge",
+          where: "History card / Editor",
+          what: "“Edited” marks a result with a saved draft or finalized recipe. Drafts auto-save while you edit and reopen with Edit & finalize; press Finalize in the editor to commit and unlock downloads.",
           tags: ["desktop", "phone"],
         },
         {
-          control: "Download 8K",
+          control: "Free-trial card",
           where: "History card / preview",
-          what: "Downloads the 8K PNG with your current saved edit recipe applied (or the clean 8K if you have not edited it). Shows a Download complete dialog.",
-          tags: ["desktop", "phone"],
-        },
-        {
-          control: "Submit to public gallery",
-          where: "History card / preview",
-          what: "Shown for eligible paid or admin results that have not been submitted. Opens the same submission form as the result page.",
-          tags: ["desktop", "phone"],
-        },
-        {
-          control: "Editing mode",
-          where: "History card / preview",
-          what: "Reopens the editor with the saved crop, rotation, zoom, lean and branding restored. Saving or downloading updates the one current recipe for that generation.",
+          what: "Free-trial results are read-only: Download original and Download 8K (watermarked) only. There is no Edit & finalize, Original/Raw after Finalize or gallery submission.",
           tags: ["desktop", "phone"],
         },
         {
           control: "Expired / refunded states",
           where: "History card",
-          what: `Expired cards show “Expired — images are kept for ${days} days” and lose their download actions. Failed generations show “Token refunded” or “Free credit restored”.`,
+          what: `Expired cards show “Expired — images are kept for ${days} days” and lose their actions. Failed generations show “Token refunded” or “Free credit restored”.`,
           tags: ["desktop", "phone"],
         },
         {
-          control: "Free-trial read-only note",
-          where: "History card",
-          what: "Explains that free-trial results cannot be edited, cropped or branded — those actions are available on paid or admin results.",
+          control: "Gallery status pill",
+          where: "History card / preview",
+          what: "“Public gallery: pending review” or “Published in the public gallery”. Open Edit & finalize → Finalize → Update public gallery to replace the entry while its files are within the window.",
           tags: ["desktop", "phone"],
         },
       ],
@@ -904,24 +954,48 @@ export function controlGroups(config = DEFAULT_CONFIG) {
     {
       id: "gallery-controls",
       title: "Public gallery",
-      intro: "Viewer, downloads, editing and reporting on /showcase.",
+      intro: "Newest-first results, three downloads — and no visitor editor.",
       rows: [
+        {
+          control: "Newest first",
+          where: "Public gallery grid",
+          what: "Entries are ordered newest-published first. There is no featured, pinned or sort control in the public gallery — the latest approvals lead.",
+          tags: ["desktop", "phone"],
+        },
         {
           control: "Gallery card preview",
           where: "Public gallery grid",
-          what: "Click or tap to open the fullscreen before/after viewer. Hover (or keyboard focus) reveals the Before image behind the After preview.",
+          what: "Click or tap to open the fullscreen before/after viewer. Hover (or keyboard focus) reveals the original Before photo behind the creator's final edit.",
           tags: ["desktop", "phone"],
         },
         {
-          control: "Download Original / Download 8K",
-          where: "Gallery card / viewer / gallery viewer",
-          what: "Direct downloads of the owner's full-resolution source upload (EXIF/GPS stripped, orientation applied) and the clean full-resolution 8K PNG. No login needed; the on-page images are downscaled previews.",
-          tags: ["desktop", "phone"],
-        },
-        {
-          control: "Editing mode",
+          control: "Final edit (the After image)",
           where: "Gallery card / viewer",
-          what: "Opens a fresh editor for that image. All four tabs work and Download edited PNG renders from the full-resolution 8K master. It never changes the public entry or your History.",
+          what: "The After image is the creator's finalized edit at their Size target — crop, tilt, rotate and zoom applied, with all branding and watermarks stripped.",
+          tags: ["desktop", "phone"],
+        },
+        {
+          control: "Download Original",
+          where: "Gallery card / viewer",
+          what: "The owner's full-resolution source upload, EXIF/GPS stripped and orientation applied. Free, no login needed.",
+          tags: ["desktop", "phone"],
+        },
+        {
+          control: "Download Raw 8K",
+          where: "Gallery card / viewer",
+          what: "The clean, unedited full-resolution 8K PNG. Free, no login needed.",
+          tags: ["desktop", "phone"],
+        },
+        {
+          control: "Download Final edit",
+          where: "Gallery card / viewer",
+          what: "The creator's final edited image with branding removed. Free, no login needed. On-page images are downscaled previews.",
+          tags: ["desktop", "phone"],
+        },
+        {
+          control: "Editing mode (public gallery)",
+          where: "Gallery card / viewer — removed",
+          what: "The public gallery is view-and-download only: there is no visitor Editing mode any more. To edit your own photo, use Enhance → Edit & finalize, or Edit & finalize on your own History result.",
           tags: ["desktop", "phone"],
         },
         {
@@ -933,7 +1007,7 @@ export function controlGroups(config = DEFAULT_CONFIG) {
         {
           control: "View mode: Before / After / Both",
           where: "Viewer top bar",
-          what: "Switch the viewer between the original, the enhanced preview and the comparison. In Both, use the Slider layout (drag the orange handle or the hidden range) or Side by side.",
+          what: "Switch the viewer between the original, the creator's final edit preview and the comparison. In Both, use the Slider layout (drag the orange handle or the hidden range) or Side by side.",
           tags: ["desktop", "phone"],
         },
         {
@@ -1032,12 +1106,20 @@ export function faqGroups(config = DEFAULT_CONFIG) {
       title: "Troubleshooting",
       items: [
         {
-          q: "My render failed, or looks stuck. What now?",
-          a: "A failed or interrupted render restores your token or free-trial credit automatically — History shows a “Token refunded” or “Free credit restored” badge. Rendering continues on the server if you close or refresh the tab; reopen History (or wait for the “result is ready” email when email notifications are on) before assuming it is stuck. If it keeps failing, try a smaller JPEG, check your connection, or contact support with the file name and approximate time.",
+          q: "Where are Save and Download? I can't find them in the editor.",
+          a: "The paid/admin editor no longer has Save or Download in the top bar or a bottom action bar. Go to the fifth tab, Finalize: the draft auto-saves while you edit, and pressing Finalize commits it and reveals Download final image, Original, Raw 8K and Add / Update public gallery. There is nothing to save before Finalize — Drafts save automatically. Free-trial results still download directly with Download watermarked 8K.",
         },
         {
-          q: "Why won't the sliders move on my phone?",
-          a: "Adjust and Branding sliders are locked on touch so a scroll or accidental tap cannot change your values. Double-tap the slider (the hint changes to “Drag to adjust now”), then drag to set the value. When you lift your finger it locks again. With a mouse or keyboard the sliders respond immediately — no double-tap needed.",
+          q: "I pressed Finalize, then changed a setting — the download and gallery buttons vanished.",
+          a: "That is the Finalize gate. Any change after Finalize — a Size target, crop, tilt, rotation, zoom, branding — clears the finalized state, hides the final actions and brings the Finalize button back. Your change is saved as a draft; return to the Finalize tab and press Finalize again to re-commit and unlock the actions.",
+        },
+        {
+          q: "Why can't I download or submit directly from my result or History card?",
+          a: "Paid and admin results now have one route: Edit & finalize. The result page shows only Edit & finalize and Compare; History cards show one Edit & finalize button. Open the editor, make your edits, then Finalize. After Finalize you get Download final image, Original, Raw 8K and Add / Update public gallery. Only free-trial results keep a direct Download watermarked 8K button.",
+        },
+        {
+          q: "Why won't the sliders move on my phone? What does the red lock mean?",
+          a: "Adjust and Branding sliders are deliberately locked on touch and show red with the hint “Locked — tap twice to adjust”, so a scroll or accidental tap cannot change your values. The first tap changes nothing and shows the corner toast “Press one more time to unlock”. Press the slider again to unlock (“Drag to adjust now”), drag to set the value, then lift your finger — it re-locks. A scroll that starts on a locked slider scrolls the page. With a mouse or keyboard on desktop the sliders respond immediately; there is no lock.",
         },
         {
           q: "I can't upload my photo — it's rejected or nothing happens.",
@@ -1045,23 +1127,27 @@ export function faqGroups(config = DEFAULT_CONFIG) {
         },
         {
           q: "Why can't I edit my free-trial result?",
-          a: "Free-trial results are watermarked and read-only. Editing mode, crop, adjust, branding, Download original and public-gallery submission are available on paid or admin results. You can still download the watermarked 8K PNG and compare before/after. Top up from $1 on Add tokens when you're ready.",
+          a: "Free-trial results are watermarked and read-only. There is no editor, Finalize, crop, adjust, branding, Original / Raw 8K link or public-gallery submission on a free-trial result — you can download the watermarked 8K PNG and compare before/after. Paid and admin results get Edit & finalize. Top up from $1 on Add tokens when you're ready.",
         },
         {
           q: "I can't submit to the public gallery.",
-          a: `Only successful paid or admin results are eligible, and each result can be submitted once, while its full-resolution files are still kept (${days} days). Free-trial results can't be submitted. “Already submitted” means the result is already pending review or published. If the files have expired, the result can no longer be added.`,
+          a: `Submitting happens in the editor's Finalize step, not on the result or History card. Open Edit & finalize on a successful paid or admin result while its files are within ${days} days, make your edits, press Finalize, then choose Add to public gallery. If an entry already exists, the same spot reads Update public gallery. Free-trial results aren't eligible; expired files can't be added; admin review is required.`,
+        },
+        {
+          q: "How do I update my public gallery entry?",
+          a: `Open Edit & finalize on the result or its History card, change whatever you want, then press Finalize. The Finalize action now reads Update public gallery — choose it, review the prefilled display name and caption, and submit. The new final edit replaces the old one (branding is stripped as usual); the original and Raw 8K stay public. Customer updates go back to pending review and are hidden publicly until an admin approves them. You can update while the result's files are within ${days} days. Updates don't earn extra showcase credit.`,
         },
         {
           q: "My image says Expired — can I get it back?",
-          a: `Paid and admin originals and 8K PNGs are deleted automatically ${days} days after the enhancement succeeds; free-trial results are never stored at full resolution. Once a card shows “Expired”, the full-resolution files can no longer be downloaded or re-rendered. Download and save anything you want to keep within the window.`,
+          a: `Paid and admin originals, Raw 8K and final edits are deleted automatically ${days} days after the enhancement succeeds; free-trial results are never stored at full resolution. Once a card shows “Expired”, the full-resolution files can no longer be downloaded or re-rendered and the entry can't be updated. Download and save anything you want to keep within the window.`,
         },
         {
           q: "The preview looks softer than my download (or vice versa).",
-          a: "Images on the website — demo images, public-gallery previews and the editor preview — are downscaled so pages load quickly. Downloads are rendered from the full-resolution 8K master using the same crop, adjust and branding settings, so layout matches and detail is sharper. Full 8K resolution is download-only; the files on the page are never the 8K originals.",
+          a: "Images on the website — demo images, public-gallery previews and the editor preview — are downscaled so pages load quickly. Download final image is rendered from the full-resolution 8K master using the same Size target, crop, tilt, rotate, zoom and branding settings, so the layout matches and the detail is sharper. Full resolution is download-only; the files on the page are never the 8K originals.",
         },
         {
           q: "Why does my logo-only mark look wrong or fall back to text?",
-          a: "A logo-only mark needs Show logo turned on in Branding and the text field empty. The built-in infinity mark is used until you upload your own SVG (SVG only, up to 512 KB, transparent background works best). If you clear both the text and the logo, 8image restores the default image.8thfloorhq.com watermark so Add branding always shows something.",
+          a: "A logo-only mark needs Show logo turned on in Brand and the text field empty. The built-in infinity mark is used until you upload your own SVG (SVG only, up to 512 KB, transparent background works best). If you clear both the text and the logo, 8image restores the default image.8thfloorhq.com watermark so Add branding always shows something.",
         },
         {
           q: "Why does my branding stop before the image edge?",
@@ -1069,7 +1155,7 @@ export function faqGroups(config = DEFAULT_CONFIG) {
         },
         {
           q: "I can't find a font, or the font list is empty.",
-          a: "Use the search box in Branding → Font or clear the category filter back to All. The catalog loads in pages, so scroll the list or press “Load more fonts” until you find the family. A connection problem shows an inline message — retry when you're back online. If a font preview fails, the text falls back to a readable font; choosing a built-in family such as Space Grotesk always works offline.",
+          a: "Use the search box in Brand → Font or clear the category filter back to All. The catalog loads in pages, so scroll the list or press “Load more fonts” until you find the family. A connection problem shows an inline message — retry when you're back online. If a font preview fails, the text falls back to a readable font; choosing a built-in family such as Space Grotesk always works offline.",
         },
       ],
     },
@@ -1079,7 +1165,7 @@ export function faqGroups(config = DEFAULT_CONFIG) {
       items: [
         {
           q: "What does 8image do?",
-          a: "8image enhances a photo you upload with Nano Banana 3 so it looks like it was shot on a high-end full-frame camera, then delivers a true 8K PNG. Light, colour, clarity and texture are improved while faces, objects and composition stay the same. AI output can still be imperfect — always check your result before using it.",
+          a: "8image enhances a photo you upload with Nano Banana 3 so it looks like it was shot on a high-end full-frame camera, then delivers a true 8K PNG. Light, colour, clarity and texture are improved while faces, objects and composition stay the same. Use the five-step editor to set the final shape and size, adjust it and add optional branding. AI output can still be imperfect — always check your result before using it.",
         },
         {
           q: "How much does it cost?",
@@ -1087,11 +1173,11 @@ export function faqGroups(config = DEFAULT_CONFIG) {
         },
         {
           q: "What resolution and file format do I get?",
-          a: "Paid generations are delivered as 8K PNG files (a full 8K master is 9984 × 6656 px). Use the editor to crop or resize for Instagram, YouTube, Shorts, stories, wallpapers and more, or download the clean 8K unedited. Full-resolution files stay downloadable from History for " + days + " days. Website previews are downscaled — 8K is download-only.",
+          a: "Paid generations are delivered as 8K PNG files (a full 8K master is 9984 × 6656 px). In the editor, Size sets the target format, aspect and pixels — Original keeps the native crop resolution, a platform preset outputs e.g. 1080 × 1080 px, or Custom size takes exact pixels. Then Crop, Adjust, Brand and Finalize. After Finalize you can Download final image, Original or Raw 8K. Full-resolution files stay available in History for " + days + " days; website previews are downscaled.",
         },
         {
           q: "Do free-trial images have a watermark?",
-          a: "Yes. Free-trial results include an image.8thfloorhq.com watermark. Paid generations default to clean, unwatermarked 8K PNGs. Branding you add yourself in Editing mode is separate and appears only in your saved or downloaded edited copies.",
+          a: "Yes. Free-trial results include an image.8thfloorhq.com watermark and are read-only — you download the watermarked 8K directly and can compare before/after. Paid generations default to clean, unwatermarked 8K PNGs. Branding you add in the editor is optional and appears only in your Download final image — never in Original, Raw 8K or the public gallery entry.",
         },
         {
           q: "Will 8image change my face or the scene?",
@@ -1099,11 +1185,11 @@ export function faqGroups(config = DEFAULT_CONFIG) {
         },
         {
           q: "What is the public gallery, and how do rewards work?",
-          a: "It's a gallery of real 8image results that customers chose to submit and our team approved. Successful paid or admin results can be submitted once while their files are kept; free-trial results are not eligible. An approved customer entry earns a 0.25 showcase credit and 4 credits add 1 token. The gallery entry uses the clean original and clean 8K result — not your local crop or branding.",
+          a: "It's a gallery of real 8image results that customers chose to submit and our team approved, ordered newest-published first. Every entry shows the original Before, the creator's final edit (branding stripped) and offers three downloads: Original, Raw 8K and Final edit. Visitors cannot edit gallery entries. Successful paid or admin results can be added from the Finalize step while their files are kept; the owner can update the entry later through Finalize → Update public gallery (customer updates return to review). An approved customer entry earns a 0.25 showcase credit and 4 credits add 1 token; admin entries and updates don't earn extra credit.",
         },
         {
           q: "Can I use images from the public gallery?",
-          a: "Yes. Approved public-gallery entries are public and permanent: anyone can view, download the original and 8K result, share, modify and use them for any purpose including commercially, with no attribution. Only submit photos you own or have the rights to use. Report a concern with the Report button or /report-abuse.",
+          a: "Yes. Approved public-gallery entries are public and permanent: anyone can view, download the Original, Raw 8K and Final edit, share, modify and use them for any purpose including commercially, with no attribution. Only submit photos you own or have the rights to use. Report a concern with the Report button or /report-abuse.",
         },
         {
           q: "How private are my images?",
@@ -1137,12 +1223,12 @@ export const LETTERS = {
     eyebrow: "Help & tutorials",
     title: "The 8image field guide.",
     intro:
-      "Everything you need to turn a phone photo into a clean, finished 8K image — on desktop or your phone. Real demo clips, every button explained, and short answers to the questions people actually ask.",
+      "Everything you need to turn a phone photo into a finished 8K image — on desktop or your phone. Five steps, one Finalize gate, real demo clips and every button explained.",
   },
   quickStart: {
     title: "Quick start",
     intro:
-      "Eight minutes to your first 8K image — or five to skim exactly what you need. Here is the whole loop before we go tab by tab.",
+      "Eight minutes to your first 8K image — or five to skim exactly what you need. Here is the whole loop: upload, enhance, edit & finalize, then download or share.",
   },
   demos: {
     title: "Watch the demos",
@@ -1152,46 +1238,46 @@ export const LETTERS = {
   enhance: {
     title: "Enhance a photo",
     intro:
-      "From choosing a file to the four actions under your result. If you only read one section, read this one.",
+      "From choosing a file to the two actions under your result. Paid and admin results lead to Edit & finalize; free-trial results download directly.",
   },
   editor: {
     title: "Inside the editor",
     intro:
-      "Editing mode is one full-screen editor with four tabs, in order: Export size → Crop & ratio → Adjust → Branding. Nothing is destructive — you are always editing a recipe, never the original.",
+      "One full-screen editor, five steps in order: Size → Crop → Adjust → Brand → Finalize. Nothing is destructive — you edit a recipe, never the original — and Finalize is the single gate for downloads and sharing.",
   },
   branding: {
     title: "Branding & exact edges",
     intro:
-      "The Branding tab covers text, logos, fonts, colours, outlines, background boxes and placement. Two details matter most: a logo-only mark is allowed, and visible branding can sit flush with the image edge.",
+      "The Brand tab covers text, logos, fonts, colours, outlines, background boxes and placement. Two details matter most: a logo-only mark is allowed, and visible branding can sit flush with the image edge. Branding is included in your final image, never in Original, Raw 8K or the public gallery entry.",
   },
   download: {
     title: "Download & history",
     intro:
-      "Three downloads, three different jobs: the clean 8K, the original upload, and the edited PNG. Here is which button gives you which file — and what the 14-day window means.",
+      "Finalize first — then download. After Finalize you get the final image (edits + branding), the clean Original and the clean Raw 8K. Here is which button gives you which file, and what the 14-day window means.",
   },
   gallery: {
     title: "Public gallery & rewards",
     intro:
-      "A public gallery of approved before/after results anyone can view, download and reuse. Here is how to browse it, edit a copy, submit your own work and earn credits.",
+      "A newest-first public gallery of approved before/after results: the creator's final edit without branding, plus three free downloads. Visitors view and download only. Here is how to browse it, submit your own work, update an entry and earn credits.",
   },
   mobile: {
     title: "On your phone",
     intro:
-      "The phone editor keeps the same four steps, with bottom tabs, a collapsible controls sheet, a fullscreen preview and touch locks on sliders. Here is the tour.",
+      "The phone editor keeps the same five steps, with bottom tabs, a collapsible controls sheet, a fullscreen preview and a deliberate red lock on touch sliders. Here is the tour.",
   },
   pricing: {
     title: "Pricing & account",
     intro:
-      "A token is one image. Packs are prepaid and never expire. Free trials are limited and watermarked. That is the whole model — the rest is account housekeeping.",
+      "A token is one image. Packs are prepaid and never expire. Free trials are limited, watermarked and read-only. That is the whole model — the rest is account housekeeping.",
   },
   reference: {
     title: "Every button, explained",
     intro:
-      "The complete control reference for the app, editor, History and public gallery. Search by name or filter by device — for example “outline”, “double-tap”, “edge” or “original”.",
+      "The complete control reference for the app, the five-step editor, History and the public gallery. Search by name or filter by device — for example “Finalize”, “tilt side-to-side”, “press one more time”, “Final edit” or “original”.",
   },
   troubleshooting: {
     title: "Troubleshooting & FAQ",
     intro:
-      "Short, direct answers to the things that go wrong — plus the common questions about pricing, privacy, quality and the public gallery.",
+      "Short, direct answers to the things that go wrong — including the new Finalize gate and red touch sliders — plus the common questions about pricing, privacy, quality and the public gallery.",
   },
 };

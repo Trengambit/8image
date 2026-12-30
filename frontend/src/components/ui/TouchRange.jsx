@@ -1,18 +1,79 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
 import { Lock, Unlock } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 // Touch sliders stay locked so a single accidental touch or a scroll that
-// starts on a slider never changes the value. Two quick taps arm the slider;
-// a drag while armed changes the value and re-locks it afterwards. Mouse,
-// keyboard (arrow keys) and programmatic input/change events are never
-// gated: `onChange` is only suppressed for a touch-origin value change while
-// the slider is locked.
+// starts on a slider never changes the value. On a coarse pointer:
+//   locked (red) --first tap--> corner toast "Press one more time to unlock"
+//   --second press within ~4s--> armed (orange, "Drag to adjust now")
+//   --horizontal drag--> adjusts the value; release re-locks.
+// A vertical swipe/scroll started on a locked slider keeps scrolling the page
+// and never unlocks it. Mouse, keyboard (arrow keys) and programmatic
+// input/change events are never gated: the component only suppresses a
+// touch-origin value change while the slider is locked. Desktop fine pointers
+// therefore never lock and stay immediate.
 const TAP_MAX_MS = 450;
-const DOUBLE_TAP_MS = 450;
-const ARM_TIMEOUT_MS = 3500;
+const UNLOCK_WINDOW_MS = 4000;
+const ARM_TIMEOUT_MS = 4000;
 const MOVE_TOLERANCE = 10;
 const TRAILING_TOUCH_BLOCK_MS = 180;
+const TOAST_VISIBLE_MS = 3200;
+
+// One shared corner toast for every TouchRange. The module-level owner token
+// guarantees only the slider that was actually tapped renders the toast, so
+// there is always exactly one `slider-unlock-toast` in the document.
+let toastOwner = null;
+let toastTimer = null;
+const toastListeners = new Set();
+
+function emitToast() {
+  toastListeners.forEach((listener) => {
+    try {
+      listener();
+    } catch {
+      // A stale subscriber must never break the toast.
+    }
+  });
+}
+
+function subscribeToast(listener) {
+  toastListeners.add(listener);
+  return () => toastListeners.delete(listener);
+}
+
+function getToastOwner() {
+  return toastOwner;
+}
+
+function showUnlockToast(owner) {
+  if (toastTimer) window.clearTimeout(toastTimer);
+  toastOwner = owner;
+  toastTimer = window.setTimeout(() => {
+    toastTimer = null;
+    if (toastOwner === owner) {
+      toastOwner = null;
+      emitToast();
+    }
+  }, TOAST_VISIBLE_MS);
+  emitToast();
+}
+
+function hideUnlockToast(owner) {
+  if (toastOwner !== owner) return;
+  if (toastTimer) {
+    window.clearTimeout(toastTimer);
+    toastTimer = null;
+  }
+  toastOwner = null;
+  emitToast();
+}
+
+function nowMs() {
+  return typeof performance !== "undefined" && performance.now
+    ? performance.now()
+    : Date.now();
+}
 
 export function useCoarsePointer() {
   const [coarse, setCoarse] = useState(() => {
@@ -41,8 +102,25 @@ export function useCoarsePointer() {
   return coarse;
 }
 
+/** Shared corner toast shown after the first tap on a locked slider. */
+export function SliderUnlockToast({ visible }) {
+  if (!visible || typeof document === "undefined") return null;
+  return createPortal(
+    <div
+      role="status"
+      aria-live="polite"
+      data-testid="slider-unlock-toast"
+      className="pointer-events-none fixed right-3 top-20 z-[140] flex items-center gap-2 rounded-xl border border-red-500/60 bg-[#1d0c0d] px-3 py-2 text-xs font-medium text-red-100 shadow-2xl shadow-black/60 sm:right-5 sm:top-24"
+    >
+      <Lock className="h-3.5 w-3.5 shrink-0 text-red-400" aria-hidden="true" />
+      <span>Press one more time to unlock</span>
+    </div>,
+    document.body
+  );
+}
+
 /**
- * Native `<input type="range">` with a touch-only double-tap lock. All native
+ * Native `<input type="range">` with a touch-only two-press lock. All native
  * props (id, data-testid, min/max/step, value, aria-*, disabled) pass straight
  * through to the input, so keyboard, screen readers and Playwright range
  * setters keep working unchanged.
@@ -60,7 +138,14 @@ export function TouchRange({
 }) {
   const coarse = useCoarsePointer();
   const [armed, setArmed] = useState(false);
-  const [notice, setNotice] = useState(false);
+  const ownerRef = useRef(null);
+  if (ownerRef.current === null) ownerRef.current = {};
+  const owner = ownerRef.current;
+  const activeToastOwner = useSyncExternalStore(
+    subscribeToast,
+    getToastOwner,
+    () => null
+  );
   const valueRef = useRef(value);
   valueRef.current = value;
   const stateRef = useRef({
@@ -76,16 +161,15 @@ export function TouchRange({
     lastTapAt: 0,
     blockUntil: 0,
     armTimer: null,
-    noticeTimer: null,
   });
 
   useEffect(
     () => () => {
       const state = stateRef.current;
       if (state.armTimer) window.clearTimeout(state.armTimer);
-      if (state.noticeTimer) window.clearTimeout(state.noticeTimer);
+      hideUnlockToast(owner);
     },
-    []
+    [owner]
   );
 
   const clearArmTimer = () => {
@@ -102,6 +186,7 @@ export function TouchRange({
     state.pendingArm = false;
     state.suppress = false;
     clearArmTimer();
+    hideUnlockToast(owner);
     setArmed(false);
   };
 
@@ -128,18 +213,9 @@ export function TouchRange({
     state.armed = true;
     state.pendingArm = false;
     state.suppress = false;
+    hideUnlockToast(owner);
     scheduleArmExpiry();
     setArmed(true);
-  };
-
-  const flashNotice = () => {
-    const state = stateRef.current;
-    setNotice(true);
-    if (state.noticeTimer) window.clearTimeout(state.noticeTimer);
-    state.noticeTimer = window.setTimeout(() => {
-      state.noticeTimer = null;
-      setNotice(false);
-    }, 2200);
   };
 
   const handleTouchStart = (event) => {
@@ -148,8 +224,7 @@ export function TouchRange({
     if (!touch) return;
     const state = stateRef.current;
     if (state.touching) return;
-    const now =
-      typeof performance !== "undefined" && performance.now ? performance.now() : Date.now();
+    const now = nowMs();
     state.touching = true;
     state.startX = touch.clientX;
     state.startY = touch.clientY;
@@ -166,10 +241,11 @@ export function TouchRange({
       return;
     }
     state.suppress = true;
-    // A second tap inside the double-tap window may continue into a drag.
+    // A second press inside the unlock window may continue into a drag.
     // Keep it suppressed until it actually moves horizontally, so a plain
-    // tap never jumps the value while a tap-tap-drag does adjust it.
-    state.pendingArm = state.lastTapAt > 0 && now - state.lastTapAt <= DOUBLE_TAP_MS;
+    // tap never jumps the value while a press-press-drag does adjust it.
+    state.pendingArm =
+      state.lastTapAt > 0 && now - state.lastTapAt <= UNLOCK_WINDOW_MS;
   };
 
   const handleTouchMove = (event) => {
@@ -194,11 +270,14 @@ export function TouchRange({
     if (state.pendingArm) {
       state.pendingArm = false;
       if (Math.abs(dx) > Math.abs(dy)) {
+        // Second press + horizontal drag: unlock and adjust in one gesture.
         arm();
         state.suppress = false;
       } else {
         // Vertical scroll started on a locked slider: never unlock from that.
         state.suppress = true;
+        state.lastTapAt = 0;
+        hideUnlockToast(owner);
       }
     }
   };
@@ -209,21 +288,29 @@ export function TouchRange({
     state.blockUntil = now + TRAILING_TOUCH_BLOCK_MS;
   };
 
-  const handleTouchEnd = (event) => {
+  const handleTouchEnd = () => {
     const state = stateRef.current;
     if (!state.touching) return;
-    const now =
-      typeof performance !== "undefined" && performance.now ? performance.now() : Date.now();
+    const now = nowMs();
     const duration = now - state.startedAt;
-    const isTap = !state.gestureMoved && duration <= TAP_MAX_MS;
+    const isQuickTap = !state.gestureMoved && duration <= TAP_MAX_MS;
     finishTouch(now);
     if (state.pendingArm) {
-      // The second tap completed the double-tap: unlock and stay armed for
-      // the next drag.
       state.pendingArm = false;
       state.lastTapAt = 0;
-      if (isTap) arm();
-      else state.suppress = false;
+      if (state.gestureMoved) {
+        // Horizontal drag already unlocked + adjusted during this gesture.
+        if (state.armed) {
+          disarm();
+          state.blockUntil = 0;
+        } else {
+          state.suppress = false;
+        }
+      } else if (isQuickTap || !state.gestureMoved) {
+        // Second press completed the two-press unlock: stay armed for the
+        // next drag.
+        arm();
+      }
       return;
     }
     if (state.armed) {
@@ -234,26 +321,30 @@ export function TouchRange({
         state.blockUntil = 0;
       } else {
         // No-op touch while armed; keep the arm window alive briefly.
-        state.lastTapAt = 0;
         arm();
       }
       return;
     }
     state.suppress = false;
-    state.lastTapAt = isTap ? now : 0;
-    if (isTap) flashNotice();
+    state.lastTapAt = isQuickTap ? now : 0;
+    if (isQuickTap) {
+      // First tap: show the corner hint, change nothing.
+      showUnlockToast(owner);
+    }
   };
 
   const handleTouchCancel = () => {
     const state = stateRef.current;
     if (!state.touching) return;
-    const now =
-      typeof performance !== "undefined" && performance.now ? performance.now() : Date.now();
-    finishTouch(now);
+    finishTouch(nowMs());
     state.pendingArm = false;
     state.suppress = false;
     state.lastTapAt = 0;
-    if (state.armed && (state.gestureMoved || state.changed)) disarm();
+    if (state.armed && (state.gestureMoved || state.changed)) {
+      disarm();
+    } else {
+      hideUnlockToast(owner);
+    }
   };
 
   const handleChange = (event) => {
@@ -263,8 +354,7 @@ export function TouchRange({
       onChange?.(event);
       return;
     }
-    const now =
-      typeof performance !== "undefined" && performance.now ? performance.now() : Date.now();
+    const now = nowMs();
     if (state.touching) {
       if (state.suppress || !state.armed) {
         event.target.value = String(valueRef.current);
@@ -284,54 +374,67 @@ export function TouchRange({
     onChange?.(event);
   };
 
-  const hintVisible = !disabled && (coarse || armed || notice);
+  const locked = coarse && !armed;
+  const accentColor = locked ? "#ef4444" : "#f97316";
+  const hintVisible = !disabled && coarse;
   const hintId = id || testId ? `${id || testId}-touch-hint` : undefined;
-  const describedBy = hintVisible && hintId
-    ? [ariaDescribedBy, hintId].filter(Boolean).join(" ")
-    : ariaDescribedBy;
+  const describedBy =
+    hintVisible && hintId
+      ? [ariaDescribedBy, hintId].filter(Boolean).join(" ")
+      : ariaDescribedBy;
+  const toastVisible = coarse && activeToastOwner === owner;
 
   return (
-    <div
-      className="touch-slider"
-      data-touch-state={armed ? "armed" : "locked"}
-      data-touch-ui={coarse ? "coarse" : "fine"}
-    >
-      <input
-        {...rest}
-        id={id}
-        data-testid={testId}
-        type="range"
-        value={value}
-        disabled={disabled}
-        title={title}
-        aria-describedby={describedBy}
-        onChange={handleChange}
-        onTouchStart={handleTouchStart}
-        onTouchMove={handleTouchMove}
-        onTouchEnd={handleTouchEnd}
-        onTouchCancel={handleTouchCancel}
-        className={cn("touch-slider-input touch-pan-y", className)}
-      />
-      {hintVisible && (
-        <p
-          id={hintId}
-          data-testid={hintId || "touch-slider-hint"}
-          data-touch-state={armed ? "armed" : "locked"}
-          aria-live="polite"
+    <>
+      <div
+        className="touch-slider"
+        data-touch-state={coarse ? (armed ? "armed" : "locked") : "unlocked"}
+        data-touch-ui={coarse ? "coarse" : "fine"}
+        data-touch-locked={locked ? "true" : "false"}
+      >
+        <input
+          {...rest}
+          id={id}
+          data-testid={testId}
+          type="range"
+          value={value}
+          disabled={disabled}
+          title={title}
+          aria-describedby={describedBy}
+          onChange={handleChange}
+          onTouchStart={handleTouchStart}
+          onTouchMove={handleTouchMove}
+          onTouchEnd={handleTouchEnd}
+          onTouchCancel={handleTouchCancel}
           className={cn(
-            "mt-0.5 flex items-center gap-1 text-[10px] leading-tight transition-colors",
-            armed ? "text-orange-300" : notice ? "text-orange-300/90" : "text-muted-foreground/80"
+            "touch-slider-input touch-pan-y",
+            locked ? "touch-slider-locked accent-red-500" : "accent-orange-500",
+            className
           )}
-        >
-          {armed ? (
-            <Unlock className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
-          ) : (
-            <Lock className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
-          )}
-          <span>{armed ? "Drag to adjust now" : "Double-tap to adjust"}</span>
-        </p>
-      )}
-    </div>
+          style={{ accentColor }}
+        />
+        {hintVisible && (
+          <p
+            id={hintId}
+            data-testid={hintId || "touch-slider-hint"}
+            data-touch-state={armed ? "armed" : "locked"}
+            aria-live="polite"
+            className={cn(
+              "mt-0.5 flex items-center gap-1 text-[10px] leading-tight transition-colors",
+              armed ? "text-orange-300" : "text-red-300"
+            )}
+          >
+            {armed ? (
+              <Unlock className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
+            ) : (
+              <Lock className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
+            )}
+            <span>{armed ? "Drag to adjust now" : "Locked — tap twice to adjust"}</span>
+          </p>
+        )}
+      </div>
+      <SliderUnlockToast visible={toastVisible} />
+    </>
   );
 }
 

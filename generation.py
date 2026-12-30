@@ -881,6 +881,9 @@ def serialize_edit(row) -> dict:
             )
         except Exception:
             watermark_cfg = None
+    finalized_at = (
+        row["finalized_at"] if "finalized_at" in keys and row["finalized_at"] else None
+    )
     return {
         "id": row["id"],
         "generation_id": row["generation_id"],
@@ -897,11 +900,66 @@ def serialize_edit(row) -> dict:
         "out_h": int(row["out_h"]),
         "zoom": float(row["zoom"]) if "zoom" in keys and row["zoom"] is not None else 1.0,
         "tilt": float(row["tilt"]) if "tilt" in keys and row["tilt"] is not None else 0.0,
+        "tilt_side": (
+            float(row["tilt_side"])
+            if "tilt_side" in keys and row["tilt_side"] is not None
+            else 0.0
+        ),
         "export_mode": (
             row["export_mode"] if "export_mode" in keys and row["export_mode"] else None
         ),
         "watermark_config": watermark_cfg,
+        "finalized": bool(finalized_at),
+        "finalized_at": finalized_at,
         "created_at": row["created_at"],
+    }
+
+
+def _saved_edit_bake_payload(edit_row) -> dict:
+    """Build the bake payload for a saved ``generation_edits`` row.
+
+    The creator's final download renders the finalized saved recipe (geometry
+    plus the row's own watermark/branding), never a request body. Unbranded,
+    the same geometry is what the public gallery's ``edited`` version shows.
+    """
+    keys = edit_row.keys()
+    wm_cfg = None
+    if "watermark_config" in keys and edit_row["watermark_config"]:
+        try:
+            wm_cfg = showcase.normalize_watermark_config(
+                json.loads(edit_row["watermark_config"])
+            )
+        except Exception:
+            wm_cfg = None
+    return {
+        "crop": {
+            "x": float(edit_row["crop_x"]),
+            "y": float(edit_row["crop_y"]),
+            "w": float(edit_row["crop_w"]),
+            "h": float(edit_row["crop_h"]),
+        },
+        "rotation": float(edit_row["rotation"]),
+        "zoom": (
+            float(edit_row["zoom"])
+            if "zoom" in keys and edit_row["zoom"] is not None
+            else 1.0
+        ),
+        "tilt": (
+            float(edit_row["tilt"])
+            if "tilt" in keys and edit_row["tilt"] is not None
+            else 0.0
+        ),
+        "tilt_side": (
+            float(edit_row["tilt_side"])
+            if "tilt_side" in keys and edit_row["tilt_side"] is not None
+            else 0.0
+        ),
+        "out_w": int(edit_row["out_w"]),
+        "out_h": int(edit_row["out_h"]),
+        "preset_id": edit_row["preset_id"] or "original",
+        "export_mode": edit_row["export_mode"] or "max",
+        "label": edit_row["label"] or "",
+        "watermark": wm_cfg if wm_cfg and wm_cfg.get("enabled") else None,
     }
 
 
@@ -2356,9 +2414,12 @@ def _parse_edit_payload(data: dict, *, allow_watermark: bool = False) -> dict:
         rotation = float(data.get("rotation", 0))
         zoom = float(data.get("zoom", 1))
         tilt = float(data.get("tilt", 0))
+        tilt_side = float(data.get("tilt_side", 0))
     except (TypeError, ValueError):
         raise ValueError("Edit values must be numbers.")
-    if not all(math.isfinite(v) for v in (x, y, w, h, rotation, zoom, tilt)):
+    if not all(
+        math.isfinite(v) for v in (x, y, w, h, rotation, zoom, tilt, tilt_side)
+    ):
         raise ValueError("Edit values must be finite.")
     if not (-180 <= rotation <= 180):
         raise ValueError("Rotation must be between -180 and 180 degrees.")
@@ -2366,6 +2427,8 @@ def _parse_edit_payload(data: dict, *, allow_watermark: bool = False) -> dict:
         raise ValueError("Zoom must be between 1x and 4x.")
     if not (-45 <= tilt <= 45):
         raise ValueError("Perspective tilt must be between -45 and 45 degrees.")
+    if not (-45 <= tilt_side <= 45):
+        raise ValueError("Side tilt must be between -45 and 45 degrees.")
     if not (0 <= x <= 1 and 0 <= y <= 1 and 0.001 <= w <= 1 and 0.001 <= h <= 1):
         raise ValueError("Crop values are out of range.")
     if x + w > 1.001 or y + h > 1.001:
@@ -2403,6 +2466,7 @@ def _parse_edit_payload(data: dict, *, allow_watermark: bool = False) -> dict:
         "rotation": rotation,
         "zoom": zoom,
         "tilt": tilt,
+        "tilt_side": tilt_side,
         "export_mode": export_mode,
         "crop_x": x,
         "crop_y": y,
@@ -2414,9 +2478,13 @@ def _parse_edit_payload(data: dict, *, allow_watermark: bool = False) -> dict:
     }
 
 
-@generation_bp.post("/generations/<gen_id>/edits")
-def save_generation_edit(gen_id: str):
-    """Save an edited version as a reusable recipe (no extra image bytes)."""
+def _save_generation_edit(gen_id: str, *, finalize: bool):
+    """Upsert the current edit recipe (draft or finalized).
+
+    The editor keeps one non-destructive, always-re-editable recipe per
+    image: saving again updates that current recipe in place. Saving a draft
+    clears any previous finalization; ``POST .../finalize`` sets it again.
+    """
     user, error = _require_user()
     if error:
         return error
@@ -2442,8 +2510,6 @@ def save_generation_edit(gen_id: str):
         )
     except ValueError as exc:
         return jsonify({"error": str(exc), "code": "invalid_edit"}), 400
-    # The editor keeps one non-destructive, always-re-editable recipe per
-    # image: saving again updates that current recipe in place.
     current = conn.execute(
         """
         SELECT id FROM generation_edits
@@ -2453,6 +2519,8 @@ def save_generation_edit(gen_id: str):
         (gen_id,),
     ).fetchone()
     ts = time.time()
+    finalized_at = db.now_iso(ts) if finalize else None
+    finalized_ts = ts if finalize else None
     with db.transaction(conn):
         if current is not None:
             edit_id = current["id"]
@@ -2461,7 +2529,8 @@ def save_generation_edit(gen_id: str):
                 UPDATE generation_edits SET
                     label = ?, preset_id = ?, rotation = ?, crop_x = ?, crop_y = ?,
                     crop_w = ?, crop_h = ?, out_w = ?, out_h = ?,
-                    zoom = ?, tilt = ?, export_mode = ?, watermark_config = ?,
+                    zoom = ?, tilt = ?, tilt_side = ?, export_mode = ?,
+                    watermark_config = ?, finalized_at = ?, finalized_ts = ?,
                     created_at = ?, created_ts = ?
                 WHERE id = ?
                 """,
@@ -2477,8 +2546,11 @@ def save_generation_edit(gen_id: str):
                     parsed["out_h"],
                     parsed["zoom"],
                     parsed["tilt"],
+                    parsed["tilt_side"],
                     parsed["export_mode"],
                     parsed["watermark_config"],
+                    finalized_at,
+                    finalized_ts,
                     db.now_iso(ts),
                     ts,
                     edit_id,
@@ -2495,8 +2567,9 @@ def save_generation_edit(gen_id: str):
                 INSERT INTO generation_edits
                     (id, generation_id, user_id, label, preset_id, rotation,
                      crop_x, crop_y, crop_w, crop_h, out_w, out_h,
-                     zoom, tilt, export_mode, watermark_config, created_at, created_ts)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                     zoom, tilt, tilt_side, export_mode, watermark_config,
+                     finalized_at, finalized_ts, created_at, created_ts)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     edit_id,
@@ -2513,15 +2586,40 @@ def save_generation_edit(gen_id: str):
                     parsed["out_h"],
                     parsed["zoom"],
                     parsed["tilt"],
+                    parsed["tilt_side"],
                     parsed["export_mode"],
                     parsed["watermark_config"],
+                    finalized_at,
+                    finalized_ts,
                     db.now_iso(ts),
                     ts,
                 ),
             )
     edit = conn.execute("SELECT * FROM generation_edits WHERE id = ?", (edit_id,)).fetchone()
-    logger.info("Saved edit: id=%s generation=%s user=%s", edit_id, gen_id, user["id"])
-    return jsonify({"edit": serialize_edit(edit)}), 201
+    logger.info(
+        "%s edit: id=%s generation=%s user=%s",
+        "Finalized" if finalize else "Saved",
+        edit_id,
+        gen_id,
+        user["id"],
+    )
+    payload = {"edit": serialize_edit(edit)}
+    if finalize:
+        payload["finalized"] = True
+        return jsonify(payload), 200
+    return jsonify(payload), 201
+
+
+@generation_bp.post("/generations/<gen_id>/edits")
+def save_generation_edit(gen_id: str):
+    """Save an edited version as a reusable draft recipe (no extra image bytes)."""
+    return _save_generation_edit(gen_id, finalize=False)
+
+
+@generation_bp.post("/generations/<gen_id>/finalize")
+def finalize_generation_edit(gen_id: str):
+    """Confirm the current recipe; final downloads/gallery use require this."""
+    return _save_generation_edit(gen_id, finalize=True)
 
 
 @generation_bp.delete("/generations/<gen_id>/edits/<edit_id>")
@@ -2546,7 +2644,12 @@ def delete_generation_edit(gen_id: str, edit_id: str):
 
 @generation_bp.post("/generations/<gen_id>/render")
 def render_generation_edit(gen_id: str):
-    """Render an edited copy (crop/rotate/zoom/tilt/branding) from the clean master."""
+    """Render the finalized saved edit recipe from the clean master.
+
+    Only ``format`` is read from the request: geometry, output dimensions and
+    the watermark all come from the finalized saved recipe, so the creator's
+    final download matches Finalize (and, unbranded, the public final edit).
+    """
     user, error = _require_user()
     if error:
         return error
@@ -2575,12 +2678,32 @@ def render_generation_edit(gen_id: str):
     if unavailable:
         return unavailable
     data = request.get_json(silent=True) or {}
-    try:
-        parsed = _parse_edit_payload(data, allow_watermark=True)
-    except ValueError as exc:
-        return jsonify({"error": str(exc), "code": "invalid_edit"}), 400
-    wm_raw = data.get("watermark") if isinstance(data.get("watermark"), dict) else None
-    wm_cfg = showcase.normalize_watermark_config(wm_raw) if wm_raw else None
+    if not isinstance(data, dict):
+        data = {}
+    # The creator's own final download is only unlocked by Finalize. Draft
+    # auto-saves clear the flag again, so editing after Finalize requires a
+    # fresh confirmation. Rate-limit/auth/ownership checks already ran above.
+    latest_edit = conn.execute(
+        """
+        SELECT * FROM generation_edits
+        WHERE generation_id = ?
+        ORDER BY created_ts DESC, id DESC LIMIT 1
+        """,
+        (gen_id,),
+    ).fetchone()
+    if latest_edit is None or latest_edit["finalized_at"] is None:
+        return jsonify({
+            "error": (
+                "Press Finalize to confirm your edit before downloading the final image."
+            ),
+            "code": "edit_not_finalized",
+        }), 409
+    # Render the finalized saved recipe; the request body is ignored except
+    # for ``format`` (a caller may send the editor's current payload, but the
+    # final download must match what was finalized and, unbranded, the public
+    # gallery's "final edit" version).
+    edit_obj = _saved_edit_bake_payload(latest_edit)
+    wm_cfg = edit_obj.get("watermark")
     fmt = str(data.get("format") or "png").lower()
     if fmt not in ("png", "jpg", "webp"):
         fmt = "png"
@@ -2629,23 +2752,6 @@ def render_generation_edit(gen_id: str):
             showcase.media_root(), "temp", f"render-out-{uuid.uuid4().hex}.{fmt}"
         )
         temp_files.append(out_abs)
-        edit_obj = {
-            "crop": {
-                "x": parsed["crop_x"],
-                "y": parsed["crop_y"],
-                "w": parsed["crop_w"],
-                "h": parsed["crop_h"],
-            },
-            "rotation": parsed["rotation"],
-            "zoom": parsed["zoom"],
-            "tilt": parsed["tilt"],
-            "out_w": parsed["out_w"],
-            "out_h": parsed["out_h"],
-            "preset_id": parsed["preset_id"],
-            "export_mode": parsed["export_mode"],
-            "label": parsed["label"],
-            "watermark": wm_cfg if wm_cfg and wm_cfg.get("enabled") else None,
-        }
         meta = showcase.bake_edit_file(
             master_abs,
             out_abs,

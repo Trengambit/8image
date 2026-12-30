@@ -19,6 +19,7 @@ Environment switches:
     E2E_ALLOW_REMOTE=1 (opt in to a non-loopback E2E_BASE; tests mutate data)
 """
 
+import io
 import json
 import os
 import re
@@ -497,6 +498,17 @@ def test_public_pages(browser):
         == ["Landing result 1", "Landing result 2", "Landing result 3"],
         landing_showcase_titles[:5],
     )
+    landing_final_imgs = page.locator('#showcase img[alt^="Final edit preview: "]')
+    landing_final_srcs = landing_final_imgs.evaluate_all(
+        "els => els.map(e => e.getAttribute('src') || '')"
+    )
+    check(
+        "landing latest 12 tiles display the creator's final edit image",
+        landing_final_imgs.count() == 12
+        and all("/media/edited/display" in src for src in landing_final_srcs)
+        and landing_final_srcs[0] == mock_landing_results[0]["edited"]["display_url"],
+        landing_final_srcs[:2],
+    )
     page.unroute("**/api/showcase?limit=12*", fake_landing_showcase)
 
     # Landing section order and raised spotlight cap (all items render).
@@ -572,25 +584,56 @@ def test_public_pages(browser):
     page.get_by_role("heading", name="Report abuse").wait_for(timeout=8000)
     check("report-abuse page has abuse mailto links", page.locator('a[href^="mailto:"]').count() >= 1)
 
-    # Report larger full-resolution dimensions (same aspect ratio) for the first
-    # entry while the page still receives the lightweight display preview used
-    # for fast interactive crop.
-    real_first_after = page.request.get(BASE + "/api/showcase?limit=1").json()["items"][0]["after"]
-    mock_full_w = int(real_first_after["width"]) * 4
-    mock_full_h = int(real_first_after["height"]) * 4
+    # Public gallery: newest-published-first, cards show the creator's final
+    # edit (without branding) and offer three distinct downloads. The visitor
+    # Editing mode from the previous phase is gone.
+    public_entries = (
+        page.request.get(BASE + "/api/showcase?limit=100").json().get("items") or []
+    )
+    check(
+        "public showcase API returns seeded entries",
+        len(public_entries) >= 3,
+        len(public_entries),
+    )
+    published_stamps = [e.get("published_at") for e in public_entries]
+    check(
+        "public showcase API is ordered newest-published-first",
+        published_stamps == sorted(published_stamps, reverse=True),
+        published_stamps,
+    )
+    check(
+        "public showcase seed order is newest first",
+        [e.get("display_name") for e in public_entries]
+        == [
+            "Museum facade",
+            "Sport sedan",
+            "Portrait",
+            "Garden overlook",
+            "Misty valley",
+            "Golden Buddha",
+        ],
+        [e.get("display_name") for e in public_entries],
+    )
+    check(
+        "public API exposes Original, Raw 8K and Final edit versions per entry",
+        all(
+            "/download/before" in (e.get("before", {}).get("download_url") or "")
+            and "/download/after" in (e.get("after", {}).get("download_url") or "")
+            and "/download/edited" in (e.get("edited", {}).get("download_url") or "")
+            and e.get("edited", {}).get("has_edit") is True
+            for e in public_entries
+        ),
+        public_entries[0] if public_entries else [],
+    )
+    check(
+        "public API edited display URLs use the edited media route",
+        all(
+            "/media/edited/display" in (e.get("edited", {}).get("display_url") or "")
+            for e in public_entries
+        ),
+        [e.get("edited", {}).get("display_url") for e in public_entries[:2]],
+    )
 
-    def fake_showcase_list(route):
-        data = page.request.get(route.request.url).json()
-        if data.get("items"):
-            data["items"][0]["after"]["width"] = mock_full_w
-            data["items"][0]["after"]["height"] = mock_full_h
-        route.fulfill(
-            status=200,
-            content_type="application/json",
-            body=json.dumps(data),
-        )
-
-    page.route("**/api/showcase?limit=24*", fake_showcase_list)
     page.goto(BASE + "/showcase", wait_until="networkidle")
     check("testimonials page has h1", page.locator("h1").count() == 1)
     check("testimonials lists public entries", "customer result" in page.locator("body").inner_text().lower())
@@ -600,9 +643,64 @@ def test_public_pages(browser):
         "downscaled previews" in showcase_text and "download-only" in showcase_text,
     )
     check(
-        "public gallery cards expose an Editing mode button",
-        page.get_by_role("button", name="Editing mode", exact=True).count() >= 1,
+        "public gallery copy describes the creator's final edit and 3 downloads",
+        "original, raw 8k and final edit" in showcase_text
+        and "creator's own final edit" in showcase_text,
+        showcase_text[:400],
+    )
+    check(
+        "visitor Editing mode is gone from the public gallery",
+        page.get_by_role("button", name="Editing mode", exact=True).count() == 0
+        and page.locator('button[title^="Open editing mode"]').count() == 0
+        and page.get_by_text("Editing mode", exact=True).count() == 0,
         page.get_by_role("button", name="Editing mode", exact=True).count(),
+    )
+    gallery_titles = page.locator(
+        'button[aria-label^="Open fullscreen before and after viewer:"]'
+    ).evaluate_all(
+        "els => els.map(e => e.getAttribute('aria-label').split(': ').slice(1).join(': '))"
+    )
+    check(
+        "public gallery cards render in the newest-first API order",
+        gallery_titles == [e.get("display_name") for e in public_entries],
+        gallery_titles,
+    )
+    card_final_imgs = page.locator('img[alt^="Final edit preview: "]')
+    card_final_srcs = card_final_imgs.evaluate_all(
+        "els => els.map(e => e.getAttribute('src') || '')"
+    )
+    check(
+        "public gallery cards display the creator's final edit image",
+        card_final_imgs.count() == len(public_entries)
+        and all("/media/edited/" in src for src in card_final_srcs),
+        card_final_srcs[:3],
+    )
+    card_downloads = page.evaluate(
+        """() => Array.from(document.querySelectorAll('[data-testid^="showcase-download-"]')).map((el) => ({
+            id: el.dataset.testid,
+            href: el.getAttribute('href'),
+            download: el.hasAttribute('download'),
+        }))"""
+    )
+    check(
+        "every public gallery card has Original, Raw 8K and Final edit downloads",
+        len(card_downloads) == len(public_entries) * 3
+        and all(link["download"] for link in card_downloads),
+        len(card_downloads),
+    )
+    first_entry = public_entries[0]
+    by_download_id = {}
+    for link in card_downloads:
+        by_download_id.setdefault(link["id"], []).append(link["href"])
+    check(
+        "public card downloads target the matching original, raw 8K and final edit files",
+        by_download_id.get("showcase-download-original", [])[:1]
+        == [first_entry["before"]["download_url"]]
+        and by_download_id.get("showcase-download-raw", [])[:1]
+        == [first_entry["after"]["download_url"]]
+        and by_download_id.get("showcase-download-edited", [])[:1]
+        == [first_entry["edited"]["download_url"]],
+        by_download_id,
     )
 
     # Fullscreen viewer: tab semantics, keyboard navigation, focus trap/restore.
@@ -640,6 +738,45 @@ def test_public_pages(browser):
         and viewer_tabs["selectedIndex"] == 2
         and viewer_tabs["tabIndexes"] == [-1, -1, 0],
         viewer_tabs,
+    )
+    viewer_imgs = viewer.locator("img").evaluate_all(
+        "els => els.map(e => ({alt: e.alt || '', src: e.getAttribute('src') || ''}))"
+    )
+    check(
+        "fullscreen viewer shows the creator's final edit over the original",
+        any(
+            i["alt"].startswith("After preview") and "/media/edited/" in i["src"]
+            for i in viewer_imgs
+        )
+        and any(
+            i["alt"].startswith("Before") and "/media/before/" in i["src"]
+            for i in viewer_imgs
+        ),
+        viewer_imgs,
+    )
+    viewer_downloads = {
+        item["id"]: item["href"]
+        for item in viewer.evaluate(
+            """el => Array.from(el.querySelectorAll('[data-testid^="showcase-download-"]')).map((a) => ({
+                id: a.dataset.testid,
+                href: a.getAttribute('href'),
+                download: a.hasAttribute('download'),
+            }))"""
+        )
+    }
+    check(
+        "fullscreen viewer offers Original, Raw 8K and Final edit downloads",
+        viewer_downloads
+        == {
+            "showcase-download-original": first_entry["before"]["download_url"],
+            "showcase-download-raw": first_entry["after"]["download_url"],
+            "showcase-download-edited": first_entry["edited"]["download_url"],
+        },
+        viewer_downloads,
+    )
+    check(
+        "visitor Editing mode is gone from the fullscreen viewer",
+        viewer.get_by_role("button", name="Editing mode", exact=True).count() == 0,
     )
     viewer.get_by_role("tab", name="Both", exact=True).focus()
     page.keyboard.press("ArrowRight")
@@ -680,203 +817,41 @@ def test_public_pages(browser):
         viewer_trigger.evaluate("el => el === document.activeElement"),
     )
 
-    # Public editing mode (no login): crop, adjust + branding, editable text,
-    # typeface previews, and paged font catalog (mocked for a deterministic test).
-    with open(
-        os.path.join(ROOT, "assets", "fonts", "Inter-Variable.ttf"), "rb"
-    ) as font_fh:
-        ttf_bytes = font_fh.read()
-    catalog_offsets = []
-
-    def fake_font_catalog(route):
-        qs = parse_qs(urlparse(route.request.url).query)
-        try:
-            offset = int((qs.get("offset") or ["0"])[0])
-        except ValueError:
-            offset = 0
-        catalog_offsets.append(offset)
-        total = 30
-        items = []
-        for idx in range(offset, min(total, offset + 24)):
-            num = idx + 1
-            items.append(
-                {
-                    "id": f"e2e-font-{num:02d}",
-                    "family": f"E2E Font {num:02d}",
-                    "category": "display",
-                    "weights": [400],
-                    "variable": False,
-                    "license": "OFL-1.1",
-                    "builtin": False,
-                }
-            )
-        route.fulfill(
-            status=200,
-            content_type="application/json",
-            body=json.dumps(
-                {
-                    "items": items,
-                    "total": total,
-                    "offset": offset,
-                    "limit": 24,
-                    "categories": ["display"],
-                }
-            ),
-        )
-
-    font_meta_re = re.compile(r".*/api/watermark/fonts/e2e-font-\d+$")
-    font_ttf_re = re.compile(r".*/api/watermark/fonts/e2e-font-\d+/\d+\.ttf$")
-
-    def fake_font_meta(route):
-        num = urlparse(route.request.url).path.rsplit("-", 1)[-1]
-        route.fulfill(
-            status=200,
-            content_type="application/json",
-            body=json.dumps(
-                {
-                    "id": f"e2e-font-{num}",
-                    "family": f"E2E Font {num}",
-                    "category": "display",
-                    "weights": [400],
-                    "variable": False,
-                    "builtin": False,
-                }
-            ),
-        )
-
-    def fake_font_ttf(route):
-        route.fulfill(status=200, content_type="font/ttf", body=ttf_bytes)
-
-    page.route("**/api/watermark/fonts?*", fake_font_catalog)
-    page.route(font_meta_re, fake_font_meta)
-    page.route(font_ttf_re, fake_font_ttf)
-    marketing_requests = []
-
-    def track_marketing_requests(req):
-        if "/api/showcase/" in req.url and (
-            "/download/after" in req.url or "/media/after/display" in req.url
-        ):
-            marketing_requests.append(req.url)
-
-    page.on("request", track_marketing_requests)
-    page.get_by_role("button", name="Editing mode", exact=True).first.click()
-    public_editor = page.get_by_role("dialog", name="Edit and crop image")
-    public_editor.wait_for(state="visible", timeout=8000)
-    page.wait_for_timeout(300)
-    editor_dims_text = public_editor.inner_text().replace(",", "")
-    check(
-        "public editing mode shows full 8K dimensions from the fast preview",
-        not any("/download/after" in url for url in marketing_requests)
-        and f"{mock_full_w} × {mock_full_h}" in editor_dims_text,
-        (marketing_requests, editor_dims_text[:300]),
-    )
-    check(
-        "public editing mode exposes crop, size, adjust and branding tabs",
-        public_editor.get_by_test_id("editor-tab-crop").count() == 1
-        and public_editor.get_by_test_id("editor-tab-size").count() == 1
-        and public_editor.get_by_test_id("editor-tab-adjust").count() == 1
-        and public_editor.get_by_test_id("editor-tab-branding").count() == 1,
-    )
-    public_editor.get_by_test_id("editor-tab-branding").click()
-    public_editor.get_by_test_id("branding-add").click()
-    check(
-        "public branding prefilled with image.8thfloorhq.com",
-        public_editor.get_by_test_id("watermark-text").input_value()
-        == "image.8thfloorhq.com",
-        public_editor.get_by_test_id("watermark-text").input_value(),
-    )
-    public_editor.get_by_test_id("watermark-text").fill("E2E public edit")
-    public_editor.get_by_test_id("watermark-text").blur()
-    public_editor.get_by_test_id("branding-font-section").locator("button").first.click()
-    font_catalog = public_editor.get_by_test_id("watermark-font-catalog")
-    font_catalog.scroll_into_view_if_needed()
-    page.wait_for_function(
-        """() => {
-            const btn = document.querySelector('button[aria-label="Use font E2E Font 01"]');
-            return btn && getComputedStyle(btn).fontFamily.includes("WM Font e2e-font-01");
-        }""",
-        timeout=8000,
-    )
-    check("dynamic font previews load in their own typeface automatically", True)
-    if (
-        public_editor.get_by_role("button", name="Use font E2E Font 30").count()
-        == 0
-    ):
-        # Scrolling to the Load more button can trigger the infinite-scroll
-        # observer first, removing the button while Playwright is clicking it.
-        try:
-            public_editor.get_by_role("button", name="Use font E2E Font 30").wait_for(
-                timeout=2500
-            )
-        except PlaywrightTimeoutError:
-            load_more = public_editor.get_by_role(
-                "button", name=re.compile("Load more fonts")
-            )
-            if load_more.count():
-                try:
-                    load_more.click(timeout=4000)
-                except PlaywrightError:
-                    pass
-    public_editor.get_by_role("button", name="Use font E2E Font 30").wait_for(
-        timeout=8000
-    )
-    dynamic_font_count = public_editor.get_by_role(
-        "button", name=re.compile("Use font E2E Font ")
-    ).count()
-    check(
-        "font catalog loads additional pages via offset paging",
-        24 in catalog_offsets and dynamic_font_count == 30,
-        (catalog_offsets, dynamic_font_count),
-    )
-    public_editor.get_by_test_id("editor-tab-crop").click()
-    public_editor.get_by_test_id("editor-preset").select_option("instagram-post")
-    # Delay only the edit-render request so the preparing progress bar stays
-    # visible long enough to assert; everything else keeps normal fetch.
-    page.evaluate(
-        """() => {
-            const originalFetch = window.fetch.bind(window);
-            window.__e2eRestoreFetch = () => { window.fetch = originalFetch; };
-            window.fetch = (...args) => {
-                const input = args[0];
-                const url = typeof input === "string" ? input : (input && input.url) || "";
-                if (url.includes("/api/showcase/") && url.includes("/marketing-copy")) {
-                    return new Promise((resolve, reject) => {
-                        setTimeout(() => originalFetch(...args).then(resolve, reject), 1200);
-                    });
-                }
-                return originalFetch(...args);
-            };
-        }"""
-    )
-    with page.expect_download(timeout=30000) as download_info:
-        public_editor.get_by_test_id("editor-download").click()
-        progress = public_editor.get_by_test_id("editor-progress")
-        progress.wait_for(state="visible", timeout=4000)
+    # Three distinct public downloads, no login required: Original (before),
+    # Raw 8K (unedited after) and Final edit (the creator's edited version).
+    download_checks = [
+        ("original", first_entry["before"]["download_url"], "-original."),
+        ("raw", first_entry["after"]["download_url"], "-8k."),
+        ("edited", first_entry["edited"]["download_url"], "-final-edit."),
+    ]
+    download_payloads = {}
+    for label, url, suffix in download_checks:
+        resp = page.request.get(BASE + url)
+        content_disposition = resp.headers.get("content-disposition", "")
+        download_payloads[label] = resp.body()
         check(
-            "public editing mode shows a progress bar while preparing",
-            progress.get_by_role("progressbar").count() == 1
-            and "Preparing edited 8K PNG" in progress.inner_text(),
-            progress.inner_text(),
+            f"public {label} download works without login",
+            resp.ok and suffix in content_disposition and len(resp.body()) > 1000,
+            (resp.status, content_disposition, len(resp.body())),
         )
-    download = download_info.value
-    page.evaluate("() => { if (window.__e2eRestoreFetch) window.__e2eRestoreFetch(); }")
-    with Image.open(download.path()) as promo_img:
-        promo_fmt, promo_size = promo_img.format, promo_img.size
+    with Image.open(io.BytesIO(download_payloads["edited"])) as edited_only_im:
+        check(
+            "public Final edit download has the entry's edited dimensions",
+            edited_only_im.size
+            == (first_entry["edited"]["width"], first_entry["edited"]["height"]),
+            (edited_only_im.size, first_entry["edited"]),
+        )
+    with Image.open(io.BytesIO(download_payloads["raw"])) as raw_only_im:
+        check(
+            "public Raw 8K download has the raw dimensions, not the edited size",
+            (raw_only_im.width, raw_only_im.height)
+            == (first_entry["after"]["width"], first_entry["after"]["height"]),
+            (raw_only_im.size, first_entry["after"]),
+        )
     check(
-        "public editing mode downloads a cropped PNG",
-        promo_fmt == "PNG"
-        and promo_size[0] == promo_size[1]
-        and promo_size[0] > 0
-        and "8image-edited-" in (download.suggested_filename or ""),
-        (promo_fmt, promo_size, download.suggested_filename),
+        "public Final edit download differs from the Original photo",
+        download_payloads["edited"] != download_payloads["original"],
     )
-    public_editor.get_by_test_id("editor-success").wait_for(timeout=8000)
-    public_editor.get_by_role("button", name="Done", exact=True).click()
-    page.unroute("**/api/watermark/fonts?*", fake_font_catalog)
-    page.unroute(font_meta_re, fake_font_meta)
-    page.unroute(font_ttf_re, fake_font_ttf)
-    page.unroute("**/api/showcase?limit=24*", fake_showcase_list)
-    page.remove_listener("request", track_marketing_requests)
 
     # Logged-out visitor hitting a protected route gets the sign-in form.
     page.goto(BASE + "/history", wait_until="domcontentloaded")
@@ -1058,12 +1033,17 @@ def test_help_tutorial_page(browser):
     guide = page.request.get(BASE + "/help/8image-help-guide.txt")
     guide_text = guide.text().lower()
     check(
-        "downloadable written guide is served and covers the editor",
+        "downloadable written guide is served and covers the Phase 2 editor flow",
         guide.ok
         and "text/plain" in (guide.headers.get("content-type") or "")
         and len(guide_text) > 10000
-        and "double-tap" in guide_text
-        and "export size" in guide_text,
+        and "press one more time to unlock" in guide_text
+        and "edit & finalize" in guide_text
+        and "five steps" in guide_text
+        and "original, raw 8k" in guide_text
+        and "final edit" in guide_text
+        and "double-tap" not in guide_text
+        and "export size" not in guide_text,
         (guide.status, len(guide_text)),
     )
     check(
@@ -1103,10 +1083,40 @@ def test_help_tutorial_page(browser):
         and page.locator("#help-content h2").count() >= 11,
         page.locator("#help-content h2").count(),
     )
+    editor_step_ids = ["tab-size", "tab-crop", "tab-adjust", "tab-branding", "tab-finalize"]
+    editor_tab_text = page.locator("#editor").inner_text().lower()
+    check(
+        "editor chapter explains the five steps in order: Size, Crop, Adjust, Brand, Finalize",
+        all(page.locator(f"#{sid}").count() == 1 for sid in editor_step_ids)
+        and [
+            page.locator(f"#{sid}").inner_text().split("\n")[1].strip()
+            for sid in editor_step_ids
+        ]
+        == ["Size", "Crop", "Adjust", "Brand", "Finalize"]
+        and "finalize is the single gate" in editor_tab_text
+        and "edit & finalize" in editor_tab_text,
+        [page.locator(f"#{sid}").inner_text().split("\n")[:2] for sid in editor_step_ids],
+    )
+    gallery_help_text = page.locator("#gallery").inner_text().lower()
+    check(
+        "gallery chapter documents the 3 downloads and that visitors cannot edit",
+        "three downloads" in gallery_help_text
+        and "download the original, raw 8k or final edit" in gallery_help_text
+        and "no visitor editing mode" in gallery_help_text,
+        gallery_help_text[:180],
+    )
+    mobile_help_text = page.locator("#mobile").inner_text().lower()
+    check(
+        "mobile chapter explains the red lock and the one-more-time toast",
+        "press one more time to unlock" in mobile_help_text
+        and "locked red by default" in mobile_help_text
+        and "tap twice to adjust" in mobile_help_text,
+        mobile_help_text[:180],
+    )
     desktop_height = page.evaluate("() => document.documentElement.scrollHeight")
     check(
         "desktop help hub is compact enough to scan (collapsed reference and FAQ)",
-        5000 < desktop_height <= 14000,
+        5000 < desktop_height <= 15000,
         desktop_height,
     )
 
@@ -1154,6 +1164,18 @@ def test_help_tutorial_page(browser):
         and "phone editor" in article.first.locator("h3").inner_text().lower(),
         (article.count(), article.first.get_attribute("data-demo-id"), chapters.count()),
     )
+    mobile_article = page.locator('article[data-demo-id="mobile-editor"]')
+    mobile_article.locator("details.help-demo-details > summary").click()
+    page.wait_for_timeout(350)
+    mobile_details = mobile_article.locator("details.help-demo-details").inner_text().lower()
+    check(
+        "phone clip steps & transcript explain the red lock and Press one more time to unlock",
+        "press one more time to unlock" in mobile_details
+        and "red" in mobile_details
+        and "finalize" in mobile_details
+        and len(mobile_article.locator("details.help-demo-details ol li").all()) >= 6,
+        len(mobile_details),
+    )
     filters.get_by_role("button", name=re.compile(r"^Desktop\b")).click()
     page.wait_for_timeout(500)
     page.locator('[aria-label="Choose a demo chapter"]').get_by_role(
@@ -1184,7 +1206,7 @@ def test_help_tutorial_page(browser):
 
     # Play a real WebM in the browser, then switch to the GIF fallback.
     page.locator('[aria-label="Choose a demo chapter"]').get_by_role(
-        "button", name=re.compile("Enhance end to end")
+        "button", name=re.compile("Enhance")
     ).click()
     page.wait_for_timeout(500)
     article = page.locator('article[data-demo-id="enhance-desktop"]')
@@ -1294,22 +1316,26 @@ def test_help_tutorial_page(browser):
     page.wait_for_timeout(450)
     ref_groups = page.locator(".help-ref-group")
     check(
-        "control reference starts as compact collapsed groups",
-        ref_groups.count() >= 6
+        "control reference starts as 10 compact collapsed groups listing 98 controls",
+        ref_groups.count() == 10
         and page.locator(".help-ref-group[open]").count() == 0
-        and page.locator("#help-control-search").count() == 1,
-        ref_groups.count(),
+        and page.locator("#help-control-search").count() == 1
+        and "98 controls" in reference.inner_text()
+        and "10 collapsible groups" in reference.inner_text(),
+        (ref_groups.count(), reference.inner_text()[:140]),
     )
     search = page.locator("#help-control-search")
-    search.fill("double-tap")
+    search.fill("one more time")
     page.wait_for_timeout(500)
     ref_text = reference.inner_text().lower()
     check(
-        "control search expands matching groups and explains the double-tap slider lock",
-        page.locator(".help-ref-group[open]").count() >= 1
+        "control search expands matching groups and explains the one-more-time slider unlock",
+        page.locator(".help-ref-group[open]").count() == 1
         and "showing" in ref_text
-        and "slider lock hint" in ref_text
-        and "double-tap" in ref_text,
+        and "slider lock & unlock toast" in ref_text
+        and "press one more time to unlock" in ref_text
+        and "locked — tap twice to adjust" in ref_text
+        and "double-tap" not in ref_text,
         page.locator(".help-ref-group[open]").count(),
     )
     search.fill("logo-only")
@@ -1336,23 +1362,29 @@ def test_help_tutorial_page(browser):
     page.wait_for_timeout(450)
     ref_text = reference.inner_text().lower()
     required_controls = [
-        "reset (↺)",
+        "reset crop, size & adjustments",
         "close editor (x)",
-        "save / save edit",
-        "download edited png",
+        "edit & finalize",
+        "finalize",
+        "download final image",
         "keep editing",
         "add branding / remove branding",
         "show logo",
         "background box",
         "quick position (3 × 3)",
-        "slider lock hint",
+        "slider lock & unlock toast",
+        "press one more time to unlock",
         "controls sheet handle",
+        "expand / exit fullscreen",
         "branding block on the preview",
         "upload svg logo / replace svg logo",
-        "download 8k unedited",
-        "submit to public gallery",
+        "download watermarked 8k (free trial)",
+        "update public gallery",
+        "download original",
+        "download raw 8k",
+        "download final edit",
+        "editing mode (public gallery)",
         "compare",
-        "editing mode",
     ]
     missing_controls = [term for term in required_controls if term not in ref_text]
     check(
@@ -1370,7 +1402,9 @@ def test_help_tutorial_page(browser):
         "showing" in phone_ref_text
         and "controls sheet handle" in phone_ref_text
         and "expand / exit fullscreen" in phone_ref_text
-        and "slider lock hint" in phone_ref_text,
+        and "press one more time to unlock" in phone_ref_text
+        and "tap twice to adjust" in phone_ref_text
+        and "slider lock & unlock toast" in phone_ref_text,
         phone_ref_text[:160],
     )
     device_filter.get_by_role("button", name=re.compile(r"^All devices\b")).click()
@@ -1384,19 +1418,33 @@ def test_help_tutorial_page(browser):
         not page.locator("#faq-fixes").evaluate("el => el.open")
         and not page.locator("#faq-basics").evaluate("el => el.open"),
     )
+    check(
+        "troubleshooting FAQ contains 23 answers in two groups (13 troubleshooting + 10 common)",
+        page.locator("#faq-fixes details").count() == 13
+        and page.locator("#faq-basics details").count() == 10,
+        (
+            page.locator("#faq-fixes details").count(),
+            page.locator("#faq-basics details").count(),
+        ),
+    )
     page.locator("#faq-fixes > summary").click()
     page.wait_for_timeout(300)
-    page.locator("#faq-fixes").get_by_text("Why won't the sliders move on my phone?", exact=True).click()
+    page.locator("#faq-fixes").get_by_text(
+        re.compile("Why won't the sliders move on my phone")
+    ).first.click()
     page.wait_for_timeout(300)
     slider_answer = page.locator("#faq-fixes").get_by_text(
-        "Adjust and Branding sliders are locked on touch", exact=False
+        "Adjust and Branding sliders are deliberately locked on touch", exact=False
     )
     check(
-        "troubleshooting FAQ explains the double-tap slider lock",
+        "troubleshooting FAQ explains the red lock, the one-more-time toast and re-lock",
         slider_answer.count() == 1
         and slider_answer.is_visible()
-        and "double-tap" in slider_answer.inner_text().lower()
-        and "locks again" in slider_answer.inner_text().lower(),
+        and "press one more time to unlock" in slider_answer.inner_text().lower()
+        and "tap twice" in slider_answer.inner_text().lower()
+        and "re-locks" in slider_answer.inner_text().lower()
+        and "double-tap" not in slider_answer.inner_text().lower(),
+        slider_answer.inner_text()[:160] if slider_answer.count() else "missing",
     )
     page.locator("#faq-fixes").get_by_text(
         "Why does my branding stop before the image edge?", exact=True
@@ -1494,7 +1542,7 @@ def test_help_tutorial_page(browser):
     check(
         "mobile help guide has no horizontal overflow and a scannable height",
         mobile_overflow["sw"] <= mobile_overflow["iw"] + 1
-        and 4000 < mobile_height <= 20000,
+        and 4000 < mobile_height <= 22000,
         (mobile_overflow, mobile_height),
     )
     mobile_jump = mobile_page.locator('nav[aria-label="On this page"]').first
@@ -1509,16 +1557,23 @@ def test_help_tutorial_page(browser):
 
 @section
 def test_editor_preview_pipeline_and_branding(browser):
+    """Five-step normal editor from a fresh admin result: Size -> Crop ->
+    Adjust -> Brand -> Finalize; draft auto-save; Finalize gate + unlock;
+    cropped-only Adjust preview; four sliders with relative quick nudges;
+    branded final download; public gallery submit of the unbranded final edit."""
     import base64
     import io
 
     ui = UI(browser)
     page = ui.page
+    admin_email, admin_password = config.admin_credentials()
+    ui.login(admin_email, admin_password)
+    page.get_by_role("heading", name="Enhance a photo").wait_for(timeout=10000)
 
     # 2100x2800 (0.75 aspect) quadrant test image with distinct top/bottom
     # bands. The middle 2100x2100 square is the exact 1:1 crop, so any crop
     # transfer regression shows the magenta/cyan bands in the output preview.
-    # The palette avoids orange so the branding color is unambiguous.
+    # The palette avoids orange so every orange pixel is branding.
     test_img = Image.new("RGB", (2100, 2800), (20, 20, 20))
     draw = ImageDraw.Draw(test_img)
     draw.rectangle([0, 0, 2099, 349], fill=(255, 0, 255))
@@ -1527,16 +1582,35 @@ def test_editor_preview_pipeline_and_branding(browser):
     draw.rectangle([0, 1400, 1049, 2449], fill=(135, 45, 195))
     draw.rectangle([1050, 1400, 2099, 2449], fill=(235, 235, 235))
     draw.rectangle([0, 2450, 2099, 2799], fill=(0, 255, 255))
-    test_png = io.BytesIO()
-    test_img.save(test_png, format="PNG")
-    test_png_bytes = test_png.getvalue()
+    # An off-centre dark marker inside the 1:1 crop so a centered zoom is
+    # visible (a perfectly symmetric four-quadrant image looks identical when
+    # zoomed about its centre).
+    draw.rectangle([1290, 1270, 1490, 1470], fill=(8, 8, 8))
+    test_png_buf = io.BytesIO()
+    test_img.save(test_png_buf, format="PNG")
+    test_png_bytes = test_png_buf.getvalue()
+
+    tmp_root = tempfile.mkdtemp(prefix="e2e-editor-pipeline-")
+    upload_path = os.path.join(tmp_root, "quadrant.png")
+    with open(upload_path, "wb") as fh:
+        fh.write(test_png_bytes)
 
     def decode_preview(src):
         return Image.open(
             io.BytesIO(base64.b64decode(src.split(",", 1)[1]))
         ).convert("RGB")
 
-    def preview_src(locator, previous=None, timeout_ms=8000):
+    def current_preview(locator, timeout_ms=9000):
+        deadline = time.time() + timeout_ms / 1000.0
+        src = ""
+        while time.time() < deadline:
+            src = locator.get_attribute("src") or ""
+            if src.startswith("data:image"):
+                return src
+            page.wait_for_timeout(80)
+        return src
+
+    def preview_src(locator, previous=None, timeout_ms=9000):
         deadline = time.time() + timeout_ms / 1000.0
         src = ""
         while time.time() < deadline:
@@ -1565,150 +1639,20 @@ def test_editor_preview_pipeline_and_branding(browser):
     def color_at(im, fx, fy):
         return classify(im.getpixel((int(im.width * fx), int(im.height * fy))))
 
-    def orange_bbox(im, strict=False):
+    def orange_bbox(im):
         minx, miny = im.width, im.height
         maxx = maxy = -1
         count = 0
         for yy in range(0, im.height, 2):
             for xx in range(0, im.width, 2):
                 r, g, b = im.getpixel((xx, yy))
-                if strict:
-                    is_orange = r > 215 and 85 < g < 150 and b < 65
-                else:
-                    is_orange = r > 180 and 55 < g < 175 and b < 85
-                if is_orange:
+                if r > 180 and 55 < g < 175 and b < 85:
                     count += 1
                     minx = min(minx, xx)
                     maxx = max(maxx, xx)
                     miny = min(miny, yy)
                     maxy = max(maxy, yy)
         return minx, miny, maxx, maxy, count
-
-    # Serve the large test image for every public display request so the
-    # editor's 1800px preview downscale produces a <canvas> previewSource
-    # (the production 2560px public display derivative path).
-    page.route(
-        "**/api/showcase/*/media/after/display*",
-        lambda route: route.fulfill(
-            status=200, content_type="image/png", body=test_png_bytes
-        ),
-    )
-    page.goto(BASE + "/showcase", wait_until="domcontentloaded")
-    page.get_by_role("button", name="Editing mode", exact=True).first.wait_for(
-        timeout=15000
-    )
-    page.get_by_role("button", name="Editing mode", exact=True).nth(1).click()
-    dialog = page.get_by_role("dialog", name="Edit and crop image")
-    dialog.wait_for(state="visible", timeout=15000)
-
-    tab_ids = dialog.locator('[role="tab"]').evaluate_all(
-        "els => els.map(e => e.dataset.testid)"
-    )
-    check(
-        "editor tabs are ordered Export size, Crop & ratio, Adjust, Branding",
-        tab_ids
-        == [
-            "editor-tab-size",
-            "editor-tab-crop",
-            "editor-tab-adjust",
-            "editor-tab-branding",
-        ],
-        tab_ids,
-    )
-    check(
-        "editor opens on Export size",
-        dialog.get_by_test_id("editor-tab-size").get_attribute("aria-selected")
-        == "true",
-    )
-
-    # Export size preview from the downscaled canvas source.
-    size_preview = dialog.get_by_role("img", name="Edited output preview")
-    size_src = preview_src(size_preview)
-    size_im = decode_preview(size_src)
-    check(
-        "large-image preview renders at the right aspect",
-        abs(size_im.width / size_im.height - 0.75) < 0.01,
-        size_im.size,
-    )
-    check(
-        "preview shows the full original before cropping",
-        color_at(size_im, 0.5, 0.03) == "magenta"
-        and color_at(size_im, 0.5, 0.97) == "cyan"
-        and color_at(size_im, 0.25, 0.3) == "blue"
-        and color_at(size_im, 0.75, 0.3) == "teal"
-        and color_at(size_im, 0.25, 0.7) == "purple"
-        and color_at(size_im, 0.75, 0.7) == "white",
-        [
-            color_at(size_im, fx, fy)
-            for fx, fy in (
-                (0.5, 0.03),
-                (0.5, 0.97),
-                (0.25, 0.3),
-                (0.75, 0.3),
-                (0.25, 0.7),
-                (0.75, 0.7),
-            )
-        ],
-    )
-
-    # Export quality chosen on tab 1 stays selected through the crop tab.
-    dialog.get_by_test_id("editor-export-custom").click()
-    dialog.get_by_test_id("editor-custom-w").fill("800")
-    dialog.get_by_test_id("editor-custom-h").fill("600")
-    dialog.get_by_test_id("editor-tab-crop").click()
-    dialog.get_by_test_id("editor-preset").select_option("instagram-portrait")
-    dialog.get_by_test_id("editor-tab-size").click()
-    page.wait_for_timeout(250)
-    custom_dims = dialog.get_by_test_id("editor-target-dims").inner_text().replace(",", "")
-    check(
-        "export quality chosen on tab 1 stays locked when changing crop ratio",
-        dialog.get_by_test_id("editor-export-custom").get_attribute("aria-pressed")
-        == "true"
-        and "640 × 800 px" in custom_dims,
-        (dialog.get_by_test_id("editor-export-custom").get_attribute("aria-pressed"), custom_dims),
-    )
-    dialog.get_by_test_id("editor-tab-crop").click()
-    dialog.get_by_test_id("editor-preset").select_option("instagram-post")
-    dialog.get_by_test_id("editor-tab-size").click()
-    dialog.get_by_test_id("editor-export-max").click()
-    page.wait_for_timeout(250)
-
-    # Crop tab: square crop, then confirm it carries into Export size.
-    dialog.get_by_test_id("editor-tab-crop").click()
-    check(
-        "crop tab exposes draggable corner handles",
-        dialog.get_by_test_id("editor-crop").locator('[role="button"]').count() == 4,
-    )
-    dialog.get_by_test_id("editor-preset").select_option("instagram-post")
-    page.wait_for_timeout(350)
-    dialog.get_by_test_id("editor-tab-size").click()
-    cropped_src = preview_src(size_preview, previous=size_src)
-    cropped_im = decode_preview(cropped_src)
-    check(
-        "square crop transfers to the Export size preview",
-        abs(cropped_im.width - cropped_im.height) <= 2
-        and color_at(cropped_im, 0.2, 0.05) == "blue"
-        and color_at(cropped_im, 0.8, 0.05) == "teal"
-        and color_at(cropped_im, 0.2, 0.95) == "purple"
-        and color_at(cropped_im, 0.8, 0.95) == "white",
-        (
-            cropped_im.size,
-            [
-                color_at(cropped_im, fx, fy)
-                for fx, fy in ((0.2, 0.05), (0.8, 0.05), (0.2, 0.95), (0.8, 0.95))
-            ],
-        ),
-    )
-
-    # Adjust tab: crop is locked, and zoom/rotation/lean each update the preview.
-    dialog.get_by_test_id("editor-tab-adjust").click()
-    check(
-        "crop is locked on the Adjust tab",
-        dialog.get_by_test_id("editor-crop").locator('[role="button"]').count() == 0
-        and "locked" in (dialog.get_by_test_id("editor-crop").get_attribute("aria-label") or "").lower(),
-    )
-    stage_img = dialog.get_by_role("img", name="Edited preview")
-    stage_base = preview_src(stage_img)
 
     def set_range(selector, value):
         page.locator(selector).evaluate(
@@ -1718,48 +1662,587 @@ def test_editor_preview_pipeline_and_branding(browser):
                 el.dispatchEvent(new Event('input', { bubbles: true }));
                 el.dispatchEvent(new Event('change', { bubbles: true }));
             }""",
-            value,
+            str(value),
         )
 
-    set_range("#editor-zoom", "1.5")
-    zoom_src = preview_src(stage_img, previous=stage_base)
-    check(
-        "zoom changes the live preview",
-        zoom_src != stage_base and zoom_src.startswith("data:image"),
+    def near(value, expected, tol=1e-6):
+        try:
+            return abs(float(value) - float(expected)) <= tol
+        except (TypeError, ValueError):
+            return False
+
+    # Serve the deterministic quadrant image as the editor's working image for
+    # every non-download generation file request (the generator's base image,
+    # the editor preview and the auto-saved History thumbnail). The server's
+    # stored result stays the real, orange-free "valley" image so the final
+    # render and public-gallery checks below are unambiguous.
+    page.route(
+        "**/api/generations/*/file*",
+        lambda route: route.continue_()
+        if "download=1" in route.request.url
+        else route.fulfill(
+            status=200, content_type="image/png", body=test_png_bytes
+        ),
     )
+
+    page.locator('input[type="file"]').set_input_files(upload_path)
+    page.get_by_text("Photo ready", exact=False).wait_for(timeout=15000)
+    page.get_by_role("button", name="Enhance to 8K", exact=True).click()
+    page.locator('img[alt="Enhanced"]').first.wait_for(state="visible", timeout=30000)
+    page.get_by_text("Enhanced at 8K", exact=False).first.wait_for(timeout=10000)
+    page.wait_for_timeout(500)
+    hist = page.request.get(BASE + "/api/history").json()["items"]
+    gid = hist[0]["id"]
+    check(
+        "fresh admin generation starts with no saved edit",
+        not (hist[0].get("edits") or []),
+        hist[0].get("edits"),
+    )
+
+    actions = page.get_by_test_id("result-actions")
+    actions.wait_for(state="visible", timeout=8000)
+    action_labels = [label.strip() for label in actions.locator("button").all_inner_texts()]
+    check(
+        "paid/admin result actions are Edit & finalize + Compare, with no direct download or submit",
+        action_labels == ["Edit & finalize", "Compare"]
+        and page.get_by_test_id("open-editor").count() == 1
+        and page.get_by_test_id("download-unedited").count() == 0
+        and page.get_by_test_id("submit-to-gallery").count() == 0,
+        action_labels,
+    )
+
+    page.get_by_test_id("open-editor").click()
+    dialog = page.get_by_role("dialog", name="Edit and crop image")
+    dialog.wait_for(state="visible", timeout=8000)
+    page.wait_for_timeout(400)
+    check("editor dialog opens from Edit & finalize", True)
+    check(
+        "editor is full-screen on desktop",
+        dialog.evaluate(
+            "el => { const r = el.getBoundingClientRect(); return r.width >= window.innerWidth - 2 && r.height >= window.innerHeight - 2; }"
+        ),
+    )
+
+    tab_ids = dialog.locator('[role="tab"]').evaluate_all(
+        "els => els.map(e => e.dataset.testid)"
+    )
+    check(
+        "editor tabs are ordered Size, Crop, Adjust, Brand, Finalize",
+        tab_ids
+        == [
+            "editor-tab-size",
+            "editor-tab-crop",
+            "editor-tab-adjust",
+            "editor-tab-branding",
+            "editor-tab-finalize",
+        ],
+        tab_ids,
+    )
+    check(
+        "editor opens on the Size step",
+        dialog.get_by_test_id("editor-tab-size").get_attribute("aria-selected") == "true"
+        and dialog.get_by_test_id("editor-panel-size").is_visible(),
+    )
+
+    editor_tabs = dialog.evaluate(
+        """el => {
+            const tabs = Array.from(el.querySelectorAll('[role="tab"]'));
+            const panel = el.querySelector('[role="tabpanel"]');
+            const selectedIndex = tabs.findIndex((t) => t.getAttribute('aria-selected') === 'true');
+            return {
+                count: tabs.length,
+                controls: tabs.map((t) => t.getAttribute('aria-controls')),
+                panelId: panel ? panel.id : '',
+                panelLabelledBy: panel ? panel.getAttribute('aria-labelledby') : '',
+                selectedId: selectedIndex >= 0 ? tabs[selectedIndex].id : '',
+                selectedIndex,
+                tabIndexes: tabs.map((t) => t.tabIndex),
+            };
+        }"""
+    )
+    check(
+        "editor tabs expose roving tabindex and a labelled aria-controls tabpanel",
+        editor_tabs["count"] == 5
+        and bool(editor_tabs["panelId"])
+        and all(control == editor_tabs["panelId"] for control in editor_tabs["controls"])
+        and editor_tabs["panelLabelledBy"] == editor_tabs["selectedId"]
+        and editor_tabs["selectedIndex"] == 0
+        and editor_tabs["tabIndexes"] == [0, -1, -1, -1, -1],
+        editor_tabs,
+    )
+    dialog.get_by_test_id("editor-tab-size").focus()
+
+    def wait_for_active_editor_tab(test_id):
+        # Keyboard activation schedules a React state update; wait for the tab
+        # to be selected *and* focused instead of racing it on slower CI hosts.
+        page.wait_for_function(
+            """(id) => {
+                const el = document.querySelector(`[data-testid="${id}"]`);
+                return !!el && el.getAttribute('aria-selected') === 'true' && document.activeElement === el;
+            }""",
+            arg=test_id,
+            timeout=5000,
+        )
+
+    page.keyboard.press("ArrowRight")
+    wait_for_active_editor_tab("editor-tab-crop")
+    check(
+        "editor tablist ArrowRight moves selection and focus to Crop",
+        dialog.get_by_test_id("editor-tab-crop").get_attribute("aria-selected") == "true"
+        and dialog.get_by_test_id("editor-tab-crop").evaluate(
+            "el => el === document.activeElement"
+        )
+        and dialog.get_by_test_id("editor-panel-crop").is_visible()
+        and dialog.get_by_test_id("editor-tab-crop").get_attribute("tabindex") == "0"
+        and dialog.get_by_test_id("editor-tab-size").get_attribute("tabindex") == "-1",
+    )
+    page.keyboard.press("End")
+    wait_for_active_editor_tab("editor-tab-finalize")
+    end_ok = (
+        dialog.get_by_test_id("editor-tab-finalize").get_attribute("aria-selected") == "true"
+        and dialog.get_by_test_id("editor-tab-finalize").evaluate(
+            "el => el === document.activeElement"
+        )
+    )
+    page.keyboard.press("Home")
+    wait_for_active_editor_tab("editor-tab-size")
+    home_ok = (
+        dialog.get_by_test_id("editor-tab-size").get_attribute("aria-selected") == "true"
+        and dialog.get_by_test_id("editor-tab-size").evaluate(
+            "el => el === document.activeElement"
+        )
+    )
+    check(
+        "editor tablist End/Home jump to Finalize and Size",
+        end_ok and home_ok,
+        (end_ok, home_ok),
+    )
+    page.keyboard.press("ArrowLeft")
+    wait_for_active_editor_tab("editor-tab-finalize")
+    wrap_left = dialog.get_by_test_id("editor-tab-finalize").get_attribute("aria-selected") == "true"
+    page.keyboard.press("ArrowRight")
+    wait_for_active_editor_tab("editor-tab-size")
+    wrap_right = dialog.get_by_test_id("editor-tab-size").get_attribute("aria-selected") == "true"
+    check("editor tablist arrow keys wrap between first and last tabs", wrap_left and wrap_right)
+
+    # -- Size: target format / aspect / pixel dimensions ---------------------
+    check(
+        "Size step owns the target preset and custom pixel inputs",
+        dialog.get_by_test_id("editor-preset").count() == 1
+        and dialog.get_by_test_id("editor-custom-w").count() == 0
+        and dialog.get_by_test_id("editor-crop-target-dims").count() == 0,
+    )
+    initial_dims = dialog.get_by_test_id("editor-target-dims").inner_text().replace(",", "")
+    check(
+        "Original keeps the source aspect at the native working resolution",
+        "2100 × 2800 px" in initial_dims,
+        initial_dims,
+    )
+    dialog.get_by_test_id("editor-preset").select_option("instagram-post")
+    page.wait_for_timeout(350)
+    size_output = dialog.get_by_test_id("editor-size-output").inner_text().replace(",", "")
+    check(
+        "a platform preset sets the target aspect and pixel dimensions",
+        "1080 × 1080 px" in size_output and "Instagram Post" in size_output,
+        size_output,
+    )
+
+    # -- Crop: target-fixed frame over the full image ------------------------
+    dialog.get_by_test_id("editor-tab-crop").click()
+    page.wait_for_timeout(700)
+    check(
+        "Crop step removes the ratio select — the target is fixed in Size",
+        dialog.get_by_test_id("editor-preset").count() == 0,
+    )
+    check(
+        "crop tab exposes draggable corner handles",
+        dialog.get_by_test_id("editor-crop").locator('[role="button"]').count() == 4,
+    )
+    crop_target = dialog.get_by_test_id("editor-crop-target-dims").inner_text().replace(",", "")
+    check(
+        "Crop step shows the target dimensions chosen in Size",
+        "1080 × 1080 px" in crop_target,
+        crop_target,
+    )
+    crop_box = dialog.get_by_test_id("editor-crop").bounding_box()
+    stage_box = dialog.get_by_test_id("editor-stage").bounding_box()
+    check(
+        "crop frame stays inside the editor stage and matches the square target",
+        crop_box
+        and stage_box
+        and crop_box["x"] >= stage_box["x"] - 2
+        and crop_box["y"] >= stage_box["y"] - 2
+        and crop_box["x"] + crop_box["width"] <= stage_box["x"] + stage_box["width"] + 2
+        and crop_box["y"] + crop_box["height"] <= stage_box["y"] + stage_box["height"] + 2
+        and abs(crop_box["width"] / crop_box["height"] - 1) < 0.02,
+        (crop_box, stage_box),
+    )
+    stage_preview = dialog.get_by_role("img", name="Edited preview")
+    stage_src = preview_src(stage_preview)
+    stage_im = decode_preview(stage_src)
+    check(
+        "crop step previews the full original before cropping",
+        abs(stage_im.width / stage_im.height - 0.75) < 0.01
+        and color_at(stage_im, 0.5, 0.03) == "magenta"
+        and color_at(stage_im, 0.5, 0.97) == "cyan"
+        and color_at(stage_im, 0.25, 0.3) == "blue"
+        and color_at(stage_im, 0.75, 0.3) == "teal"
+        and color_at(stage_im, 0.25, 0.7) == "purple"
+        and color_at(stage_im, 0.75, 0.7) == "white",
+        stage_im.size,
+    )
+
+    dialog.get_by_test_id("editor-tab-size").click()
+    page.wait_for_timeout(600)
+    size_preview = dialog.get_by_role("img", name="Edited output preview")
+    cropped_src = preview_src(size_preview)
+    cropped_im = decode_preview(cropped_src)
+    check(
+        "square crop transfers to the Size output preview",
+        abs(cropped_im.width - cropped_im.height) <= 2
+        and color_at(cropped_im, 0.2, 0.05) == "blue"
+        and color_at(cropped_im, 0.8, 0.05) == "teal"
+        and color_at(cropped_im, 0.2, 0.95) == "purple"
+        and color_at(cropped_im, 0.8, 0.95) == "white",
+        cropped_im.size,
+    )
+
+    # Changing the target after framing refits the crop to the new aspect.
+    dialog.get_by_test_id("editor-preset").select_option("instagram-portrait")
+    page.wait_for_timeout(450)
+    dialog.get_by_test_id("editor-tab-crop").click()
+    page.wait_for_timeout(650)
+    refit_box = dialog.get_by_test_id("editor-crop").bounding_box()
+    check(
+        "changing the target refits the crop to the new aspect",
+        refit_box and abs(refit_box["width"] / refit_box["height"] - 0.8) < 0.02,
+        refit_box,
+    )
+    dialog.get_by_test_id("editor-tab-size").click()
+    page.wait_for_timeout(300)
+    dialog.get_by_test_id("editor-preset").select_option("instagram-post")
+    page.wait_for_timeout(400)
+
+    # -- Adjust: cropped output only, 4 sliders, quick nudge rows -----------
+    dialog.get_by_test_id("editor-tab-adjust").click()
+    page.wait_for_timeout(600)
+    adjust_imgs = dialog.locator("img").evaluate_all(
+        "els => els.map(e => ({alt: e.alt || '', src: (e.getAttribute('src') || '').slice(0, 30)}))"
+    )
+    check(
+        "Adjust shows only the cropped output — no crop overlay or dimmed source",
+        dialog.get_by_test_id("editor-crop").count() == 0
+        and dialog.get_by_role("img", name="Edited preview").count() == 0
+        and len(adjust_imgs) == 1
+        and adjust_imgs[0]["alt"] == "Edited output preview",
+        adjust_imgs,
+    )
+    output_preview = dialog.get_by_role("img", name="Edited output preview")
+    adjust_src = current_preview(output_preview)
+    adjust_im = decode_preview(adjust_src)
+    check(
+        "Adjust preview is the cropped square output only (no full-frame bands)",
+        abs(adjust_im.width - adjust_im.height) <= 2
+        and color_at(adjust_im, 0.2, 0.05) == "blue"
+        and color_at(adjust_im, 0.8, 0.05) == "teal"
+        and color_at(adjust_im, 0.2, 0.95) == "purple"
+        and color_at(adjust_im, 0.8, 0.95) == "white",
+        adjust_im.size,
+    )
+
+    slider_specs = {
+        "editor-tilt": ("-30", "30", "0.1"),
+        "editor-rotation": ("-180", "180", "0.1"),
+        "editor-tilt-side": ("-30", "30", "0.1"),
+        "editor-zoom": ("1", "3", "0.01"),
+    }
+    slider_attrs = {}
+    for tid in slider_specs:
+        slider = dialog.get_by_test_id(tid)
+        slider_attrs[tid] = (
+            slider.get_attribute("min"),
+            slider.get_attribute("max"),
+            slider.get_attribute("step"),
+        )
+    check(
+        "Adjust exposes four sliders with 0.1° angle steps and 0.01x zoom steps",
+        slider_attrs == slider_specs,
+        slider_attrs,
+    )
+    quick_buttons = dialog.locator('[data-testid$="-quick"] button').evaluate_all(
+        "els => els.map(e => e.dataset.testid)"
+    )
+    expected_quick = [
+        f"editor-{name}-{step}"
+        for name in ("tilt", "rotation", "tilt-side")
+        for step in ("minus1", "minus01", "reset", "plus01", "plus1")
+    ]
+    check(
+        "each angle slider has a 5-button relative nudge row and Zoom has none",
+        quick_buttons == expected_quick
+        and dialog.get_by_test_id("editor-zoom-quick").count() == 0,
+        quick_buttons,
+    )
+    quick_labels = dialog.get_by_test_id("editor-tilt-quick").locator("button").all_inner_texts()
+    check(
+        "quick nudge buttons are labelled -1°, -0.1°, 0°, +0.1°, +1°",
+        [label.strip() for label in quick_labels]
+        == ["-1°", "-0.1°", "0°", "+0.1°", "+1°"],
+        quick_labels,
+    )
+
+    def slider_value(tid):
+        return dialog.get_by_test_id(tid).input_value()
+
+    def readout(tid):
+        return dialog.get_by_test_id(f"{tid}-value").inner_text()
+
+    dialog.get_by_test_id("editor-rotation-plus01").click()
+    page.wait_for_timeout(150)
+    plus01_ok = near(slider_value("editor-rotation"), 0.1) and readout("editor-rotation") == "+0.1°"
+    dialog.get_by_test_id("editor-rotation-plus1").click()
+    page.wait_for_timeout(150)
+    plus1_ok = near(slider_value("editor-rotation"), 1.1)
+    dialog.get_by_test_id("editor-rotation-minus01").click()
+    page.wait_for_timeout(150)
+    minus01_ok = near(slider_value("editor-rotation"), 1.0)
+    dialog.get_by_test_id("editor-rotation-minus1").click()
+    page.wait_for_timeout(150)
+    minus1_ok = near(slider_value("editor-rotation"), 0.0)
+    dialog.get_by_test_id("editor-rotation-plus1").click()
+    page.wait_for_timeout(150)
+    dialog.get_by_test_id("editor-rotation-reset").click()
+    page.wait_for_timeout(150)
+    reset_ok = near(slider_value("editor-rotation"), 0.0) and readout("editor-rotation") == "0.0°"
+    check(
+        "rotation quick nudges are relative (+1°, +0.1°, -0.1°, -1°) and reset to 0°",
+        plus01_ok and plus1_ok and minus01_ok and minus1_ok and reset_ok,
+        (
+            plus01_ok,
+            plus1_ok,
+            minus01_ok,
+            minus1_ok,
+            reset_ok,
+            slider_value("editor-rotation"),
+            readout("editor-rotation"),
+        ),
+    )
+    dialog.get_by_test_id("editor-tilt-plus1").click()
+    page.wait_for_timeout(150)
+    tilt_plus1 = near(slider_value("editor-tilt"), 1.0)
+    dialog.get_by_test_id("editor-tilt-minus01").click()
+    page.wait_for_timeout(150)
+    tilt_minus01 = near(slider_value("editor-tilt"), 0.9)
+    dialog.get_by_test_id("editor-tilt-reset").click()
+    page.wait_for_timeout(150)
+    dialog.get_by_test_id("editor-tilt-side-plus1").click()
+    page.wait_for_timeout(150)
+    side_plus1 = near(slider_value("editor-tilt-side"), 1.0) and readout("editor-tilt-side") == "+1.0°"
+    dialog.get_by_test_id("editor-tilt-side-minus1").click()
+    page.wait_for_timeout(150)
+    side_minus1 = near(slider_value("editor-tilt-side"), 0.0)
+    dialog.get_by_test_id("editor-tilt-side-plus01").click()
+    page.wait_for_timeout(150)
+    side_plus01 = near(slider_value("editor-tilt-side"), 0.1)
+    dialog.get_by_test_id("editor-tilt-side-reset").click()
+    page.wait_for_timeout(150)
+    check(
+        "tilt and tilt side-to-side use the same relative nudge/reset semantics",
+        tilt_plus1 and tilt_minus01 and side_plus1 and side_minus1 and side_plus01
+        and near(slider_value("editor-tilt"), 0.0)
+        and near(slider_value("editor-tilt-side"), 0.0),
+        (
+            tilt_plus1,
+            tilt_minus01,
+            side_plus1,
+            side_minus1,
+            side_plus01,
+            slider_value("editor-tilt"),
+            slider_value("editor-tilt-side"),
+        ),
+    )
+
+    # Nudges clamp at the slider limits.
+    set_range("#editor-rotation", "180")
+    dialog.get_by_test_id("editor-rotation-plus1").click()
+    page.wait_for_timeout(120)
+    rot_clamped = near(slider_value("editor-rotation"), 180)
+    set_range("#editor-tilt", "30")
+    dialog.get_by_test_id("editor-tilt-plus1").click()
+    page.wait_for_timeout(120)
+    tilt_clamped = near(slider_value("editor-tilt"), 30)
+    set_range("#editor-tilt-side", "-30")
+    dialog.get_by_test_id("editor-tilt-side-minus1").click()
+    page.wait_for_timeout(120)
+    side_clamped = near(slider_value("editor-tilt-side"), -30)
+    check(
+        "quick nudges clamp at the slider limits",
+        rot_clamped and tilt_clamped and side_clamped,
+        (
+            slider_value("editor-rotation"),
+            slider_value("editor-tilt"),
+            slider_value("editor-tilt-side"),
+        ),
+    )
+    dialog.get_by_test_id("editor-rotation-reset").click()
+    dialog.get_by_test_id("editor-tilt-reset").click()
+    dialog.get_by_test_id("editor-tilt-side-reset").click()
+    page.wait_for_timeout(200)
+
+    # Each control changes the live Adjust preview, including the new tilt side.
+    base_src = current_preview(output_preview)
+    set_range("#editor-zoom", "1.25")
+    zoom_src = preview_src(output_preview, previous=base_src)
     set_range("#editor-rotation", "37")
-    rot_src = preview_src(stage_img, previous=zoom_src)
-    check(
-        "rotation changes the live preview",
-        rot_src != zoom_src and rot_src.startswith("data:image"),
-    )
+    rot_src = preview_src(output_preview, previous=zoom_src)
     set_range("#editor-tilt", "12")
-    tilt_src = preview_src(stage_img, previous=rot_src)
+    tilt_src = preview_src(output_preview, previous=rot_src)
+    set_range("#editor-tilt-side", "5")
+    side_src = preview_src(output_preview, previous=tilt_src)
     check(
-        "lean changes the live preview",
-        tilt_src != rot_src and tilt_src.startswith("data:image"),
+        "zoom, rotation, tilt and tilt side-to-side each change the live preview",
+        len({base_src, zoom_src, rot_src, tilt_src, side_src}) == 5
+        and side_src.startswith("data:image"),
+        (
+            zoom_src == base_src,
+            rot_src == zoom_src,
+            tilt_src == rot_src,
+            side_src == tilt_src,
+            [len(s) for s in (base_src, zoom_src, rot_src, tilt_src, side_src)],
+        ),
     )
-    tilt_im = decode_preview(tilt_src)
+    check(
+        "Adjust readouts show one decimal for angles and 2 decimals for zoom",
+        readout("editor-rotation") == "+37.0°"
+        and readout("editor-tilt") == "+12.0°"
+        and readout("editor-tilt-side") == "+5.0°"
+        and "1.25×" in readout("editor-zoom"),
+        (
+            readout("editor-rotation"),
+            readout("editor-tilt"),
+            readout("editor-tilt-side"),
+            readout("editor-zoom"),
+        ),
+    )
+    side_im = decode_preview(side_src)
     avg_luma = sum(
-        sum(tilt_im.getpixel((x, y)))
-        for x in range(0, tilt_im.width, 40)
-        for y in range(0, tilt_im.height, 40)
-    ) / (len(range(0, tilt_im.width, 40)) * len(range(0, tilt_im.height, 40)) * 3)
+        sum(side_im.getpixel((x, y)))
+        for x in range(0, side_im.width, 40)
+        for y in range(0, side_im.height, 40)
+    ) / (len(range(0, side_im.width, 40)) * len(range(0, side_im.height, 40)) * 3)
     corners = [
-        tilt_im.getpixel((int(tilt_im.width * fx), int(tilt_im.height * fy)))
+        side_im.getpixel((int(side_im.width * fx), int(side_im.height * fy)))
         for fx, fy in ((0.02, 0.02), (0.98, 0.02), (0.02, 0.98), (0.98, 0.98))
     ]
     check(
-        "rotated/zoomed/leaned preview is not black or corner-cropped",
+        "rotated/zoomed/tilted preview is not black or corner-cropped",
         avg_luma > 40 and all(sum(px) > 30 for px in corners),
         (round(avg_luma, 1), corners),
     )
 
-    # Branding tab: crop + adjustments carry over; default infinity logo,
-    # left/right side and quick-position corner alignment.
+    # -- Draft auto-save: no Save button, no close, no success toast --------
+    draft_edit = None
+    deadline = time.time() + 15
+    while time.time() < deadline:
+        items = page.request.get(BASE + "/api/history").json()["items"]
+        latest = next((it for it in items if it["id"] == gid), None)
+        edits = (latest or {}).get("edits") or []
+        if edits and near(edits[-1].get("tilt_side"), 5):
+            draft_edit = edits[-1]
+            break
+        page.wait_for_timeout(200)
+    check(
+        "Auto-save stores a non-finalized draft without closing the editor",
+        draft_edit is not None
+        and draft_edit.get("finalized") is False
+        and bool(draft_edit.get("finalized_at")) is False
+        and near(draft_edit.get("rotation"), 37)
+        and near(draft_edit.get("tilt"), 12)
+        and near(draft_edit.get("tilt_side"), 5)
+        and near(draft_edit.get("zoom"), 1.25)
+        and near(draft_edit.get("out_w"), 1080)
+        and draft_edit.get("preset_id") == "instagram-post"
+        and dialog.is_visible()
+        and dialog.get_by_test_id("editor-success").count() == 0,
+        draft_edit,
+    )
+
+    # -- Brand: content, logo, font catalog, quick position -----------------
+    with open(
+        os.path.join(ROOT, "assets", "fonts", "Inter-Variable.ttf"), "rb"
+    ) as font_fh:
+        ttf_bytes = font_fh.read()
+    catalog_offsets = []
+
+    def fake_font_catalog(route):
+        qs = parse_qs(urlparse(route.request.url).query)
+        try:
+            offset = int((qs.get("offset") or ["0"])[0])
+        except ValueError:
+            offset = 0
+        catalog_offsets.append(offset)
+        total = 30
+        items = []
+        for idx in range(offset, min(total, offset + 24)):
+            num = idx + 1
+            items.append(
+                {
+                    "id": f"e2e-font-{num:02d}",
+                    "family": f"E2E Font {num:02d}",
+                    "category": "display",
+                    "weights": [400],
+                    "variable": False,
+                    "license": "OFL-1.1",
+                    "builtin": False,
+                }
+            )
+        route.fulfill(
+            status=200,
+            content_type="application/json",
+            body=json.dumps(
+                {
+                    "items": items,
+                    "total": total,
+                    "offset": offset,
+                    "limit": 24,
+                    "categories": ["display"],
+                }
+            ),
+        )
+
+    font_meta_re = re.compile(r".*/api/watermark/fonts/e2e-font-\d+$")
+    font_ttf_re = re.compile(r".*/api/watermark/fonts/e2e-font-\d+/\d+\.ttf$")
+
+    def fake_font_meta(route):
+        num = urlparse(route.request.url).path.rsplit("-", 1)[-1]
+        route.fulfill(
+            status=200,
+            content_type="application/json",
+            body=json.dumps(
+                {
+                    "id": f"e2e-font-{num}",
+                    "family": f"E2E Font {num}",
+                    "category": "display",
+                    "weights": [400],
+                    "variable": False,
+                    "builtin": False,
+                }
+            ),
+        )
+
+    def fake_font_ttf(route):
+        route.fulfill(status=200, content_type="font/ttf", body=ttf_bytes)
+
+    page.route("**/api/watermark/fonts?*", fake_font_catalog)
+    page.route(font_meta_re, fake_font_meta)
+    page.route(font_ttf_re, fake_font_ttf)
+
+    dialog.get_by_test_id("editor-tab-adjust").click()
+    page.wait_for_timeout(200)
     dialog.get_by_test_id("editor-tab-branding").click()
-    output_preview = dialog.get_by_role("img", name="Edited output preview")
-    brand_base = preview_src(output_preview)
+    page.wait_for_timeout(600)
+    brand_preview = dialog.get_by_role("img", name="Edited output preview")
+    brand_base = current_preview(brand_preview)
     brand_im = decode_preview(brand_base)
     check(
         "branding preview keeps the square crop and adjustments",
@@ -1767,40 +2250,74 @@ def test_editor_preview_pipeline_and_branding(browser):
         brand_im.size,
     )
     dialog.get_by_test_id("branding-add").click()
+    page.wait_for_timeout(600)
+    check(
+        "branding content is prefilled with image.8thfloorhq.com",
+        dialog.get_by_test_id("watermark-text").input_value() == "image.8thfloorhq.com",
+        dialog.get_by_test_id("watermark-text").input_value(),
+    )
+    dialog.get_by_test_id("watermark-text").fill("E2E Brand")
+    dialog.get_by_test_id("watermark-text").blur()
+    page.wait_for_timeout(600)
+
+    dialog.get_by_test_id("branding-font-section").locator("button").first.click()
+    font_catalog = dialog.get_by_test_id("watermark-font-catalog")
+    font_catalog.scroll_into_view_if_needed()
+    page.wait_for_function(
+        """() => {
+            const btn = document.querySelector('button[aria-label="Use font E2E Font 01"]');
+            return btn && getComputedStyle(btn).fontFamily.includes("WM Font e2e-font-01");
+        }""",
+        timeout=8000,
+    )
+    check("dynamic font previews load in their own typeface automatically", True)
+    if dialog.get_by_role("button", name="Use font E2E Font 30").count() == 0:
+        # Scrolling to Load more can trigger the infinite-scroll observer first.
+        try:
+            dialog.get_by_role("button", name="Use font E2E Font 30").wait_for(timeout=2500)
+        except PlaywrightTimeoutError:
+            load_more = dialog.get_by_role("button", name=re.compile("Load more fonts"))
+            if load_more.count():
+                try:
+                    load_more.click(timeout=4000)
+                except PlaywrightError:
+                    pass
+    dialog.get_by_role("button", name="Use font E2E Font 30").wait_for(timeout=8000)
+    dynamic_font_count = dialog.get_by_role(
+        "button", name=re.compile("Use font E2E Font ")
+    ).count()
+    check(
+        "font catalog loads additional pages via offset paging",
+        24 in catalog_offsets and dynamic_font_count == 30,
+        (catalog_offsets, dynamic_font_count),
+    )
+
+    dialog.get_by_test_id("branding-logo-section").locator("button").first.click()
+    page.wait_for_timeout(400)
     default_logo = dialog.get_by_test_id("branding-default-logo-preview")
     check(
         "logo slot previews the built-in infinity mark",
         default_logo.count() == 1
         and (default_logo.get_attribute("src") or "").startswith("data:image/svg+xml"),
     )
-    page.wait_for_timeout(350)
-    no_logo_src = preview_src(output_preview, previous=brand_base)
-    dialog.get_by_test_id("branding-logo-section").locator("button").first.click()
-    dialog.get_by_role("switch", name="Show logo with branding").click()
-    logo_left_src = preview_src(output_preview, previous=no_logo_src)
-    check(
-        "enabling the logo renders the built-in infinity mark",
-        logo_left_src != no_logo_src,
-    )
+    show_logo = dialog.get_by_role("switch", name="Show logo with branding")
+    if show_logo.get_attribute("aria-checked") != "true":
+        show_logo.click()
+    page.wait_for_timeout(500)
     dialog.get_by_test_id("branding-logo-side-right").click()
-    logo_right_src = preview_src(output_preview, previous=logo_left_src)
-    check(
-        "logo can be placed on the right side of the text",
-        logo_right_src != logo_left_src
-        and dialog.get_by_test_id("branding-logo-side-right").get_attribute("aria-pressed")
-        == "true",
-    )
+    page.wait_for_timeout(500)
     dialog.get_by_test_id("branding-position-section").locator("button").first.click()
-    page.wait_for_timeout(450)
+    page.wait_for_timeout(400)
     dialog.get_by_test_id("quick-position-2-0").click()
-    quick_src = preview_src(output_preview, previous=logo_right_src)
+    page.wait_for_timeout(700)
+    quick_src = current_preview(brand_preview)
     page.wait_for_timeout(200)
     x_val = float(page.locator("#watermark-x").input_value())
     y_val = float(page.locator("#watermark-y").input_value())
     quick_im = decode_preview(quick_src)
     minx, miny, maxx, maxy, count = orange_bbox(quick_im)
     check(
-        "quick bottom-left aligns text and logo with clean corner margins",
+        "quick bottom-left aligns text and logo with clean corner margins on the final crop",
         count > 100
         and x_val > 0.12
         and y_val > 0.75
@@ -1808,39 +2325,401 @@ def test_editor_preview_pipeline_and_branding(browser):
         and maxx <= quick_im.width * 0.95
         and miny >= quick_im.height * 0.5
         and maxy <= quick_im.height * 0.98
-        and dialog.get_by_test_id("quick-position-2-0").get_attribute("aria-pressed")
-        == "true",
+        and dialog.get_by_test_id("quick-position-2-0").get_attribute("aria-pressed") == "true",
         (x_val, y_val, (minx, miny, maxx, maxy), quick_im.size, count),
     )
+    page.unroute("**/api/watermark/fonts?*", fake_font_catalog)
+    page.unroute(font_meta_re, fake_font_meta)
+    page.unroute(font_ttf_re, fake_font_ttf)
 
-    with tempfile.TemporaryDirectory() as tmp:
-        edited_path = os.path.join(tmp, "pipeline-branded.png")
-        with page.expect_download(timeout=60000) as download:
-            dialog.get_by_test_id("editor-download").click()
-        download.value.save_as(edited_path)
-        dialog.get_by_test_id("editor-success").wait_for(state="visible", timeout=15000)
-        with Image.open(edited_path) as rendered:
-            check(
-                "public download with default logo succeeds as square PNG",
-                rendered.format == "PNG" and rendered.width == rendered.height,
-                (rendered.format, rendered.size),
-            )
-            rendered_im = rendered.convert("RGB")
-            rminx, rminy, rmaxx, rmaxy, rcount = orange_bbox(rendered_im, strict=True)
-            check(
-                "server bake keeps the right-side logo branding inside the corner",
-                rcount > 100
-                and rminx >= rendered_im.width * 0.02
-                and rmaxx <= rendered_im.width * 0.95
-                and rminy >= rendered_im.height * 0.5
-                and rmaxy <= rendered_im.height * 0.98,
-                (
-                    (rminx, rminy, rmaxx, rmaxy),
-                    rendered_im.size,
-                    rcount,
-                ),
-            )
-    page.unroute("**/api/showcase/*/media/after/display*")
+    # -- Finalize: gate, unlock, final download -----------------------------
+    dialog.get_by_test_id("editor-tab-finalize").click()
+    page.wait_for_timeout(650)
+    summary_text = dialog.get_by_test_id("editor-finalize-summary").inner_text()
+    summary_flat = summary_text.replace(",", "")
+    check(
+        "Finalize summarises the target, adjustments and branding",
+        "1080 × 1080 px" in summary_flat
+        and "Tilt +12.0°" in summary_flat
+        and "Rotate +37.0°" in summary_flat
+        and "Side +5.0°" in summary_flat
+        and "Zoom 1.25×" in summary_flat
+        and "Included in final image" in summary_flat,
+        summary_text,
+    )
+    check(
+        "before Finalize there are no download, original/raw or gallery actions",
+        dialog.get_by_test_id("editor-finalize").count() == 1
+        and dialog.get_by_test_id("editor-download").count() == 0
+        and dialog.get_by_test_id("editor-download-original").count() == 0
+        and dialog.get_by_test_id("editor-download-raw").count() == 0
+        and dialog.get_by_test_id("editor-gallery-submit").count() == 0,
+    )
+    check(
+        "Finalize panel starts as a draft",
+        "Draft" in dialog.get_by_test_id("editor-finalize-state").inner_text(),
+        dialog.get_by_test_id("editor-finalize-state").inner_text(),
+    )
+    check(
+        "normal editor has no legacy Save, Apply or mobile Download buttons",
+        dialog.get_by_test_id("editor-save").count() == 0
+        and dialog.get_by_test_id("editor-apply").count() == 0
+        and dialog.get_by_test_id("editor-download-mobile").count() == 0,
+    )
+
+    dialog.get_by_test_id("editor-finalize").click()
+    dialog.get_by_test_id("editor-download").wait_for(state="visible", timeout=15000)
+    page.wait_for_timeout(400)
+    final_actions_text = dialog.get_by_test_id("editor-final-actions").inner_text()
+    check(
+        "Finalize unlocks the final download, gallery and Original / Raw 8K actions",
+        dialog.get_by_test_id("editor-finalize-state").inner_text() == "Finalized"
+        and "Download final image" in final_actions_text
+        and "Add to public gallery" in final_actions_text
+        and "Original" in final_actions_text
+        and "Raw 8K" in final_actions_text
+        and dialog.get_by_test_id("editor-gallery-submit").inner_text().strip()
+        == "Add to public gallery",
+        final_actions_text,
+    )
+    orig_href = dialog.get_by_test_id("editor-download-original").get_attribute("href")
+    raw_href = dialog.get_by_test_id("editor-download-raw").get_attribute("href")
+    check(
+        "Finalize exposes the Original and Raw 8K download links for this generation",
+        orig_href == f"/api/generations/{gid}/original?download=1"
+        and raw_href == f"/api/generations/{gid}/file?download=1",
+        (orig_href, raw_href),
+    )
+    page.wait_for_function(
+        "() => document.activeElement?.getAttribute('data-testid') === 'editor-download'",
+        timeout=5000,
+    )
+    check(
+        "Finalize success moves focus to Download final",
+        page.evaluate("() => document.activeElement?.getAttribute('data-testid')")
+        == "editor-download",
+        page.evaluate("() => document.activeElement?.outerHTML?.slice(0, 120)"),
+    )
+    finalized_edits = next(
+        it for it in page.request.get(BASE + "/api/history").json()["items"] if it["id"] == gid
+    )["edits"]
+    finalized_edit = finalized_edits[-1]
+    check(
+        "Finalize persists finalized=true with the tilt side and branding recipe",
+        finalized_edit.get("finalized") is True
+        and bool(finalized_edit.get("finalized_at"))
+        and near(finalized_edit.get("rotation"), 37)
+        and near(finalized_edit.get("tilt"), 12)
+        and near(finalized_edit.get("tilt_side"), 5)
+        and near(finalized_edit.get("zoom"), 1.25)
+        and (finalized_edit.get("watermark_config") or {}).get("enabled") is True
+        and (finalized_edit.get("watermark_config") or {}).get("text") == "E2E Brand",
+        finalized_edit,
+    )
+
+    # Finalize panel's Keep editing goes to Adjust and returns focus to its tab.
+    dialog.get_by_test_id("editor-keep-editing").click()
+    page.wait_for_function(
+        "() => document.activeElement?.getAttribute('data-testid') === 'editor-tab-adjust'",
+        timeout=5000,
+    )
+    check(
+        "Finalize panel Keep editing returns to Adjust with focus on its tab",
+        dialog.get_by_test_id("editor-tab-adjust").get_attribute("aria-selected") == "true"
+        and dialog.get_by_test_id("editor-tab-adjust").evaluate(
+            "el => el === document.activeElement"
+        )
+        and dialog.get_by_test_id("editor-finalize-state").count() == 0,
+        page.evaluate("() => document.activeElement?.getAttribute('data-testid')"),
+    )
+    dialog.get_by_test_id("editor-tab-finalize").click()
+    page.wait_for_timeout(400)
+    dialog.get_by_test_id("editor-download").wait_for(state="visible", timeout=5000)
+
+    # Delay only the final render so the preparing progress bar is observable.
+    page.evaluate(
+        """() => {
+            const originalFetch = window.fetch.bind(window);
+            window.__e2eRestoreFetch = () => { window.fetch = originalFetch; };
+            window.fetch = (...args) => {
+                const input = args[0];
+                const url = typeof input === 'string' ? input : (input && input.url) || "";
+                if (url.includes("/render")) {
+                    return new Promise((resolve, reject) => {
+                        setTimeout(() => originalFetch(...args).then(resolve, reject), 1500);
+                    });
+                }
+                return originalFetch(...args);
+            };
+        }"""
+    )
+    with page.expect_download(timeout=90000) as download_info:
+        dialog.get_by_test_id("editor-download").click()
+        progress = dialog.get_by_test_id("editor-progress")
+        progress.wait_for(state="visible", timeout=6000)
+        check(
+            "finalizing shows a progress bar while preparing the final 8K PNG",
+            progress.get_by_role("progressbar").count() == 1
+            and "Preparing final 8K PNG" in progress.inner_text(),
+            progress.inner_text(),
+        )
+    download = download_info.value
+    page.evaluate("() => { if (window.__e2eRestoreFetch) window.__e2eRestoreFetch(); }")
+    final_path = os.path.join(tmp_root, "final-branded.png")
+    download.save_as(final_path)
+    check(
+        "final download filename includes the edited dimensions",
+        "8image-edited-1080x1080" in (download.suggested_filename or ""),
+        download.suggested_filename,
+    )
+    with Image.open(final_path) as rendered:
+        rendered_im = rendered.convert("RGB")
+        check(
+            "final download is the square 1080×1080 PNG",
+            rendered.format == "PNG" and rendered.size == (1080, 1080),
+            (rendered.format, rendered.size),
+        )
+        rendered_corners = [
+            rendered_im.getpixel((0, 0)),
+            rendered_im.getpixel((1079, 0)),
+            rendered_im.getpixel((0, 1079)),
+            rendered_im.getpixel((1079, 1079)),
+        ]
+        check(
+            "final download has no black border corners",
+            all(sum(c) > 30 for c in rendered_corners),
+            rendered_corners,
+        )
+        rminx, rminy, rmaxx, rmaxy, rcount = orange_bbox(rendered_im)
+        check(
+            "server bake includes the branding inside the final download's lower-left corner",
+            rcount > 100
+            and rminx >= rendered_im.width * 0.02
+            and rmaxx <= rendered_im.width * 0.95
+            and rminy >= rendered_im.height * 0.5
+            and rmaxy <= rendered_im.height * 0.98,
+            ((rminx, rminy, rmaxx, rmaxy), rendered_im.size, rcount),
+        )
+
+    success = dialog.get_by_test_id("editor-success")
+    success.wait_for(state="visible", timeout=20000)
+    check(
+        "download success view offers Done, Keep editing and Add to public gallery",
+        "Download complete" in success.inner_text()
+        and [label.strip() for label in success.locator("button").all_inner_texts()]
+        == ["Done", "Keep editing", "Add to public gallery"],
+        success.locator("button").all_inner_texts(),
+    )
+    page.wait_for_function(
+        "() => document.activeElement?.getAttribute('data-testid') === 'editor-success-done'",
+        timeout=5000,
+    )
+    check(
+        "Download complete view moves focus to Done",
+        page.evaluate("() => document.activeElement?.getAttribute('data-testid')")
+        == "editor-success-done",
+    )
+    dialog.get_by_test_id("editor-success-keep-editing").click()
+    page.wait_for_function(
+        "() => document.activeElement?.getAttribute('data-testid') === 'editor-tab-finalize'",
+        timeout=5000,
+    )
+    page.wait_for_timeout(400)
+    check(
+        "Keep editing returns to the finalized Finalize step with focus on its tab",
+        dialog.get_by_test_id("editor-finalize-state").inner_text() == "Finalized"
+        and dialog.get_by_test_id("editor-tab-finalize").get_attribute("aria-selected") == "true"
+        and dialog.get_by_test_id("editor-download").is_visible()
+        and dialog.get_by_test_id("editor-tab-finalize").evaluate(
+            "el => el === document.activeElement"
+        ),
+        page.evaluate("() => document.activeElement?.getAttribute('data-testid')"),
+    )
+    dialog.get_by_test_id("editor-tab-adjust").click()
+    page.wait_for_timeout(400)
+    check(
+        "Adjust values are preserved after the final download",
+        near(dialog.get_by_test_id("editor-rotation").input_value(), 37)
+        and near(dialog.get_by_test_id("editor-zoom").input_value(), 1.25)
+        and near(dialog.get_by_test_id("editor-tilt").input_value(), 12)
+        and near(dialog.get_by_test_id("editor-tilt-side").input_value(), 5),
+        (
+            dialog.get_by_test_id("editor-rotation").input_value(),
+            dialog.get_by_test_id("editor-zoom").input_value(),
+            dialog.get_by_test_id("editor-tilt").input_value(),
+            dialog.get_by_test_id("editor-tilt-side").input_value(),
+        ),
+    )
+
+    # Any later edit invalidates the Finalize gate until Finalize is pressed again.
+    dialog.get_by_test_id("editor-rotation-plus1").click()
+    page.wait_for_timeout(250)
+    dialog.get_by_test_id("editor-tab-finalize").click()
+    page.wait_for_timeout(500)
+    check(
+        "any edit after Finalize locks the final actions again until re-Finalize",
+        "Draft" in dialog.get_by_test_id("editor-finalize-state").inner_text()
+        and dialog.get_by_test_id("editor-download").count() == 0
+        and dialog.get_by_test_id("editor-finalize").count() == 1,
+        dialog.get_by_test_id("editor-finalize-state").inner_text(),
+    )
+    refinal_draft = None
+    deadline = time.time() + 12
+    while time.time() < deadline:
+        items = page.request.get(BASE + "/api/history").json()["items"]
+        latest = next((it for it in items if it["id"] == gid), None)
+        edits = (latest or {}).get("edits") or []
+        if edits and near(edits[-1].get("rotation"), 38):
+            refinal_draft = edits[-1]
+            break
+        page.wait_for_timeout(200)
+    check(
+        "editing after Finalize auto-saves the new draft and clears finalized",
+        refinal_draft is not None
+        and refinal_draft.get("finalized") is False
+        and refinal_draft.get("finalized_at") is None,
+        refinal_draft,
+    )
+    dialog.get_by_test_id("editor-finalize").click()
+    dialog.get_by_test_id("editor-download").wait_for(state="visible", timeout=15000)
+    page.wait_for_timeout(300)
+    check(
+        "re-Finalize unlocks the final actions again",
+        dialog.get_by_test_id("editor-finalize-state").inner_text() == "Finalized",
+    )
+
+    # Quick draft-race: make an edit and press Finalize before the ~600ms draft
+    # debounce has fired; the finalized recipe must hold the latest value and no
+    # stale draft may overwrite it afterwards.
+    dialog.get_by_test_id("editor-tab-adjust").click()
+    page.wait_for_timeout(250)
+    dialog.get_by_test_id("editor-rotation-plus1").click()
+    dialog.get_by_test_id("editor-tab-finalize").click()
+    page.wait_for_timeout(60)
+    dialog.get_by_test_id("editor-finalize").click()
+    dialog.get_by_test_id("editor-download").wait_for(state="visible", timeout=15000)
+    page.wait_for_timeout(1000)
+    race_edit = next(
+        it for it in page.request.get(BASE + "/api/history").json()["items"] if it["id"] == gid
+    )["edits"][-1]
+    check(
+        "quick edit + immediate Finalize keeps the latest rotation finalized (no stale draft wins)",
+        race_edit.get("finalized") is True
+        and near(race_edit.get("rotation"), 39)
+        and bool(race_edit.get("finalized_at")),
+        race_edit,
+    )
+    check(
+        "quick-finalize keeps the final actions unlocked",
+        dialog.get_by_test_id("editor-finalize-state").inner_text() == "Finalized"
+        and dialog.get_by_test_id("editor-download").count() == 1,
+    )
+
+    # -- Public gallery submit from Finalize (admin publishes immediately) --
+    dialog.get_by_test_id("editor-gallery-submit").click()
+    submit_modal = page.get_by_role("dialog", name="Submit to the public gallery")
+    submit_modal.wait_for(state="visible", timeout=8000)
+    page.wait_for_timeout(400)
+    modal_preview = submit_modal.locator('img[alt="Your final edit preview"]')
+    modal_preview.wait_for(state="visible", timeout=8000)
+    modal_preview_src = modal_preview.get_attribute("src") or ""
+    modal_preview_im = (
+        decode_preview(modal_preview_src) if modal_preview_src.startswith("data:image") else None
+    )
+    modal_preview_orange = orange_bbox(modal_preview_im)[4] if modal_preview_im else -1
+    check(
+        "submit modal preview uses the editor's captured unbranded final edit (data URL)",
+        modal_preview_src.startswith("data:image/jpeg;base64,")
+        and len(modal_preview_src) > 5000
+        and modal_preview_im is not None
+        and max(modal_preview_im.size) == 1000
+        and abs(modal_preview_im.width - modal_preview_im.height) <= 2
+        and modal_preview_orange <= 10,
+        (
+            modal_preview_src[:50],
+            modal_preview_im.size if modal_preview_im else None,
+            modal_preview_orange,
+        ),
+    )
+    check(
+        "Finalize's Add to public gallery opens the submit modal describing all three public versions",
+        "final edited version" in submit_modal.inner_text().lower()
+        and "original photo" in submit_modal.inner_text().lower()
+        and "raw 8k" in submit_modal.inner_text().lower(),
+        submit_modal.inner_text()[:200],
+    )
+    submit_modal.get_by_test_id("showcase-display-name").fill("E2E Final Edit")
+    submit_modal.get_by_test_id("showcase-caption").fill(
+        "Finalized crop, tilt side and branding — public final edit is unbranded."
+    )
+    check(
+        "gallery submit stays disabled until consent is ticked",
+        submit_modal.get_by_test_id("showcase-submit").is_disabled(),
+    )
+    submit_modal.get_by_test_id("showcase-consent").check()
+    check(
+        "consent enables the gallery submit",
+        not submit_modal.get_by_test_id("showcase-submit").is_disabled(),
+    )
+    submit_modal.get_by_test_id("showcase-submit").click()
+    submit_modal.get_by_text("Your result is live on the public gallery", exact=False).wait_for(
+        timeout=40000
+    )
+    check("admin Finalize submission is published immediately", True)
+    submit_modal.wait_for(state="detached", timeout=15000)
+    status_pill = page.get_by_test_id("showcase-status")
+    status_pill.wait_for(state="visible", timeout=8000)
+    check(
+        "generator result shows the published gallery status after submit",
+        "Published in the public gallery" in status_pill.inner_text(),
+        status_pill.inner_text(),
+    )
+
+    public_now = page.request.get(BASE + "/api/showcase?limit=100").json()
+    public_items = public_now.get("items") or []
+    new_entry = public_items[0] if public_items else {}
+    check(
+        "the new public entry is newest-first at the top of the gallery",
+        len(public_items) == 7
+        and new_entry.get("display_name") == "E2E Final Edit",
+        [e.get("display_name") for e in public_items[:3]],
+    )
+    check(
+        "public entry stores the creator's 1080×1080 final edit over the 1200×1600 raw 8K",
+        new_entry.get("edited", {}).get("has_edit") is True
+        and (new_entry.get("edited", {}).get("width"), new_entry.get("edited", {}).get("height"))
+        == (1080, 1080)
+        and (new_entry.get("after", {}).get("width"), new_entry.get("after", {}).get("height"))
+        == (1200, 1600),
+        (new_entry.get("edited"), new_entry.get("after")),
+    )
+    edited_download = page.request.get(BASE + new_entry["edited"]["download_url"])
+    check(
+        "public Edited download serves the final edit",
+        edited_download.ok
+        and "final-edit" in edited_download.headers.get("content-disposition", ""),
+        (edited_download.status, edited_download.headers.get("content-disposition")),
+    )
+    with Image.open(io.BytesIO(edited_download.body())) as edited_im:
+        edited_im = edited_im.convert("RGB")
+        eminx, eminy, emaxx, emaxy, ecount = orange_bbox(edited_im)
+        check(
+            "public final edit has the crop applied and NEVER contains watermark branding",
+            edited_im.size == (1080, 1080) and ecount == 0,
+            (edited_im.size, ecount, (eminx, eminy, emaxx, emaxy)),
+        )
+    gen_after = next(
+        it for it in page.request.get(BASE + "/api/history").json()["items"] if it["id"] == gid
+    )
+    check(
+        "generation exposes the existing gallery entry for owner updates",
+        gen_after["showcase"].get("status") == "published"
+        and gen_after["showcase"].get("entry_id") == new_entry.get("id")
+        and gen_after["showcase"].get("can_update") is True,
+        gen_after.get("showcase"),
+    )
+
+    page.unroute("**/api/generations/*/file*")
     ui.check_errors("editor preview pipeline and branding")
     ui.close()
 
@@ -1848,10 +2727,9 @@ def test_editor_preview_pipeline_and_branding(browser):
 @section
 def test_branding_edge_logo_only_and_touch_sliders(browser):
     """Visible-ink edge placement, logo-only branding, desktop panel height and
-    the phone double-tap slider lock (reported by the owner after the editor
-    rebuild). Uses public Editing mode signed out so no user profile state leaks
-    into later tests, and a non-orange quadrant image so every orange pixel is
-    branding."""
+    the phone two-press slider lock (red + toast). Uses a fresh admin result
+    (server raw = orange-free valley) with the quadrant test image served as
+    the editor working image, so every orange pixel is branding."""
     import base64
     import io
 
@@ -1869,6 +2747,10 @@ def test_branding_edge_logo_only_and_touch_sliders(browser):
     test_png = io.BytesIO()
     test_img.save(test_png, format="PNG")
     test_png_bytes = test_png.getvalue()
+    tmp_root = tempfile.mkdtemp(prefix="e2e-branding-edge-")
+    upload_path = os.path.join(tmp_root, "quadrant.png")
+    with open(upload_path, "wb") as fh:
+        fh.write(test_png_bytes)
 
     def decode_preview(src):
         return Image.open(
@@ -1951,17 +2833,25 @@ def test_branding_edge_logo_only_and_touch_sliders(browser):
         )
         return geo
 
+    admin_email, admin_password = config.admin_credentials()
+    ui.login(admin_email, admin_password)
+    page.get_by_role("heading", name="Enhance a photo").wait_for(timeout=10000)
     page.route(
-        "**/api/showcase/*/media/after/display*",
-        lambda route: route.fulfill(
+        "**/api/generations/*/file*",
+        lambda route: route.continue_()
+        if "download=1" in route.request.url
+        else route.fulfill(
             status=200, content_type="image/png", body=test_png_bytes
         ),
     )
-    page.goto(BASE + "/showcase", wait_until="domcontentloaded")
-    page.get_by_role("button", name="Editing mode", exact=True).first.wait_for(
-        timeout=15000
-    )
-    page.get_by_role("button", name="Editing mode", exact=True).nth(1).click()
+    page.locator('input[type="file"]').set_input_files(upload_path)
+    page.get_by_text("Photo ready", exact=False).wait_for(timeout=15000)
+    page.get_by_role("button", name="Enhance to 8K", exact=True).click()
+    page.locator('img[alt="Enhanced"]').first.wait_for(state="visible", timeout=30000)
+    page.get_by_text("Enhanced at 8K", exact=False).first.wait_for(timeout=10000)
+    page.wait_for_timeout(500)
+    gid = page.request.get(BASE + "/api/history").json()["items"][0]["id"]
+    page.get_by_test_id("open-editor").click()
     dialog = page.get_by_role("dialog", name="Edit and crop image")
     dialog.wait_for(state="visible", timeout=15000)
     page.wait_for_timeout(700)
@@ -1978,11 +2868,15 @@ def test_branding_edge_logo_only_and_touch_sliders(browser):
         and desktop_geo["controls"]["bottom"] >= desktop_geo["stage"]["bottom"] + 10,
         desktop_geo,
     )
+    fine_states = dialog.locator(".touch-slider[data-touch-ui='fine']").evaluate_all(
+        "els => els.map(e => e.dataset.touchState)"
+    )
     check(
         "desktop sliders are fine-pointer controls with no touch lock hint",
-        dialog.locator(".touch-slider[data-touch-ui='fine']").count() >= 1
+        len(fine_states) >= 1
+        and all(state == "unlocked" for state in fine_states)
         and dialog.locator('[id$="-touch-hint"]').count() == 0,
-        dialog.locator(".touch-slider[data-touch-ui]").count(),
+        fine_states,
     )
 
     dialog.get_by_test_id("branding-add").click()
@@ -2091,29 +2985,46 @@ def test_branding_edge_logo_only_and_touch_sliders(browser):
     page.wait_for_timeout(1000)
     check_edge("logo-only branding at the corner")
 
+    # The normal editor only unlocks the final download after Finalize.
+    dialog.get_by_test_id("editor-tab-finalize").click()
+    page.wait_for_timeout(500)
+    dialog.get_by_test_id("editor-finalize").click()
+    dialog.get_by_test_id("editor-download").wait_for(state="visible", timeout=15000)
+    page.wait_for_timeout(300)
+    check(
+        "branding + Finalize unlock the final download for the logo-only recipe",
+        dialog.get_by_test_id("editor-finalize-state").inner_text() == "Finalized"
+        and dialog.get_by_test_id("editor-download").count() == 1,
+    )
+
     with tempfile.TemporaryDirectory() as tmp:
         out_path = os.path.join(tmp, "logo-only.png")
         payloads = []
 
-        def capture_marketing(route):
+        def capture_render(route):
             try:
                 payloads.append(route.request.post_data_json)
             except Exception:
                 payloads.append(None)
             route.continue_()
 
-        page.route("**/api/showcase/*/marketing-copy", capture_marketing)
-        with page.expect_download(timeout=60000) as download:
+        page.route("**/api/generations/*/render*", capture_render)
+        with page.expect_download(timeout=90000) as download:
             dialog.get_by_test_id("editor-download").click()
         download.value.save_as(out_path)
         dialog.get_by_test_id("editor-success").wait_for(state="visible", timeout=15000)
-        page.unroute("**/api/showcase/*/marketing-copy", capture_marketing)
+        page.unroute("**/api/generations/*/render*", capture_render)
         payload = payloads[-1] if payloads else {}
-        wm = (payload or {}).get("config") or {}
+        wm = (payload or {}).get("watermark") or {}
         check(
-            "logo-only public download sends empty text + logo enabled",
+            "logo-only final download sends empty text + logo enabled",
             wm.get("text") == "" and wm.get("logo") is True and wm.get("enabled") is True,
             wm,
+        )
+        check(
+            "final download payload carries the side tilt field",
+            "tilt_side" in (payload or {}) and (payload or {}).get("tilt_side") == 0,
+            (payload or {}).get("tilt_side"),
         )
         with Image.open(out_path) as rendered:
             rendered_im = rendered.convert("RGB")
@@ -2135,26 +3046,23 @@ def test_branding_edge_logo_only_and_touch_sliders(browser):
                     wm.get("y"),
                 ),
             )
-    page.unroute("**/api/showcase/*/media/after/display*")
+    page.unroute("**/api/generations/*/file*")
     ui.check_errors("branding edge and logo-only desktop")
     ui.close()
 
-    # ── Phone: sliders stay locked until double-tapped, and scrolling over a
-    # slider scrolls the sheet without changing the value ────────────────────
+    # ── Phone: sliders stay locked (red) until the two-press unlock, and
+    # scrolling over a slider scrolls the sheet without changing the value ──
     ui = UI(browser, mobile=True)
     page = ui.page
-    page.route(
-        "**/api/showcase/*/media/after/display*",
-        lambda route: route.fulfill(
-            status=200, content_type="image/png", body=test_png_bytes
-        ),
-    )
-    page.goto(BASE + "/showcase", wait_until="domcontentloaded")
-    page.locator('button[title^="Open editing mode"]').first.wait_for(timeout=15000)
-    page.locator('button[title^="Open editing mode"]').first.tap()
+    ui.login(admin_email, admin_password)
+    page.get_by_role("heading", name="Enhance a photo").wait_for(timeout=10000)
+    page.goto(BASE + "/history", wait_until="domcontentloaded")
+    page.get_by_role("heading", name="Your history", exact=True).wait_for(timeout=10000)
+    page.wait_for_timeout(1500)
+    page.get_by_test_id("history-editing-mode").first.click()
     dialog = page.get_by_role("dialog", name="Edit and crop image")
     dialog.wait_for(state="visible", timeout=15000)
-    page.wait_for_timeout(650)
+    page.wait_for_timeout(800)
     dialog.get_by_test_id("editor-tab-adjust").tap()
     page.wait_for_timeout(650)
 
@@ -2166,20 +3074,26 @@ def test_branding_edge_logo_only_and_touch_sliders(browser):
         """(el) => ({
             state: el.parentElement?.dataset.touchState,
             ui: el.parentElement?.dataset.touchUi,
+            locked: el.parentElement?.dataset.touchLocked,
+            accent: getComputedStyle(el).accentColor,
             height: el.getBoundingClientRect().height,
         })"""
     )
     check(
-        "phone sliders have a 44px hit target and a locked touch state",
+        "phone sliders have a 44px hit target and a locked red touch state",
         rotation_box["height"] >= 40
         and rotation_meta["state"] == "locked"
-        and rotation_meta["ui"] == "coarse",
+        and rotation_meta["ui"] == "coarse"
+        and rotation_meta["locked"] == "true"
+        and "239, 68, 68" in rotation_meta["accent"],
         (rotation_box, rotation_meta),
     )
     hint = page.locator("#editor-rotation-touch-hint")
     check(
-        "phone sliders explain the double-tap gesture",
-        hint.count() == 1 and "Double-tap to adjust" in hint.inner_text(),
+        "phone sliders explain the two-press lock and lose the old double-tap copy",
+        hint.count() == 1
+        and "tap twice to adjust" in hint.inner_text().lower()
+        and "double-tap" not in hint.inner_text().lower(),
         hint.inner_text() if hint.count() else "missing",
     )
     controls = dialog.get_by_test_id("editor-controls")
@@ -2215,10 +3129,20 @@ def test_branding_edge_logo_only_and_touch_sliders(browser):
     x_mid = rotation_box["x"] + rotation_box["width"] * 0.55
     page.touchscreen.tap(rotation_box["x"] + rotation_box["width"] * 0.85, y_mid)
     page.wait_for_timeout(500)
+    toast = page.get_by_test_id("slider-unlock-toast")
+    toast_box = toast.bounding_box() if toast.count() else None
     check(
-        "single tap on a phone slider changes nothing",
-        float(rotation.input_value()) == base_rotation,
-        rotation.input_value(),
+        "first tap on a locked phone slider shows the corner toast and changes nothing",
+        toast.count() == 1
+        and toast.is_visible()
+        and "Press one more time to unlock" in toast.inner_text()
+        and toast.get_attribute("role") == "status"
+        and toast_box
+        and toast_box["x"] + toast_box["width"] > page.viewport_size["width"] * 0.6
+        and toast_box["y"] < page.viewport_size["height"] * 0.4
+        and float(rotation.input_value()) == base_rotation
+        and rotation.evaluate("el => el.parentElement?.dataset.touchState") == "locked",
+        (toast.inner_text() if toast.count() else "missing", toast_box, rotation.input_value()),
     )
 
     before_scroll = controls.evaluate("el => ({ top: el.scrollTop, sh: el.scrollHeight, ch: el.clientHeight })")
@@ -2250,20 +3174,31 @@ def test_branding_edge_logo_only_and_touch_sliders(browser):
         rotation.input_value(),
     )
 
-    # Double-tap arms the slider; the hint changes and a drag now adjusts it.
+    # Press twice to arm the slider; it turns orange and a drag now adjusts it.
     tap_x = rotation_box["x"] + rotation_box["width"] * 0.38
     page.touchscreen.tap(tap_x, y_mid)
     page.wait_for_timeout(90)
     page.touchscreen.tap(tap_x, y_mid)
     page.wait_for_timeout(400)
+    armed_meta = rotation.evaluate(
+        """(el) => ({
+            state: el.parentElement?.dataset.touchState,
+            locked: el.parentElement?.dataset.touchLocked,
+            accent: getComputedStyle(el).accentColor,
+        })"""
+    )
     check(
-        "double-tap arms the phone slider and updates its hint",
-        rotation.evaluate("el => el.parentElement?.dataset.touchState") == "armed"
+        "second press arms the phone slider (orange), hides the toast and updates its hint",
+        armed_meta["state"] == "armed"
+        and armed_meta["locked"] == "false"
+        and "249, 115, 22" in armed_meta["accent"]
         and "Drag to adjust now" in page.locator("#editor-rotation-touch-hint").inner_text()
+        and page.get_by_test_id("slider-unlock-toast").count() == 0
         and float(rotation.input_value()) == base_rotation,
         (
-            rotation.evaluate("el => el.parentElement?.dataset.touchState"),
+            armed_meta,
             page.locator("#editor-rotation-touch-hint").inner_text(),
+            rotation.input_value(),
         ),
     )
     touch_drag(
@@ -2274,12 +3209,16 @@ def test_branding_edge_logo_only_and_touch_sliders(browser):
     )
     page.wait_for_timeout(550)
     armed_value = float(rotation.input_value())
+    armed_recheck = rotation.evaluate(
+        "el => ({ state: el.parentElement?.dataset.touchState, accent: getComputedStyle(el).accentColor })"
+    )
     check(
-        "dragging an armed phone slider changes its value and then re-locks",
+        "dragging an armed phone slider changes its value and then re-locks (red)",
         abs(armed_value - base_rotation) >= 15
-        and rotation.evaluate("el => el.parentElement?.dataset.touchState") == "locked"
-        and "Double-tap to adjust" in page.locator("#editor-rotation-touch-hint").inner_text(),
-        (base_rotation, armed_value),
+        and armed_recheck["state"] == "locked"
+        and "239, 68, 68" in armed_recheck["accent"]
+        and "tap twice to adjust" in page.locator("#editor-rotation-touch-hint").inner_text().lower(),
+        (base_rotation, armed_value, armed_recheck),
     )
     page.touchscreen.tap(
         rotation_box["x"] + rotation_box["width"] * 0.08, y_mid
@@ -2289,6 +3228,12 @@ def test_branding_edge_logo_only_and_touch_sliders(browser):
         "the slider re-locks after an adjustment, so the next single touch changes nothing",
         float(rotation.input_value()) == armed_value,
         (rotation.input_value(), armed_value),
+    )
+    check(
+        "the single touch after re-lock shows the unlock toast again",
+        page.get_by_test_id("slider-unlock-toast").count() == 1
+        and "Press one more time to unlock"
+        in page.get_by_test_id("slider-unlock-toast").inner_text(),
     )
 
     # BrandingPanel ranges share the same lock component and 44px mobile target.
@@ -2307,14 +3252,18 @@ def test_branding_edge_logo_only_and_touch_sliders(browser):
         """(el) => ({
             state: el.parentElement?.dataset.touchState,
             ui: el.parentElement?.dataset.touchUi,
+            locked: el.parentElement?.dataset.touchLocked,
+            accent: getComputedStyle(el).accentColor,
             height: el.getBoundingClientRect().height,
         })"""
     )
     check(
-        "branding ranges use the same 44px double-tap lock on phones",
+        "branding ranges use the same locked red 44px touch lock on phones",
         scale_box["height"] >= 40
         and scale_meta["state"] == "locked"
         and scale_meta["ui"] == "coarse"
+        and scale_meta["locked"] == "true"
+        and "239, 68, 68" in scale_meta["accent"]
         and page.locator("#watermark-scale-touch-hint").count() == 1,
         (scale_box, scale_meta),
     )
@@ -2322,12 +3271,14 @@ def test_branding_edge_logo_only_and_touch_sliders(browser):
     page.touchscreen.tap(scale_box["x"] + scale_box["width"] * 0.14, scale_box["y"] + scale_box["height"] / 2)
     page.wait_for_timeout(450)
     check(
-        "single tap on a branding slider changes nothing",
-        float(scale.input_value()) == base_scale,
+        "single tap on a branding slider changes nothing and shows the unlock toast",
+        float(scale.input_value()) == base_scale
+        and page.get_by_test_id("slider-unlock-toast").count() == 1,
         scale.input_value(),
     )
 
-    page.unroute("**/api/showcase/*/media/after/display*")
+    page.get_by_role("button", name="Close editor").click()
+    dialog.wait_for(state="detached", timeout=5000)
     ui.check_errors("branding edge, logo-only and phone slider lock")
     ui.close()
 
@@ -2429,10 +3380,44 @@ def test_signup_verification_and_free_trial(browser):
     page.get_by_test_id("download-success").wait_for(state="visible", timeout=5000)
     page.get_by_role("button", name="Done", exact=True).click()
     check(
-        "free-trial result does not expose editing mode or branding",
-        page.get_by_test_id("open-editor").count() == 0
+        "free-trial result keeps the direct watermarked download and exposes no editor or gallery submit",
+        page.get_by_test_id("download-unedited").count() == 1
+        and page.get_by_test_id("open-editor").count() == 0
         and page.get_by_test_id("submit-to-gallery").count() == 0,
     )
+
+    # Free-trial History cards keep their direct download actions (no paid
+    # Edit & finalize flow) in both the card and the lightbox.
+    page.locator("header").get_by_role("button", name="History", exact=True).click()
+    page.get_by_role("heading", name="Your history", exact=True).wait_for(timeout=10000)
+    page.get_by_test_id("history-download-8k").first.wait_for(timeout=10000)
+    check(
+        "free-trial history card keeps direct Original/8K downloads and no Edit & finalize",
+        page.get_by_test_id("history-download-original").count() >= 1
+        and page.get_by_test_id("history-download-8k").count() >= 1
+        and page.get_by_test_id("history-editing-mode").count() == 0
+        and page.get_by_test_id("history-submit-gallery").count() == 0,
+        {
+            "original": page.get_by_test_id("history-download-original").count(),
+            "8k": page.get_by_test_id("history-download-8k").count(),
+            "edit": page.get_by_test_id("history-editing-mode").count(),
+        },
+    )
+    max_free = page.get_by_role("button", name="Maximize image", exact=True).first
+    max_free.wait_for(state="visible", timeout=10000)
+    max_free.click()
+    free_lightbox = page.get_by_role("dialog", name="Image preview", exact=True)
+    free_lightbox.wait_for(state="visible", timeout=5000)
+    free_lightbox_buttons = free_lightbox.locator("button").all_inner_texts()
+    check(
+        "free-trial history lightbox keeps direct downloads and no editor",
+        free_lightbox.get_by_test_id("history-lightbox-edit").count() == 0
+        and any("Download original" in label for label in free_lightbox_buttons)
+        and any("Download 8K" in label for label in free_lightbox_buttons),
+        free_lightbox_buttons,
+    )
+    page.keyboard.press("Escape")
+    free_lightbox.wait_for(state="detached", timeout=4000)
 
     ui.screenshot("02-free-result")
     ui.check_errors("signup/verification/free trial")
@@ -2566,39 +3551,28 @@ def test_paid_generator_editor_and_history(browser):
     hist = page.request.get(BASE + "/api/history").json()
     gid = hist["items"][0]["id"]
     check("paid generation watermark is off", hist["items"][0]["watermark"] is False)
+    check(
+        "fresh paid generation has no saved edit and is gallery-eligible",
+        not (hist["items"][0].get("edits") or [])
+        and hist["items"][0]["showcase"].get("eligible") is True
+        and hist["items"][0]["showcase"].get("status") is None,
+        hist["items"][0].get("showcase"),
+    )
 
-    # Result actions are ordered: public gallery submit, download unedited,
-    # editing mode, compare.
+    # Paid result actions: Edit & finalize + Compare only. No pre-finalize
+    # download, no direct gallery submit.
     actions = page.get_by_test_id("result-actions")
     actions.wait_for(state="visible", timeout=8000)
     action_buttons = actions.locator("button")
     action_labels = [action_buttons.nth(i).inner_text().strip() for i in range(action_buttons.count())]
     check(
-        "result actions expose the new order and labels",
-        len(action_labels) >= 4
-        and "Submit to public gallery" in action_labels[0]
-        and "Download 8K unedited" in action_labels[1]
-        and "Editing mode" in action_labels[2]
-        and "Compare" in action_labels[3],
+        "paid result actions are Edit & finalize + Compare, with no direct download or submit",
+        action_labels == ["Edit & finalize", "Compare"]
+        and page.get_by_test_id("download-unedited").count() == 0
+        and page.get_by_test_id("submit-to-gallery").count() == 0
+        and page.get_by_test_id("showcase-status").count() == 0,
         action_labels,
     )
-
-    with tempfile.TemporaryDirectory() as tmp:
-        clean_8k_path = os.path.join(tmp, "clean.png")
-        with page.expect_download(timeout=30000) as clean_dl:
-            page.get_by_test_id("download-unedited").click()
-        clean_dl.value.save_as(clean_8k_path)
-        check(
-            "download 8K unedited downloads a clean PNG",
-            Image.open(clean_8k_path).format == "PNG",
-        )
-        page.get_by_test_id("download-success").wait_for(state="visible", timeout=5000)
-        check(
-            "download success sheet is shown after download",
-            page.get_by_test_id("download-success").get_by_text("Download complete", exact=False).count() >= 1
-            or page.get_by_text("Download complete", exact=False).count() >= 1,
-        )
-        page.get_by_role("button", name="Done", exact=True).click()
 
     # Fullscreen compare lightbox and single-image preview are accessible modal
     # dialogs: role/name, focus moved inside, Tab trapped, Escape restores focus.
@@ -2648,14 +3622,30 @@ def test_paid_generator_editor_and_history(browser):
         maximize_enhanced.evaluate("el => el === document.activeElement"),
     )
 
-    # Editor: crop, export size, adjust (rotation/zoom/lean) and custom size.
+    # ── Editor: five steps, Size -> Crop -> Adjust -> Brand -> Finalize ────
     page.get_by_test_id("open-editor").click()
     dialog = page.get_by_role("dialog", name="Edit and crop image")
     dialog.wait_for(state="visible", timeout=5000)
-    check("editor dialog opens", True)
+    page.wait_for_timeout(300)
+    check("editor dialog opens from Edit & finalize", True)
     check(
         "editor is full-screen on desktop",
         dialog.evaluate("el => { const r = el.getBoundingClientRect(); return r.width >= window.innerWidth - 2 && r.height >= window.innerHeight - 2; }"),
+    )
+    editor_tab_ids = dialog.locator('[role="tab"]').evaluate_all(
+        "els => els.map(e => e.dataset.testid)"
+    )
+    check(
+        "paid editor tabs are ordered Size, Crop, Adjust, Brand, Finalize",
+        editor_tab_ids
+        == [
+            "editor-tab-size",
+            "editor-tab-crop",
+            "editor-tab-adjust",
+            "editor-tab-branding",
+            "editor-tab-finalize",
+        ],
+        editor_tab_ids,
     )
     editor_tabs = dialog.evaluate(
         """el => {
@@ -2675,12 +3665,12 @@ def test_paid_generator_editor_and_history(browser):
     )
     check(
         "editor tabs expose roving tabindex and a labelled aria-controls tabpanel",
-        editor_tabs["count"] == 4
+        editor_tabs["count"] == 5
         and bool(editor_tabs["panelId"])
         and all(control == editor_tabs["panelId"] for control in editor_tabs["controls"])
         and editor_tabs["panelLabelledBy"] == editor_tabs["selectedId"]
         and editor_tabs["selectedIndex"] == 0
-        and editor_tabs["tabIndexes"] == [0, -1, -1, -1],
+        and editor_tabs["tabIndexes"] == [0, -1, -1, -1, -1],
         editor_tabs,
     )
     dialog.get_by_test_id("editor-tab-size").focus()
@@ -2700,7 +3690,7 @@ def test_paid_generator_editor_and_history(browser):
     page.keyboard.press("ArrowRight")
     wait_for_active_editor_tab("editor-tab-crop")
     check(
-        "editor tablist ArrowRight moves selection and focus to Crop & ratio",
+        "editor tablist ArrowRight moves selection and focus to Crop",
         dialog.get_by_test_id("editor-tab-crop").get_attribute("aria-selected") == "true"
         and dialog.get_by_test_id("editor-tab-crop").evaluate(
             "el => el === document.activeElement"
@@ -2710,10 +3700,10 @@ def test_paid_generator_editor_and_history(browser):
         and dialog.get_by_test_id("editor-tab-size").get_attribute("tabindex") == "-1",
     )
     page.keyboard.press("End")
-    wait_for_active_editor_tab("editor-tab-branding")
+    wait_for_active_editor_tab("editor-tab-finalize")
     end_ok = (
-        dialog.get_by_test_id("editor-tab-branding").get_attribute("aria-selected") == "true"
-        and dialog.get_by_test_id("editor-tab-branding").evaluate(
+        dialog.get_by_test_id("editor-tab-finalize").get_attribute("aria-selected") == "true"
+        and dialog.get_by_test_id("editor-tab-finalize").evaluate(
             "el => el === document.activeElement"
         )
     )
@@ -2726,24 +3716,202 @@ def test_paid_generator_editor_and_history(browser):
         )
     )
     check(
-        "editor tablist End/Home jump to Branding and Export size",
+        "editor tablist End/Home jump to Finalize and Size",
         end_ok and home_ok,
         (end_ok, home_ok),
     )
     page.keyboard.press("ArrowLeft")
-    wait_for_active_editor_tab("editor-tab-branding")
-    wrap_left = dialog.get_by_test_id("editor-tab-branding").get_attribute("aria-selected") == "true"
+    wait_for_active_editor_tab("editor-tab-finalize")
+    wrap_left = dialog.get_by_test_id("editor-tab-finalize").get_attribute("aria-selected") == "true"
     page.keyboard.press("ArrowRight")
     wait_for_active_editor_tab("editor-tab-size")
     wrap_right = dialog.get_by_test_id("editor-tab-size").get_attribute("aria-selected") == "true"
     check("editor tablist arrow keys wrap between first and last tabs", wrap_left and wrap_right)
+
+    def set_range(selector, value):
+        page.locator(selector).evaluate(
+            """(el, v) => {
+                const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+                setter.call(el, v);
+                el.dispatchEvent(new Event('input', { bubbles: true }));
+                el.dispatchEvent(new Event('change', { bubbles: true }));
+            }""",
+            str(value),
+        )
+
+    # Size step: target format/aspect + pixels (no separate export-mode rows).
+    initial_dims = dialog.get_by_test_id("editor-target-dims").inner_text().replace(",", "")
+    check(
+        "Size opens on Original at the generated result's native resolution",
+        f"{hist['items'][0]['result_width']} × {hist['items'][0]['result_height']} px" in initial_dims,
+        initial_dims,
+    )
+    check(
+        "Size step has no legacy Max/Platform/Custom export-mode buttons",
+        dialog.get_by_test_id("editor-export-max").count() == 0
+        and dialog.get_by_test_id("editor-export-platform").count() == 0
+        and dialog.get_by_test_id("editor-export-custom").count() == 0,
+    )
+    dialog.get_by_test_id("editor-preset").select_option("custom")
+    page.wait_for_timeout(250)
+    check(
+        "Custom size exposes width and height inputs on the Size step",
+        dialog.get_by_test_id("editor-custom-w").count() == 1
+        and dialog.get_by_test_id("editor-custom-h").count() == 1,
+    )
+    dialog.get_by_test_id("editor-custom-w").fill("10")
+    dialog.get_by_test_id("editor-custom-h").fill("10")
+    dialog.get_by_test_id("editor-custom-w").focus()
     page.keyboard.press("Escape")
-    dialog.wait_for(state="detached", timeout=4000)
-    check("Escape closes the editor when focus is not in an editable field", True)
-    page.get_by_test_id("open-editor").click()
-    dialog = page.get_by_role("dialog", name="Edit and crop image")
-    dialog.wait_for(state="visible", timeout=5000)
+    check(
+        "Escape while typing in an editor text input keeps the editor open",
+        dialog.is_visible() and page.get_by_test_id("editor-custom-w").input_value() == "10",
+    )
+    page.get_by_text("Enter whole numbers between", exact=False).wait_for(timeout=4000)
+    dialog.get_by_test_id("editor-tab-finalize").click()
+    page.wait_for_timeout(400)
+    check(
+        "out-of-range custom dimensions keep the Finalize gate disabled",
+        dialog.get_by_test_id("editor-finalize").is_disabled()
+        and dialog.get_by_test_id("editor-download").count() == 0,
+    )
+    dialog.get_by_test_id("editor-tab-size").click()
+    page.wait_for_timeout(250)
+    dialog.get_by_test_id("editor-custom-w").fill("640")
+    dialog.get_by_test_id("editor-custom-h").fill("480")
+    page.wait_for_timeout(350)
+    custom_dims = dialog.get_by_test_id("editor-target-dims").inner_text().replace(",", "")
+    custom_output = dialog.get_by_test_id("editor-size-output").inner_text().replace(",", "")
+    check(
+        "custom size sets the target pixel dimensions",
+        "640 × 480 px" in custom_dims and "640 × 480 px" in custom_output,
+        (custom_dims, custom_output),
+    )
+    dialog.get_by_test_id("editor-tab-finalize").click()
+    page.wait_for_timeout(400)
+    check(
+        "valid custom dimensions enable the Finalize gate",
+        not dialog.get_by_test_id("editor-finalize").is_disabled(),
+    )
+    dialog.get_by_test_id("editor-tab-size").click()
+    page.wait_for_timeout(250)
+    dialog.get_by_test_id("editor-preset").select_option("instagram-post")
+    page.wait_for_timeout(350)
+    dialog.get_by_test_id("editor-tab-crop").click()
+    page.wait_for_timeout(600)
+    crop_dims = dialog.get_by_test_id("editor-crop-target-dims").inner_text().replace(",", "")
+    crop_box = page.get_by_test_id("editor-crop").bounding_box()
+    stage_box = page.get_by_test_id("editor-stage").bounding_box()
+    check(
+        "crop frame stays inside the editor stage at the target aspect",
+        crop_box
+        and stage_box
+        and crop_box["x"] >= stage_box["x"] - 2
+        and crop_box["y"] >= stage_box["y"] - 2
+        and crop_box["x"] + crop_box["width"] <= stage_box["x"] + stage_box["width"] + 2
+        and crop_box["y"] + crop_box["height"] <= stage_box["y"] + stage_box["height"] + 2
+        and abs(crop_box["width"] / crop_box["height"] - 1) < 0.02,
+        (crop_box, stage_box),
+    )
+    check(
+        "Crop step shows the Instagram Post target dimensions from Size",
+        "1080 × 1080 px" in crop_dims,
+        crop_dims,
+    )
+    dialog.get_by_test_id("editor-tab-size").click()
+    page.wait_for_timeout(250)
+    dialog.get_by_test_id("editor-preset").select_option("instagram-portrait")
+    page.wait_for_timeout(350)
+    dialog.get_by_test_id("editor-tab-crop").click()
+    page.wait_for_timeout(600)
+    portrait_box = dialog.get_by_test_id("editor-crop").bounding_box()
+    check(
+        "changing the target in Size refits the crop to the new aspect",
+        portrait_box and abs(portrait_box["width"] / portrait_box["height"] - 0.8) < 0.02,
+        portrait_box,
+    )
+    dialog.get_by_test_id("editor-tab-size").click()
+    page.wait_for_timeout(250)
+    dialog.get_by_test_id("editor-preset").select_option("instagram-post")
+    page.wait_for_timeout(350)
+
+    # Adjust step: 4 sliders, 0.1° steps, relative quick nudges, tilt side.
     dialog.get_by_test_id("editor-tab-adjust").click()
+    page.wait_for_timeout(500)
+    check(
+        "crop overlay is gone on the Adjust step (cropped preview only)",
+        dialog.get_by_test_id("editor-crop").count() == 0
+        and dialog.get_by_role("img", name="Edited preview").count() == 0
+        and dialog.get_by_test_id("editor-panel-adjust").is_visible(),
+    )
+    adjust_slider_ids = dialog.locator('[data-testid="editor-panel-adjust"] input[type="range"]').evaluate_all(
+        "els => els.map(e => e.id)"
+    )
+    check(
+        "Adjust exposes the four sliders: tilt, rotation, tilt side and zoom",
+        adjust_slider_ids == ["editor-tilt", "editor-rotation", "editor-tilt-side", "editor-zoom"],
+        adjust_slider_ids,
+    )
+    angle_steps = dialog.evaluate(
+        """el => ({
+            tilt: [el.querySelector('#editor-tilt').getAttribute('min'), el.querySelector('#editor-tilt').getAttribute('max'), el.querySelector('#editor-tilt').getAttribute('step')],
+            rotation: [el.querySelector('#editor-rotation').getAttribute('min'), el.querySelector('#editor-rotation').getAttribute('max'), el.querySelector('#editor-rotation').getAttribute('step')],
+            tiltSide: [el.querySelector('#editor-tilt-side').getAttribute('min'), el.querySelector('#editor-tilt-side').getAttribute('max'), el.querySelector('#editor-tilt-side').getAttribute('step')],
+            zoom: [el.querySelector('#editor-zoom').getAttribute('min'), el.querySelector('#editor-zoom').getAttribute('max'), el.querySelector('#editor-zoom').getAttribute('step')],
+        })"""
+    )
+    check(
+        "angle sliders use 0.1° steps and Zoom uses 0.01x steps",
+        angle_steps
+        == {
+            "tilt": ["-30", "30", "0.1"],
+            "rotation": ["-180", "180", "0.1"],
+            "tiltSide": ["-30", "30", "0.1"],
+            "zoom": ["1", "3", "0.01"],
+        },
+        angle_steps,
+    )
+    quick_testids = dialog.locator('[data-testid$="-quick"] button').evaluate_all(
+        "els => els.map(e => e.dataset.testid)"
+    )
+    check(
+        "each angle slider has a 5-button quick row (-1°, -0.1°, 0°, +0.1°, +1°)",
+        quick_testids
+        == [
+            f"editor-{name}-{step}"
+            for name in ("tilt", "rotation", "tilt-side")
+            for step in ("minus1", "minus01", "reset", "plus01", "plus1")
+        ]
+        and dialog.get_by_test_id("editor-zoom-quick").count() == 0,
+        quick_testids,
+    )
+    dialog.get_by_test_id("editor-rotation-plus1").click()
+    page.wait_for_timeout(150)
+    rotation_plus1 = float(dialog.get_by_test_id("editor-rotation").input_value())
+    dialog.get_by_test_id("editor-rotation-minus01").click()
+    page.wait_for_timeout(150)
+    rotation_back = float(dialog.get_by_test_id("editor-rotation").input_value())
+    dialog.get_by_test_id("editor-rotation-reset").click()
+    page.wait_for_timeout(150)
+    check(
+        "quick nudge buttons are relative and 0° resets the slider",
+        abs(rotation_plus1 - 1.0) < 1e-6
+        and abs(rotation_back - 0.9) < 1e-6
+        and float(dialog.get_by_test_id("editor-rotation").input_value()) == 0.0,
+        (rotation_plus1, rotation_back, dialog.get_by_test_id("editor-rotation").input_value()),
+    )
+    dialog.get_by_test_id("editor-tilt-side-plus1").click()
+    page.wait_for_timeout(150)
+    tilt_side_plus1 = float(dialog.get_by_test_id("editor-tilt-side").input_value())
+    dialog.get_by_test_id("editor-tilt-side-reset").click()
+    page.wait_for_timeout(150)
+    check(
+        "tilt side-to-side has its own nudge row starting from 0°",
+        abs(tilt_side_plus1 - 1.0) < 1e-6
+        and float(dialog.get_by_test_id("editor-tilt-side").input_value()) == 0.0,
+        tilt_side_plus1,
+    )
+
     page.get_by_test_id("editor-rotation").evaluate(
         """(el) => {
             const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
@@ -2752,202 +3920,239 @@ def test_paid_generator_editor_and_history(browser):
             el.dispatchEvent(new Event('change', { bubbles: true }));
         }"""
     )
-    page.get_by_text("37°", exact=True).first.wait_for(timeout=3000)
-    check("editor rotation readout updates to 37°", True)
-    for sel, value in (("#editor-zoom", "1.25"), ("#editor-tilt", "12")):
-        page.locator(sel).evaluate(
-            """(el, v) => {
-                const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
-                setter.call(el, v);
-                el.dispatchEvent(new Event('input', { bubbles: true }));
-                el.dispatchEvent(new Event('change', { bubbles: true }));
-            }""",
-            value,
-        )
+    page.get_by_text("+37.0°", exact=True).first.wait_for(timeout=3000)
+    check("editor rotation readout updates to +37.0°", True)
+    for sel, value in (("#editor-zoom", "1.25"), ("#editor-tilt", "12"), ("#editor-tilt-side", "5")):
+        set_range(sel, value)
+    page.wait_for_timeout(500)
     check(
-        "editor supports zoom and lean forward/back",
+        "editor supports zoom, lean and the new tilt side-to-side slider",
         page.get_by_text("1.25×", exact=True).count() >= 1
-        and page.get_by_text("+12°", exact=True).count() >= 1,
+        and page.get_by_text("+12.0°", exact=True).count() >= 1
+        and page.get_by_text("+5.0°", exact=True).count() >= 1,
     )
 
-    dialog.get_by_test_id("editor-tab-crop").click()
-    page.get_by_test_id("editor-preset").select_option("instagram-post")
-    max_dims_text = page.get_by_test_id("editor-target-dims").inner_text()
-    max_nums = [int(n) for n in re.findall(r"\d+", max_dims_text)]
-    crop_box = page.get_by_test_id("editor-crop").bounding_box()
-    stage_box = page.get_by_test_id("editor-stage").bounding_box()
-    check(
-        "crop frame stays inside the editor stage",
-        crop_box
-        and stage_box
-        and crop_box["x"] >= stage_box["x"] - 2
-        and crop_box["y"] >= stage_box["y"] - 2
-        and crop_box["x"] + crop_box["width"] <= stage_box["x"] + stage_box["width"] + 2
-        and crop_box["y"] + crop_box["height"] <= stage_box["y"] + stage_box["height"] + 2,
-        (crop_box, stage_box),
-    )
-    dialog.get_by_test_id("editor-tab-size").click()
-    check(
-        "Instagram preset defaults to full-quality max crop (no downscale)",
-        page.get_by_test_id("editor-export-max").get_attribute("aria-pressed") == "true"
-        and len(max_nums) >= 2
-        and max_nums[:2] != [1080, 1080],
-        max_dims_text,
-    )
-    page.get_by_test_id("editor-export-platform").click()
-    check(
-        "Platform upload mode targets 1080 × 1080",
-        "1080 × 1080 px" in page.get_by_test_id("editor-target-dims").inner_text().replace(",", ""),
-        page.get_by_test_id("editor-target-dims").inner_text(),
-    )
-
-    dialog.get_by_test_id("editor-tab-crop").click()
-    page.get_by_test_id("editor-preset").select_option("custom")
-    dialog.get_by_test_id("editor-tab-size").click()
-    page.get_by_test_id("editor-custom-w").fill("10")
-    page.get_by_test_id("editor-custom-h").fill("10")
-    page.get_by_test_id("editor-custom-w").focus()
-    page.keyboard.press("Escape")
-    check(
-        "Escape while typing in an editor text input keeps the editor open",
-        dialog.is_visible() and page.get_by_test_id("editor-custom-w").input_value() == "10",
-    )
-    page.get_by_text("Enter whole numbers between", exact=False).wait_for(timeout=4000)
-    check("custom size rejects out-of-range dimensions", page.get_by_test_id("editor-download").is_disabled())
-    page.get_by_test_id("editor-custom-w").fill("640")
-    page.get_by_test_id("editor-custom-h").fill("480")
-    check(
-        "custom size shows target dimensions",
-        "640 × 480 px" in page.get_by_test_id("editor-target-dims").inner_text().replace(",", ""),
-        page.get_by_test_id("editor-target-dims").inner_text(),
-    )
-    check("custom valid size enables download", not page.get_by_test_id("editor-download").is_disabled())
-    dialog.get_by_test_id("editor-tab-crop").click()
-    page.get_by_test_id("editor-preset").select_option("instagram-post")
-    dialog.get_by_test_id("editor-tab-size").click()
-    page.get_by_test_id("editor-export-platform").click()
-    # Save persists the recipe and closes the editor.
-    page.get_by_test_id("editor-save").click()
-    page.get_by_role("dialog", name="Edit and crop image").wait_for(state="detached", timeout=5000)
-    page.get_by_text("Edit saved to History", exact=False).wait_for(timeout=8000)
-    check(
-        "generator shows saved edit dimensions, rotation, zoom and lean",
-        page.get_by_text("1080 × 1080 px", exact=False).count() >= 1
-        and page.get_by_text("37°", exact=False).count() >= 1
-        and page.get_by_text("1.25× zoom", exact=False).count() >= 1
-        and page.get_by_text("12° lean", exact=False).count() >= 1,
-    )
-
-    # Reopen the same saved recipe, download the edited PNG and see success.
-    with tempfile.TemporaryDirectory() as tmp:
-        export_path = os.path.join(tmp, "edited.png")
-        page.get_by_test_id("open-editor").click()
-        dialog = page.get_by_role("dialog", name="Edit and crop image")
-        dialog.wait_for(state="visible", timeout=5000)
-        dialog.get_by_test_id("editor-tab-adjust").click()
-        check(
-            "editing mode restores rotation, zoom and lean",
-            page.get_by_test_id("editor-rotation").input_value() == "37"
-            and float(page.get_by_test_id("editor-zoom").input_value()) == 1.25
-            and page.get_by_test_id("editor-tilt").input_value() == "12",
-            (
-                page.get_by_test_id("editor-rotation").input_value(),
-                page.get_by_test_id("editor-zoom").input_value(),
-                page.get_by_test_id("editor-tilt").input_value(),
-            ),
-        )
-        with page.expect_download(timeout=60000) as dl_info:
-            page.get_by_test_id("editor-download").click()
-        dl = dl_info.value
-        dl.save_as(export_path)
-        dialog.get_by_test_id("editor-success").wait_for(state="visible", timeout=10000)
-        check(
-            "edited download success tab appears with actions",
-            dialog.get_by_test_id("editor-success").get_by_text("Download complete", exact=False).count() >= 1
-            and dialog.get_by_role("button", name="Keep editing", exact=True).count() == 1,
-        )
-        with Image.open(export_path) as im:
-            check("edited export is PNG", im.format == "PNG", im.format)
-            check("edited export is 1080×1080", im.size == (1080, 1080), im.size)
-            rgb = im.convert("RGB")
-            corners = [
-                rgb.getpixel((0, 0)),
-                rgb.getpixel((1079, 0)),
-                rgb.getpixel((0, 1079)),
-                rgb.getpixel((1079, 1079)),
-            ]
-            check(
-                "rotated/leaned export has no black border corners",
-                all(sum(c) > 30 for c in corners),
-                corners,
-            )
-        check(
-            "edited export filename includes edited dimensions",
-            "8image-edited-1080x1080" in dl.suggested_filename,
-            dl.suggested_filename,
-        )
-        # "Keep editing" must not send the user back to Export size: the
-        # in-place `edit` refresh after a download used to reset the editor.
-        dialog.get_by_role("button", name="Keep editing", exact=True).click()
+    # Draft auto-save before any Finalize: persisted, not finalized.
+    draft_edit = None
+    deadline = time.time() + 15
+    while time.time() < deadline:
+        items = page.request.get(BASE + "/api/history").json()["items"]
+        latest = next((it for it in items if it["id"] == gid), None)
+        edits = (latest or {}).get("edits") or []
+        if edits and abs(float(edits[-1].get("tilt_side", 0)) - 5) < 0.01:
+            draft_edit = edits[-1]
+            break
         page.wait_for_timeout(200)
-        check(
-            "Keep editing keeps the active Adjust tab after a download",
-            dialog.get_by_test_id("editor-tab-adjust").get_attribute("aria-selected") == "true"
-            and dialog.get_by_test_id("editor-panel-adjust").is_visible()
-            and dialog.get_by_test_id("editor-rotation").input_value() == "37",
-            (
-                dialog.get_by_test_id("editor-tab-adjust").get_attribute("aria-selected"),
-                dialog.get_by_test_id("editor-panel-adjust").count(),
-            ),
-        )
-        dialog.get_by_role("button", name="Close editor", exact=True).click()
-        dialog.wait_for(state="detached", timeout=5000)
+    check(
+        "paid edits auto-save as a non-finalized draft that keeps tilt_side",
+        draft_edit is not None
+        and draft_edit.get("finalized") is False
+        and abs(float(draft_edit.get("rotation", 0)) - 37) < 0.01
+        and abs(float(draft_edit.get("tilt", 0)) - 12) < 0.01
+        and abs(float(draft_edit.get("tilt_side", 0)) - 5) < 0.01
+        and abs(float(draft_edit.get("zoom", 0)) - 1.25) < 0.01
+        and dialog.get_by_test_id("editor-save").count() == 0,
+        draft_edit,
+    )
 
-    # Keep editing must also preserve an active fullscreen preview. Immersive
-    # mode hides the download action, so trigger it programmatically to exercise
-    # the in-place edit refresh that previously reset `immersive` + activeTab.
-    page.set_viewport_size({"width": 900, "height": 900})
+    # ── Finalize: gate, unlock, download, gallery handoff ──────────────────
+    dialog.get_by_test_id("editor-tab-finalize").click()
+    page.wait_for_timeout(600)
+    check(
+        "before Finalize the editor exposes no download, Original/Raw or gallery actions",
+        dialog.get_by_test_id("editor-finalize").count() == 1
+        and dialog.get_by_test_id("editor-download").count() == 0
+        and dialog.get_by_test_id("editor-download-original").count() == 0
+        and dialog.get_by_test_id("editor-download-raw").count() == 0
+        and dialog.get_by_test_id("editor-gallery-submit").count() == 0
+        and "Draft" in dialog.get_by_test_id("editor-finalize-state").inner_text(),
+    )
+    dialog.get_by_test_id("editor-finalize").click()
+    dialog.get_by_test_id("editor-download").wait_for(state="visible", timeout=15000)
+    page.wait_for_timeout(400)
+    check(
+        "Finalize unlocks download, Original / Raw 8K and Add to public gallery",
+        dialog.get_by_test_id("editor-finalize-state").inner_text() == "Finalized"
+        and dialog.get_by_test_id("editor-download").count() == 1
+        and dialog.get_by_test_id("editor-download-original").get_attribute("href")
+        == f"/api/generations/{gid}/original?download=1"
+        and dialog.get_by_test_id("editor-download-raw").get_attribute("href")
+        == f"/api/generations/{gid}/file?download=1"
+        and dialog.get_by_test_id("editor-gallery-submit").inner_text().strip()
+        == "Add to public gallery",
+    )
+    hist_after_finalize = next(
+        it for it in page.request.get(BASE + "/api/history").json()["items"] if it["id"] == gid
+    )
+    finalized_edit = hist_after_finalize["edits"][-1]
+    check(
+        "Finalize persists finalized=true with the complete recipe",
+        finalized_edit.get("finalized") is True
+        and bool(finalized_edit.get("finalized_at"))
+        and finalized_edit.get("export_mode") == "platform"
+        and finalized_edit.get("preset_id") == "instagram-post"
+        and abs(float(finalized_edit.get("tilt_side", 0)) - 5) < 0.01,
+        finalized_edit,
+    )
+
+    export_path = os.path.join(ROOT, "tools", "ui_screenshots", f"e2e-paid-edited-{SUFFIX}.png")
+    with page.expect_download(timeout=90000) as dl_info:
+        page.get_by_test_id("editor-download").click()
+    dl = dl_info.value
+    dl.save_as(export_path)
+    page.get_by_test_id("editor-success").wait_for(state="visible", timeout=15000)
+    check(
+        "final download success view appears with Done / Keep editing / Add to public gallery",
+        page.get_by_test_id("editor-success").get_by_text("Download complete", exact=False).count() >= 1
+        and [t.strip() for t in page.get_by_test_id("editor-success").locator("button").all_inner_texts()]
+        == ["Done", "Keep editing", "Add to public gallery"],
+    )
+    with Image.open(export_path) as im:
+        check("final export is PNG", im.format == "PNG", im.format)
+        check("final export is 1080×1080", im.size == (1080, 1080), im.size)
+        rgb = im.convert("RGB")
+        corners = [
+            rgb.getpixel((0, 0)),
+            rgb.getpixel((1079, 0)),
+            rgb.getpixel((0, 1079)),
+            rgb.getpixel((1079, 1079)),
+        ]
+        check(
+            "rotated/zoomed/tilted export has no black border corners",
+            all(sum(c) > 30 for c in corners),
+            corners,
+        )
+    check(
+        "final export filename includes the edited dimensions",
+        "8image-edited-1080x1080" in dl.suggested_filename,
+        dl.suggested_filename,
+    )
+
+    # The post-download view hands off to the public-gallery modal.
+    page.get_by_test_id("editor-success-gallery").click()
+    submit_modal = page.get_by_role("dialog", name="Submit to the public gallery")
+    submit_modal.wait_for(state="visible", timeout=8000)
+    paid_modal_preview = submit_modal.locator('img[alt="Your final edit preview"]')
+    paid_modal_preview.wait_for(state="visible", timeout=8000)
+    paid_modal_preview_src = paid_modal_preview.get_attribute("src") or ""
+    check(
+        "post-download submit modal preview uses the editor's captured final edit data URL",
+        paid_modal_preview_src.startswith("data:image/jpeg;base64,")
+        and len(paid_modal_preview_src) > 5000,
+        paid_modal_preview_src[:60],
+    )
+    check(
+        "post-download Add to public gallery opens the submit modal",
+        submit_modal.get_by_test_id("showcase-consent").count() == 1
+        and submit_modal.get_by_test_id("showcase-display-name").count() == 1,
+    )
+    submit_modal.get_by_role("button", name="Cancel", exact=True).click()
+    submit_modal.wait_for(state="detached", timeout=5000)
+    check(
+        "cancelling the public-gallery modal leaves the result unsubmitted",
+        page.get_by_test_id("showcase-status").count() == 0
+        and page.get_by_test_id("result-actions").is_visible(),
+    )
+
+    # Reopen: finalized state, target and all four slider values restore.
     page.get_by_test_id("open-editor").click()
     dialog = page.get_by_role("dialog", name="Edit and crop image")
-    dialog.wait_for(state="visible", timeout=5000)
+    dialog.wait_for(state="visible", timeout=8000)
+    page.wait_for_timeout(500)
     dialog.get_by_test_id("editor-tab-adjust").click()
+    page.wait_for_timeout(500)
+    check(
+        "reopened editor restores rotation, zoom, tilt and tilt side",
+        dialog.get_by_test_id("editor-rotation").input_value() == "37"
+        and float(dialog.get_by_test_id("editor-zoom").input_value()) == 1.25
+        and float(dialog.get_by_test_id("editor-tilt").input_value()) == 12
+        and float(dialog.get_by_test_id("editor-tilt-side").input_value()) == 5,
+        (
+            dialog.get_by_test_id("editor-rotation").input_value(),
+            dialog.get_by_test_id("editor-zoom").input_value(),
+            dialog.get_by_test_id("editor-tilt").input_value(),
+            dialog.get_by_test_id("editor-tilt-side").input_value(),
+        ),
+    )
+    dialog.get_by_test_id("editor-tab-finalize").click()
+    page.wait_for_timeout(500)
+    check(
+        "reopened editor restores the finalized state and its unlocked actions",
+        dialog.get_by_test_id("editor-finalize-state").inner_text() == "Finalized"
+        and dialog.get_by_test_id("editor-download").count() == 1
+        and dialog.get_by_test_id("editor-gallery-submit").count() == 1,
+    )
+
+    # Any later edit requires Finalize again.
+    dialog.get_by_test_id("editor-tab-adjust").click()
+    page.wait_for_timeout(300)
+    dialog.get_by_test_id("editor-rotation-plus1").click()
+    page.wait_for_timeout(250)
+    dialog.get_by_test_id("editor-tab-finalize").click()
+    page.wait_for_timeout(450)
+    check(
+        "any edit after Finalize locks the final actions again until re-Finalize",
+        "Draft" in dialog.get_by_test_id("editor-finalize-state").inner_text()
+        and dialog.get_by_test_id("editor-download").count() == 0
+        and dialog.get_by_test_id("editor-finalize").count() == 1,
+    )
+    refinal_draft = None
+    deadline = time.time() + 12
+    while time.time() < deadline:
+        items = page.request.get(BASE + "/api/history").json()["items"]
+        latest = next((it for it in items if it["id"] == gid), None)
+        edits = (latest or {}).get("edits") or []
+        if edits and abs(float(edits[-1].get("rotation", 0)) - 38) < 0.01:
+            refinal_draft = edits[-1]
+            break
+        page.wait_for_timeout(200)
+    check(
+        "editing after Finalize auto-saves the new draft and clears finalized",
+        refinal_draft is not None
+        and refinal_draft.get("finalized") is False
+        and refinal_draft.get("finalized_at") is None,
+        refinal_draft,
+    )
+    dialog.get_by_test_id("editor-finalize").click()
+    dialog.get_by_test_id("editor-download").wait_for(state="visible", timeout=15000)
+    page.wait_for_timeout(300)
+    check(
+        "re-Finalize unlocks the final actions again",
+        dialog.get_by_test_id("editor-finalize-state").inner_text() == "Finalized",
+    )
+
+    # Keep editing / fullscreen preservation after a download (regression guard
+    # for the in-place edit refresh). Trigger the hidden Finalize download while
+    # the fullscreen preview is active, like the previous phase's test did.
+    page.set_viewport_size({"width": 900, "height": 900})
+    page.wait_for_timeout(300)
     dialog.get_by_test_id("editor-fullscreen-toggle").click()
     dialog.get_by_test_id("editor-fullscreen-exit").wait_for(state="visible", timeout=4000)
-    with page.expect_download(timeout=60000) as fullscreen_dl:
+    with page.expect_download(timeout=90000) as fullscreen_dl:
         page.evaluate(
-            "() => document.querySelector('[data-testid=\"editor-download-mobile\"]')?.click()"
+            "() => document.querySelector('[data-testid=\"editor-download\"]')?.click()"
         )
     fullscreen_dl.value
     dialog.get_by_test_id("editor-success").wait_for(state="visible", timeout=15000)
-    dialog.get_by_role("button", name="Keep editing", exact=True).click()
-    page.wait_for_timeout(250)
+    dialog.get_by_test_id("editor-success-keep-editing").click()
+    page.wait_for_timeout(300)
     check(
         "Keep editing keeps the fullscreen preview after a download",
         dialog.get_by_test_id("editor-fullscreen-exit").is_visible(),
     )
     dialog.get_by_test_id("editor-fullscreen-exit").click()
-    page.wait_for_timeout(250)
+    page.wait_for_timeout(350)
     check(
-        "leaving fullscreen after Keep editing still shows the active Adjust tab",
-        dialog.get_by_test_id("editor-tab-adjust").get_attribute("aria-selected") == "true"
-        and dialog.get_by_test_id("editor-panel-adjust").is_visible(),
+        "leaving fullscreen after Keep editing still shows the Finalize step",
+        dialog.get_by_test_id("editor-tab-finalize").get_attribute("aria-selected") == "true"
+        and dialog.get_by_test_id("editor-panel-finalize").is_visible()
+        and dialog.get_by_test_id("editor-finalize-state").inner_text() == "Finalized",
     )
     dialog.get_by_role("button", name="Close editor", exact=True).click()
     dialog.wait_for(state="detached", timeout=5000)
     page.set_viewport_size({"width": 1440, "height": 950})
 
-    hist = page.request.get(BASE + "/api/history").json()
-    latest = hist["items"][0]
-    check(
-        "history stores one current editable recipe",
-        len(latest["edits"]) == 1
-        and abs(latest["edits"][0]["zoom"] - 1.25) < 0.01
-        and abs(latest["edits"][0]["tilt"] - 12) < 0.01
-        and latest["edits"][0]["export_mode"] == "platform",
-        latest.get("edits"),
-    )
-
-    # History: edited preview, new button order, consistent editor.
+    # History: edited preview, no direct paid downloads/submit, Edit & finalize.
     requests = []
     page.on(
         "request",
@@ -2957,12 +4162,17 @@ def test_paid_generator_editor_and_history(browser):
     page.get_by_role("heading", name="Your history", exact=True).wait_for(timeout=10000)
     page.get_by_text("Edited", exact=True).first.wait_for(timeout=10000)
     check("history preview shows the edited state", page.get_by_text("Edited", exact=True).count() >= 1)
+    page.wait_for_timeout(800)
     check(
         "history loaded preview thumbnails",
         any("/thumb" in url for url in requests),
         requests,
     )
-    check("history did not request full-res /file on load", not any(url.split("?")[0].endswith("/file") for url in requests), requests)
+    check(
+        "history did not request full-res /file on load",
+        not any(url.split("?")[0].endswith("/file") for url in requests),
+        requests,
+    )
 
     # History image preview: focus-trapped dialog with Escape + focus restore.
     history_trigger = page.get_by_role("button", name="Maximize image", exact=True).first
@@ -2984,6 +4194,16 @@ def test_paid_generator_editor_and_history(browser):
         ):
             trapped = False
     check("history image preview traps Tab focus inside the dialog", trapped)
+    paid_lightbox_actions = history_lightbox.locator("button").all_inner_texts()
+    check(
+        "paid history lightbox offers Edit & finalize instead of direct download/submit",
+        history_lightbox.get_by_test_id("history-lightbox-edit").count() == 1
+        and "Edit & finalize" in history_lightbox.get_by_test_id("history-lightbox-edit").inner_text()
+        and not any(
+            ("Download" in label or "Submit" in label) for label in paid_lightbox_actions
+        ),
+        paid_lightbox_actions,
+    )
     page.keyboard.press("Escape")
     history_lightbox.wait_for(state="detached", timeout=4000)
     check(
@@ -2991,95 +4211,91 @@ def test_paid_generator_editor_and_history(browser):
         history_trigger.evaluate("el => el === document.activeElement"),
     )
 
-    card = page.locator("main").locator("div.rounded-2xl").filter(has_text="Edited").first
-    check(
-        "history card exposes submit to public gallery, download original, download 8K, editing mode",
-        page.get_by_test_id("history-submit-gallery").count() >= 1
-        and page.get_by_test_id("history-download-original").count() >= 1
-        and page.get_by_test_id("history-download-8k").count() >= 1
-        and page.get_by_test_id("history-editing-mode").count() >= 1,
+    # History's Compare opens the shared before/after viewer with NO download
+    # links: paid downloads only happen through Edit & finalize -> Finalize.
+    history_trigger.click()
+    history_lightbox = page.get_by_role("dialog", name="Image preview", exact=True)
+    history_lightbox.wait_for(state="visible", timeout=5000)
+    compare_button = history_lightbox.get_by_role("button", name="Compare", exact=True)
+    check("paid history lightbox exposes Compare for the original photo", compare_button.count() == 1)
+    compare_button.click()
+    history_compare = page.get_by_role("dialog", name=re.compile("before and after viewer$"))
+    history_compare.wait_for(state="visible", timeout=8000)
+    compare_links = history_compare.locator("a").evaluate_all(
+        "els => els.map(e => ({href: e.getAttribute('href') || '', download: e.hasAttribute('download'), text: (e.innerText || '').trim()}))"
     )
-    with tempfile.TemporaryDirectory() as tmp:
-        hist_8k = os.path.join(tmp, "history-8k.png")
-        with page.expect_download(timeout=60000) as hist_dl:
-            page.get_by_test_id("history-download-8k").first.click()
-        hist_dl.value.save_as(hist_8k)
-        with Image.open(hist_8k) as im:
-            check(
-                "history download 8K uses the saved edit",
-                im.format == "PNG" and im.size == (1080, 1080),
-                (im.format, im.size),
-            )
-        page.get_by_test_id("download-success").wait_for(state="visible", timeout=5000)
-        page.get_by_role("button", name="Done", exact=True).click()
+    check(
+        "History Compare viewer has no download links (paid downloads stay behind Finalize)",
+        history_compare.locator("a[download]").count() == 0
+        and history_compare.locator('a[href*="/download/"]').count() == 0
+        and history_compare.locator('[data-testid^="showcase-download-"]').count() == 0
+        and not any(link["download"] or "/download/" in link["href"] for link in compare_links),
+        compare_links,
+    )
+    check(
+        "History Compare viewer keeps the before/after modes and offers no editor action",
+        history_compare.get_by_role("tab").count() == 3
+        and history_compare.get_by_role("tab", name="Before", exact=True).count() == 1
+        and history_compare.get_by_role("button", name=re.compile("Editing mode", re.I)).count() == 0,
+        history_compare.get_by_role("tab").count(),
+    )
+    page.keyboard.press("Escape")
+    history_compare.wait_for(state="detached", timeout=4000)
+    check(
+        "Escape closes the History Compare viewer back to the history page",
+        page.get_by_role("heading", name="Your history", exact=True).is_visible(),
+    )
 
-        # Playwright's Firefox saves a WebP blob and opens the saved file in a
-        # viewer tab instead of raising a download event; Chromium raises the
-        # download event directly. Accept either result.
-        pages_before = list(page.context.pages)
-        orig_downloads = []
+    main = page.locator("main")
+    check(
+        "paid history cards expose Edit & finalize with no direct download or submit",
+        main.get_by_test_id("history-editing-mode").count() >= 1
+        and main.get_by_test_id("history-submit-gallery").count() == 0
+        and main.get_by_test_id("history-download-original").count() == 0
+        and main.get_by_test_id("history-download-8k").count() == 0
+        and main.locator('a[download]').count() == 0
+        and page.get_by_role("button", name="Edit & finalize", exact=True).count() >= 1,
+    )
 
-        def _capture_orig(download):
-            orig_downloads.append(download)
-
-        page.on("download", _capture_orig)
-        page.get_by_test_id("history-download-original").first.click()
-        deadline = time.time() + 30
-        orig_popup = None
-        while time.time() < deadline and not orig_downloads:
-            new_pages = [pg for pg in page.context.pages if pg not in pages_before]
-            if new_pages:
-                orig_popup = new_pages[0]
-                break
-            page.wait_for_timeout(100)
-        page.remove_listener("download", _capture_orig)
-        if orig_downloads:
-            orig_name = orig_downloads[0].suggested_filename or ""
-            orig_popup = None
-        elif orig_popup:
-            popup_url = orig_popup.url
-            popup_deadline = time.time() + 10
-            while time.time() < popup_deadline and (not popup_url or popup_url == "about:blank"):
-                page.wait_for_timeout(100)
-                popup_url = orig_popup.url
-            orig_name = unquote(os.path.basename(urlparse(popup_url).path))
-            orig_popup.close()
-            # The webp viewer tab leaves the opener in a pending-navigation
-            # state in Firefox; reloading restores normal interaction.
-            page.reload(wait_until="domcontentloaded")
-            page.get_by_role("heading", name="Your history", exact=True).wait_for(timeout=10000)
-        else:
-            orig_name = ""
-        check(
-            "history download original downloads the source photo",
-            "original" in orig_name,
-            orig_name,
-        )
-        if not orig_popup:
-            page.get_by_test_id("download-success").wait_for(state="visible", timeout=5000)
-            page.get_by_role("button", name="Done", exact=True).click()
-
-    page.get_by_test_id("history-editing-mode").first.click()
+    # Edit & finalize from History restores the same recipe and Finalize state.
+    main.get_by_test_id("history-editing-mode").first.click()
     history_editor = page.get_by_role("dialog", name="Edit and crop image")
     history_editor.wait_for(state="visible", timeout=8000)
+    page.wait_for_timeout(500)
     history_editor.get_by_test_id("editor-tab-adjust").click()
+    page.wait_for_timeout(450)
     check(
-        "history editing mode restores the same recipe as the enhance tab",
-        history_editor.get_by_test_id("editor-rotation").input_value() == "37"
+        "history Edit & finalize restores the same recipe as the generator editor",
+        history_editor.get_by_test_id("editor-rotation").input_value() == "38"
         and float(history_editor.get_by_test_id("editor-zoom").input_value()) == 1.25
-        and history_editor.get_by_test_id("editor-tilt").input_value() == "12",
+        and float(history_editor.get_by_test_id("editor-tilt").input_value()) == 12
+        and float(history_editor.get_by_test_id("editor-tilt-side").input_value()) == 5,
+        (
+            history_editor.get_by_test_id("editor-rotation").input_value(),
+            history_editor.get_by_test_id("editor-zoom").input_value(),
+            history_editor.get_by_test_id("editor-tilt").input_value(),
+            history_editor.get_by_test_id("editor-tilt-side").input_value(),
+        ),
     )
-    history_editor.get_by_test_id("editor-cancel").click()
-    history_editor.wait_for(state="detached", timeout=5000)
-
-    page.get_by_test_id("history-submit-gallery").first.click()
-    submit_modal = page.get_by_role("dialog")
-    submit_modal.wait_for(state="visible", timeout=5000)
+    history_editor.get_by_test_id("editor-tab-finalize").click()
+    page.wait_for_timeout(500)
     check(
-        "history submit opens public gallery modal",
-        "Submit to the public gallery" in submit_modal.inner_text(),
+        "history editor restores the finalized state and gallery action",
+        history_editor.get_by_test_id("editor-finalize-state").inner_text() == "Finalized"
+        and history_editor.get_by_test_id("editor-download").count() == 1
+        and history_editor.get_by_test_id("editor-gallery-submit").inner_text().strip()
+        == "Add to public gallery",
     )
-    submit_modal.get_by_role("button", name="Cancel", exact=True).click()
+    history_editor.get_by_test_id("editor-gallery-submit").click()
+    history_submit_modal = page.get_by_role("dialog", name="Submit to the public gallery")
+    history_submit_modal.wait_for(state="visible", timeout=8000)
+    check(
+        "history Finalize -> Add to public gallery opens the public gallery modal",
+        "Submit to the public gallery" in history_submit_modal.inner_text(),
+    )
+    history_submit_modal.get_by_role("button", name="Cancel", exact=True).click()
+    history_submit_modal.wait_for(state="detached", timeout=5000)
+    page.get_by_role("heading", name="Your history", exact=True).wait_for(timeout=8000)
 
     # Non-admin users see Admins only at /admin.
     page.locator("header").get_by_role("button", name="Admin", exact=True).count()
@@ -3111,12 +4327,13 @@ def test_paid_marketing_watermark(browser):
     page.get_by_text("Enhanced at 8K", exact=False).first.wait_for(timeout=10000)
     page.wait_for_timeout(300)
     with tempfile.TemporaryDirectory() as tmp:
+        latest_gen = page.request.get(BASE + "/api/history").json()["items"][0]
+        gid = latest_gen["id"]
         clean_path = os.path.join(tmp, "clean.png")
-        with page.expect_download() as download:
-            page.get_by_test_id("download-unedited").click()
-        download.value.save_as(clean_path)
-        page.get_by_test_id("download-success").wait_for(state="visible", timeout=5000)
-        page.get_by_role("button", name="Done", exact=True).click()
+        clean_resp = page.request.get(BASE + latest_gen["file_url"])
+        check("raw generated result downloads for the clean reference", clean_resp.ok, clean_resp.status)
+        with open(clean_path, "wb") as fh:
+            fh.write(clean_resp.body())
 
         page.get_by_test_id("open-editor").click()
         editor = page.get_by_role("dialog", name="Edit and crop image")
@@ -3196,16 +4413,29 @@ def test_paid_marketing_watermark(browser):
             "branding text renders in the live preview",
             preview_src.startswith("data:image"),
         )
+
+        # The final (branded) download is only unlocked after Finalize.
+        editor.get_by_test_id("editor-tab-finalize").click()
+        page.wait_for_timeout(500)
+        check(
+            "before Finalize there is no branded final download",
+            editor.get_by_test_id("editor-download").count() == 0
+            and editor.get_by_test_id("editor-finalize").count() == 1,
+        )
+        editor.get_by_test_id("editor-finalize").click()
+        editor.get_by_test_id("editor-download").wait_for(state="visible", timeout=15000)
+        page.wait_for_timeout(300)
         edited_path = os.path.join(tmp, "branded.png")
-        with page.expect_download(timeout=60000) as download:
+        with page.expect_download(timeout=90000) as download:
             editor.get_by_test_id("editor-download").click()
         download.value.save_as(edited_path)
         editor.get_by_test_id("editor-success").wait_for(state="visible", timeout=10000)
-        editor.get_by_role("button", name="Done", exact=True).click()
+        editor.get_by_test_id("editor-success-done").click()
+        editor.wait_for(state="detached", timeout=8000)
         clean = Image.open(clean_path).convert("RGB")
         promo = Image.open(edited_path).convert("RGB")
         check(
-            "branding is baked into the downloaded edited PNG",
+            "branding is baked into the downloaded final PNG",
             clean.size == promo.size
             and ImageChops.difference(clean, promo).getbbox() is not None,
             (clean.size, promo.size),
@@ -3213,7 +4443,7 @@ def test_paid_marketing_watermark(browser):
         hist = page.request.get(BASE + "/api/history").json()
         saved_wm = hist["items"][0]["edits"][0]["watermark_config"]
         check(
-            "edited recipe persists text and logo branding",
+            "finalized recipe persists text and logo branding",
             bool(
                 saved_wm
                 and saved_wm.get("enabled")
@@ -3221,6 +4451,12 @@ def test_paid_marketing_watermark(browser):
                 and saved_wm.get("logo") is True
             ),
             saved_wm,
+        )
+        check(
+            "finalized edit is stored for this generation",
+            hist["items"][0]["edits"][0].get("finalized") is True
+            and hist["items"][0]["id"] == gid,
+            hist["items"][0].get("edits", [{}])[0].get("finalized"),
         )
         me = page.request.get(BASE + "/api/auth/me").json()["user"]
         check(
@@ -3234,13 +4470,19 @@ def test_paid_marketing_watermark(browser):
         page.get_by_test_id("history-editing-mode").first.click()
         history_editor = page.get_by_role("dialog", name="Edit and crop image")
         history_editor.wait_for(state="visible", timeout=8000)
+        page.wait_for_timeout(400)
         history_editor.get_by_test_id("editor-tab-branding").click()
+        page.wait_for_timeout(400)
         restored_text = history_editor.get_by_test_id("watermark-text").input_value() == "E2E Brand"
         history_editor.get_by_test_id("branding-logo-section").locator("button").first.click()
         check(
-            "history editing mode restores branding text and logo",
+            "history Edit & finalize restores branding text and logo",
             restored_text
             and history_editor.get_by_role("img", name="Branding logo preview").count() == 1,
+            (
+                history_editor.get_by_test_id("watermark-text").input_value(),
+                history_editor.get_by_role("img", name="Branding logo preview").count(),
+            ),
         )
         history_editor.get_by_test_id("editor-cancel").click()
     ui.check_errors("paid branding watermark")
@@ -3526,6 +4768,27 @@ def test_admin_ui(browser):
     page.goto(BASE + "/showcase", wait_until="networkidle")
     page.get_by_text("Jamie", exact=False).first.wait_for(timeout=8000)
     check("approved showcase entry appears publicly", True)
+    public_after_approve = (
+        page.request.get(BASE + "/api/showcase?limit=100").json().get("items") or []
+    )
+    stamps_after_approve = [e.get("published_at") for e in public_after_approve]
+    check(
+        "the approved entry is published newest-first at the top of the public gallery",
+        public_after_approve
+        and public_after_approve[0].get("display_name") == "Jamie"
+        and stamps_after_approve == sorted(stamps_after_approve, reverse=True),
+        [e.get("display_name") for e in public_after_approve[:3]],
+    )
+    gallery_titles_now = page.locator(
+        'button[aria-label^="Open fullscreen before and after viewer:"]'
+    ).evaluate_all("els => els.map(e => e.getAttribute('aria-label') || '')")
+    check(
+        "public gallery cards list the newly approved entry first",
+        bool(gallery_titles_now)
+        and gallery_titles_now[0].endswith(": Jamie")
+        and len(gallery_titles_now) == len(public_after_approve),
+        gallery_titles_now[:3],
+    )
     page.goto(BASE + "/admin", wait_until="networkidle")
     page.locator("main").get_by_role("button", name=re.compile("^Public gallery")).first.click()
     page.get_by_text("Public gallery moderation", exact=False).wait_for(timeout=8000)
@@ -3544,8 +4807,36 @@ def test_admin_ui(browser):
         and jamie_card.get_by_test_id("showcase-image-editor").count() >= 1,
     )
     check(
-        "showcase uses position numbers instead of move arrows",
-        page.locator('select[aria-label^="Move "][aria-label$="to position"]').count() >= 1,
+        "public gallery admin removes Feature/Unfeature and Move/reorder controls",
+        page.get_by_role("button", name=re.compile("^(Feature|Unfeature)$")).count() == 0
+        and page.locator('select[aria-label^="Move "][aria-label$="to position"]').count() == 0
+        and "newest-published-first" in page.locator("main").inner_text(),
+        {
+            "feature_buttons": page.get_by_role(
+                "button", name=re.compile("^(Feature|Unfeature)$")
+            ).count(),
+            "move_selects": page.locator(
+                'select[aria-label^="Move "][aria-label$="to position"]'
+            ).count(),
+        },
+    )
+    admin_cards = page.locator('[data-testid="showcase-admin-card"]')
+    check(
+        "admin showcase moderation list mirrors newest-published-first order",
+        admin_cards.count() >= 1 and "Jamie" in admin_cards.first.inner_text(),
+        admin_cards.first.inner_text()[:120] if admin_cards.count() else "none",
+    )
+    admin_final_imgs = golden_card.locator('img[alt^="Final edit:"]')
+    check(
+        "admin showcase cards preview the creator's final edit",
+        admin_final_imgs.count() >= 1
+        and any(
+            "/media/edited/" in src
+            for src in admin_final_imgs.evaluate_all(
+                "els => els.map(e => e.getAttribute('src') || '')"
+            )
+        ),
+        admin_final_imgs.count(),
     )
     if wm_btn.count():
         wm_btn.first.click()
@@ -3801,6 +5092,334 @@ def test_admin_ui(browser):
 
 
 @section
+def test_public_gallery_updates_and_ordering(browser):
+    """Owner update flow on the public gallery: an admin update goes live
+    immediately, a customer update returns to pending review; both replace the
+    displayed final edit while the raw 8K stays untouched and ordering stays
+    newest-published-first."""
+    import base64
+    import io
+
+    ui = UI(browser)
+    page = ui.page
+    admin_email, admin_password = config.admin_credentials()
+    ui.login(admin_email, admin_password)
+    page.get_by_role("heading", name="Enhance a photo").wait_for(timeout=10000)
+
+    def public_items():
+        return page.request.get(BASE + "/api/showcase?limit=100").json().get("items") or []
+
+    before = public_items()
+    golden_before = next(e for e in before if e["display_name"] == "Golden Buddha")
+    golden_id = golden_before["id"]
+    golden_edited_before = page.request.get(BASE + golden_before["edited"]["download_url"]).body()
+    golden_display_before = page.request.get(BASE + golden_before["edited"]["display_url"]).body()
+    golden_raw_before = page.request.get(BASE + golden_before["after"]["download_url"]).body()
+
+    # ── Admin update: published immediately and moves to the front ─────────
+    admin_history = page.request.get(BASE + "/api/history").json()["items"]
+    buddha_gen = next(
+        it for it in admin_history if it.get("original_filename") == "buddha-before.webp"
+    )
+    current_rotation = float(
+        ((buddha_gen.get("edits") or [{}])[-1].get("rotation", 0)) or 0
+    )
+    # Pick a value that differs from a previous run so a re-run also proves the
+    # rendered final edit changed.
+    target_rotation = 9.0 if abs(current_rotation - 9.0) > 0.01 else 13.0
+    page.goto(BASE + "/history", wait_until="domcontentloaded")
+    page.get_by_role("heading", name="Your history", exact=True).wait_for(timeout=10000)
+    page.wait_for_timeout(1200)
+    golden_card = (
+        page.locator("main .rounded-2xl")
+        .filter(has_text="buddha-before.webp")
+        .filter(has=page.get_by_test_id("history-editing-mode"))
+        .first
+    )
+    golden_card.wait_for(state="visible", timeout=10000)
+    golden_card.get_by_test_id("history-editing-mode").click()
+    editor = page.get_by_role("dialog", name="Edit and crop image")
+    editor.wait_for(state="visible", timeout=15000)
+    page.wait_for_timeout(600)
+    editor.get_by_test_id("editor-tab-size").click()
+    page.wait_for_timeout(300)
+    editor.get_by_test_id("editor-preset").select_option("instagram-post")
+    page.wait_for_timeout(500)
+    editor.get_by_test_id("editor-tab-adjust").click()
+    page.wait_for_timeout(500)
+    page.locator("#editor-rotation").evaluate(
+        """(el, v) => {
+            const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+            setter.call(el, v);
+            el.dispatchEvent(new Event('input', { bubbles: true }));
+            el.dispatchEvent(new Event('change', { bubbles: true }));
+        }""",
+        str(target_rotation),
+    )
+    page.get_by_text(f"{target_rotation:+.1f}°", exact=True).first.wait_for(timeout=3000)
+    editor.get_by_test_id("editor-tab-finalize").click()
+    page.wait_for_timeout(500)
+    editor.get_by_test_id("editor-finalize").click()
+    editor.get_by_test_id("editor-download").wait_for(state="visible", timeout=15000)
+    page.wait_for_timeout(300)
+    check(
+        "admin updating an existing entry sees Update public gallery (not Add)",
+        editor.get_by_test_id("editor-gallery-submit").inner_text().strip()
+        == "Update public gallery",
+    )
+    editor.get_by_test_id("editor-gallery-submit").click()
+    update_modal = page.get_by_role("dialog", name="Update public gallery entry")
+    update_modal.wait_for(state="visible", timeout=8000)
+    page.wait_for_timeout(400)
+    check(
+        "admin update modal prefills the existing display name and caption",
+        update_modal.get_by_test_id("showcase-display-name").input_value() == "Golden Buddha"
+        and update_modal.get_by_test_id("showcase-caption").input_value()
+        == (golden_before.get("caption") or ""),
+        (
+            update_modal.get_by_test_id("showcase-display-name").input_value(),
+            update_modal.get_by_test_id("showcase-caption").input_value(),
+        ),
+    )
+    upd_preview = update_modal.locator('img[alt="Your updated final edit preview"]')
+    upd_preview.wait_for(state="visible", timeout=8000)
+    upd_preview_src = upd_preview.get_attribute("src") or ""
+    check(
+        "admin update modal preview uses the editor's captured updated final edit data URL",
+        upd_preview_src.startswith("data:image/jpeg;base64,")
+        and len(upd_preview_src) > 5000,
+        upd_preview_src[:60],
+    )
+    with Image.open(io.BytesIO(base64.b64decode(upd_preview_src.split(",", 1)[1]))) as upd_im:
+        check(
+            "admin update modal preview is the recropped 1000px square final edit, not the raw thumb",
+            max(upd_im.size) == 1000 and abs(upd_im.width - upd_im.height) <= 2,
+            upd_im.size,
+        )
+    update_modal.get_by_test_id("showcase-caption").fill(
+        "Updated final edit caption from admin."
+    )
+    update_modal.get_by_test_id("showcase-consent").check()
+    update_modal.get_by_test_id("showcase-submit").click()
+    update_modal.get_by_text("Public gallery entry updated", exact=False).wait_for(timeout=40000)
+    check("admin update is live immediately", True)
+    update_modal.wait_for(state="detached", timeout=15000)
+
+    after_admin = public_items()
+    golden_after = next(e for e in after_admin if e["id"] == golden_id)
+    check(
+        "admin update moves the entry to the front (newest-published-first)",
+        after_admin[0]["id"] == golden_id
+        and [e["published_at"] for e in after_admin]
+        == sorted([e["published_at"] for e in after_admin], reverse=True)
+        and golden_after["caption"] == "Updated final edit caption from admin.",
+        [e["display_name"] for e in after_admin[:3]],
+    )
+    check(
+        "admin update stores the new 1080×1080 final edit over the untouched raw 8K",
+        (golden_after["edited"]["width"], golden_after["edited"]["height"]) == (1080, 1080)
+        and golden_after["after"]["width"] == golden_before["after"]["width"]
+        and golden_after["after"]["height"] == golden_before["after"]["height"]
+        and page.request.get(BASE + golden_after["after"]["download_url"]).body()
+        == golden_raw_before
+        and page.request.get(BASE + golden_after["edited"]["download_url"]).body()
+        != golden_edited_before
+        and page.request.get(BASE + golden_after["edited"]["display_url"]).body()
+        != golden_display_before,
+        (golden_after["edited"], golden_before["edited"], golden_after["after"]),
+    )
+    page.goto(BASE + "/showcase", wait_until="networkidle")
+    page.locator(
+        'button[aria-label^="Open fullscreen before and after viewer:"]'
+    ).first.wait_for(timeout=10000)
+    titles_after_admin = page.locator(
+        'button[aria-label^="Open fullscreen before and after viewer:"]'
+    ).evaluate_all("els => els.map(e => e.getAttribute('aria-label') || '')")
+    golden_public_img = page.locator('img[alt="Final edit preview: Golden Buddha"]').first
+    check(
+        "public gallery shows the admin-updated final edit first with its new caption",
+        titles_after_admin[0].endswith(": Golden Buddha")
+        and len(titles_after_admin) == len(after_admin)
+        and page.get_by_text("Updated final edit caption from admin.", exact=False).count() >= 1
+        and golden_public_img.get_attribute("src") == golden_after["edited"]["display_url"],
+        (titles_after_admin[:3], golden_public_img.get_attribute("src")),
+    )
+
+    # ── Customer update: goes back to pending review and is hidden ─────────
+    ui.logout()
+    ui.login("pwuser@example.com", "TestPass1!")
+    before_customer = public_items()
+    jamie_before = next(e for e in before_customer if e["display_name"] == "Jamie")
+    jamie_id = jamie_before["id"]
+    jamie_edited_before = page.request.get(BASE + jamie_before["edited"]["download_url"]).body()
+    jamie_raw_before = page.request.get(BASE + jamie_before["after"]["download_url"]).body()
+
+    page.goto(BASE + "/history", wait_until="domcontentloaded")
+    page.get_by_role("heading", name="Your history", exact=True).wait_for(timeout=10000)
+    page.wait_for_timeout(1200)
+    hist_before_update = page.request.get(BASE + "/api/history").json()["items"]
+    jamie_gen_before = next(
+        it for it in hist_before_update if it["showcase"].get("entry_id") == jamie_id
+    )
+    current_tilt_side = float(
+        ((jamie_gen_before.get("edits") or [{}])[-1].get("tilt_side", 0)) or 0
+    )
+    target_tilt_side = 2.0 if abs(current_tilt_side - 2.0) > 0.01 else 4.0
+    jamie_card = (
+        page.locator("main .rounded-2xl")
+        .filter(has_text="Public gallery: published")
+        .filter(has_text="street-before.webp")
+        .filter(has=page.get_by_test_id("history-editing-mode"))
+        .first
+    )
+    jamie_card.wait_for(state="visible", timeout=10000)
+    jamie_card.get_by_test_id("history-editing-mode").click()
+    editor = page.get_by_role("dialog", name="Edit and crop image")
+    editor.wait_for(state="visible", timeout=15000)
+    page.wait_for_timeout(600)
+    editor.get_by_test_id("editor-tab-size").click()
+    page.wait_for_timeout(300)
+    editor.get_by_test_id("editor-preset").select_option("instagram-post")
+    page.wait_for_timeout(500)
+    editor.get_by_test_id("editor-tab-adjust").click()
+    page.wait_for_timeout(500)
+    page.locator("#editor-tilt-side").evaluate(
+        """(el, v) => {
+            const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+            setter.call(el, v);
+            el.dispatchEvent(new Event('input', { bubbles: true }));
+            el.dispatchEvent(new Event('change', { bubbles: true }));
+        }""",
+        str(target_tilt_side),
+    )
+    page.get_by_text(f"{target_tilt_side:+.1f}°", exact=True).first.wait_for(timeout=3000)
+    editor.get_by_test_id("editor-tab-finalize").click()
+    page.wait_for_timeout(500)
+    editor.get_by_test_id("editor-finalize").click()
+    editor.get_by_test_id("editor-download").wait_for(state="visible", timeout=15000)
+    page.wait_for_timeout(300)
+    check(
+        "customer updating an existing entry sees Update public gallery",
+        editor.get_by_test_id("editor-gallery-submit").inner_text().strip()
+        == "Update public gallery",
+    )
+    editor.get_by_test_id("editor-gallery-submit").click()
+    cust_modal = page.get_by_role("dialog", name="Update public gallery entry")
+    cust_modal.wait_for(state="visible", timeout=8000)
+    page.wait_for_timeout(400)
+    check(
+        "customer update modal prefills the existing display name and caption",
+        cust_modal.get_by_test_id("showcase-display-name").input_value() == "Jamie"
+        and cust_modal.get_by_test_id("showcase-caption").input_value()
+        == (jamie_before.get("caption") or ""),
+        (
+            cust_modal.get_by_test_id("showcase-display-name").input_value(),
+            cust_modal.get_by_test_id("showcase-caption").input_value(),
+        ),
+    )
+    cust_preview = cust_modal.locator('img[alt="Your updated final edit preview"]')
+    cust_preview.wait_for(state="visible", timeout=8000)
+    cust_preview_src = cust_preview.get_attribute("src") or ""
+    check(
+        "customer update modal preview uses the editor's captured updated final edit data URL",
+        cust_preview_src.startswith("data:image/jpeg;base64,")
+        and len(cust_preview_src) > 5000,
+        cust_preview_src[:60],
+    )
+    cust_modal.get_by_test_id("showcase-caption").fill(
+        "Customer updated caption — pending review"
+    )
+    cust_modal.get_by_test_id("showcase-consent").check()
+    cust_modal.get_by_test_id("showcase-submit").click()
+    cust_modal.get_by_text("Update submitted for review", exact=False).wait_for(timeout=40000)
+    check("customer update is submitted for admin review (pending)", True)
+    cust_modal.wait_for(state="detached", timeout=15000)
+    page.get_by_role("heading", name="Your history", exact=True).wait_for(timeout=8000)
+
+    public_pending = public_items()
+    check(
+        "a customer update is hidden from the public gallery until it is approved",
+        jamie_id not in [e["id"] for e in public_pending]
+        and len(public_pending) == len(before_customer) - 1
+        and [e["published_at"] for e in public_pending]
+        == sorted([e["published_at"] for e in public_pending], reverse=True),
+        [e["display_name"] for e in public_pending[:3]],
+    )
+    hist_customer = page.request.get(BASE + "/api/history").json()["items"]
+    jamie_gen = next(
+        (it for it in hist_customer if it["showcase"].get("entry_id") == jamie_id), None
+    )
+    check(
+        "customer update stores the finalized edit and pending showcase status",
+        jamie_gen is not None
+        and jamie_gen["showcase"].get("status") == "pending"
+        and jamie_gen["edits"][-1].get("finalized") is True
+        and abs(float(jamie_gen["edits"][-1].get("tilt_side", 0)) - target_tilt_side) < 0.01,
+        jamie_gen.get("showcase") if jamie_gen else None,
+    )
+
+    # ── Admin approves the updated customer entry: it is live again ─────────
+    ui.logout()
+    ui.login(admin_email, admin_password)
+    page.goto(BASE + "/admin", wait_until="networkidle")
+    page.get_by_role("button", name="Overview", exact=True).wait_for(timeout=8000)
+    page.locator("main").get_by_role("button", name=re.compile("^Public gallery")).first.click()
+    page.get_by_text("Public gallery moderation", exact=False).wait_for(timeout=8000)
+    page.get_by_text("Jamie", exact=False).first.wait_for(timeout=8000)
+    pending_jamie = page.locator('[data-testid="showcase-admin-card"]').filter(
+        has_text="Jamie"
+    ).first
+    check(
+        "customer update returns to the admin moderation queue as pending",
+        pending_jamie.count() == 1 and "Pending" in pending_jamie.inner_text(),
+        pending_jamie.inner_text()[:160] if pending_jamie.count() else "none",
+    )
+    pending_jamie.get_by_role("button", name="Approve", exact=True).click()
+    page.get_by_text("Approved", exact=False).first.wait_for(timeout=10000)
+    check("admin can approve the updated customer entry", True)
+
+    public_final = public_items()
+    jamie_final = next((e for e in public_final if e["id"] == jamie_id), None)
+    check(
+        "approved customer update is published newest-first with the new final edit",
+        bool(public_final)
+        and public_final[0]["id"] == jamie_id
+        and jamie_final is not None
+        and jamie_final.get("caption") == "Customer updated caption — pending review"
+        and (jamie_final.get("edited", {}).get("width"), jamie_final.get("edited", {}).get("height"))
+        == (1080, 1080),
+        [(e["display_name"], e.get("caption")) for e in public_final[:3]],
+    )
+    check(
+        "customer update replaces the final edit but keeps the raw 8K untouched",
+        page.request.get(BASE + jamie_final["edited"]["download_url"]).body()
+        != jamie_edited_before
+        and page.request.get(BASE + jamie_final["after"]["download_url"]).body()
+        == jamie_raw_before,
+    )
+    page.goto(BASE + "/showcase", wait_until="networkidle")
+    page.locator(
+        'button[aria-label^="Open fullscreen before and after viewer:"]'
+    ).first.wait_for(timeout=10000)
+    titles_final = page.locator(
+        'button[aria-label^="Open fullscreen before and after viewer:"]'
+    ).evaluate_all("els => els.map(e => e.getAttribute('aria-label') || '')")
+    jamie_public_img = page.locator('img[alt="Final edit preview: Jamie"]').first
+    check(
+        "public gallery shows the approved updated entry first with its new final edit",
+        titles_final[0].endswith(": Jamie")
+        and len(titles_final) == len(public_final)
+        and page.get_by_text("Customer updated caption — pending review", exact=False).count() >= 1
+        and jamie_public_img.get_attribute("src") == jamie_final["edited"]["display_url"],
+        (titles_final[:3], jamie_public_img.get_attribute("src")),
+    )
+
+    ui.check_errors("public gallery updates and ordering")
+    ui.logout()
+    ui.close()
+
+
+@section
 def test_admin_promo_watermark_preview_export_parity(browser):
     ui = UI(browser)
     page = ui.page
@@ -3832,13 +5451,6 @@ def test_admin_promo_watermark_preview_export_parity(browser):
     page.wait_for_timeout(300)
 
     with tempfile.TemporaryDirectory() as tmp:
-        clean_path = os.path.join(tmp, "clean.png")
-        with page.expect_download() as download:
-            page.get_by_test_id("download-unedited").click()
-        download.value.save_as(clean_path)
-        page.get_by_test_id("download-success").wait_for(state="visible", timeout=5000)
-        page.get_by_role("button", name="Done", exact=True).click()
-
         page.get_by_test_id("open-editor").click()
         editor = page.get_by_role("dialog", name="Edit and crop image")
         editor.wait_for(state="visible", timeout=8000)
@@ -3870,35 +5482,48 @@ def test_admin_promo_watermark_preview_export_parity(browser):
         page.wait_for_timeout(400)
         preview_src = editor.get_by_role("img", name="Edited output preview").get_attribute("src") or ""
         check("branding preview renders on the editor stage", preview_src.startswith("data:image"))
-        editor.get_by_test_id("editor-save").click()
-        page.get_by_role("dialog", name="Edit and crop image").wait_for(state="detached", timeout=8000)
-        page.get_by_text("Edit saved to History", exact=False).first.wait_for(timeout=8000)
+        editor.get_by_test_id("editor-tab-finalize").click()
+        page.wait_for_timeout(500)
+        editor.get_by_test_id("editor-finalize").click()
+        editor.get_by_test_id("editor-download").wait_for(state="visible", timeout=15000)
+        page.wait_for_timeout(300)
+        check(
+            "Finalize commits the deep branding customization",
+            editor.get_by_test_id("editor-finalize-state").inner_text() == "Finalized"
+            and editor.get_by_test_id("editor-download").count() == 1,
+        )
         hist = page.request.get(BASE + "/api/history").json()
-        saved_wm = hist["items"][0]["edits"][0]["watermark_config"]
+        saved_edit = hist["items"][0]["edits"][0]
+        saved_wm = saved_edit["watermark_config"]
         check(
             "saved edit keeps deep branding customization",
             saved_wm
+            and saved_edit.get("finalized") is True
             and saved_wm["text"] == "Parity Promo"
             and saved_wm["outline"] is True
             and abs(saved_wm["x"] - 0.5) < 0.001
             and abs(saved_wm["y"] - 0.5) < 0.001,
             saved_wm,
         )
+        editor.get_by_role("button", name="Close editor", exact=True).click()
+        editor.wait_for(state="detached", timeout=8000)
         admin_me = page.request.get(BASE + "/api/auth/me").json()["user"]
         check(
             "admin branding profile is saved per user",
             admin_me["branding"]["config"]["text"] == "Parity Promo",
             admin_me.get("branding"),
         )
-        # History's editing mode restores the same branding settings.
+        # History's Edit & finalize restores the same branding settings.
         page.goto(BASE + "/history", wait_until="networkidle")
         page.wait_for_timeout(900)
         page.get_by_test_id("history-editing-mode").first.click()
         history_editor = page.get_by_role("dialog", name="Edit and crop image")
         history_editor.wait_for(state="visible", timeout=8000)
+        page.wait_for_timeout(400)
         history_editor.get_by_test_id("editor-tab-branding").click()
+        page.wait_for_timeout(400)
         check(
-            "history editing mode restores saved branding text",
+            "history Edit & finalize restores saved branding text",
             history_editor.get_by_test_id("watermark-text").input_value() == "Parity Promo",
             history_editor.get_by_test_id("watermark-text").input_value(),
         )
@@ -3939,12 +5564,20 @@ def test_mobile_responsive(browser):
         check(f"mobile {path} no page errors", not ui.page_errors, ui.page_errors)
     ui.screenshot("05-mobile-account")
 
-    # Mobile editing mode: bottom tab rail, large flexible stage, collapsible
-    # controls sheet, tap-to-fullscreen and direct branding drag.
-    page.goto(BASE + "/showcase", wait_until="networkidle")
-    open_edit = page.locator('button[title^="Open editing mode"]').first
-    open_edit.wait_for(timeout=10000)
-    open_edit.click()
+    # Mobile normal editor (opened from a paid History card): bottom tab rail,
+    # large flexible stage, collapsible controls sheet, tap-to-fullscreen and
+    # direct branding drag. No visitor/public Editing mode exists anymore.
+    page.goto(BASE + "/history", wait_until="networkidle")
+    page.get_by_role("heading", name="Your history", exact=True).wait_for(timeout=10000)
+    page.wait_for_timeout(1200)
+    mobile_card = (
+        page.locator("main .rounded-2xl")
+        .filter(has_text="No watermark")
+        .filter(has=page.get_by_test_id("history-editing-mode"))
+        .first
+    )
+    mobile_card.wait_for(state="visible", timeout=10000)
+    mobile_card.get_by_test_id("history-editing-mode").click()
     editor = page.get_by_role("dialog", name="Edit and crop image")
     editor.wait_for(state="visible", timeout=15000)
     page.wait_for_timeout(900)
@@ -4001,14 +5634,17 @@ def test_mobile_responsive(browser):
         "mobile editor fits the viewport with a bottom tab rail and top actions",
         geo["overflow"]["sw"] <= geo["overflow"]["iw"] + 1
         and geo["tabScroll"]["sw"] <= geo["tabScroll"]["cw"] + 1
-        and len(geo["tabs"]) == 4
+        and len(geo["tabs"]) == 5
+        and [tab["label"] for tab in geo["tabs"]]
+        == ["Size", "Crop", "Adjust", "Brand", "Finalize"]
         and all(
             tab["w"] > 0 and tab["h"] >= 40 and tab["y"] > geo["controls"]["y"]
             for tab in geo["tabs"]
         )
-        and geo["mobileDownload"]
+        and not geo["mobileDownload"]
         and not geo["desktopDownloadVisible"]
-        and not geo["desktopCancelVisible"],
+        and geo["desktopCancelVisible"]
+        and editor.get_by_test_id("editor-save").count() == 0,
         geo,
     )
     check(
@@ -4091,8 +5727,9 @@ def test_mobile_responsive(browser):
         and editor.get_by_test_id("branding-logo-section").locator("button").first.get_attribute("aria-expanded") == "false"
         and editor.get_by_test_id("branding-position-section").locator("button").first.get_attribute("aria-expanded") == "false",
     )
-    editor.get_by_test_id("branding-add").tap()
-    page.wait_for_timeout(900)
+    if editor.get_by_test_id("branding-add").count():
+        editor.get_by_test_id("branding-add").tap()
+        page.wait_for_timeout(900)
     editor.get_by_test_id("branding-logo-section").locator("button").first.tap()
     page.wait_for_timeout(250)
     editor.get_by_test_id("branding-position-section").locator("button").first.tap()
@@ -4207,6 +5844,7 @@ def main():
             test_billing_ui,
             test_account_flow_and_pack_intent,
             test_admin_ui,
+            test_public_gallery_updates_and_ordering,
             test_admin_promo_watermark_preview_export_parity,
             test_mobile_responsive,
             test_accessibility_basics,

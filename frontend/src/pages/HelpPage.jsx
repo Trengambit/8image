@@ -82,13 +82,13 @@ const ICONS = {
 };
 
 const DEMO_TOC_LABEL = {
-  "enhance-desktop": "Enhance end to end",
-  "editor-desktop": "Editor tabs",
+  "enhance-desktop": "Enhance → Edit & finalize",
+  "editor-desktop": "Five-step editor",
   "branding-logo-edge": "Logo-only & exact edge",
-  "download-history": "Downloads & History",
-  "gallery-desktop": "Public gallery",
-  "mobile-editor": "Phone editor",
-  "submit-gallery": "Gallery submission",
+  "download-history": "Finalize & download",
+  "gallery-desktop": "Public gallery: 3 downloads",
+  "mobile-editor": "Phone editor & touch lock",
+  "submit-gallery": "Gallery submit & update",
 };
 
 const DEMO_EVENT = "8image:help-demo";
@@ -430,7 +430,7 @@ function Hero({ signedIn, onStart, onGallery, manifest }) {
                     Watch the editor
                   </span>
                   <span className="mt-1 block font-display text-lg font-bold leading-tight text-white sm:text-xl">
-                    Four tabs. One clean export.
+                    Five steps. One final image.
                   </span>
                 </span>
                 <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-orange-500 text-black shadow-[0_10px_35px_rgba(249,115,22,0.45)] transition-transform duration-200 group-hover:scale-110">
@@ -1058,7 +1058,7 @@ function EnhanceSection({ config, number }) {
     >
       <div className="flex flex-wrap gap-2">
         <DemoJump demoId="enhance-desktop">Watch: enhance end to end</DemoJump>
-        <DemoJump demoId="submit-gallery">Watch: submitting to the gallery</DemoJump>
+        <DemoJump demoId="submit-gallery">Watch: submit &amp; update an entry</DemoJump>
       </div>
 
       <ol className="mt-4 grid grid-cols-1 gap-2 md:grid-cols-2">
@@ -1081,11 +1081,11 @@ function EnhanceSection({ config, number }) {
       </ol>
 
       <h3 className="mt-6 font-display text-base font-bold tracking-tight text-white sm:text-lg">
-        The four result actions
+        The result actions
       </h3>
       <p className="mt-1 max-w-2xl text-[12px] leading-relaxed text-muted-foreground">
-        They appear under the finished result in this order. Free-trial results show only Download
-        8K unedited and Compare.
+        They appear under the finished result. Paid/admin results show Edit &amp; finalize and
+        Compare; free-trial results show Download watermarked 8K and Compare.
       </p>
       <div className="mt-3 grid grid-cols-1 gap-2 md:grid-cols-2">
         {RESULT_ACTIONS.map((action, index) => (
@@ -1110,10 +1110,13 @@ function EnhanceSection({ config, number }) {
 
       <Callout className="mt-4" icon="info">
         <strong className="font-semibold text-foreground">
-          Editing mode is not the same as the gallery edit.
+          No direct downloads on paid results.
         </strong>{" "}
-        Saving or downloading an edited copy never changes the clean 8K result or a public gallery
-        entry — the gallery always uses the clean original and clean 8K. See{" "}
+        The result page and History cards no longer offer Download 8K or Submit to public gallery.
+        Open Edit &amp; finalize and press{" "}
+        <strong className="font-semibold text-foreground">Finalize</strong> — the one gate that
+        unlocks Download final image, Original, Raw 8K and Add / Update public gallery. Free-trial
+        results keep their direct watermarked download. See{" "}
         <a href="#branding" className="text-orange-300 underline decoration-orange-500/40 underline-offset-4 hover:text-orange-200">
           Branding
         </a>{" "}
@@ -1125,7 +1128,7 @@ function EnhanceSection({ config, number }) {
       </Callout>
 
       <div className="mt-3 flex flex-wrap gap-2">
-        <DemoJump demoId="download-history">Watch: downloads &amp; History</DemoJump>
+        <DemoJump demoId="download-history">Watch: Finalize &amp; download</DemoJump>
         <QuietJump href="#mobile" icon={<Smartphone className="h-3.5 w-3.5 text-orange-400" aria-hidden="true" />}>
           Doing this on your phone?
         </QuietJump>
@@ -1145,7 +1148,7 @@ function EditorSection({ number }) {
       lead={LETTERS.editor.intro}
     >
       <div className="flex flex-wrap items-center gap-2">
-        <DemoJump demoId="editor-desktop">Watch: the editor, tab by tab</DemoJump>
+        <DemoJump demoId="editor-desktop">Watch: the editor, step by step</DemoJump>
         {EDITOR_TABS.map((tab) => (
           <a
             key={tab.id}
@@ -1161,14 +1164,12 @@ function EditorSection({ number }) {
       </div>
 
       <Callout className="mt-3.5" icon="info">
-        <strong className="font-semibold text-foreground">Three ways in:</strong>{" "}
-        <strong className="font-semibold text-foreground">Editing mode</strong> under a finished
-        result restores your saved recipe (or starts fresh); a{" "}
-        <strong className="font-semibold text-foreground">History</strong> card or image preview
-        does the same;{" "}
-        <strong className="font-semibold text-foreground">Editing mode on a public gallery entry</strong>{" "}
-        opens a fresh editor for your own copy, rendered from the 8K master — it never changes the
-        entry or your History.
+        <strong className="font-semibold text-foreground">Two ways in:</strong>{" "}
+        <strong className="font-semibold text-foreground">Edit &amp; finalize</strong> under a
+        finished paid/admin result, or on a{" "}
+        <strong className="font-semibold text-foreground">History</strong> card / image preview.
+        Both restore your saved draft. The public gallery is view-and-download only now — there is
+        no visitor editor on gallery entries.
       </Callout>
 
       <div className="mt-4 space-y-2.5">
@@ -1206,11 +1207,13 @@ function EditorSection({ number }) {
       </div>
 
       <Callout className="mt-4" icon="shield" tone="green">
-        <strong className="font-semibold text-emerald-100">A recipe, not a rewrite.</strong> The
-        uploaded photo and clean 8K are never overwritten; Save stores the recipe, Download renders
-        it, and X or Cancel discards unsaved changes. It is a modal dialog with focus kept inside:
-        on a focused tab, ← / → switch steps and Home / End jump to the ends; Esc closes the editor
-        unless you are typing in a field.
+        <strong className="font-semibold text-emerald-100">Drafts save. Finalize commits.</strong>{" "}
+        Edits auto-save as a draft while you work; the uploaded photo and clean 8K are never
+        overwritten. Press Finalize to commit and reveal Download final image, Original, Raw 8K and
+        Add / Update public gallery — any later change hides them again until you Finalize once
+        more. There is no Save or Download in the top or bottom bar. On a focused tab, ← / → switch
+        steps and Home / End jump to the ends; Esc closes the editor unless you are typing in a
+        field.
       </Callout>
 
       <div className="mt-3 flex flex-wrap gap-2">
@@ -1264,11 +1267,12 @@ function BrandingSection({ number }) {
         </h3>
         <ol className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
           {[
-            "Editing mode → Branding tab → Add branding.",
+            "Result or History → Edit & finalize → Brand tab → Add branding.",
             "Logo → turn on Show logo. Content → clear the text: the infinity mark stays as a logo-only mark.",
-            "Size, weight & position → Quick position bottom-left (about 4% inside the corner).",
+            "Size, weight & position → drag Size (overlay width) down to about 24%, then Quick position bottom-left (about 4% inside the corner).",
             "Drag the mark into the corner: the visible ink reaches the exact edge and never goes past it.",
-            "Optional: Style → Background box — the box becomes the visible block and stays fully inside the image. Save or Download edited PNG to bake it in (see the demo above).",
+            "Optional: Style → Background box — the box becomes the visible block and stays fully inside the image.",
+            "Finalize → Download final image to bake the branding in. Original, Raw 8K and the public gallery entry stay unbranded (see the demo above).",
           ].map((line, index) => (
             <li
               key={index}
@@ -1285,9 +1289,11 @@ function BrandingSection({ number }) {
 
       <Callout className="mt-3.5" icon="stamp" tone="orange">
         <strong className="font-semibold text-orange-100">Your branding is remembered.</strong>{" "}
-        Signed-in text, logo and style are saved to your profile on save or download and prefilled
-        next time; uploaded SVG logos (max 512 KB) are stored too. The preview is downscaled for
-        speed, but the downloaded PNG uses the same layout from the full-resolution 8K master.
+        Signed-in text, logo and style are saved to your profile when you finalize or download and
+        prefilled next time; uploaded SVG logos (max 512 KB) are stored too. Branding appears in the
+        Finalize preview and Download final image; it is stripped from the public gallery's final
+        edit. The preview is downscaled for speed, but the downloaded PNG uses the same layout from
+        the full-resolution 8K master.
       </Callout>
     </Chapter>
   );
@@ -1305,7 +1311,7 @@ function DownloadSection({ number, config }) {
       lead={LETTERS.download.intro}
     >
       <div className="flex flex-wrap gap-2">
-        <DemoJump demoId="download-history">Watch: download 8K, the original &amp; an edited PNG</DemoJump>
+        <DemoJump demoId="download-history">Watch: Finalize, then download</DemoJump>
         <QuietJump href="#controls-history" icon={<FileText className="h-3.5 w-3.5 text-orange-400" aria-hidden="true" />}>
           History controls
         </QuietJump>
@@ -1317,10 +1323,11 @@ function DownloadSection({ number, config }) {
           <span>Use this button</span>
         </div>
         {[
-          ["The clean 8K result, exactly as generated", "Result → Download 8K unedited (or History → Download 8K when you have no saved edit)"],
-          ["Your 8K result with the saved crop, adjust & branding", "History → Download 8K, or Editing mode → Download edited PNG"],
-          ["Your full-resolution source photo (EXIF/GPS stripped)", "History → Download original"],
-          ["A new size or ratio with your edits, saved to your computer", "Editing mode → Download edited PNG"],
+          ["Your final image — crop, tilt, rotate, zoom, Size target and branding (when on)", "Edit & finalize → Finalize → Download final image"],
+          ["The clean, unedited 8K result", "Edit & finalize → Finalize → Raw 8K (or a public gallery viewer → Raw 8K)"],
+          ["Your full-resolution source photo (EXIF/GPS stripped, orientation applied)", "Edit & finalize → Finalize → Original (or a public gallery viewer → Original)"],
+          ["The creator's finalized edit without branding, from the public gallery", "Public gallery viewer → Final edit"],
+          ["The free-trial watermarked 8K (no editor or Finalize)", "Result or History → Download watermarked 8K"],
         ].map(([want, use], index) => (
           <div
             key={want}
@@ -1357,8 +1364,9 @@ function DownloadSection({ number, config }) {
         <strong className="font-semibold text-orange-100">
           The {days}-day clock starts when the render succeeds.
         </strong>{" "}
-        After {days} days the paid/admin original and 8K files are deleted automatically and the
-        History card reads “Expired”. Public gallery entries you submitted are kept permanently.
+        After {days} days the paid/admin original, Raw 8K and saved edit recipe are deleted
+        automatically and the History card reads “Expired”. Public gallery entries you submitted
+        are kept permanently.
       </Callout>
     </Chapter>
   );
@@ -1375,8 +1383,8 @@ function GallerySection({ number }) {
       lead={GALLERY_GUIDE.intro}
     >
       <div className="flex flex-wrap gap-2">
-        <DemoJump demoId="gallery-desktop">Watch: compare, download, edit</DemoJump>
-        <DemoJump demoId="submit-gallery">Watch: submitting to the gallery</DemoJump>
+        <DemoJump demoId="gallery-desktop">Watch: final edits &amp; three downloads</DemoJump>
+        <DemoJump demoId="submit-gallery">Watch: submit &amp; update an entry</DemoJump>
         <Button
           type="button"
           size="sm"
@@ -1416,10 +1424,11 @@ function GallerySection({ number }) {
         <ol className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
           {[
             "Finish a paid (or admin) enhancement — free-trial results are not eligible.",
-            "Choose Submit to public gallery on the result, History card or History preview, while the files are within their 14-day window.",
-            "Read the consent note: the original and clean 8K become public permanently. Tick the box, then optionally add a display name and caption.",
-            "Submit. An admin reviews it; the result then shows “pending review” or “Published”.",
-            "Once approved, a non-admin entry earns 0.25 showcase credit; 4 credits add 1 token automatically. The entry uses the clean original + clean 8K (not your local crop/branding), and each result can be submitted once.",
+            "Choose Edit & finalize, make your edits, then press Finalize while the files are within their 14-day window.",
+            "Choose Add to public gallery — or Update public gallery when the result already has an entry.",
+            "Read the consent note: the original, raw 8K and final edit (without branding) become public permanently. Tick the box, then optionally add a display name and caption.",
+            "Submit. An admin reviews it; the entry then shows “pending review”, then “Published”. Customer updates go back to review and are hidden until approved.",
+            "Once approved, a non-admin entry earns 0.25 showcase credit; 4 credits add 1 token automatically. The entry shows your finalized edit with branding stripped, alongside Original and Raw 8K. Updates don't earn extra credit.",
           ].map((line, index) => (
             <li
               key={index}
@@ -1494,9 +1503,13 @@ function MobileSection({ number }) {
           Touch rule
         </span>
         <span>
-          Sliders are <strong className="font-semibold">locked by default</strong>. Double-tap to arm
-          — the hint changes to “Drag to adjust now” — drag, then let go to re-lock. A single tap or
-          a scroll never changes a value. Mouse and keyboard skip the lock.
+          Sliders are <strong className="font-semibold">locked red by default</strong> and show the
+          hint <strong className="font-semibold">“Locked — tap twice to adjust”</strong>. The first
+          tap changes nothing and shows the corner toast{" "}
+          <strong className="font-semibold">“Press one more time to unlock”</strong>. Press again to
+          unlock (“Drag to adjust now”), drag to set the value, then lift your finger to re-lock. A
+          scroll started on a locked slider scrolls the page. Mouse and keyboard on desktop are
+          never locked.
         </span>
       </div>
 

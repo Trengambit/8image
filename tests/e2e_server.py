@@ -69,6 +69,7 @@ import db  # noqa: E402
 import email_service  # noqa: E402
 import generation  # noqa: E402
 import kie_service  # noqa: E402
+import rate_limit  # noqa: E402
 
 SAMPLES = os.path.join(ROOT, "frontend", "public", "samples")
 STATE = {"results": {}, "counter": 0, "reset_emails": 0}
@@ -305,6 +306,16 @@ def loosen_test_limits():
     config.FREE_TRIAL_IP_LIMIT = 10000
     config.FREE_TRIAL_DEVICE_LIMIT = 10000
     config.FREE_TRIAL_PER_SUBNET_DAILY_LIMIT = 10000
+    # The UI suite exercises many Finalize/download/submit flows with the same
+    # seeded users. Submissions share the real heavy-render budget in
+    # production; raise it only for this mocked, disposable test server so
+    # test ordering cannot consume the 20-per-10-minute production allowance.
+    rate_limit.render_rate_limiter = rate_limit.KeyedRateLimiter(
+        10000, 600.0, max_keys=4096, name="render-e2e"
+    )
+    rate_limit.render_concurrency = rate_limit.ConcurrencyLimiter(
+        64, 16, name="render-e2e"
+    )
     config.DEVICE_TRIAL_BLOCK_SIGNUP = False
 
 
@@ -362,6 +373,31 @@ def seed():
     admin_client.environ_base["REMOTE_ADDR"] = "127.0.0.1"
     login(admin_client, admin_email, admin_password)
 
+    def finalize_generation(client, gen):
+        """Finalize the seeded full-frame edit before submitting to the gallery."""
+        width = int(gen.get("result_width") or 1)
+        height = int(gen.get("result_height") or 1)
+        r = client.post(
+            f"/api/generations/{gen['id']}/finalize",
+            json={
+                "label": "Edited",
+                "preset_id": "original",
+                "rotation": 0,
+                "zoom": 1,
+                "tilt": 0,
+                "tilt_side": 0,
+                "crop": {"x": 0, "y": 0, "w": 1, "h": 1},
+                "export_mode": "max",
+                "out_w": width,
+                "out_h": height,
+            },
+            headers={"X-CSRF-Token": csrf(client)},
+        )
+        if r.status_code != 200:
+            raise RuntimeError(
+                f"generation finalize failed: {r.status_code} {r.get_json()}"
+            )
+
     showcase_specs = [
         ("buddha", "Golden Buddha", "A hazy phone snap turned into a crisp travel photo.", True),
         ("valley", "Misty valley", "Flat grey haze replaced by natural depth and clean foliage.", True),
@@ -372,6 +408,7 @@ def seed():
     ]
     for before_name, display_name, caption, featured in showcase_specs:
         gen = make_generation(admin_client, before_name, before_name)
+        finalize_generation(admin_client, gen)
         r = admin_client.post(
             "/api/showcase/submissions",
             json={
@@ -433,6 +470,7 @@ def seed():
     if r.status_code != 200:
         raise RuntimeError("token grant failed")
     gen = make_generation(user_client, "street", "street")
+    finalize_generation(user_client, gen)
     r = user_client.post(
         "/api/showcase/submissions",
         json={
@@ -445,6 +483,11 @@ def seed():
     )
     if r.status_code != 201:
         raise RuntimeError(f"pending submit failed: {r.status_code} {r.get_json()}")
+    # Results generated through the UI after seeding use the orange-free
+    # "valley" sample (1200x1600) so the editor's branding pixel assertions
+    # (orange == branding) are unambiguous. Seeded showcase entries above keep
+    # their own per-scene result images.
+    STATE["next_result"] = png_from_webp("valley")
     print("E2E_SEEDED showcase + users", flush=True)
 
 

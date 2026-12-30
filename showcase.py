@@ -201,6 +201,9 @@ def delete_showcase_entry_paths(entry) -> None:
         "after_display_path",
         "before_thumb_path",
         "after_thumb_path",
+        "edited_full_path",
+        "edited_display_path",
+        "edited_thumb_path",
     ):
         if col in keys and entry[col]:
             abs_path = safe_media_path(entry[col])
@@ -710,8 +713,10 @@ def normalize_watermark_config(raw: dict | None) -> dict:
         ),
         "radius": round(clamp_float(raw.get("radius"), default["radius"], 0.0, 1.5), 4),
         "align": align,
-        "rotation": int(
-            round(clamp_float(raw.get("rotation"), default["rotation"], -180, 180))
+        # One decimal supports the editor's 0.1-degree branding rotation step;
+        # whole-degree inputs still serialize as the same value (e.g. 12.0).
+        "rotation": round(
+            clamp_float(raw.get("rotation"), default["rotation"], -180, 180), 1
         ),
         "crop": crop,
     }
@@ -1101,8 +1106,8 @@ def bake_watermark_file(
         if logo_layer is not None:
             layer = logo_layer if layer is None else Image.alpha_composite(layer, logo_layer)
 
-        rotation = int(cfg["rotation"])
-        if rotation:
+        rotation = float(cfg["rotation"])
+        if abs(rotation) > 1e-9:
             layer = layer.rotate(
                 -rotation,
                 resample=Image.Resampling.BICUBIC,
@@ -1207,6 +1212,7 @@ def normalize_edit_recipe(raw: dict | None) -> dict:
         "rotation": clamp_float(src.get("rotation"), 0.0, -180.0, 180.0),
         "zoom": clamp_float(src.get("zoom"), 1.0, 1.0, 4.0),
         "tilt": clamp_float(src.get("tilt"), 0.0, -45.0, 45.0),
+        "tilt_side": clamp_float(src.get("tilt_side"), 0.0, -45.0, 45.0),
         "out_w": out_w,
         "out_h": out_h,
         "preset_id": str(src.get("preset_id") or "original")[:40],
@@ -1239,6 +1245,7 @@ def _edit_homography(width: int, height: int, edit: dict, out_w: int, out_h: int
     rotation = float(edit.get("rotation") or 0.0)
     zoom = float(edit.get("zoom") or 1.0)
     tilt = float(edit.get("tilt") or 0.0)
+    tilt_side = float(edit.get("tilt_side") or 0.0)
     rad = math.radians(rotation)
     cos_r = math.cos(rad)
     sin_r = math.sin(rad)
@@ -1257,20 +1264,37 @@ def _edit_homography(width: int, height: int, edit: dict, out_w: int, out_h: int
         [0.0, 2.0 / height, -1.0],
         [0.0, 0.0, 1.0],
     ]
-    # Vertical perspective (tilt) inverse around the stage center.
-    theta = math.radians(tilt)
-    c = math.cos(theta)
-    s = math.sin(theta)
-    if abs(tilt) > 1e-6:
-        d = 3.0
-        z = (1.0 + abs(s) / d) / max(0.0001, c)
-        tilt_m = [
+    # Perspective tilts around the stage center, in normalized [-1, 1] space.
+    # ``tilt`` leans forward/back (rotation about X, denominator uses y) and
+    # ``tilt_side`` leans side-to-side (rotation about Y, denominator uses x).
+    # The same depth ``d`` and auto-cover ``z`` are used per axis; each matrix
+    # maps [-1, 1]^2 into itself, so their composition still covers the whole
+    # stage without revealing black/transparent corners. Mirrored in
+    # frontend/src/lib/editor.js (``editHomography``/``renderTiltedCanvas``).
+    depth = 3.0
+
+    def _axis_tilt(angle: float, side: bool):
+        theta = math.radians(angle)
+        c = math.cos(theta)
+        s = math.sin(theta)
+        z = (1.0 + abs(s) / depth) / max(0.0001, c)
+        if side:
+            return [
+                [1.0, 0.0, 0.0],
+                [0.0, c, 0.0],
+                [-s / depth, 0.0, z * c],
+            ]
+        return [
             [c, 0.0, 0.0],
             [0.0, 1.0, 0.0],
-            [0.0, -s / d, z * c],
+            [0.0, -s / depth, z * c],
         ]
-    else:
-        tilt_m = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
+
+    identity = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
+    tilt_m = _axis_tilt(tilt, False) if abs(tilt) > 1e-6 else identity
+    side_m = _axis_tilt(tilt_side, True) if abs(tilt_side) > 1e-6 else identity
+    # Forward/back is applied after side-to-side: tilt_m @ side_m.
+    tilt_m = _mat_mul(tilt_m, side_m)
     unnorm = [
         [width / 2.0, 0.0, width / 2.0],
         [0.0, height / 2.0, height / 2.0],
@@ -1370,6 +1394,7 @@ def bake_edit_file(
         rotation = float(edit["rotation"])
         zoom = float(edit["zoom"])
         tilt = float(edit["tilt"])
+        tilt_side = float(edit["tilt_side"])
         full = (
             crop["x"] <= 1e-5
             and crop["y"] <= 1e-5
@@ -1378,6 +1403,7 @@ def bake_edit_file(
             and abs(rotation) < 1e-5
             and abs(zoom - 1.0) < 1e-5
             and abs(tilt) < 1e-5
+            and abs(tilt_side) < 1e-5
         )
         if full and out_w == width and out_h == height:
             rendered = base.copy()
@@ -1500,6 +1526,9 @@ def showcase_info_for_generation(conn, user, row) -> dict:
         "entry_id": None,
         "reason": None,
         "expires_at": None,
+        "can_update": False,
+        "display_name": None,
+        "caption": None,
     }
     if row is None:
         return info
@@ -1508,13 +1537,34 @@ def showcase_info_for_generation(conn, user, row) -> dict:
         info["expires_at"] = db.now_iso(float(row["media_expires_ts"]))
     if conn is not None and "id" in keys:
         entry = conn.execute(
-            "SELECT id, status FROM showcase_entries WHERE generation_id = ?",
+            "SELECT id, status, display_name, caption "
+            "FROM showcase_entries WHERE generation_id = ?",
             (row["id"],),
         ).fetchone()
         if entry is not None:
             info["status"] = entry["status"]
             info["entry_id"] = entry["id"]
             info["reason"] = "already_submitted"
+            is_owner = (
+                user is not None
+                and "user_id" in keys
+                and row["user_id"] == user["id"]
+            )
+            if is_owner:
+                # Current stored submission metadata, so the Finalize update
+                # modal can prefill the owner's existing display name/caption.
+                info["display_name"] = entry["display_name"] or ""
+                info["caption"] = entry["caption"] or ""
+            # Owners can replace an existing gallery entry from Finalize while
+            # its temporary full-resolution files are still available. This
+            # never flips ``eligible`` for an already-submitted generation.
+            if (
+                is_owner
+                and row["status"] == "success"
+                and row["mode"] in ("paid", "admin")
+                and temp_files_available(row)
+            ):
+                info["can_update"] = True
     if user is None or "user_id" not in keys or row["user_id"] != user["id"]:
         info["reason"] = info["reason"] or "not_owner"
         return info
@@ -1541,6 +1591,120 @@ def showcase_info_for_generation(conn, user, row) -> dict:
 def _clean_text(value, limit: int) -> str | None:
     text = " ".join(str(value or "").split())[:limit]
     return text or None
+
+
+def _edit_recipe_from_row(edit_row) -> dict:
+    """Return a geometry-only recipe for a saved generation edit.
+
+    Branding/watermark settings are deliberately excluded: public "final edit"
+    files must never contain the creator's watermark, even when the edit's own
+    download has one enabled.
+    """
+    keys = edit_row.keys()
+    recipe = {
+        "crop": {
+            "x": float(edit_row["crop_x"]),
+            "y": float(edit_row["crop_y"]),
+            "w": float(edit_row["crop_w"]),
+            "h": float(edit_row["crop_h"]),
+        },
+        "rotation": float(edit_row["rotation"]) if edit_row["rotation"] is not None else 0.0,
+        "zoom": (
+            float(edit_row["zoom"])
+            if "zoom" in keys and edit_row["zoom"] is not None
+            else 1.0
+        ),
+        "tilt": (
+            float(edit_row["tilt"])
+            if "tilt" in keys and edit_row["tilt"] is not None
+            else 0.0
+        ),
+        "tilt_side": (
+            float(edit_row["tilt_side"])
+            if "tilt_side" in keys and edit_row["tilt_side"] is not None
+            else 0.0
+        ),
+        "out_w": int(edit_row["out_w"] or 0),
+        "out_h": int(edit_row["out_h"] or 0),
+        "preset_id": edit_row["preset_id"] or "original",
+        "export_mode": edit_row["export_mode"] or "max",
+        "label": edit_row["label"] or "",
+    }
+    recipe = normalize_edit_recipe(recipe)
+    recipe.pop("watermark", None)
+    return recipe
+
+
+def _finalized_edit_for_generation(conn, generation_id: str) -> dict:
+    """Return the normalized recipe of the generation's finalized current edit."""
+    edit_row = conn.execute(
+        """
+        SELECT * FROM generation_edits
+        WHERE generation_id = ?
+        ORDER BY created_ts DESC, id DESC LIMIT 1
+        """,
+        (str(generation_id),),
+    ).fetchone()
+    if edit_row is None or edit_row["finalized_at"] is None:
+        raise ShowcaseError(
+            "Press Finalize to confirm your edit before adding it to the public gallery.",
+            "edit_not_finalized",
+            409,
+        )
+    try:
+        return _edit_recipe_from_row(edit_row)
+    except ValueError as exc:
+        raise ShowcaseError(str(exc), "invalid_edit", 400) from exc
+
+
+def _render_edited_assets(dir_path: str, master_abs: str, recipe: dict) -> dict:
+    """Render the unbranded final edit + display/thumb WebPs into ``dir_path``.
+
+    Unique ``edited-<token>`` filenames let an update render new files beside
+    the currently published ones; callers delete the old files only after the
+    DB update succeeds. Any failure removes the files created here.
+    """
+    token = uuid.uuid4().hex[:12]
+    full_abs = os.path.join(dir_path, f"edited-{token}.png")
+    display_abs = os.path.join(dir_path, f"edited-{token}-display.webp")
+    thumb_abs = os.path.join(dir_path, f"edited-{token}-thumb.webp")
+    created = (full_abs, display_abs, thumb_abs)
+    try:
+        # Bake from the clean raw 8K master with NO watermark/branding config.
+        meta = bake_edit_file(master_abs, full_abs, recipe, fmt="png")
+        width, height = int(meta["width"]), int(meta["height"])
+        make_webp(full_abs, display_abs, max(256, int(config.SHOWCASE_DISPLAY_MAX_DIM)))
+        make_webp(full_abs, thumb_abs, max(128, int(config.SHOWCASE_THUMB_MAX_DIM)))
+        size_bytes = os.path.getsize(full_abs)
+    except Exception:
+        for path in created:
+            try:
+                if os.path.isfile(path):
+                    os.remove(path)
+            except OSError:
+                pass
+        raise
+    return {
+        "edited_full_path": to_rel_path(full_abs),
+        "edited_display_path": to_rel_path(display_abs),
+        "edited_thumb_path": to_rel_path(thumb_abs),
+        "edited_width": width,
+        "edited_height": height,
+        "edited_bytes": size_bytes,
+        "edit_recipe": json.dumps(recipe, separators=(",", ":"), sort_keys=True),
+    }
+
+
+def _delete_rel_files(*rel_paths) -> None:
+    for rel in rel_paths:
+        if not rel:
+            continue
+        abs_path = safe_media_path(rel)
+        if abs_path and os.path.isfile(abs_path):
+            try:
+                os.remove(abs_path)
+            except OSError:
+                logger.warning("Could not remove showcase file %s", abs_path)
 
 
 def submit_entry(
@@ -1592,6 +1756,9 @@ def submit_entry(
             "temp_expired",
             410,
         )
+    # A finalized edit is required for new public-gallery entries. Its
+    # geometry-only recipe is rendered unbranded from the clean 8K master.
+    edit_recipe = _finalized_edit_for_generation(conn, gen_id)
 
     before_abs = safe_media_path(row["original_media_path"])
     after_master_abs = safe_media_path(row["result_media_path"])
@@ -1613,6 +1780,7 @@ def submit_entry(
         shutil.copy2(after_master_abs, master_dest)
         # No promo watermark initially, so the public full image is the master.
         after_full_dest = master_dest
+        edited_meta = _render_edited_assets(dir_path, master_dest, edit_recipe)
         deriv = regenerate_derivatives(entry_id, before_dest, after_full_dest)
         before_w, before_h = image_dimensions(before_dest)
         after_w, after_h = image_dimensions(after_full_dest)
@@ -1642,9 +1810,13 @@ def submit_entry(
                      before_display_path, after_display_path,
                      before_thumb_path, after_thumb_path,
                      before_width, before_height, after_width, after_height,
-                     before_bytes, after_bytes, watermark_config, credit_awarded,
+                     before_bytes, after_bytes, watermark_config,
+                     edited_full_path, edited_display_path, edited_thumb_path,
+                     edited_width, edited_height, edited_bytes, edit_recipe,
+                     credit_awarded,
                      created_at, created_ts, published_at, published_ts, updated_at, updated_ts)
-                VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 0,
+                VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL,
+                        ?, ?, ?, ?, ?, ?, ?, 0,
                         ?, ?, ?, ?, ?, ?)
                 """,
                 (
@@ -1669,6 +1841,13 @@ def submit_entry(
                     after_h,
                     before_bytes,
                     after_bytes,
+                    edited_meta["edited_full_path"],
+                    edited_meta["edited_display_path"],
+                    edited_meta["edited_thumb_path"],
+                    edited_meta["edited_width"],
+                    edited_meta["edited_height"],
+                    edited_meta["edited_bytes"],
+                    edited_meta["edit_recipe"],
                     db.now_iso(ts),
                     ts,
                     db.now_iso(ts) if status == "published" else None,
@@ -1695,6 +1874,240 @@ def submit_entry(
         status,
     )
     return conn.execute("SELECT * FROM showcase_entries WHERE id = ?", (entry_id,)).fetchone()
+
+
+def update_entry(
+    conn,
+    user,
+    generation_id: str,
+    entry_id: str,
+    *,
+    display_name: str | None = None,
+    caption: str | None = None,
+    consent: bool = False,
+):
+    """Replace an existing gallery entry's final edit and metadata (owner only).
+
+    Customer updates go back to ``pending`` review and are hidden publicly
+    until re-approved. An admin updating their own entry publishes immediately.
+    Raw ``after`` files/master and the before image are preserved; the old
+    edited files are deleted only after the DB update succeeds. Credit is never
+    awarded again here.
+    """
+    if consent is not True:
+        raise ShowcaseError(
+            "Please tick the public gallery consent checkbox to submit.",
+            "consent_required",
+            400,
+        )
+    gen_id = str(generation_id or "").strip()[:64]
+    if not gen_id:
+        raise ShowcaseError("Choose a generation to update.", "missing_generation", 400)
+    row = conn.execute(
+        "SELECT * FROM generations WHERE id = ? AND user_id = ?",
+        (gen_id, user["id"]),
+    ).fetchone()
+    if row is None:
+        raise ShowcaseError("Generation not found.", "not_found", 404)
+    entry = conn.execute(
+        "SELECT * FROM showcase_entries WHERE id = ?", (str(entry_id or ""),)
+    ).fetchone()
+    if entry is None or entry["user_id"] != user["id"]:
+        raise ShowcaseError("Public gallery entry not found.", "not_found", 404)
+    if entry["generation_id"] != gen_id:
+        raise ShowcaseError(
+            "That public gallery entry belongs to a different result.",
+            "entry_mismatch",
+            409,
+        )
+    if row["status"] != "success":
+        raise ShowcaseError(
+            "Only successful generations can be submitted.", "not_success", 409
+        )
+    if row["mode"] not in ("paid", "admin"):
+        raise ShowcaseError(
+            "Free trial generations can't be submitted to the public gallery.",
+            "free_trial",
+            403,
+        )
+    if not temp_files_available(row):
+        raise ShowcaseError(
+            "The full-resolution files for this result have expired (they are kept for 14 days).",
+            "temp_expired",
+            410,
+        )
+    # Same finalized-edit requirement as a new submission: the updated public
+    # image is the unbranded render of the generation's current saved recipe.
+    edit_recipe = _finalized_edit_for_generation(conn, gen_id)
+    master_abs = safe_media_path(row["result_media_path"])
+    if not master_abs or not os.path.isfile(master_abs):
+        raise ShowcaseError(
+            "The full-resolution files for this result are no longer available.",
+            "temp_expired",
+            410,
+        )
+
+    entry_id_clean = entry["id"]
+    dir_path = _showcase_dir(entry_id_clean)
+    os.makedirs(dir_path, exist_ok=True)
+    try:
+        edited_meta = _render_edited_assets(dir_path, master_abs, edit_recipe)
+    except Exception as exc:
+        # If an admin deleted the entry while the slow final-edit render ran,
+        # report 404 (not a render error) and leave no partial files behind.
+        still_there = conn.execute(
+            "SELECT 1 FROM showcase_entries WHERE id = ?", (entry_id_clean,)
+        ).fetchone()
+        if still_there is None:
+            try:
+                os.rmdir(dir_path)
+            except OSError:
+                pass
+            raise ShowcaseError(
+                "Public gallery entry not found.", "not_found", 404
+            ) from exc
+        if isinstance(exc, ShowcaseError):
+            raise
+        logger.exception("Could not render updated final edit for entry %s", entry_id_clean)
+        raise ShowcaseError(
+            "Could not prepare the updated final image. Please try again.",
+            "render_failed",
+            500,
+        ) from exc
+
+    ts = time.time()
+    is_admin = bool(user["is_admin"])
+    # ``None``/omitted metadata keeps the stored value; an explicit string
+    # (including an empty one to clear it) replaces it.
+    display_name_clean = (
+        entry["display_name"] if display_name is None else _clean_text(display_name, 60)
+    )
+    caption_clean = (
+        entry["caption"] if caption is None else _clean_text(caption, 240)
+    )
+    try:
+        with db.transaction(conn):
+            if is_admin:
+                cur = conn.execute(
+                    """
+                    UPDATE showcase_entries SET
+                        display_name = ?, caption = ?,
+                        edited_full_path = ?, edited_display_path = ?,
+                        edited_thumb_path = ?, edited_width = ?,
+                        edited_height = ?, edited_bytes = ?, edit_recipe = ?,
+                        status = 'published',
+                        published_at = ?, published_ts = ?,
+                        reviewed_at = ?, reviewed_ts = ?,
+                        approved_by_user_id = COALESCE(approved_by_user_id, ?),
+                        updated_at = ?, updated_ts = ?
+                    WHERE id = ?
+                    """,
+                    (
+                        display_name_clean,
+                        caption_clean,
+                        edited_meta["edited_full_path"],
+                        edited_meta["edited_display_path"],
+                        edited_meta["edited_thumb_path"],
+                        edited_meta["edited_width"],
+                        edited_meta["edited_height"],
+                        edited_meta["edited_bytes"],
+                        edited_meta["edit_recipe"],
+                        db.now_iso(ts),
+                        ts,
+                        db.now_iso(ts),
+                        ts,
+                        user["id"],
+                        db.now_iso(ts),
+                        ts,
+                        entry_id_clean,
+                    ),
+                )
+            else:
+                cur = conn.execute(
+                    """
+                    UPDATE showcase_entries SET
+                        display_name = ?, caption = ?,
+                        edited_full_path = ?, edited_display_path = ?,
+                        edited_thumb_path = ?, edited_width = ?,
+                        edited_height = ?, edited_bytes = ?, edit_recipe = ?,
+                        status = 'pending',
+                        featured = 0,
+                        published_at = NULL, published_ts = NULL,
+                        reviewed_at = NULL, reviewed_ts = NULL,
+                        approved_by_user_id = NULL,
+                        updated_at = ?, updated_ts = ?
+                    WHERE id = ?
+                    """,
+                    (
+                        display_name_clean,
+                        caption_clean,
+                        edited_meta["edited_full_path"],
+                        edited_meta["edited_display_path"],
+                        edited_meta["edited_thumb_path"],
+                        edited_meta["edited_width"],
+                        edited_meta["edited_height"],
+                        edited_meta["edited_bytes"],
+                        edited_meta["edit_recipe"],
+                        db.now_iso(ts),
+                        ts,
+                        entry_id_clean,
+                    ),
+                )
+            if not cur.rowcount:
+                # The entry was deleted between our initial read and this
+                # UPDATE (e.g. an admin delete raced the slow final-edit
+                # render). Report 404; the except block removes the newly
+                # rendered files and the previous state is left untouched.
+                raise ShowcaseError(
+                    "Public gallery entry not found.", "not_found", 404
+                )
+    except Exception:
+        # DB update failed: remove only the newly rendered files; the existing
+        # entry row and all of its previous media stay untouched.
+        _delete_rel_files(
+            edited_meta["edited_full_path"],
+            edited_meta["edited_display_path"],
+            edited_meta["edited_thumb_path"],
+        )
+        try:
+            # Only removes the directory if the render recreated it empty.
+            os.rmdir(dir_path)
+        except OSError:
+            pass
+        raise
+
+    # DB success: drop the superseded edited files. Raw before/after files and
+    # the clean master always stay.
+    entry_keys = entry.keys()
+    _delete_rel_files(
+        entry["edited_full_path"] if "edited_full_path" in entry_keys else None,
+        entry["edited_display_path"] if "edited_display_path" in entry_keys else None,
+        entry["edited_thumb_path"] if "edited_thumb_path" in entry_keys else None,
+    )
+    fresh = conn.execute(
+        "SELECT * FROM showcase_entries WHERE id = ?", (entry_id_clean,)
+    ).fetchone()
+    if fresh is None:
+        # Deleted between our UPDATE and re-read: never fail in serialization
+        # or leave orphaned edited files behind; report 404.
+        _delete_rel_files(
+            edited_meta["edited_full_path"],
+            edited_meta["edited_display_path"],
+            edited_meta["edited_thumb_path"],
+        )
+        try:
+            os.rmdir(dir_path)
+        except OSError:
+            pass
+        raise ShowcaseError("Public gallery entry not found.", "not_found", 404)
+    logger.info(
+        "Showcase updated: entry=%s generation=%s user=%s status=%s",
+        entry_id_clean,
+        gen_id,
+        user["id"],
+        "published" if is_admin else "pending",
+    )
+    return fresh
 
 
 # ── Serialization ─────────────────────────────────────────────────────
@@ -1727,6 +2140,11 @@ def serialize_public_entry(row) -> dict:
     entry_id = row["id"]
     version = entry_media_version(row)
     media_base = f"/api/showcase/{entry_id}"
+    keys = row.keys()
+    edited_full = row["edited_full_path"] if "edited_full_path" in keys else None
+    edited_width = row["edited_width"] if "edited_width" in keys else None
+    edited_height = row["edited_height"] if "edited_height" in keys else None
+    edited_bytes = row["edited_bytes"] if "edited_bytes" in keys else None
     return {
         "id": entry_id,
         "label": PUBLIC_LABEL,
@@ -1762,6 +2180,30 @@ def serialize_public_entry(row) -> dict:
             "width": int(row["after_width"] or 0),
             "height": int(row["after_height"] or 0),
             "bytes": int(row["after_bytes"] or 0),
+        },
+        # Final edited version: the unbranded render of the creator's saved
+        # recipe. Legacy rows (no edited files) fall back to the raw ``after``
+        # media server-side and report the after dimensions/bytes here.
+        "edited": {
+            "display_url": with_media_version(
+                f"{media_base}/media/edited/display", version
+            ),
+            "thumb_url": with_media_version(
+                f"{media_base}/media/edited/thumb", version
+            ),
+            "download_url": with_media_version(
+                f"{media_base}/download/edited", version
+            ),
+            "width": int(edited_width)
+            if edited_width is not None
+            else int(row["after_width"] or 0),
+            "height": int(edited_height)
+            if edited_height is not None
+            else int(row["after_height"] or 0),
+            "bytes": int(edited_bytes)
+            if edited_bytes is not None
+            else int(row["after_bytes"] or 0),
+            "has_edit": bool(edited_full),
         },
     }
 
@@ -1947,6 +2389,25 @@ def _serve_file(abs_path: str, *, download_name: str | None, public: bool, cache
 def _entry_media_response(entry, side: str, size: str):
     if size == "fill":
         return None
+    keys = entry.keys()
+    if side == "edited":
+        # Public final edit: the stored edited derivative. Never return a
+        # dangling path: a missing edited file (legacy rows or deleted/partial
+        # media) falls back to the raw ``after`` derivative, then the full
+        # ``after`` file via the route.
+        col = "edited_display_path" if size == "display" else "edited_thumb_path"
+        rel = entry[col] if col in keys else None
+        if rel:
+            abs_path = safe_media_path(rel)
+            if abs_path and os.path.isfile(abs_path):
+                return abs_path
+        after_col = "after_display_path" if size == "display" else "after_thumb_path"
+        after_rel = entry[after_col] if after_col in keys else None
+        if after_rel:
+            after_abs = safe_media_path(after_rel)
+            if after_abs and os.path.isfile(after_abs):
+                return after_abs
+        return None
     col = {
         ("before", "display"): "before_display_path",
         ("after", "display"): "after_display_path",
@@ -1955,13 +2416,22 @@ def _entry_media_response(entry, side: str, size: str):
     }.get((side, size))
     if col is None:
         return None
-    rel = entry[col] if col in entry.keys() else None
+    rel = entry[col] if col in keys else None
     if not rel:
         rel = entry["before_full_path"] if side == "before" else entry["after_full_path"]
     return safe_media_path(rel)
 
 
 def _entry_full_response(entry, side: str):
+    if side == "edited":
+        keys = entry.keys()
+        rel = entry["edited_full_path"] if "edited_full_path" in keys else None
+        if rel:
+            abs_path = safe_media_path(rel)
+            if abs_path and os.path.isfile(abs_path):
+                return abs_path
+        # Missing/dangling edited full file: fall back to the raw after master.
+        return safe_media_path(entry["after_full_path"])
     col = "before_full_path" if side == "before" else "after_full_path"
     return safe_media_path(entry[col])
 
@@ -1971,6 +2441,8 @@ def _entry_download_name(entry, side: str, abs_path: str) -> str:
     short = entry["id"][:8]
     if side == "before":
         return f"8image-public-gallery-{short}-original.{ext or 'jpg'}"
+    if side == "edited":
+        return f"8image-public-gallery-{short}-final-edit.{ext or 'png'}"
     return f"8image-public-gallery-{short}-8k.{ext or 'png'}"
 
 
@@ -2063,7 +2535,7 @@ def public_showcase():
 
 @showcase_bp.get("/<entry_id>/media/<side>/<size>")
 def showcase_media(entry_id: str, side: str, size: str):
-    if side not in ("before", "after") or size not in ("display", "thumb"):
+    if side not in ("before", "after", "edited") or size not in ("display", "thumb"):
         return jsonify({"error": "Not found."}), 404
     conn = db.get_db()
     entry = _get_entry(conn, entry_id)
@@ -2088,7 +2560,7 @@ def showcase_media(entry_id: str, side: str, size: str):
 
 @showcase_bp.get("/<entry_id>/download/<side>")
 def showcase_download(entry_id: str, side: str):
-    if side not in ("before", "after"):
+    if side not in ("before", "after", "edited"):
         return jsonify({"error": "Not found."}), 404
     conn = db.get_db()
     entry = _get_entry(conn, entry_id)
@@ -2422,13 +2894,61 @@ def showcase_admin_resolve_report(report_id: int):
     return jsonify({"ok": True, **result})
 
 
-@showcase_bp.post("/submissions")
-def create_submission():
-    user = auth.get_current_user()
-    if user is None:
-        return jsonify({"error": "Please sign in to continue.", "code": "auth_required"}), 401
-    data = request.get_json(silent=True) or {}
-    conn = db.get_db()
+def _handle_submission_request(conn, user, data):
+    """Create or update a public-gallery entry from a parsed JSON body."""
+    if data.get("update") is True:
+        generation_id = str(data.get("generation_id") or "").strip()
+        entry_id = str(data.get("entry_id") or "").strip()
+        lookup = None
+        if entry_id:
+            lookup = conn.execute(
+                "SELECT id, generation_id FROM showcase_entries WHERE id = ?",
+                (entry_id,),
+            ).fetchone()
+            if lookup is not None and not generation_id:
+                generation_id = lookup["generation_id"]
+        elif generation_id:
+            lookup = conn.execute(
+                "SELECT id, generation_id FROM showcase_entries WHERE generation_id = ?",
+                (generation_id,),
+            ).fetchone()
+        if lookup is None:
+            return jsonify({
+                "error": "Public gallery entry not found.",
+                "code": "not_found",
+            }), 404
+        try:
+            entry = update_entry(
+                conn,
+                user,
+                generation_id,
+                lookup["id"],
+                display_name=data.get("display_name"),
+                caption=data.get("caption"),
+                consent=data.get("consent") is True,
+            )
+        except ShowcaseError as exc:
+            return jsonify({"error": str(exc), "code": exc.code}), exc.status
+        except Exception:
+            logger.exception("Showcase update failed for user %s", user["id"])
+            return jsonify({
+                "error": "Could not update this public gallery entry."
+            }), 500
+        refreshed = db.get_user_by_id(conn, user["id"])
+        return jsonify(
+            {
+                "entry": serialize_admin_entry(entry),
+                "user": db.public_user(refreshed, conn),
+                "message": (
+                    "Public gallery entry updated."
+                    if entry["status"] == "published"
+                    else (
+                        "Update submitted for review. "
+                        "It will go live once it's approved."
+                    )
+                ),
+            }
+        ), 200
     try:
         entry = submit_entry(
             conn,
@@ -2458,6 +2978,48 @@ def create_submission():
         ),
         201,
     )
+
+
+@showcase_bp.post("/submissions")
+def create_submission():
+    user = auth.get_current_user()
+    if user is None:
+        return jsonify({"error": "Please sign in to continue.", "code": "auth_required"}), 401
+    # Both create and update render the unbranded final edit from the clean 8K
+    # master, so they share the /render heavy-work window and concurrency gate
+    # (per user), released in the finally block.
+    rate_key = f"user:{user['id']}"
+    allowed, retry_after = rate_limit.render_rate_limiter.allow(rate_key)
+    if not allowed:
+        return (
+            jsonify({
+                "error": "Too many edit renders. Please wait a moment and try again.",
+                "code": "rate_limited",
+            }),
+            429,
+            rate_limit.retry_after_headers(retry_after),
+        )
+    data = request.get_json(silent=True) or {}
+    if not isinstance(data, dict):
+        data = {}
+    conn = db.get_db()
+    lease = rate_limit.render_concurrency.try_acquire(rate_key)
+    if lease is None:
+        return (
+            jsonify({
+                "error": (
+                    "Another edit is already rendering. "
+                    "Please wait for it to finish and try again."
+                ),
+                "code": "rate_limited",
+            }),
+            429,
+            rate_limit.retry_after_headers(5),
+        )
+    try:
+        return _handle_submission_request(conn, user, data)
+    finally:
+        lease.release()
 
 
 # ── Admin helpers (called from admin blueprint routes) ────────────────
@@ -3064,6 +3626,13 @@ _SHOWCASE_REQUIRED_MEDIA_COLUMNS = (
     "after_full_path",
     "after_master_path",
 )
+# Final-edit files are optional on legacy rows; when an entry has them, all
+# three must exist on disk for the edited public routes to stay healthy.
+_SHOWCASE_EDITED_MEDIA_COLUMNS = (
+    "edited_full_path",
+    "edited_display_path",
+    "edited_thumb_path",
+)
 
 
 def _missing_file_meta_key(entry_id: str) -> str:
@@ -3108,7 +3677,8 @@ def _missing_required_media(row) -> list[str]:
     """Return the required media columns whose files are missing for ``row``."""
     keys = row.keys() if hasattr(row, "keys") else ()
     missing: list[str] = []
-    for col in _SHOWCASE_REQUIRED_MEDIA_COLUMNS:
+
+    def check(col: str) -> None:
         raw = row[col] if col in keys else None
         abs_path = None
         if raw:
@@ -3118,6 +3688,14 @@ def _missing_required_media(row) -> list[str]:
                 abs_path = None
         if not abs_path or not os.path.isfile(abs_path):
             missing.append(str(raw or col))
+
+    for col in _SHOWCASE_REQUIRED_MEDIA_COLUMNS:
+        check(col)
+    # Legacy rows have no edited files (NULL); rows with a final edit must have
+    # all of its files present (the public "edited" routes serve them).
+    if "edited_full_path" in keys and row["edited_full_path"]:
+        for col in _SHOWCASE_EDITED_MEDIA_COLUMNS:
+            check(col)
     return missing
 
 
@@ -3148,7 +3726,10 @@ def showcase_media_storage_health(conn) -> tuple[bool, str]:
         return False, f"showcase media directory is not readable/writable ({showcase_dir})"
     for row in rows:
         keys = row.keys()
-        for col in _SHOWCASE_REQUIRED_MEDIA_COLUMNS:
+        for col in (
+            *_SHOWCASE_REQUIRED_MEDIA_COLUMNS,
+            *_SHOWCASE_EDITED_MEDIA_COLUMNS,
+        ):
             raw = row[col] if col in keys else None
             if not raw:
                 continue

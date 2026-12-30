@@ -4,9 +4,9 @@ Updated December 2026
 Web: https://image.8thfloorhq.com/help
 
 The 8image field guide.
-Everything you need to turn a phone photo into a clean, finished 8K image — on
-desktop or your phone. Real demo clips, every button explained, and short
-answers to the questions people actually ask.
+Everything you need to turn a phone photo into a finished 8K image — on
+desktop or your phone. Five steps, one Finalize gate, real demo clips and
+every button explained.
 
 This file mirrors the public help page: the same quick start, walkthroughs,
 demo transcripts, control reference and FAQ. Demo clips (WebM + GIF) live at
@@ -30,7 +30,8 @@ CONTENTS
 01  QUICK START
 ==============================================================================
 Eight minutes to your first 8K image — or five to skim exactly what you need.
-Here is the whole loop before we go tab by tab.
+Here is the whole loop: upload, enhance, edit & finalize, then download or
+share.
 
 The loop in four steps
 ------------------------------------------------------------------------------
@@ -38,10 +39,10 @@ The loop in four steps
    it from your phone.
 2.    Enhance to 8K — One click, one token per successful image. Usually ready in
    1–3 minutes.
-3.    Edit & brand — Crop, resize, rotate, lean, add a logo or text watermark —
-   all non-destructive.
-4.    Download & share — Clean 8K PNG, kept in History for 14 days. Or submit to
-   the public gallery.
+3.    Edit & finalize — Size → Crop → Adjust → Brand → Finalize. Drafts
+   auto-save; Finalize commits the edit.
+4.    Download & share — After Finalize: Download final image, Original, Raw 8K —
+   or add / update the public gallery.
 
 Quick facts
 ------------------------------------------------------------------------------
@@ -51,8 +52,8 @@ Bring: 50 MB
 Wait: 1–3 min
     Most renders finish in 30–90 seconds. Close the tab and it keeps going.
 Keep: 14 days
-    Paid/admin originals + 8K stay re-downloadable in History, then are
-    deleted.
+    Paid/admin originals, Raw 8K and the saved edit recipe stay
+    re-downloadable in History, then are deleted.
 Earn: 0.25 credit
     Each approved customer gallery entry earns a quarter credit; 4 credits = 1
     token.
@@ -66,20 +67,21 @@ What it costs
     Paid tokens: subscription; tokens never expire.
 Watermark
     Free trial: An image.8thfloorhq.com watermark is included.
-    Paid tokens: Clean, unwatermarked 8K PNG. Any branding you add is your
-    Paid tokens: own.
+    Paid tokens: Clean, unwatermarked 8K PNG. Branding you add is optional and
+    Paid tokens: goes only into your final image.
 Editing
-    Free trial: Read-only — no Editing mode, crop or branding.
-    Paid tokens: Editing mode: Export size, Crop & ratio, Adjust and Branding.
-    Paid tokens: Save the recipe and re-download.
+    Free trial: Read-only — no editor, crop, branding or Finalize. Download
+    Free trial: the watermarked 8K directly.
+    Paid tokens: Edit & finalize: five steps — Size → Crop → Adjust → Brand →
+    Paid tokens: Finalize. Drafts auto-save.
 Files kept
     Free trial: Not stored at full resolution.
-    Paid tokens: Original + clean 8K kept 14 days in History, then deleted
-    Paid tokens: automatically.
+    Paid tokens: Original + Raw 8K + your saved edit recipe kept 14 days in
+    Paid tokens: History, then deleted automatically.
 Public gallery
     Free trial: Not eligible to submit.
-    Paid tokens: Eligible while files are available. Approved customer entries
-    Paid tokens: earn 0.25 credit (4 = 1 token).
+    Paid tokens: Add or update an entry from the Finalize step. Approved
+    Paid tokens: customer entries earn 0.25 credit (4 = 1 token).
 
 Create an account
 ------------------------------------------------------------------------------
@@ -117,200 +119,227 @@ backend: muted, no audio track, WebM video with a GIF fallback and a poster
 image. Each clip has a play button and never autoplays. Timings below are from
 the recording; captions appear on the video while it plays.
 
-Enhance a photo end to end  (Desktop · 0:17)
+Enhance a photo — then edit & finalize  (Desktop · 0:14)
 ------------------------------------------------------------------------------
-Upload the sample city-street photo, watch the render, then meet the four
-result actions and the Compare lightbox.
+Upload the valley sample, watch the render, then meet the two result actions:
+Edit & finalize and Compare. There is no direct download on a paid result.
 Steps:
-1.    Open Enhance (signed in) and choose the sample city-street photo.
+1.    Open Enhance (signed in) and choose the valley sample photo.
 2.    Wait for “Photo ready ✓”, then click Enhance to 8K.
-3.    Watch upload → render → fetch; the before/after result and actions appear.
-4.    Review the four actions: Submit to public gallery, Download 8K unedited,
-   Editing mode and Compare.
+3.    Watch upload → render → fetch; the before/after result appears.
+4.    Review the two actions: Edit & finalize and Compare — there is no direct
+   download on a paid result.
 5.    Open Compare for a side-by-side original vs enhanced check, then close it
    with Esc.
 Transcript:
   0:00  Enhance a photo — upload a phone photo and get a DSLR-quality 8K PNG.
-  0:02  Choose a photo: JPEG, PNG, WebP or HEIC, up to 50 MB. The city-street
-       sample is ready.
-  0:04  Click Enhance to 8K. One token is reserved for a paid account; a failed
-       render restores it.
-  0:10  The render finishes and the before/after result appears with its
-       actions.
-  0:12  Submit to public gallery, Download 8K unedited, Editing mode and
-       Compare.
-  0:13  Compare opens the original and enhanced photo side by side. Esc closes
+  0:01  Choose a photo — JPEG, PNG, WebP or HEIC, up to 50 MB. Here, the valley
+       sample.
+  0:03  Click Enhance to 8K. One token is reserved; a failed render restores
        it.
+  0:08  The result has just two actions: Edit & finalize and Compare. No direct
+       download.
+  0:10  Compare checks the original against the enhanced photo side by side.
+       Esc closes it.
 
-The editor, tab by tab  (Desktop · 0:28)
+The five-step editor, ending at Finalize  (Desktop · 0:36)
 ------------------------------------------------------------------------------
-Open Editing mode from History and walk Export size → Crop & ratio → Adjust →
-Branding, then save the recipe.
+Open Edit & finalize from History and walk Size → Crop → Adjust → Brand →
+Finalize: a 1080 × 1080 target, four sliders with quick rows, branding, then
+the Finalize gate.
 Steps:
-1.    In History, click Editing mode on a paid result.
-2.    Export size opens first: Max quality, Platform upload or Custom size.
-3.    Crop & ratio: choose Instagram Post (1:1) — the crop frame fits the square.
-4.    Export size: choose Platform upload to target 1080 × 1080.
-5.    Adjust: drag Rotation, Zoom and Lean; the crop stays locked.
-6.    Branding: Add branding, turn on Show logo, then use Quick position.
-7.    Click Save — the editor closes and the recipe is stored in History.
+1.    In History, choose Edit & finalize on a paid result.
+2.    Size: pick Instagram Post (1:1 · 1080 × 1080 px) — the crop frame refits to
+   that aspect.
+3.    Crop: drag the frame inside the locked Size aspect.
+4.    Adjust: nudge tilt, rotate and tilt side-to-side with the quick rows, then
+   drag Rotate and Zoom. Four sliders, 0.1° steps.
+5.    Brand: Add branding → Show logo → Quick position bottom-left.
+6.    Finalize: review the final preview and summary, then press Finalize.
+7.    Finalized: Download final image, Add to public gallery, Original and Raw 8K
+   are unlocked.
 Transcript:
-  0:00  Open History and choose Editing mode on a paid result.
-  0:04  The editor opens on Export size: Max quality, Platform upload or Custom
-       size.
-  0:06  Crop & ratio: pick Instagram Post 1:1 and the orange frame fits the
-       square.
-  0:09  Back on Export size, Platform upload targets 1080 × 1080.
-  0:10  Adjust: rotate, zoom and lean. The crop from the previous tab stays
-       locked.
-  0:19  Branding: Add branding, turn on Show logo and place the block
+  0:00  Open History and choose Edit & finalize on a paid result.
+  0:04  The editor opens on Size: one list sets the format, aspect and pixels.
+  0:07  Pick Instagram Post: 1:1 at 1080 × 1080 px. The crop frame refits to
+       that aspect.
+  0:10  Crop is locked to the Size target's aspect — drag the frame to frame
+       the shot.
+  0:13  Adjust has four sliders: Tilt forward/back, Rotate, Tilt side-to-side
+       and Zoom.
+  0:20  Quick rows nudge each angle by −1°, −0.1°, +0.1° or +1°; 0° resets it.
+       Values step in 0.1°.
+  0:23  Brand: add branding, turn on Show logo, then place the block
        bottom-left.
-  0:25  Save closes the editor and stores the recipe in History. The clean 8K
-       stays untouched.
+  0:29  Finalize shows the final preview and a summary of target, adjustments
+       and branding.
+  0:31  Press Finalize to commit. Only then do the download and gallery actions
+       appear.
+  0:33  Finalized: Download final image, Add to public gallery, Original and
+       Raw 8K are unlocked.
 
-Logo-only branding & exact edges  (Desktop · 0:22)
+Logo-only branding & exact edges  (Desktop · 0:27)
 ------------------------------------------------------------------------------
 Turn Show logo on, clear the text for a logo-only mark, size it down, drag it
-flush to the image edge, then add a background box and watch it stay inside.
+flush to the image edge, add a background box that stays inside — then
+Finalize.
 Steps:
-1.    History → Editing mode → Branding → Add branding.
-2.    Logo → Show logo. Content → clear the text: the mark is now logo-only.
+1.    History → Edit & finalize → Brand → Add branding.
+2.    Logo → Show logo adds the mark; Content → clear the text: it is now
+   logo-only.
 3.    Size, weight & position → drag Size (overlay width) down to about 24% so
    the mark sits neatly in the corner.
-4.    Size, weight & position → Quick position bottom-left: the block sits about
-   4% inside the corner.
+4.    Quick position bottom-left: the block sits about 4% inside the corner.
 5.    Drag the logo-only mark to the bottom-left corner: the visible ink touches
    the exact edge and never leaves the image.
 6.    Style → Background box: Black. Drag again: the whole box stays fully inside
    the image.
-7.    Save or Download to bake the branding into the PNG; the clean 8K stays
-   untouched.
+7.    Finalize → Download final image includes the branding; Original, Raw 8K and
+   the public gallery stay clean.
 Transcript:
-  0:00  In Editing mode, open the Branding tab and click Add branding.
-  0:04  Logo → Show logo adds the built-in infinity mark beside the text.
+  0:00  From History, choose Edit & finalize.
+  0:04  Open Brand and click Add branding.
+  0:05  Logo → Show logo adds the built-in infinity mark beside the text.
   0:07  Clear the text and the mark becomes logo-only — no fallback domain.
-  0:09  Scale it down with Size (overlay width) so the mark sits neatly in the
+  0:10  Scale it down with Size (overlay width) so the mark sits neatly in the
        corner.
-  0:12  Quick position bottom-left aligns the block about 4% inside the corner.
-  0:14  Drag it further: the visible ink reaches the exact image edge, never
+  0:13  Quick position bottom-left aligns the block about 4% inside the corner.
+  0:15  Drag it further: the visible ink reaches the exact image edge, never
        beyond.
-  0:16  Add a Background box. Now the box is the visible block and stays fully
+  0:17  Add a Background box. Now the box is the visible block and stays fully
        inside.
-  0:20  Logo and text scale together. Save or download to include the branding.
+  0:22  Finalize, then Download final image to bake branding in. Original, Raw
+       8K and the gallery stay clean.
+  0:25  Finalized: logo and text scale together, and Download final image
+       includes the branding.
 
-Download 8K, the original & an edited PNG  (Desktop · 0:16)
+Finalize, then download the final image  (Desktop · 0:18)
 ------------------------------------------------------------------------------
-History holds the 8K result, your uploaded original and the saved edit recipe.
-See what each download button returns and how the Download complete dialog
-works.
+History has no direct download for paid results: open Edit & finalize, press
+Finalize on the Finalize step, then Download final image — with Original and
+Raw 8K available alongside.
 Steps:
-1.    Open History and find a result; note the expiry date and the edit label.
-2.    Download 8K → Download complete (name, dimensions, size) → Done.
-3.    Download original → Download complete → Done: your full-resolution source,
-   EXIF/GPS stripped.
-4.    Editing mode → Download edited PNG → Download complete → Done.
-5.    Keep editing returns to the same tab; Done closes the editor. Original and
-   clean 8K stay untouched.
+1.    Open History; paid results show a single Edit & finalize action.
+2.    Choose Edit & finalize and open the Finalize tab — nothing downloads from
+   History directly.
+3.    Press Finalize: Download final image unlocks (your crop, tilt, zoom and
+   branding included).
+4.    Click Download final image → Download complete shows the file name,
+   dimensions and size.
+5.    Keep editing returns to the editor; Original and Raw 8K are the clean
+   versions; Done closes the editor.
 Transcript:
-  0:00  History holds every paid result, its expiry date and any saved edit
-       label.
-  0:04  Download 8K saves the 8K PNG — with your saved edit recipe, or clean if
-       you have no edit.
-  0:06  Download complete confirms the file name, dimensions and size. Done
-       closes it.
-  0:08  Download original returns your full-resolution source — EXIF/GPS
-       metadata stripped.
-  0:10  Editing mode reopens the saved recipe; Download edited PNG renders it
-       from the 8K master.
-  0:14  Done closes the editor. The original and clean 8K were never modified.
+  0:00  History holds each paid result. Its single action is Edit & finalize.
+  0:06  Nothing downloads from History directly — Finalize is the gate.
+  0:09  Finalized. Download final image is ready — your crop, tilt, zoom and
+       branding included.
+  0:12  Download complete shows the final file name, dimensions and size. Done
+       closes; Keep editing returns.
+  0:15  Back in the editor, Original and Raw 8K are the clean versions — Done
+       closes the editor.
 
-Public gallery: compare, download, edit  (Desktop · 0:22)
+Public gallery: final edits, three downloads  (Desktop · 0:26)
 ------------------------------------------------------------------------------
-Browse /showcase signed out: peek at Before, drag the viewer slider, switch
-layouts, browse results, then open Editing mode on a gallery copy.
+Browse /showcase signed out, newest first: peek at Before, drag the viewer
+slider, switch layouts and browse results. Every entry offers Original, Raw 8K
+and Final edit — there is no visitor Editing mode.
 Steps:
-1.    Open /showcase signed out: every card previews the enhanced result.
-2.    Hover a card to reveal the Before photo.
-3.    Click a card to open the fullscreen before/after viewer and drag the
-   comparison handle.
-4.    Switch Before / After / Both, then choose Side by side; use Next to browse.
-5.    Close the viewer and choose Editing mode on a card: a fresh editor opens
-   for your copy.
-6.    Close the editor — the public entry and your History are unchanged.
+1.    Open /showcase signed out: approved results, newest published first,
+   showing the creator's final edit.
+2.    Hover a card to reveal the original Before photo.
+3.    Click a card to open the fullscreen viewer and drag the orange comparison
+   handle.
+4.    Switch Before / After / Both, then choose Side by side.
+5.    Every entry offers three free downloads: Original, Raw 8K and the Final
+   edit. There is no Editing mode for visitors.
+6.    Use Next to browse; Esc or the close button returns to the grid.
 Transcript:
-  0:00  The public gallery shows approved before/after results — signed out, no
-       login needed.
-  0:04  Hover a card and the original Before photo peeks through.
-  0:06  Click to open the viewer, then drag the orange handle to reveal Before
-       and After.
-  0:12  Switch Before, After and Both — then choose Side by side.
-  0:16  The arrows browse other results. Esc or the close button returns to the
+  0:00  The public gallery shows approved results newest first — here, the
+       creator's final edit.
+  0:06  Hover a card to peek at the original Before photo.
+  0:08  The viewer opens the creator's final edit — there is no Editing mode
+       for visitors.
+  0:17  Switch Before, After and Both — then choose Side by side.
+  0:21  Every entry offers three free downloads: Original, Raw 8K and the Final
+       edit.
+  0:23  The arrows browse other results. Esc or the close button returns to the
        grid.
-  0:18  Editing mode opens a fresh editor for a copy — it never changes the
-       gallery entry.
 
-The phone editor: tabs, double-tap sliders & fullscreen  (Phone · 0:30)
+The phone editor: five tabs and the red slider lock  (Phone · 0:45)
 ------------------------------------------------------------------------------
-A 390 × 844 touch recording: bottom tabs, a collapsible controls sheet, locked
-sliders unlocked by double-tap, fullscreen preview, and touch-drag branding.
+A 390 × 844 touch recording: Size → Crop → Adjust → Brand → Finalize in bottom
+tabs, a collapsible controls sheet, locked red sliders unlocked by pressing
+again, fullscreen, touch-drag branding and Download final image.
 Steps:
-1.    In History on a phone, tap Editing mode.
-2.    Bottom tabs: Size, Crop, Adjust, Brand — with a collapsible controls sheet
-   above. Tap Crop and choose Instagram Post; drag the crop frame.
-3.    Tap Adjust. A single swipe on a slider changes nothing — it is locked.
-4.    Double-tap Rotation (“Drag to adjust now”), drag to change it, then let go:
-   it re-locks.
-5.    Tap the preview to enter fullscreen; tap it again to exit.
-6.    Tap Brand → Add branding → Show logo; touch-drag the branding block right
-   to the edge.
-7.    Tap Save (or Download) in the top bar — the editor closes with “Saved your
-   edit”.
+1.    In History on a phone, tap Edit & finalize.
+2.    Five bottom tabs: Size, Crop, Adjust, Brand, Finalize. Pick Instagram Post
+   1080 × 1080 in Size; Crop frames inside that aspect.
+3.    Collapse the controls sheet with its handle; tapping a tab reopens it.
+4.    Adjust: a single swipe leaves a locked (red) slider unchanged.
+5.    First tap shows “Press one more time to unlock”; press again, drag, release
+   — it re-locks. +1° quick rows work with a tap.
+6.    Tap the preview to enter fullscreen; tap it again to exit.
+7.    Brand: Add branding → Show logo → Quick position → touch-drag the block to
+   the edge.
+8.    Finalize: review the final preview, press Finalize, then tap Download final
+   image → Download complete.
 Transcript:
-  0:00  On a phone, open History and tap Editing mode.
-  0:03  The tabs move to the bottom: Size, Crop, Adjust, Brand — with a
-       collapsible controls sheet above.
-  0:04  Crop: choose a ratio and drag the crop frame.
-  0:07  Tap the sheet handle to hide the controls; tapping a tab opens the
+  0:00  On a phone, open History and tap Edit & finalize.
+  0:04  Five tabs sit at the bottom: Size, Crop, Adjust, Brand and Finalize.
+  0:06  Size sets the format and pixels — Instagram Post, 1080 × 1080. Crop
+       frames inside that aspect.
+  0:10  Tap the sheet handle to hide the controls; tapping a tab opens the
        sheet again.
-  0:09  Adjust: sliders are locked. A single swipe leaves the value alone.
-  0:10  Double-tap to unlock — “Drag to adjust now” — then drag. Let go and it
+  0:12  Adjust: sliders are locked red. A single swipe leaves the value alone.
+  0:14  First tap: “Press one more time to unlock”. Press again, drag — release
        re-locks.
-  0:18  Tap the preview for fullscreen; tap again (or the exit button) to
+  0:24  Tap the preview for fullscreen; tap again (or the exit button) to
        return.
-  0:21  Branding: add text and a logo, then drag the block with a finger to the
-       edge.
-  0:28  Save or Download from the top bar — nothing destructive happens to the
-       original.
+  0:27  Brand: add branding, turn on Show logo, then drag the block with a
+       finger to the edge.
+  0:35  Finalize: review the final preview and summary, then press Finalize.
+  0:38  Finalized: Download final image, Add to public gallery, Original and
+       Raw 8K are unlocked.
+  0:43  Download complete. Edits after Finalize need Finalize again; releasing
+       a slider re-locks it.
 
-Submitting to the public gallery  (Desktop · 0:17)
+Add & update a public gallery entry  (Desktop · 0:37)
 ------------------------------------------------------------------------------
-Open the submission form from History, read the consent note, tick the box,
-add an optional display name and caption, then submit for admin review.
+From a finalized result, choose Add to public gallery in the Finalize step:
+consent, display name, caption, submit for review. Then update the same entry
+via Finalize → Update public gallery.
 Steps:
-1.    History → Submit to public gallery on an eligible paid result.
-2.    Review the preview, the expiry date and the consent note: the original and
-   clean 8K become public.
-3.    Tick “I own this photo and agree to the public gallery terms”.
-4.    Add an optional display name and short caption.
-5.    Submit to public gallery. The confirmation says an admin will review it;
-   the card shows pending review.
-6.    Approved customer entries appear publicly and earn a 0.25 showcase credit
-   (4 credits = 1 token).
+1.    Open a finalized paid result: Edit & finalize → Finalize step → Add to
+   public gallery.
+2.    Read the consent note: the original, raw 8K and final edit (without
+   branding) become public.
+3.    Tick consent, add an optional display name and caption, then submit for
+   admin review.
+4.    Approved customer entries earn 0.25 showcase credit — 4 credits add 1
+   token.
+5.    Owners can update: Edit & finalize → Finalize → Update public gallery.
+6.    Change the caption (or edit), tick consent and submit — the update goes
+   back to pending review. No extra credit.
 Transcript:
-  0:00  From History, choose Submit to public gallery on an eligible paid
-       result.
-  0:04  Read the consent note: submitting makes the original and clean 8K
-       permanently public.
-  0:08  Tick the consent box, then add an optional display name and caption.
-  0:09  Submit to public gallery. An admin reviews it before it appears
-       publicly.
-  0:13  Approved customer entries earn a 0.25 showcase credit — four credits
-       add one token.
+  0:00  Add and update public gallery entries from the editor's Finalize step.
+  0:04  On the Finalize step, Add to public gallery appears for an eligible
+       finalized result.
+  0:08  Read the consent note: the original, raw 8K and final edit without
+       branding become public.
+  0:12  Tick consent, add an optional display name and caption, then submit.
+  0:13  An admin reviews it first. Approved customer entries earn 0.25 credit —
+       four credits add a token.
+  0:23  Owners can update an existing entry: Edit & finalize → Finalize →
+       Update public gallery.
+  0:27  Update public gallery: the new final edit replaces the old one and goes
+       back to review.
+  0:34  Customer updates are hidden until an admin re-approves — and no extra
+       credit is awarded.
 
 03  ENHANCE A PHOTO
 ==============================================================================
-From choosing a file to the four actions under your result. If you only read
-one section, read this one.
+From choosing a file to the two actions under your result. Paid and admin
+results lead to Edit & finalize; free-trial results download directly.
 
 1.    Open Enhance — Sign in or create an account; you land on Enhance a photo.
 2.    Add your photo — Click the upload panel (or drag & drop) and pick a JPEG,
@@ -320,97 +349,127 @@ one section, read this one.
 4.    Click Enhance to 8K — One token is reserved (or a free-trial credit).
    Upload, render and fetch stages show in the progress card. Close the tab if
    you like — it keeps rendering and lands in History.
-5.    Use your result — You get four actions: Submit to public gallery, Download
-   8K unedited, Editing mode and Compare.
+5.    Paid/admin: Edit & finalize — The result offers just two actions: Edit &
+   finalize and Compare. There is no direct download or submit button —
+   editing, downloading and sharing all live behind Finalize.
+6.    Free trial: download directly — Free-trial results stay read-only. They
+   keep the direct Download watermarked 8K button and Compare — no editor, no
+   Finalize and no gallery submission.
 
-The four result actions
+The result actions
 ------------------------------------------------------------------------------
-1. Submit to public gallery — Share the clean before/after with everyone.
-   Paid/admin only. Optional display name and caption, tick consent, submit
-   for admin review. The entry uses the clean original + clean 8K — not your
-   local crop or branding. Approved customer entries earn 0.25 credit (4 = 1
-   token).
-2. Download 8K unedited — The full-resolution result, exactly as generated.
-   The full-resolution result as generated — no crop, adjust or branding.
-   Clean for paid/admin, watermarked for free trial. A Download complete
-   dialog confirms name, dimensions and size.
-3. Editing mode — Crop, resize, adjust and brand without touching the original.
-   Paid/admin only. Opens the editor with your saved recipe restored. Save
-   stores it in History; Download edited PNG renders it. The original and
-   clean 8K stay untouched.
-4. Compare — A quick before-and-after lightbox.
+1. Edit & finalize — The one way into the editor — and the only route to your final image.
+   Paid/admin only. Opens the five-step editor (Size → Crop → Adjust → Brand →
+   Finalize) with your saved draft restored. Nothing downloads, submits or
+   updates from here: press Finalize first, then Download final image,
+   Original, Raw 8K or Add / Update public gallery.
+2. Compare — A quick before-and-after lightbox.
    A side-by-side original vs enhanced lightbox. Esc or the close button
-   returns. For a draggable slider, use the public gallery viewer or History
-   preview → Compare.
+   returns. History preview opens the fuller viewer with Before / After / Both
+   modes; the public gallery viewer adds the download buttons.
 
-Note: Saving or downloading an edited copy never changes the clean 8K result
-or a public gallery entry. The gallery always uses the clean original upload
-and clean 8K result.
+Note: paid and admin results no longer download or submit directly from the
+result page or History card. Open Edit & finalize and press Finalize — the
+gate that unlocks Download final image, Original, Raw 8K and Add / Update
+public gallery. Free-trial results keep their direct Download watermarked 8K
+button and Compare.
 
 04  INSIDE THE EDITOR
 ==============================================================================
-Editing mode is one full-screen editor with four tabs, in order: Export size →
-Crop & ratio → Adjust → Branding. Nothing is destructive — you are always
-editing a recipe, never the original.
+One full-screen editor, five steps in order: Size → Crop → Adjust → Brand →
+Finalize. Nothing is destructive — you edit a recipe, never the original — and
+Finalize is the single gate for downloads and sharing.
 
-How to open Editing mode
+How to open the editor
 ------------------------------------------------------------------------------
--   From a finished result: click Editing mode under a paid result. Your saved
-  recipe is restored — or a fresh edit the first time.
--   From History: use Editing mode on a History card or in the image preview.
--   From the public gallery: Editing mode opens a fresh editor for your own copy
-  and downloads it from the 8K master. The entry never changes and it is not
-  saved to your History.
+-   From a finished paid/admin result: click Edit & finalize. Your saved draft
+  is restored — or a fresh edit the first time.
+-   From History: Edit & finalize on a History card or in the image preview.
+-   The public gallery is view-and-download only: there is no visitor Editing
+  mode on gallery entries any more.
 
-1. Export size — Decide how big the PNG comes out.
+1. Size — Set the format, aspect and pixel size first.
 ------------------------------------------------------------------------------
--   Max quality keeps the full native resolution of the crop — a full 8K master
-  is 9984 × 6656 px.
--   Platform upload downscales to the chosen preset's size (e.g. Instagram Post
-  1080 × 1080); it needs a preset from Crop & ratio.
--   Custom size takes exact pixels — 64 to 8192 per side. PNG is lossless; the
-  Output card shows the target dimensions.
+-   One list sets everything: Original, a platform preset — e.g. Instagram Post
+  1:1 · 1080 × 1080 px, YouTube Thumbnail 16:9 · 1280 × 720 px, TikTok 9:16 ·
+  1080 × 1920 px — or Custom size….
+-   Original keeps the source aspect at the crop's native pixel size (no
+  downscaling). A platform preset sets both the target pixels and the crop
+  aspect; Custom size… takes exact Width and Height (64–8192 px per side).
+-   The Output card and header readout show the target, e.g. 1080 × 1080 px.
+  Choosing a format re-fits the crop to its aspect — this replaces the old Max
+  quality / Platform upload / Custom size switch.
 
-2. Crop & ratio — Pick a shape, then frame the shot.
+2. Crop — Frame the shot inside the Size target's aspect.
 ------------------------------------------------------------------------------
--   Original, or a preset: Instagram, Facebook, X, LinkedIn, Pinterest, YouTube,
-  TikTok, wallpapers — or Custom size… Choosing one fits an orange crop frame
-  to that ratio.
--   Drag the frame to move it; drag a corner dot to resize at the chosen ratio.
-  Arrow keys move, Alt + arrows resize; Shift = larger steps.
--   Crop stays locked on Adjust. Return here to change it; Custom size fits the
-  crop to your width : height.
+-   Crop no longer has its own list of ratios. It shows the Crop target from
+  Size — “Original — the frame is locked to this aspect” — and the target
+  pixels.
+-   Drag the orange frame to move the crop, or a corner dot to resize it while
+  keeping the aspect. Focused frame: arrow keys move, Alt + arrow keys resize
+  (Shift = larger steps).
+-   Crop stays locked on Adjust and later steps. Return here to reframe; to
+  change the shape or pixel size, pick a different target in Size — the frame
+  re-fits to the new aspect.
 
-3. Adjust — Straighten, zoom and lean — without black corners.
+3. Adjust — Four sliders — tilt, rotate, side tilt and zoom — with 0.1° control.
 ------------------------------------------------------------------------------
--   Rotation −180° to +180° with −90° / 0° / +90° shortcuts; Zoom 1× (Auto fill)
-  to 3× for a tighter crop.
--   Lean back / forward −30° to +30° (5° step buttons). The image auto-zooms to
-  fill the frame — no black corners, and the crop stays locked.
--   Rotation, zoom and lean are stored as editable settings and carry through to
-  Branding and export — pixels are never overwritten.
+-   Tilt forward / back (−30° to +30°), Rotate (−180° to +180°), Tilt
+  side-to-side (−30° to +30°) and Zoom (1× Auto fill to 3×). Angles move in
+  0.1° steps; zoom in 0.01× steps.
+-   Each angle slider has a quick row: −1° / −0.1° / 0° / +0.1° / +1°. The ±
+  values nudge relative to the current value; 0° resets that slider only. Tilt
+  forward/back and Tilt side-to-side can apply together.
+-   The preview shows the final cropped output at your Size target — not the
+  whole photo. Tilt and rotation auto-zoom to fill, so no black corners
+  appear; every value stays editable and non-destructive.
+-   On a phone the sliders are locked red and read “Locked — tap twice to
+  adjust”. The first tap changes nothing and shows the corner toast “Press one
+  more time to unlock”; press again to unlock, drag, then release re-locks.
+  Desktop mouse and keyboard are never locked.
 
-4. Branding — Add your text, logo and style — once, then reuse it.
+4. Brand — Add text, logo and style once — then reuse it.
 ------------------------------------------------------------------------------
 -   Click Add branding. Signed-in text, logo and style are prefilled from your
-  profile and saved back when you save or download.
+  profile and saved back when you Finalize (or download the final image).
 -   Five collapsible groups: Content, Logo, Font, Style, and Size, weight &
   position. On phones only one opens at a time.
--   Live preview; Remove branding gives a clean export. Logo-only marks and
-  exact-edge placement get their own chapter next.
+-   Live preview on the Brand tab and the Finalize step. With branding on it is
+  included in Download final image; with it off the final image is clean.
+  Branding is never added to Original, Raw 8K or the public gallery final
+  edit.
 
-The editor is a recipe, not a rewrite: every tab stores editable settings and
-the uploaded photo and clean 8K result are never overwritten. Save stores the
-recipe; Download renders it; close with X or Cancel to discard unsaved
-changes. Keyboard: the editor is a modal dialog that keeps focus inside; with
-a tab focused, left/right arrows switch steps and Home/End jump to the ends.
-Esc closes the editor unless you are typing in a text field.
+5. Finalize — Review, commit — and only then download or share.
+------------------------------------------------------------------------------
+-   Shows the Final preview (with branding when on) and a Summary: Target,
+  Adjustments (Tilt · Rotate · Side · Zoom), Branding (Included / Off) and
+  Status — Draft or Finalized.
+-   Drafts auto-save about half a second after you stop changing a value;
+  reopening Edit & finalize restores them. A draft is not final: the download
+  and gallery actions stay hidden until you press Finalize.
+-   Press Finalize to commit. The status turns Finalized and the actions appear:
+  Download final image, Add or Update public gallery, Original, Raw 8K, Done
+  and Keep editing.
+-   Any later change clears Finalize and hides those actions again — press
+  Finalize once more. Keep editing jumps back to Adjust; Done closes the
+  editor. There is no Save or Download button in the top or bottom bar.
+
+The editor is a recipe, not a rewrite: every step stores editable settings and
+the uploaded photo and clean 8K result are never overwritten. Drafts auto-save
+while you edit; press Finalize to commit and reveal Download final image,
+Original, Raw 8K and Add / Update public gallery. Any later change hides those
+actions again until you press Finalize once more. There is no Save or Download
+button in the top bar or a bottom action bar. Keyboard: the editor is a modal
+dialog that keeps focus inside; with a tab focused, left/right arrows switch
+steps and Home/End jump to the ends. Esc closes the editor unless you are
+typing in a text field.
 
 05  BRANDING & EXACT EDGES
 ==============================================================================
-The Branding tab covers text, logos, fonts, colours, outlines, background
-boxes and placement. Two details matter most: a logo-only mark is allowed, and
-visible branding can sit flush with the image edge.
+The Brand tab covers text, logos, fonts, colours, outlines, background boxes
+and placement. Two details matter most: a logo-only mark is allowed, and
+visible branding can sit flush with the image edge. Branding is included in
+your final image, never in Original, Raw 8K or the public gallery entry.
 
 Logo-only branding
 ------------------------------------------------------------------------------
@@ -427,23 +486,25 @@ never extends past the image. With a background box on, the box is the visible
 block and stays fully inside. Quick-position cells sit about 4% inside the
 corner.
 
-Snap, sliders and nudges
+Snap, sliders and touch
 ------------------------------------------------------------------------------
 Nine quick positions (top/middle/bottom × left/centre/right) also set text
 alignment. Snap to guides magnetises to the centre and thirds while dragging —
 hold Alt to bypass. Horizontal and vertical sliders give 0–100%; arrow keys
-nudge 1% (Shift = 5%).
+nudge 1% (Shift = 5%). On touch, press a slider once for the toast, then again
+to unlock and drag.
 
 Background box, outline and contrast
 ------------------------------------------------------------------------------
 Add an outline, or a Background box (Black, Orange, White or custom hex) with
 opacity, corner radius, padding and text alignment. Use a background on busy
-photos; use none when the mark itself should touch the edge. Preview and the
-downloaded PNG share the same layout.
+photos; use none when the mark itself should touch the edge. Branding appears
+in the Finalize preview and Download final image — never in Original, Raw 8K
+or the public gallery entry.
 
 Put a logo-only mark in the exact corner — step by step
 ------------------------------------------------------------------------------
-1.    Editing mode → Branding tab → Add branding.
+1.    Result or History → Edit & finalize → Brand tab → Add branding.
 2.    Logo → turn on Show logo. Content → clear the text. The infinity mark stays
    as a logo-only mark.
 3.    Size, weight & position → drag Size (overlay width) down to about 24%, then
@@ -451,88 +512,107 @@ Put a logo-only mark in the exact corner — step by step
 4.    Drag the mark into the corner: the visible ink reaches the exact edge and
    never goes past it.
 5.    Optional: Style → Background box — the box becomes the visible block and
-   stays fully inside the image. Save or Download edited PNG to bake it in.
+   stays fully inside the image.
+6.    Finalize → Download final image to bake the branding in. Original, Raw 8K
+   and the public gallery entry stay unbranded.
 
 Your branding is remembered: signed-in text, logo and style are saved to your
-profile when you save or download and prefilled next time. Uploaded SVG logos
-(max 512 KB) are stored with your profile too. The on-screen preview is
-downscaled for speed, but the downloaded PNG is rendered from the
-full-resolution 8K master with the same layout.
+profile when you finalize or download and prefilled next time. Uploaded SVG
+logos (max 512 KB) are stored with your profile too. Branding is included in
+the Finalize preview and Download final image; it is stripped from the public
+gallery's final edit. The on-screen preview is downscaled for speed, but the
+downloaded PNG is rendered from the full-resolution 8K master with the same
+layout.
 
 06  DOWNLOAD & HISTORY
 ==============================================================================
-Three downloads, three different jobs: the clean 8K, the original upload, and
-the edited PNG. Here is which button gives you which file — and what the
-14-day window means.
+Finalize first — then download. After Finalize you get the final image (edits
++ branding), the clean Original and the clean Raw 8K. Here is which button
+gives you which file, and what the 14-day window means.
 
 Which download do I want?
 ------------------------------------------------------------------------------
-- If you want: The clean 8K result, exactly as generated
-    Use: Result → Download 8K unedited (or History → Download 8K when you have
-    Use: no saved edit)
-- If you want: Your 8K result with the saved crop, adjust & branding
-    Use: History → Download 8K, or Editing mode → Download edited PNG
-- If you want: Your full-resolution source photo (EXIF/GPS stripped)
-    Use: History → Download original
-- If you want: A new size or ratio with your edits, saved to your computer
-    Use: Editing mode → Download edited PNG
+- If you want: Your final image — crop, tilt, rotate, zoom, Size target and branding (when on)
+    Use: Edit & finalize → Finalize → Download final image
+- If you want: The clean, unedited 8K result
+    Use: Edit & finalize → Finalize → Raw 8K (or a public gallery viewer → Raw
+    Use: 8K)
+- If you want: Your full-resolution source photo (EXIF/GPS stripped, orientation applied)
+    Use: Edit & finalize → Finalize → Original (or a public gallery viewer →
+    Use: Original)
+- If you want: The creator's finalized edit without branding, from the public gallery
+    Use: Public gallery viewer → Final edit
+- If you want: The free-trial watermarked 8K (no editor or Finalize)
+    Use: Result or History → Download watermarked 8K
 
-Three downloads, three jobs
+Finalize is the gate — there is no Save or Download bar
 ------------------------------------------------------------------------------
-Download 8K unedited (result page) is the clean full-resolution PNG with no
-edits. History → Download 8K applies your saved recipe (or the clean 8K with
-no edit). History → Download original returns your full-resolution source with
-EXIF/GPS metadata stripped and orientation applied (converted to PNG when the
-photo needed rotating). Download edited PNG in Editing mode renders a fresh
-PNG from the 8K master.
+On paid and admin results the editor has no Save or Download button in the top
+bar or a bottom action bar. Go to the Finalize step and press Finalize. Only
+then do Download final image, Original, Raw 8K and the public-gallery add /
+update action appear. Free-trial results keep their direct Download
+watermarked 8K button.
+
+After Finalize: the final image, plus the two clean versions
+------------------------------------------------------------------------------
+Download final image renders your edit at the Size target: crop, tilt
+forward/back, rotate, tilt side-to-side, zoom and branding (when on). Original
+is the full-resolution source photo with EXIF/GPS stripped and orientation
+applied (a rotated JPEG becomes PNG). Raw 8K is the clean, unedited 8K PNG.
+Original and Raw 8K are plain links in the Finalize actions.
 
 Names, sizes and Download complete
 ------------------------------------------------------------------------------
-Edited downloads are named for their dimensions (e.g.
-8image-edited-1080x1080.png). The Download complete screen shows the file
-name, pixel dimensions and size; the editor's screen offers Keep editing (same
-tab and fullscreen state), Done (close) and Submit to public gallery when
-eligible.
+The final file is named <base>-8image-edited-<width>x<height>.png (e.g.
+valley-before-8image-edited-1080x1080.png). Download complete confirms the
+file name, pixel dimensions and size; choose Done to close the editor or Keep
+editing to go back. Public-gallery entries also offer Original, Raw 8K and
+Final edit from the gallery viewer.
 
-Keep editing, Save and Done
+Drafts, Done and Keep editing
 ------------------------------------------------------------------------------
-Save stores the recipe in History without downloading and closes the editor.
-Keep editing returns to your tab and fullscreen state. Done closes the editor.
-X or Cancel discards unsaved changes. The original and clean 8K are never
-modified.
+Edits auto-save as a draft while you work. Closing the editor (X or Esc) keeps
+that draft; reopening Edit & finalize restores it. Finalize commits it; any
+later change returns the status to Draft and hides the final actions until you
+press Finalize again. Done closes the editor; Keep editing from the Finalize
+step jumps back to Adjust.
 
 History, expiry and re-editing
 ------------------------------------------------------------------------------
-Newest first, with status, file name, expiry date, edit label and any saved
-recipe. Paid/admin originals and 8K stay available for 14 days from success,
-then are deleted — expired cards read “Expired — images are kept for 14 days”.
-Editing mode always restores the one current recipe; saving again replaces it.
-Approved gallery entries stay permanently.
+History lists every enhancement, newest first. Paid/admin cards expose a
+single Edit & finalize action and show an “Edited” badge once a draft or
+finalized recipe exists. Originals, Raw 8K and the saved edit recipe are kept
+for 14 days from success, then deleted — expired cards read “Expired — images
+are kept for 14 days”. Approved gallery entries stay permanent.
 
 07  PUBLIC GALLERY & REWARDS
 ==============================================================================
-The public gallery at /showcase collects real 8image results that customers
-chose to share and our team approved. Every entry is public: anyone can view
-it, download the original and full-resolution 8K PNG, or open Editing mode —
-no login, no attribution.
+The public gallery at /showcase shows approved 8image results newest-published
+first. Every entry is public: the Before image is the original photo and the
+After image is the creator's final edit — their crop, tilt, rotate and zoom,
+shown without any branding. Download the Original, Raw 8K or Final edit for
+free, no login. The gallery is view-and-download only: there is no visitor
+Editing mode.
 
-Browse and compare
+Browse newest first
 ------------------------------------------------------------------------------
-Cards preview the enhanced result; hover or focus reveals the Before image.
-Click the preview to open the fullscreen before/after viewer.
+Cards preview the creator's final edit; hover or focus reveals the Before
+image. The newest published entries lead — there is no featured, pinned or
+sort control. Click the preview to open the fullscreen viewer.
 
 The viewer
 ------------------------------------------------------------------------------
 Before / After / Both on top. In Both, drag the orange handle (Slider) or
 choose Side by side. Arrows or ← / → browse results; 1 / 2 / 3 switch modes; S
-toggles slider / side-by-side; Esc closes.
+toggles slider / side-by-side; Esc closes. There is no Editing mode button for
+visitors.
 
-Download and edit a copy
+Three free downloads
 ------------------------------------------------------------------------------
-Download Original returns the full-resolution source upload (EXIF/GPS
-stripped); Download 8K returns the clean full-resolution PNG — both work
-signed out. Editing mode opens a fresh editor for your own copy, rendered from
-the 8K master; it never changes the gallery entry or your History.
+Original is the owner's full-resolution source upload (EXIF/GPS stripped); Raw
+8K is the clean, unedited full-resolution result; Final edit is the creator's
+finalized image with branding removed. All three work signed out; the on-page
+images are downscaled previews.
 
 Report or request removal
 ------------------------------------------------------------------------------
@@ -540,44 +620,51 @@ Report on a card flags copyright / trademark, privacy or personal safety, or
 another concern. To remove your own entry, contact support: future listing
 stops, but copies already downloaded cannot be recalled.
 
-Submitting your own result — and earning credits
+Adding and updating a public gallery entry — and earning credits
 ------------------------------------------------------------------------------
 1.    Finish a paid (or admin) enhancement. Free-trial results are not eligible.
-2.    Choose Submit to public gallery on the result, the History card or the
-   History preview — while the files are still within their 14-day window.
-3.    Read the consent note: the original photo and clean 8K become public
-   permanently. Tick the box, then optionally add a display name and short
-   caption.
-4.    Submit. An admin reviews it before it appears in the gallery; the result
-   then shows “Public gallery — pending review” or “Published”.
-5.    Once approved, a non-admin entry earns 0.25 showcase credit; 4 credits add
-   1 token automatically. The entry uses the clean original + clean 8K (not
-   your local crop/branding), and each result can be submitted once.
+2.    Choose Edit & finalize, make your edits, then press Finalize while the
+   files are within their 14-day window.
+3.    Choose Add to public gallery — or Update public gallery when the result
+   already has an entry.
+4.    Read the consent note: the original, raw 8K and final edit (without
+   branding) become public permanently. Tick the box, then optionally add a
+   display name and caption.
+5.    Submit. An admin reviews it before it appears; the entry then shows
+   “pending review”, then “Published”. Customer updates go back to review and
+   are hidden until approved.
+6.    Once approved, a non-admin entry earns 0.25 showcase credit; 4 credits add
+   1 token automatically. The entry shows your finalized edit with branding
+   stripped, alongside Original and Raw 8K. Updates don't earn extra credit.
 
 Rights, privacy and removal
 ------------------------------------------------------------------------------
--   Approved entries are public and permanent: anyone can view, download, share,
-  modify and use them commercially, with no attribution.
+-   Approved entries are public and permanent: anyone can view, download and use
+  the Original, Raw 8K and Final edit — including commercially, with no
+  attribution.
 -   Only submit photos you own or have the rights to use. Submitting makes the
-  original and clean 8K public.
--   Gallery entries use the clean original + clean 8K — not your local crop,
-  adjust or branding.
--   Admins review submissions. Paid/admin results can be submitted once while
-  files are available; free-trial results can't. Approved customer entries
-  earn 0.25 credit (4 = 1 token); admin entries don't.
+  original photo, raw 8K result and final edited version public.
+-   The gallery entry shows your finalized edit (crop, tilt, rotate, zoom at
+  your Size target) with all branding and watermarks stripped; original and
+  Raw 8K stay available alongside it.
+-   Admins review submissions; customer updates go back to pending review and
+  are hidden publicly until re-approved. Paid/admin results are eligible while
+  their files are within the 14-day window. Approved customer entries earn
+  0.25 credit (4 = 1 token); admin entries and updates don't earn extra
+  credit.
 
 08  ON YOUR PHONE
 ==============================================================================
 The editor is the same on a phone, rearranged for thumbs: the preview takes
-the stage, tabs move to the bottom, controls collapse into a sheet, and touch
-has a few extra safeguards. Use Chrome, Safari, Firefox or Edge; on Brave for
-Android, turn Shields off for this site if uploads stall.
+the stage, five tabs move to the bottom, controls collapse into a sheet, and
+touch sliders have a deliberate lock. Use Chrome, Safari, Firefox or Edge; on
+Brave for Android, turn Shields off for this site if uploads stall.
 
-Top bar & bottom tabs
+Top bar & five bottom tabs
 ------------------------------------------------------------------------------
-Header: Close (X), Reset, Save and Download. Bottom rail: Size, Crop, Adjust,
-Brand — the controls sheet opens to that tab. Size → Crop → Adjust → Brand
-matches desktop.
+Header: Close (X) and Reset crop, size & adjustments — there is no Save or
+Download button. Branding settings are kept. Bottom rail: Size, Crop, Adjust,
+Brand, Finalize; the controls sheet opens to that tab. Same order as desktop.
 
 Collapsible controls sheet
 ------------------------------------------------------------------------------
@@ -591,17 +678,27 @@ Tap the preview or the expand button in the sheet header to hide tabs and
 controls. Tap the image again or the exit button to return. Taps on the crop
 frame or branding block toggle it too; drags don't.
 
-Double-tap sliders
+Sliders are locked red — press twice to unlock
 ------------------------------------------------------------------------------
-Rotation, zoom, lean and every Branding slider are locked on touch. Double-tap
-to arm (“Drag to adjust now”), drag to set, then let go to re-lock. Single
-taps and scrolls never change a value; mouse and keyboard skip the lock.
+Adjust and Branding sliders start locked and read red — “Locked — tap twice to
+adjust”. The first tap changes nothing and shows the corner toast “Press one
+more time to unlock”. Press again to unlock (“Drag to adjust now”), drag to
+set the value, then lift your finger — it re-locks. A scroll that starts on a
+locked slider scrolls the page; mouse and keyboard on desktop are never
+locked.
 
 Touch-drag branding and crop handles
 ------------------------------------------------------------------------------
 Drag branding with a finger — enlarged hit area, and padding still won't stop
 it reaching the edge. Drag the crop frame to move it and the corner dots to
-resize; crop stays locked on Adjust.
+resize; the crop stays locked to the Size target's aspect on Adjust.
+
+Finalize, then download or share
+------------------------------------------------------------------------------
+Tap Finalize for the final preview and summary, then press Finalize. Download
+final image, Add / Update public gallery, Original and Raw 8K appear. Tap
+Download final image to save; changing any slider afterwards needs Finalize
+again.
 
 Large photos and HEIC
 ------------------------------------------------------------------------------
@@ -612,8 +709,8 @@ JPEG from Photos and retry.
 09  PRICING & ACCOUNT
 ==============================================================================
 A token is one image. Packs are prepaid and never expire. Free trials are
-limited and watermarked. That is the whole model — the rest is account
-housekeeping.
+limited, watermarked and read-only. That is the whole model — the rest is
+account housekeeping.
 
 Tokens are simple
 ------------------------------------------------------------------------------
@@ -625,13 +722,15 @@ Free trial
 ------------------------------------------------------------------------------
 Up to 2 free watermarked enhancements per account, limited per account, device
 and network and not guaranteed. Email verification may be required. Free-trial
-results are read-only and not gallery-eligible.
+results are read-only (direct watermarked download only) and not
+gallery-eligible.
 
 Packs & showcase credits
 ------------------------------------------------------------------------------
 Packs are one-off purchases; bigger packs cost less per image. Approved
 customer gallery entries earn 0.25 showcase credit and 4 credits add 1 token
-automatically. Admin entries don't earn credits.
+automatically. Admin entries and updates to an existing entry don't earn extra
+credit.
 
 Receipts, refunds & billing
 ------------------------------------------------------------------------------
@@ -662,21 +761,23 @@ only consumed when an image is delivered.
 
 10  EVERY BUTTON, EXPLAINED
 ==============================================================================
-The complete control reference for the app, editor, History and public
-gallery. Search by name or filter by device — for example “outline”,
-“double-tap”, “edge” or “original”.
+The complete control reference for the app, the five-step editor, History and
+the public gallery. Search by name or filter by device — for example
+“Finalize”, “tilt side-to-side”, “press one more time”, “Final edit” or
+“original”.
 
 Navigation & upload
 ------------------------------------------------------------------------------
-The signed-in app shell and the first step on Enhance a photo.
+The signed-in app shell, the first step on Enhance a photo, and where things
+live.
 - Enhance [Header / bottom navigation] (desktop + phone)
     Opens Enhance a photo — upload a new photo and see your latest result.
 - History [Header / bottom navigation / PublicHeader] (desktop + phone)
-    Your library of every enhancement, with downloads, saved edits and gallery
-    submissions.
+    Your library of every enhancement. Paid/admin cards open the editor with
+    Edit & finalize; drafts, expiry dates and gallery status show here.
 - Public gallery [Header / bottom navigation / footer] (desktop + phone)
-    Browse approved before/after results and download or edit them without
-    signing in.
+    Browse approved results newest first and download Original, Raw 8K or the
+    Final edit — no login and no visitor editor.
 - Add tokens [Header / bottom navigation] (desktop + phone)
     Opens Billing to buy prepaid token packs and manage billing.
 - Token balance chip [Header] (desktop + phone)
@@ -700,62 +801,92 @@ The signed-in app shell and the first step on Enhance a photo.
     Refresh reloads results from the server. Load more appears when there are
     more results than the page has loaded.
 
-Result actions & downloads
+Result actions & final downloads
 ------------------------------------------------------------------------------
-The four actions under a finished enhancement, plus download dialogs.
-- Submit to public gallery [Result actions / History card / History preview] (desktop + phone)
-    Opens the submission form for an eligible paid or admin result. Optional
-    display name and caption, consent checkbox, then submit for admin review.
-- Download 8K unedited [Result actions] (desktop + phone)
-    Downloads the full-resolution result exactly as generated — no crop,
-    adjust or branding. Clean for paid/admin, watermarked for free trial.
-- Editing mode [Result actions / History card / History preview / Gallery card / Gallery viewer] (desktop + phone)
-    Opens the full-screen editor. From a result or History it restores your
-    saved recipe; from the public gallery it starts fresh and never changes
-    the gallery entry.
+The two actions under a finished enhancement — and what Finalize unlocks after
+them.
+- Edit & finalize [Result actions / History card / History preview] (desktop + phone)
+    Paid/admin results only. Opens the five-step editor (Size → Crop → Adjust
+    → Brand → Finalize) with your saved draft restored. It is the only way to
+    download or share a paid/admin result now.
 - Compare [Result actions / History preview] (desktop + phone)
-    Opens a before/after viewer. On the result page it shows original vs
-    enhanced side by side; from History it uses the full viewer with Before /
-    After / Both modes and downloads.
+    Opens a before/after viewer. On the result page it shows the original and
+    enhanced images side by side; from History it uses the full viewer with
+    Before / After / Both modes and downloads.
+- Result action row [Under a finished paid/admin result] (desktop + phone)
+    Shows just Edit & finalize and Compare (plus a gallery status pill if it
+    has an entry). There is no direct Download 8K, Submit to public gallery or
+    Editing mode button on the result page any more — those live behind
+    Finalize.
+- Download watermarked 8K (free trial) [Result actions / History card / History preview] (desktop + phone)
+    Free-trial results stay read-only and keep this direct download of the
+    watermarked 8K PNG. There is no editor, Finalize, Original / Raw 8K link
+    or gallery submission for a free-trial result.
 - Maximize enhanced image [Result preview] (desktop + phone)
     Opens the enhanced image in a large preview. Close with X or Esc.
-- Download complete dialog [After a download] (desktop + phone)
-    Confirms the file name, dimensions and size. Buttons: Done, Editing mode
-    and (when eligible) Submit to public gallery. From the editor's download
-    screen: Done closes the editor, Keep editing returns to your tab and
-    fullscreen state.
-- Keep editing [Editor → Download complete] (desktop)
-    Returns to the editor without resetting your active tab, crop or
-    fullscreen preview. Use it to make another variation.
+- Download complete dialog [After Download final image] (desktop + phone)
+    Confirms the final file name, pixel dimensions and size. Buttons: Done
+    (close the editor), Keep editing (back to the editor) and Add / Update
+    public gallery when available. The free-trial watermarked download uses
+    the result-page dialog.
 - Public gallery status pill [Result actions / History] (desktop + phone)
-    After submitting, the action is replaced by “Public gallery — pending
-    review” or “Published in the public gallery” (or an unpublished label).
-    Each result can be submitted once.
+    Shows “Public gallery — pending review” or “Published in the public
+    gallery”. When an entry already exists, the Finalize action becomes Update
+    public gallery so the owner can replace the entry while files are
+    available.
 
-Editor shell & actions
+Editor shell, steps & Finalize
 ------------------------------------------------------------------------------
-The full-screen editor frame — header, tabs, preview and sticky action bar.
-- Editing steps tabs [Editor — top strip (desktop) / bottom rail (phone)] (desktop + phone)
-    Export size → Crop & ratio → Adjust → Branding. On phones the short labels
-    are Size, Crop, Adjust, Brand. Arrow keys switch tabs when a tab is
-    focused; Home / End jump to the first / last tab.
+The full-screen editor: five steps, one Finalize gate, drafts that save
+themselves.
+- Editing steps tabs [Editor — left rail (desktop) / bottom rail (phone)] (desktop + phone)
+    Five steps in order: Size → Crop → Adjust → Brand → Finalize. Arrow keys
+    switch tabs when a tab is focused; Home / End jump to the first / last
+    tab.
 - Close editor (X) [Editor header] (desktop + phone)
-    Leaves Editing mode without saving unsaved changes. Esc also closes the
-    editor unless you are typing in a text field.
-- Reset (↺) [Editor header (phone) / action bar (desktop)] (desktop + phone)
-    Resets crop, export size, rotation, zoom and lean to defaults (full image,
-    Max quality, 0°, 1×, 0°). Branding settings are kept.
-- Save / Save edit [Action bar (desktop) / header icon (phone)] (desktop + phone)
-    Saves the current recipe to History and closes the editor. The original
-    and clean 8K stay untouched; reopen Editing mode to change it again.
-- Download edited PNG [Action bar (desktop) / header Download (phone)] (desktop + phone)
-    Renders the current recipe from the full-resolution 8K master and
-    downloads the PNG. Shows progress, then the Download complete screen.
-- Cancel [Action bar (desktop)] (desktop)
-    Closes the editor and discards unsaved changes — the same as the X.
-- Target dimensions readout [Editor header (desktop)] (desktop)
-    Shows the output width × height for the current crop, export mode and
-    custom size.
+    Leaves the editor. Draft edits have already auto-saved, so reopening Edit
+    & finalize restores them; Esc also closes unless you are typing in a text
+    field.
+- Reset crop, size & adjustments (↺) [Editor header] (desktop + phone)
+    Resets the Size target, crop, rotation, zoom and both tilts to defaults
+    (Original, full image, 0.0°, Auto fill). Branding settings are kept. Any
+    change means Finalize is needed again.
+- Target dimensions readout [Editor header] (desktop + phone)
+    Shows the output width × height set by the Size step — for example 1,200 ×
+    1,600 px or 1,080 × 1,080 px.
+- Draft auto-save [Editor — after any change / History “Edited” badge] (desktop + phone)
+    Changes save as a draft about half a second after you stop adjusting.
+    Drafts restore when you reopen Edit & finalize and are labelled “Edited”
+    in History — but they are not final until you press Finalize.
+- Finalize [Finalize step — the only gate] (desktop + phone)
+    Saves and commits the current edit, sets the status to Finalized and
+    unlocks Download final image, Original, Raw 8K and Add / Update public
+    gallery. There is no Save or Download button in the top bar or a bottom
+    bar.
+- Finalize summary & final preview [Finalize step] (desktop + phone)
+    Shows the Final preview (with branding when on) and a Summary: Target,
+    Adjustments (Tilt · Rotate · Side · Zoom), Branding (Included / Off) and
+    Status — “Draft — not finalized” or “Finalized”. Changing any value after
+    Finalize returns the status to Draft and hides the final actions.
+- Download final image [Finalize step — after Finalize] (desktop + phone)
+    Renders the full-resolution final image at the Size target with crop,
+    tilt, rotate, zoom and branding (when on). Shows progress, then Download
+    complete with the file name, dimensions and size.
+- Original [Finalize step — after Finalize] (desktop + phone)
+    Downloads your full-resolution source photo with EXIF/GPS metadata
+    stripped and orientation applied (a rotated JPEG is saved as PNG). The
+    uploaded photo is never edited.
+- Raw 8K [Finalize step — after Finalize] (desktop + phone)
+    Downloads the clean, unedited full-resolution 8K PNG — no crop, tilt, zoom
+    or branding.
+- Done [Finalize step / Download complete] (desktop + phone)
+    Closes the editor after you finalize (or from Download complete). Your
+    finalized edit stays in History; the original and Raw 8K are never
+    modified.
+- Keep editing [Finalize step / Download complete] (desktop + phone)
+    Returns to the editor without resetting your work: from Download complete
+    it returns to the Finalize step, from Finalize it jumps back to Adjust.
+    Any change needs Finalize again.
 - Controls sheet handle [Phone — above the bottom tabs] (phone)
     Shows the active tab name and a chevron. Tap to collapse or expand the
     controls sheet; tapping any tab reopens it.
@@ -763,83 +894,102 @@ The full-screen editor frame — header, tabs, preview and sticky action bar.
     Hides tabs and controls so the preview fills the screen. Tap the image
     again or the exit button to return; taps on the crop frame or branding
     block toggle it too.
-- Non-destructive · original stays clean [Editor tab strip (desktop)] (desktop)
-    Reminder that every tab stores settings as a recipe: the uploaded photo
-    and the clean 8K result are never overwritten.
+- Non-destructive · original stays clean [Editor rail (desktop)] (desktop)
+    Reminder that every step stores settings as a recipe: the uploaded photo
+    and the clean 8K result are never overwritten. Only Download final image
+    creates the edited file.
 
-Export size
+Size — format, aspect & pixels
 ------------------------------------------------------------------------------
-How large the downloaded PNG will be.
-- Max quality [Export size] (desktop + phone)
-    Keeps the full native resolution of the crop — no downscaling (up to the
-    8K master).
-- Platform upload [Export size] (desktop + phone)
-    Downscales to the recommended upload size of the preset chosen in Crop &
-    ratio (e.g. Instagram Post 1080 × 1080, YouTube Thumbnail 1280 × 720).
-    Disabled until a preset is selected.
-- Custom size [Export size] (desktop + phone)
-    Type an exact width and height: whole numbers from 64 to 8192 px per side.
-    Picking Custom size from the ratio list fits the crop to your new width :
-    height.
-- Width (px) / Height (px) [Export size → Custom size] (desktop + phone)
+The first step: choose what shape and pixel size the final image will be.
+- Target format, aspect & pixels [Size] (desktop + phone)
+    One list sets format, aspect and pixel size: Original, a platform preset,
+    or Custom size…. Each preset shows its ratio and pixel size. Choosing one
+    re-fits the crop to that aspect.
+- Original [Size] (desktop + phone)
+    Keeps the source aspect and the native pixel size of the crop — no
+    downscaling. A 1200 × 1600 result stays 1200 × 1600 px.
+- Platform presets [Size] (desktop + phone)
+    Social, video and wallpaper targets, e.g. Instagram Post — 1:1 · 1080 ×
+    1080 px, Facebook Post — 1.91:1 · 1200 × 630 px, X (Twitter) Post — 16:9 ·
+    1600 × 900 px, YouTube Thumbnail — 16:9 · 1280 × 720 px, TikTok — 9:16 ·
+    1080 × 1920 px, 4K Wallpaper — 16:9 · 3840 × 2160 px.
+- Custom size… [Size] (desktop + phone)
+    Reveals Width (px) and Height (px) fields — whole numbers from 64 to 8192
+    per side — and fits the crop frame to your width : height.
+- Width (px) / Height (px) [Size → Custom size] (desktop + phone)
     The custom output dimensions. Invalid or out-of-range values show an
-    inline error and disable Download.
-- Output [Export size] (desktop + phone)
-    Confirms the final target dimensions, that PNG is lossless, and the
-    64–8192 px range.
+    inline error and disable Finalize.
+- Output [Size] (desktop + phone)
+    Confirms the target width × height and the chosen label (e.g. “Instagram
+    Post · 1080 × 1080 px”). Explains that changing the target fits the crop
+    to the new aspect; framing is preserved when the aspect stays the same.
 
-Crop & ratio
+Crop — frame within the Size target
 ------------------------------------------------------------------------------
-Pick a platform shape and frame the photo.
-- Platform / crop ratio [Crop & ratio] (desktop + phone)
-    Original (full image), Custom size…, Social presets (Instagram Post /
-    Portrait / Landscape / Story & Reels, Facebook Post / Cover, X Post /
-    Header, LinkedIn Post / Banner, Pinterest Pin), Video presets (YouTube
-    Thumbnail / Banner / Shorts, TikTok) and Screens & Wallpapers (HD, 4K,
-    Phone). Choosing one fits the crop frame to that ratio.
-- Crop frame [Editor preview — Crop & ratio tab] (desktop + phone)
+Frame the shot. The crop aspect always follows the Size step.
+- Crop target [Crop] (desktop + phone)
+    Shows the target width × height from Size and explains that the frame is
+    locked to this aspect. Change the target in Size to change the shape.
+- Crop frame [Editor preview — Crop tab] (desktop + phone)
     Drag the orange frame to move the crop, or drag a corner dot to resize
-    while keeping the chosen ratio. The area outside is dimmed. Focused frame:
+    while keeping the Size aspect. The area outside is dimmed. Focused frame:
     arrow keys move, Alt + arrow keys resize (Shift = larger steps).
 - Corner handles [Crop frame corners] (desktop + phone)
     Drag to resize the crop; arrow keys resize from the focused corner. Large
     touch targets on phones.
-- Crop lock on Adjust [Adjust tab] (desktop + phone)
-    The crop stays visible but locked while you rotate, zoom or lean. Return
-    to Crop & ratio to change the framing.
-- Custom size… (ratio list) [Crop & ratio] (desktop + phone)
-    Switches Export size to Custom size and fits the crop to the width :
-    height you enter there.
+- Crop lock on Adjust & later steps [Adjust, Brand, Finalize] (desktop + phone)
+    The crop is fixed once you leave Crop. The Adjust preview shows only the
+    cropped output at the Size target — not the full photo.
+- Changing the target [Size ↔ Crop] (desktop + phone)
+    Pick a different format in Size and the frame refits to the new aspect.
+    Return to Crop to reframe; the old framing is preserved when the aspect
+    stays the same.
 
-Adjust
+Adjust — four sliders
 ------------------------------------------------------------------------------
-Rotation, zoom and perspective lean — all non-destructive.
-- Rotation [Adjust] (desktop + phone)
-    Slider from −180° to +180°. Rotation auto-zooms to fill the frame so no
-    black corners appear. On touch screens: double-tap to unlock, drag, then
-    it re-locks.
-- −90° / 0° / +90° [Adjust] (desktop + phone)
-    Quick rotation buttons: turn left 90°, reset to 0°, or turn right 90°.
+Tilt forward/back, rotate, tilt side-to-side and zoom — all non-destructive,
+on the cropped output.
+- Tilt forward / back [Adjust] (desktop + phone)
+    −30° to +30° slider (Back ↔ Straight ↔ Forward) in 0.1° steps. Perspective
+    tilt for looking up or down at the subject. Auto-zooms to fill the frame
+    so no black corners appear.
+- Rotate [Adjust] (desktop + phone)
+    −180° to +180° slider in 0.1° steps. Rotation auto-zooms to fill so no
+    black corners appear; the crop stays locked.
+- Tilt side-to-side [Adjust] (desktop + phone)
+    −30° to +30° slider (Left ↔ Straight ↔ Right) in 0.1° steps. A horizontal
+    perspective lean; it can be combined with Tilt forward/back.
 - Zoom [Adjust] (desktop + phone)
-    1× (Auto fill) to 3×. Zooms into the current crop for a tighter frame; the
-    readout shows the multiplier.
-- Lean forward / back [Adjust] (desktop + phone)
-    Perspective tilt from −30° to +30° (lean back ↔ lean forward). The image
-    auto-zooms so the frame stays filled at every angle.
-- Lean back / 0° / Lean forward [Adjust] (desktop + phone)
-    Step the lean by 5° per click, or reset it to 0°.
-- Slider lock hint [Phone — Adjust and Branding sliders] (phone)
-    Locked sliders read “Double-tap to adjust”. A double-tap arms the slider
-    (“Drag to adjust now”); drag to change the value; lifting your finger
-    re-locks it. Single taps and scrolls never change a value.
+    1× (Auto fill) to 3× in 0.01× steps. Zooms into the cropped output for a
+    tighter frame; the readout shows the multiplier or “Auto fill”.
+- Quick rows: −1° / −0.1° / 0° / +0.1° / +1° [Adjust — under each angle slider] (desktop + phone)
+    Relative nudges for Tilt forward/back, Rotate and Tilt side-to-side. −1°
+    and +1° move from the current value; −0.1° and +0.1° fine-tune; 0° resets
+    that slider only.
+- Slider lock & unlock toast [Phone — Adjust and Branding sliders] (phone)
+    Touch sliders start locked and read red — “Locked — tap twice to adjust”.
+    The first tap changes nothing and shows the corner toast “Press one more
+    time to unlock”. Press again to unlock (“Drag to adjust now”), drag to set
+    the value, then lift your finger — it re-locks. A scroll started on a
+    locked slider scrolls the page.
+- Adjust preview note [Adjust] (desktop + phone)
+    “This preview is the final cropped output at your target size. Tilt and
+    rotation auto-zoom so the frame never shows black corners; every value
+    stays editable and non-destructive.”
+- Live slider readouts [Adjust] (desktop + phone)
+    Each slider shows its value next to the label — e.g. +0.0°, −1.2° or 2.00×
+    — and updates while you drag, nudge or use the arrow keys.
 
 Branding
 ------------------------------------------------------------------------------
-Text, logo, font, colour, background box and placement.
-- Add branding / Remove branding [Branding tab] (desktop + phone)
-    Turns your watermark on or off for this image. When on, it is included in
-    Save and Download; when off, the export is clean. Your settings and logo
-    are prefilled from your profile when signed in.
+Text, logo, font, colour, background box and placement — optional, for your
+final image.
+- Add branding / Remove branding [Brand tab] (desktop + phone)
+    Turns your overlay on or off for this image. When on it appears in the
+    Finalize preview and in Download final image; when off, the final image is
+    clean. Branding is never included in Original, Raw 8K or the public
+    gallery final edit.
 - Branding text [Content] (desktop + phone)
     Text appears exactly as typed, up to 200 characters and six lines. First
     use prefills image.8thfloorhq.com. Clear it while Show logo is on for a
@@ -897,9 +1047,10 @@ Text, logo, font, colour, background box and placement.
     While dragging, magnetises the block to the image centre and thirds. Hold
     Alt while dragging to bypass snapping.
 - Horizontal / Vertical position [Size, weight & position] (desktop + phone)
-    0–100% sliders for the branding centre. On touch screens, double-tap to
-    unlock before dragging.
-- Branding block on the preview [Editor preview — Branding tab] (desktop + phone)
+    0–100% sliders for the branding centre. On touch screens the sliders are
+    locked red (“Locked — tap twice to adjust”): first tap shows the toast,
+    second press unlocks, then drag; release re-locks.
+- Branding block on the preview [Editor preview — Brand tab] (desktop + phone)
     Drag the dashed orange block (or the logo-only mark) to position it.
     Visible ink can reach any image edge and never extends outside; a
     background box stays fully inside. Focused block: arrow keys nudge 1%
@@ -907,59 +1058,69 @@ Text, logo, font, colour, background box and placement.
 
 History
 ------------------------------------------------------------------------------
-Your library of enhancements, downloads and saved edits.
+Your library of enhancements, drafts and saved edits.
 - History card [History] (desktop + phone)
     Shows the preview, status (processing / failed / success), file name,
-    duration, expiry date, any edit label (“Edited”, “Edited + branding”),
-    gallery status and the created time. Files are kept for 14 days.
-- Maximize image [History card preview] (desktop + phone)
-    Opens the image preview dialog with metadata and actions: Compare, Submit
-    to public gallery (when eligible), Download 8K, Editing mode, Close. Esc
-    closes it.
-- Download original [History card / preview] (desktop + phone)
-    Downloads your full-resolution uploaded source with EXIF/GPS metadata
-    stripped and orientation applied (a rotated JPEG is saved as PNG).
-    Available for paid and admin results while the file is kept.
-- Download 8K [History card / preview] (desktop + phone)
-    Downloads the 8K PNG with your current saved edit recipe applied (or the
-    clean 8K if you have not edited it). Shows a Download complete dialog.
-- Submit to public gallery [History card / preview] (desktop + phone)
-    Shown for eligible paid or admin results that have not been submitted.
-    Opens the same submission form as the result page.
-- Editing mode [History card / preview] (desktop + phone)
-    Reopens the editor with the saved crop, rotation, zoom, lean and branding
-    restored. Saving or downloading updates the one current recipe for that
-    generation.
+    duration, expiry date, an “Edited” badge when a draft or finalized edit
+    exists, gallery status and the created time. Files are kept for 14 days.
+- Edit & finalize [History card / preview] (desktop + phone)
+    The single primary action on paid/admin results. Opens the editor with the
+    saved draft or finalized recipe; Finalize is then needed to download the
+    final image, Original / Raw 8K or update the public gallery.
+- Maximize image (History preview) [History card preview] (desktop + phone)
+    Opens the image preview dialog with metadata and actions: Compare, Edit &
+    finalize and Close. Esc closes it.
+- Draft & Edited badge [History card / Editor] (desktop + phone)
+    “Edited” marks a result with a saved draft or finalized recipe. Drafts
+    auto-save while you edit and reopen with Edit & finalize; press Finalize
+    in the editor to commit and unlock downloads.
+- Free-trial card [History card / preview] (desktop + phone)
+    Free-trial results are read-only: Download original and Download 8K
+    (watermarked) only. There is no Edit & finalize, Original/Raw after
+    Finalize or gallery submission.
 - Expired / refunded states [History card] (desktop + phone)
     Expired cards show “Expired — images are kept for 14 days” and lose their
-    download actions. Failed generations show “Token refunded” or “Free credit
+    actions. Failed generations show “Token refunded” or “Free credit
     restored”.
-- Free-trial read-only note [History card] (desktop + phone)
-    Explains that free-trial results cannot be edited, cropped or branded —
-    those actions are available on paid or admin results.
+- Gallery status pill [History card / preview] (desktop + phone)
+    “Public gallery: pending review” or “Published in the public gallery”.
+    Open Edit & finalize → Finalize → Update public gallery to replace the
+    entry while its files are within the window.
 
 Public gallery
 ------------------------------------------------------------------------------
-Viewer, downloads, editing and reporting on /showcase.
+Newest-first results, three downloads — and no visitor editor.
+- Newest first [Public gallery grid] (desktop + phone)
+    Entries are ordered newest-published first. There is no featured, pinned
+    or sort control in the public gallery — the latest approvals lead.
 - Gallery card preview [Public gallery grid] (desktop + phone)
     Click or tap to open the fullscreen before/after viewer. Hover (or
-    keyboard focus) reveals the Before image behind the After preview.
-- Download Original / Download 8K [Gallery card / viewer / gallery viewer] (desktop + phone)
-    Direct downloads of the owner's full-resolution source upload (EXIF/GPS
-    stripped, orientation applied) and the clean full-resolution 8K PNG. No
-    login needed; the on-page images are downscaled previews.
-- Editing mode [Gallery card / viewer] (desktop + phone)
-    Opens a fresh editor for that image. All four tabs work and Download
-    edited PNG renders from the full-resolution 8K master. It never changes
-    the public entry or your History.
+    keyboard focus) reveals the original Before photo behind the creator's
+    final edit.
+- Final edit (the After image) [Gallery card / viewer] (desktop + phone)
+    The After image is the creator's finalized edit at their Size target —
+    crop, tilt, rotate and zoom applied, with all branding and watermarks
+    stripped.
+- Download Original [Gallery card / viewer] (desktop + phone)
+    The owner's full-resolution source upload, EXIF/GPS stripped and
+    orientation applied. Free, no login needed.
+- Download Raw 8K [Gallery card / viewer] (desktop + phone)
+    The clean, unedited full-resolution 8K PNG. Free, no login needed.
+- Download Final edit [Gallery card / viewer] (desktop + phone)
+    The creator's final edited image with branding removed. Free, no login
+    needed. On-page images are downscaled previews.
+- Editing mode (public gallery) [Gallery card / viewer — removed] (desktop + phone)
+    The public gallery is view-and-download only: there is no visitor Editing
+    mode any more. To edit your own photo, use Enhance → Edit & finalize, or
+    Edit & finalize on your own History result.
 - Report [Gallery card] (desktop + phone)
     Opens the report dialog with three reasons — Copyright or trademark,
     Privacy or personal safety, Other concern — plus optional details. Reports
     are reviewed by the team; you can also use /report-abuse.
 - View mode: Before / After / Both [Viewer top bar] (desktop + phone)
-    Switch the viewer between the original, the enhanced preview and the
-    comparison. In Both, use the Slider layout (drag the orange handle or the
-    hidden range) or Side by side.
+    Switch the viewer between the original, the creator's final edit preview
+    and the comparison. In Both, use the Slider layout (drag the orange handle
+    or the hidden range) or Side by side.
 - Previous / Next result [Viewer stage] (desktop + phone)
     Browse other gallery results without leaving the viewer. Keyboard: ← / →.
 - Close viewer [Viewer top-right] (desktop + phone)
@@ -1001,26 +1162,44 @@ Signing in, tokens, receipts and getting help.
 
 11  TROUBLESHOOTING & FAQ
 ==============================================================================
-Short, direct answers to the things that go wrong — plus the common questions
-about pricing, privacy, quality and the public gallery.
+Short, direct answers to the things that go wrong — including the new Finalize
+gate and red touch sliders — plus the common questions about pricing, privacy,
+quality and the public gallery.
 
 Troubleshooting
 ------------------------------------------------------------------------------
-Q: My render failed, or looks stuck. What now?
-A: A failed or interrupted render restores your token or free-trial credit
-   automatically — History shows a “Token refunded” or “Free credit restored”
-   badge. Rendering continues on the server if you close or refresh the tab;
-   reopen History (or wait for the “result is ready” email when email
-   notifications are on) before assuming it is stuck. If it keeps failing, try
-   a smaller JPEG, check your connection, or contact support with the file
-   name and approximate time.
+Q: Where are Save and Download? I can't find them in the editor.
+A: The paid/admin editor no longer has Save or Download in the top bar or a
+   bottom action bar. Go to the fifth tab, Finalize: the draft auto-saves
+   while you edit, and pressing Finalize commits it and reveals Download final
+   image, Original, Raw 8K and Add / Update public gallery. There is nothing
+   to save before Finalize — Drafts save automatically. Free-trial results
+   still download directly with Download watermarked 8K.
 
-Q: Why won't the sliders move on my phone?
-A: Adjust and Branding sliders are locked on touch so a scroll or accidental
-   tap cannot change your values. Double-tap the slider (the hint changes to
-   “Drag to adjust now”), then drag to set the value. When you lift your
-   finger it locks again. With a mouse or keyboard the sliders respond
-   immediately — no double-tap needed.
+Q: I pressed Finalize, then changed a setting — the download and gallery buttons vanished.
+A: That is the Finalize gate. Any change after Finalize — a Size target, crop,
+   tilt, rotation, zoom, branding — clears the finalized state, hides the
+   final actions and brings the Finalize button back. Your change is saved as
+   a draft; return to the Finalize tab and press Finalize again to re-commit
+   and unlock the actions.
+
+Q: Why can't I download or submit directly from my result or History card?
+A: Paid and admin results now have one route: Edit & finalize. The result page
+   shows only Edit & finalize and Compare; History cards show one Edit &
+   finalize button. Open the editor, make your edits, then Finalize. After
+   Finalize you get Download final image, Original, Raw 8K and Add / Update
+   public gallery. Only free-trial results keep a direct Download watermarked
+   8K button.
+
+Q: Why won't the sliders move on my phone? What does the red lock mean?
+A: Adjust and Branding sliders are deliberately locked on touch and show red
+   with the hint “Locked — tap twice to adjust”, so a scroll or accidental tap
+   cannot change your values. The first tap changes nothing and shows the
+   corner toast “Press one more time to unlock”. Press the slider again to
+   unlock (“Drag to adjust now”), drag to set the value, then lift your finger
+   — it re-locks. A scroll that starts on a locked slider scrolls the page.
+   With a mouse or keyboard on desktop the sliders respond immediately; there
+   is no lock.
 
 Q: I can't upload my photo — it's rejected or nothing happens.
 A: Check the format (JPEG, PNG, WebP or HEIC/HEIF) and size (up to 50 MB).
@@ -1030,35 +1209,47 @@ A: Check the format (JPEG, PNG, WebP or HEIC/HEIF) and size (up to 50 MB).
    uploads before they reach us — or open the site in Chrome or Firefox.
 
 Q: Why can't I edit my free-trial result?
-A: Free-trial results are watermarked and read-only. Editing mode, crop,
-   adjust, branding, Download original and public-gallery submission are
-   available on paid or admin results. You can still download the watermarked
-   8K PNG and compare before/after. Top up from $1 on Add tokens when you're
-   ready.
+A: Free-trial results are watermarked and read-only. There is no editor,
+   Finalize, crop, adjust, branding, Original / Raw 8K link or public-gallery
+   submission on a free-trial result — you can download the watermarked 8K PNG
+   and compare before/after. Paid and admin results get Edit & finalize. Top
+   up from $1 on Add tokens when you're ready.
 
 Q: I can't submit to the public gallery.
-A: Only successful paid or admin results are eligible, and each result can be
-   submitted once, while its full-resolution files are still kept (14 days).
-   Free-trial results can't be submitted. “Already submitted” means the result
-   is already pending review or published. If the files have expired, the
-   result can no longer be added.
+A: Submitting happens in the editor's Finalize step, not on the result or
+   History card. Open Edit & finalize on a successful paid or admin result
+   while its files are within 14 days, make your edits, press Finalize, then
+   choose Add to public gallery. If an entry already exists, the same spot
+   reads Update public gallery. Free-trial results aren't eligible; expired
+   files can't be added; admin review is required.
+
+Q: How do I update my public gallery entry?
+A: Open Edit & finalize on the result or its History card, change whatever you
+   want, then press Finalize. The Finalize action now reads Update public
+   gallery — choose it, review the prefilled display name and caption, and
+   submit. The new final edit replaces the old one (branding is stripped as
+   usual); the original and Raw 8K stay public. Customer updates go back to
+   pending review and are hidden publicly until an admin approves them. You
+   can update while the result's files are within 14 days. Updates don't earn
+   extra showcase credit.
 
 Q: My image says Expired — can I get it back?
-A: Paid and admin originals and 8K PNGs are deleted automatically 14 days
-   after the enhancement succeeds; free-trial results are never stored at full
-   resolution. Once a card shows “Expired”, the full-resolution files can no
-   longer be downloaded or re-rendered. Download and save anything you want to
-   keep within the window.
+A: Paid and admin originals, Raw 8K and final edits are deleted automatically
+   14 days after the enhancement succeeds; free-trial results are never stored
+   at full resolution. Once a card shows “Expired”, the full-resolution files
+   can no longer be downloaded or re-rendered and the entry can't be updated.
+   Download and save anything you want to keep within the window.
 
 Q: The preview looks softer than my download (or vice versa).
 A: Images on the website — demo images, public-gallery previews and the editor
-   preview — are downscaled so pages load quickly. Downloads are rendered from
-   the full-resolution 8K master using the same crop, adjust and branding
-   settings, so layout matches and detail is sharper. Full 8K resolution is
-   download-only; the files on the page are never the 8K originals.
+   preview — are downscaled so pages load quickly. Download final image is
+   rendered from the full-resolution 8K master using the same Size target,
+   crop, tilt, rotate, zoom and branding settings, so the layout matches and
+   the detail is sharper. Full resolution is download-only; the files on the
+   page are never the 8K originals.
 
 Q: Why does my logo-only mark look wrong or fall back to text?
-A: A logo-only mark needs Show logo turned on in Branding and the text field
+A: A logo-only mark needs Show logo turned on in Brand and the text field
    empty. The built-in infinity mark is used until you upload your own SVG
    (SVG only, up to 512 KB, transparent background works best). If you clear
    both the text and the logo, 8image restores the default
@@ -1073,7 +1264,7 @@ A: Check whether a Background box is on: the box is the visible block and
    intentionally sit about 4% inside the corner.
 
 Q: I can't find a font, or the font list is empty.
-A: Use the search box in Branding → Font or clear the category filter back to
+A: Use the search box in Brand → Font or clear the category filter back to
    All. The catalog loads in pages, so scroll the list or press “Load more
    fonts” until you find the family. A connection problem shows an inline
    message — retry when you're back online. If a font preview fails, the text
@@ -1086,8 +1277,9 @@ Q: What does 8image do?
 A: 8image enhances a photo you upload with Nano Banana 3 so it looks like it
    was shot on a high-end full-frame camera, then delivers a true 8K PNG.
    Light, colour, clarity and texture are improved while faces, objects and
-   composition stay the same. AI output can still be imperfect — always check
-   your result before using it.
+   composition stay the same. Use the five-step editor to set the final shape
+   and size, adjust it and add optional branding. AI output can still be
+   imperfect — always check your result before using it.
 
 Q: How much does it cost?
 A: Up to 2 free watermarked enhancements are available subject to per-account,
@@ -1098,16 +1290,20 @@ A: Up to 2 free watermarked enhancements are available subject to per-account,
 
 Q: What resolution and file format do I get?
 A: Paid generations are delivered as 8K PNG files (a full 8K master is 9984 ×
-   6656 px). Use the editor to crop or resize for Instagram, YouTube, Shorts,
-   stories, wallpapers and more, or download the clean 8K unedited.
-   Full-resolution files stay downloadable from History for 14 days. Website
-   previews are downscaled — 8K is download-only.
+   6656 px). In the editor, Size sets the target format, aspect and pixels —
+   Original keeps the native crop resolution, a platform preset outputs e.g.
+   1080 × 1080 px, or Custom size takes exact pixels. Then Crop, Adjust, Brand
+   and Finalize. After Finalize you can Download final image, Original or Raw
+   8K. Full-resolution files stay available in History for 14 days; website
+   previews are downscaled.
 
 Q: Do free-trial images have a watermark?
-A: Yes. Free-trial results include an image.8thfloorhq.com watermark. Paid
-   generations default to clean, unwatermarked 8K PNGs. Branding you add
-   yourself in Editing mode is separate and appears only in your saved or
-   downloaded edited copies.
+A: Yes. Free-trial results include an image.8thfloorhq.com watermark and are
+   read-only — you download the watermarked 8K directly and can compare
+   before/after. Paid generations default to clean, unwatermarked 8K PNGs.
+   Branding you add in the editor is optional and appears only in your
+   Download final image — never in Original, Raw 8K or the public gallery
+   entry.
 
 Q: Will 8image change my face or the scene?
 A: No. The enhancement prompt is constrained to lighting, colour, clarity and
@@ -1116,18 +1312,21 @@ A: No. The enhancement prompt is constrained to lighting, colour, clarity and
 
 Q: What is the public gallery, and how do rewards work?
 A: It's a gallery of real 8image results that customers chose to submit and
-   our team approved. Successful paid or admin results can be submitted once
-   while their files are kept; free-trial results are not eligible. An
-   approved customer entry earns a 0.25 showcase credit and 4 credits add 1
-   token. The gallery entry uses the clean original and clean 8K result — not
-   your local crop or branding.
+   our team approved, ordered newest-published first. Every entry shows the
+   original Before, the creator's final edit (branding stripped) and offers
+   three downloads: Original, Raw 8K and Final edit. Visitors cannot edit
+   gallery entries. Successful paid or admin results can be added from the
+   Finalize step while their files are kept; the owner can update the entry
+   later through Finalize → Update public gallery (customer updates return to
+   review). An approved customer entry earns a 0.25 showcase credit and 4
+   credits add 1 token; admin entries and updates don't earn extra credit.
 
 Q: Can I use images from the public gallery?
 A: Yes. Approved public-gallery entries are public and permanent: anyone can
-   view, download the original and 8K result, share, modify and use them for
-   any purpose including commercially, with no attribution. Only submit photos
-   you own or have the rights to use. Report a concern with the Report button
-   or /report-abuse.
+   view, download the Original, Raw 8K and Final edit, share, modify and use
+   them for any purpose including commercially, with no attribution. Only
+   submit photos you own or have the rights to use. Report a concern with the
+   Report button or /report-abuse.
 
 Q: How private are my images?
 A: Your images stay private unless you choose to submit them to the public

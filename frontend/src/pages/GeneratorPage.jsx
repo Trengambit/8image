@@ -240,8 +240,22 @@ export default function GeneratorPage({ user, refreshUser, config }) {
   const [uploadProgress, setUploadProgress] = useState(null);
   const [diag, setDiag] = useState(initialDiag);
   const [showcaseOpen, setShowcaseOpen] = useState(false);
+  const [showcaseUpdate, setShowcaseUpdate] = useState(false);
+  // Unbranded final-edit preview from the editor (data URL) for the submit
+  // modal, so the confirmation shows exactly what becomes public.
+  const [showcasePreview, setShowcasePreview] = useState("");
   const [braveHelp, setBraveHelp] = useState(false);
   const [isPreparingPhoto, setIsPreparingPhoto] = useState(false);
+
+  // Latest generation, readable from async callbacks without stale closures.
+  const currentGenerationRef = useRef(null);
+  // Serializes draft/finalize requests so a debounced draft save can never
+  // land after a later finalize (which would clear finalized_at server-side).
+  const editQueueRef = useRef(Promise.resolve());
+  // Monotonic revision for local edit state: an older queued draft/finalize
+  // response must never overwrite a newer optimistic edit.
+  const editStateSeqRef = useRef(0);
+  currentGenerationRef.current = currentGeneration;
 
   const isAdmin = !!user?.is_admin;
   const tokenBalance = user?.token_balance ?? 0;
@@ -821,6 +835,8 @@ export default function GeneratorPage({ user, refreshUser, config }) {
       resetOutput();
       setCurrentGeneration(null);
       setShowcaseOpen(false);
+      setShowcaseUpdate(false);
+      setShowcasePreview("");
       setUploadProgress(null);
       failedNetworkKeyRef.current = null;
       failedNetworkFileRef.current = null;
@@ -943,6 +959,8 @@ export default function GeneratorPage({ user, refreshUser, config }) {
     resetOutput();
     setCurrentGeneration(null);
     setShowcaseOpen(false);
+    setShowcaseUpdate(false);
+    setShowcasePreview("");
     setUploadProgress(0);
     setBraveHelp(false);
 
@@ -1237,7 +1255,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
         type: "success",
         message: freeRun
           ? `Enhanced at 8K with the free-trial watermark. Download your PNG — it stays in History for ${retentionDays} days.`
-          : `Enhanced at 8K. Compare, edit, crop, or download — in History for ${retentionDays} days.`,
+          : `Enhanced at 8K. Open Edit & finalize to crop, adjust, brand, then download or share to the public gallery — kept in History for ${retentionDays} days.`,
       });
       requestAnimationFrame(() => {
         requestAnimationFrame(() => {
@@ -1328,13 +1346,20 @@ export default function GeneratorPage({ user, refreshUser, config }) {
     }
   };
 
-  const openEditor = () => {
+  const openEditor = async () => {
     if (freeTrialResult) return;
-    if (baseImage && edit) {
-      dismissPhotoNotice();
-      setEditorOpen(true);
-      patchDiag({ stage: "editing" });
-    }
+    if (!baseImage || !edit) return;
+    const generationId = currentGenerationRef.current?.id;
+    dismissPhotoNotice();
+    // Wait for any in-flight draft save first so the editor reopens with the
+    // latest recipe (an older draft must not be restored and re-persisted).
+    // The queue's tail always resolves, even after a failed draft.
+    await editQueueRef.current;
+    if (!aliveRef.current) return;
+    if (generationId && currentGenerationRef.current?.id !== generationId) return;
+    setShowcasePreview("");
+    setEditorOpen(true);
+    patchDiag({ stage: "editing" });
   };
 
   const closeEditor = () => {
@@ -1343,12 +1368,32 @@ export default function GeneratorPage({ user, refreshUser, config }) {
     if (diagRef.current.stage === "editing") patchDiag({ stage: "done" });
   };
 
+  // Public submit/update is only reachable from the editor's Finalize step
+  // (or its post-download view). Close the editor and open the modal in
+  // create or update mode depending on the generation's showcase state.
+  const openShowcaseFromEditor = (payload) => {
+    const info = currentGenerationRef.current?.showcase || {};
+    const isUpdate = !!(info.entry_id && info.can_update);
+    const canAdd = !!info.eligible && !info.status;
+    if (!isUpdate && !canAdd) return;
+    // The editor passes the unbranded final-edit preview (1000px data URL);
+    // tolerate a bare string too. Fall back to generation media in the modal.
+    const preview = typeof payload === "string" ? payload : payload?.previewSrc;
+    setShowcasePreview(typeof preview === "string" ? preview : "");
+    setEditorOpen(false);
+    setShowcaseUpdate(isUpdate);
+    dismissPhotoNotice();
+    setDownloadSuccess(null);
+    setShowcaseOpen(true);
+  };
+
   const buildEditPayload = (next) => ({
     label: `${next.label || "Edited"}${next.watermark?.enabled ? " + branding" : ""}`,
     preset_id: next.presetId || "custom",
     rotation: Number(next.rotation || 0),
     zoom: Math.max(1, Number(next.zoom || 1)),
     tilt: Number(next.tilt || 0),
+    tilt_side: Number(next.tiltSide || 0),
     crop: next.crop,
     export_mode: next.exportMode || "max",
     out_w: Math.max(1, Math.round(next.outW)),
@@ -1362,46 +1407,119 @@ export default function GeneratorPage({ user, refreshUser, config }) {
     rotation: Number(next.rotation || 0),
     zoom: Math.max(1, Number(next.zoom || 1)),
     tilt: Number(next.tilt || 0),
+    tiltSide: Number(next.tiltSide || 0),
     exportMode: next.exportMode || "max",
     watermark: next.watermark ? normalizeWatermarkConfig(next.watermark) : null,
+    finalized: !!next.finalized,
+    finalizedAt: next.finalizedAt || next.finalized_at || null,
   });
 
-  const persistEdit = async (next) => {
-    if (!currentGeneration?.id) return null;
-    const data = await api(`/api/generations/${currentGeneration.id}/edits`, {
-      method: "POST",
-      body: buildEditPayload(next),
-    });
-    return data?.edit || null;
+  // Run edit API calls one at a time. Draft autosaves are enqueued before any
+  // finalize the editor requests, so they always settle first; a stale draft
+  // can never arrive after /finalize cleared/kept finalized_at.
+  const enqueueEditTask = (task) => {
+    const run = editQueueRef.current.then(task, task);
+    editQueueRef.current = run.then(
+      () => undefined,
+      () => undefined
+    );
+    return run;
   };
 
-  const saveEditorEdit = async (next) => {
-    if (freeTrialResult) return;
-    const local = normalizeLocalEdit(next);
-    setSavingEdit(true);
-    try {
-      await persistEdit(local);
-      setEdit(local);
-      setEditorOpen(false);
-      const retentionDays = config?.historyRetentionDays ?? 14;
-      setStatus({
-        type: "success",
-        message: `Edit saved to History (${local.outW}×${local.outH} px) — reopen Editing mode anytime before the ${retentionDays}-day expiry to change it.`,
-      });
-      patchDiag({ stage: "done" });
-    } catch (err) {
-      throw err;
-    } finally {
-      setSavingEdit(false);
+  const applySavedEditLocally = (generationId, local, saved, { finalized }) => {
+    const savedFinalized =
+      typeof saved?.finalized === "boolean" ? saved.finalized : !!finalized;
+    const nextLocal = {
+      ...local,
+      finalized: savedFinalized,
+      finalizedAt:
+        saved?.finalized_at || (savedFinalized ? local?.finalizedAt || null : null),
+    };
+    if (currentGenerationRef.current?.id !== generationId) return nextLocal;
+    setEdit(nextLocal);
+    if (saved) {
+      setCurrentGeneration((prev) =>
+        prev && prev.id === generationId ? { ...prev, edits: [saved] } : prev
+      );
     }
+    return nextLocal;
   };
 
-  const downloadEditedImage = async (next) => {
-    if (freeTrialResult) throw new Error("Free-trial images can't be edited.");
-    if (!currentGeneration?.id) throw new Error("The generation is not ready yet.");
+  // Debounced by the editor (~600ms). Draft autosaves never close the editor
+  // and never show a success toast. Errors propagate so the editor can keep
+  // them non-blocking.
+  const saveEditorDraft = (next) => {
+    const generationId = currentGenerationRef.current?.id;
+    if (!generationId) return Promise.resolve(null);
+    const seq = ++editStateSeqRef.current;
     const local = normalizeLocalEdit(next);
-    await persistEdit(local);
-    setEdit(local);
+    // Optimistically keep local state in step so closing/reopening the editor
+    // before the save resolves never restores an older recipe.
+    setEdit((prev) =>
+      prev ? { ...local, finalized: false, finalizedAt: null } : prev
+    );
+    const body = buildEditPayload(local);
+    return enqueueEditTask(async () => {
+      const data = await api(`/api/generations/${generationId}/edits`, {
+        method: "POST",
+        body,
+      });
+      const saved = data?.edit || null;
+      // Only the latest edit action may write local state: an older queued
+      // response must not overwrite a newer optimistic recipe. The server
+      // queue order still holds, so this response's save itself is kept.
+      if (seq === editStateSeqRef.current) {
+        // A draft always clears server-side finalization.
+        applySavedEditLocally(generationId, local, saved, { finalized: false });
+      }
+      return saved;
+    });
+  };
+
+  // Finalize commits the edit and unlocks the final download + public gallery
+  // actions inside the editor. Returns the saved API edit (finalized: true).
+  const finalizeEditorEdit = (next) => {
+    const generationId = currentGenerationRef.current?.id;
+    if (!generationId) {
+      return Promise.reject(new Error("The generation is not ready yet."));
+    }
+    if (freeTrialResult) {
+      return Promise.reject(new Error("Free-trial images can't be edited."));
+    }
+    const seq = ++editStateSeqRef.current;
+    const local = normalizeLocalEdit(next);
+    const body = buildEditPayload(local);
+    setSavingEdit(true);
+    return enqueueEditTask(async () => {
+      try {
+        const data = await api(`/api/generations/${generationId}/finalize`, {
+          method: "POST",
+          body,
+        });
+        const saved = data?.edit
+          ? {
+              ...data.edit,
+              finalized: data.edit.finalized ?? data?.finalized ?? true,
+            }
+          : null;
+        if (seq === editStateSeqRef.current) {
+          applySavedEditLocally(generationId, local, saved, { finalized: true });
+        }
+        return saved || { ...local, finalized: true };
+      } finally {
+        setSavingEdit(false);
+      }
+    });
+  };
+
+  // Only called by the editor after the edit is finalized. Deliberately does
+  // NOT re-save: POST /edits would clear finalized_at. /render requires the
+  // latest saved edit to already be finalized.
+  const downloadFinalImage = async (next) => {
+    if (freeTrialResult) throw new Error("Free-trial images can't be edited.");
+    const generation = currentGenerationRef.current;
+    if (!generation?.id) throw new Error("The generation is not ready yet.");
+    const local = normalizeLocalEdit(next);
     setEditorApplying(true);
     setEditorProgress({
       phase: "preparing",
@@ -1412,7 +1530,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
     });
     try {
       const { blob, filename } = await apiBlob(
-        `/api/generations/${currentGeneration.id}/render`,
+        `/api/generations/${generation.id}/render`,
         {
           method: "POST",
           body: { ...buildEditPayload(local), format: "png" },
@@ -1432,7 +1550,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
         total: blob.size,
         startedAt: prev?.startedAt || Date.now(),
       }));
-      const base = (selectedFile?.name || currentGeneration.original_filename || "image").replace(
+      const base = (selectedFile?.name || generation.original_filename || "image").replace(
         /\.[^.]+$/,
         ""
       );
@@ -1440,7 +1558,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
       downloadBlob(blob, finalName);
       setStatus({
         type: "success",
-        message: `Downloaded edited PNG · ${local.outW}×${local.outH} px · ${formatBytes(blob.size)}.`,
+        message: `Downloaded final image · ${local.outW}×${local.outH} px · ${formatBytes(blob.size)}.`,
       });
       return {
         filename: finalName,
@@ -1454,8 +1572,10 @@ export default function GeneratorPage({ user, refreshUser, config }) {
     }
   };
 
-  const handleDownloadUnedited = async () => {
-    if (!currentGeneration || isExporting) return;
+  // Free-trial results are read-only: the only download is the direct,
+  // watermarked 8K file. Paid/admin final downloads go through the editor.
+  const handleDownloadWatermarked = async () => {
+    if (!currentGeneration || isExporting || !freeTrialResult) return;
     setIsExporting(true);
     try {
       const blob = await fetchGenerationBytes(currentGeneration);
@@ -1463,20 +1583,19 @@ export default function GeneratorPage({ user, refreshUser, config }) {
         /\.[^.]+$/,
         ""
       );
-      const filename = `${base}-8image-8k-unedited.png`;
+      const filename = `${base}-8image-8k-watermarked.png`;
       downloadBlob(blob, filename);
       setDownloadSuccess({
         filename,
         size: blob.size,
         width: currentGeneration.result_width,
         height: currentGeneration.result_height,
-        message: freeTrialResult
-          ? "Watermarked 8K PNG downloaded — keep it, share it, or start over with a new photo."
-          : "Unedited 8K PNG downloaded — your clean original result. Edit it anytime in Editing mode.",
+        message:
+          "Watermarked 8K PNG downloaded — keep it, share it, or start over with a new photo.",
       });
       setStatus({
         type: "success",
-        message: `${freeTrialResult ? "Watermarked" : "Unedited"} 8K PNG downloaded (${formatBytes(blob.size)}).`,
+        message: `Watermarked 8K PNG downloaded (${formatBytes(blob.size)}).`,
       });
     } catch (err) {
       setStatus({
@@ -1503,7 +1622,10 @@ export default function GeneratorPage({ user, refreshUser, config }) {
     resetOutput();
     setCurrentGeneration(null);
     setShowcaseOpen(false);
+    setShowcaseUpdate(false);
+    setShowcasePreview("");
     setEditorOpen(false);
+    setSavingEdit(false);
     setEditorApplying(false);
     setEditorProgress(null);
     setDownloadSuccess(null);
@@ -1526,6 +1648,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
     edit.rotation !== 0 ||
     Number(edit.zoom || 1) !== 1 ||
     Number(edit.tilt || 0) !== 0 ||
+    Number(edit.tiltSide || 0) !== 0 ||
     edit.presetId !== ORIGINAL_PRESET ||
     edit.crop.x !== 0 ||
     edit.crop.y !== 0 ||
@@ -1537,13 +1660,33 @@ export default function GeneratorPage({ user, refreshUser, config }) {
   );
   const showcaseInfo = currentGeneration?.showcase || null;
   const showcaseSubmitted = !!showcaseInfo?.status;
-  const showcaseEligible =
+  const showcaseReady =
     !!currentGeneration &&
     !isProcessing &&
     !!outputUrl &&
-    !freeTrialResult &&
-    !!showcaseInfo?.eligible &&
-    !showcaseSubmitted;
+    !freeTrialResult;
+  const showcaseCanUpdate = !!(
+    showcaseReady &&
+    showcaseInfo?.entry_id &&
+    showcaseInfo?.can_update
+  );
+  const showcaseCanAdd = !!(
+    showcaseReady &&
+    showcaseInfo?.eligible &&
+    !showcaseSubmitted
+  );
+  const showcaseSubmitLabel = showcaseCanUpdate
+    ? "Update public gallery"
+    : showcaseCanAdd
+    ? "Add to public gallery"
+    : null;
+  const showcaseStatusText = showcaseInfo?.status
+    ? showcaseInfo.status === "published"
+      ? "Published in the public gallery"
+      : showcaseInfo.status === "pending"
+      ? "Public gallery — pending review"
+      : publicGalleryStatusLabel(showcaseInfo.status) || "Submitted"
+    : "";
   const diagStageLabel =
     diag.error?.stage && diag.error.stage !== diag.stage
       ? `${diag.error.stage} → ${diag.stage}`
@@ -2049,60 +2192,49 @@ export default function GeneratorPage({ user, refreshUser, config }) {
           className="flex flex-col gap-2.5 rounded-2xl border border-orange-500/25 bg-orange-500/[0.04] px-3.5 py-3"
         >
           <div className="grid grid-cols-1 gap-2 sm:flex sm:flex-wrap sm:items-center">
-            {showcaseEligible ? (
+            {freeTrialResult ? (
               <Button
                 type="button"
                 size="sm"
-                data-testid="submit-to-gallery"
-                onClick={() => {
-                  dismissPhotoNotice();
-                  setShowcaseOpen(true);
-                }}
-                disabled={isExporting}
+                data-testid="download-unedited"
+                onClick={handleDownloadWatermarked}
+                disabled={isExporting || !currentGeneration}
                 className="min-h-11 w-full sm:w-auto"
               >
-                <Sparkles className="h-3.5 w-3.5" />
-                Submit to public gallery
+                {isExporting ? (
+                  <InlineProgress active estimateMs={5200} />
+                ) : (
+                  <Download className="h-3.5 w-3.5" />
+                )}
+                {isExporting ? "Preparing download…" : "Download watermarked 8K"}
               </Button>
-            ) : showcaseSubmitted ? (
-              <span className="inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded-lg border border-orange-500/30 bg-orange-500/10 px-3 py-2 text-[11px] font-medium text-orange-300 sm:w-auto">
-                <Clock className="h-3 w-3" />
-                {showcaseInfo.status === "published"
-                  ? "Published in the public gallery"
-                  : showcaseInfo.status === "pending"
-                  ? "Public gallery — pending review"
-                  : publicGalleryStatusLabel(showcaseInfo.status) || "Submitted"}
-              </span>
-            ) : null}
-            <Button
-              type="button"
-              variant={showcaseEligible ? "outline" : "default"}
-              size="sm"
-              data-testid="download-unedited"
-              onClick={handleDownloadUnedited}
-              disabled={isExporting || !currentGeneration}
-              className="min-h-11 w-full sm:w-auto"
-            >
-              {isExporting ? (
-                <InlineProgress active estimateMs={5200} />
-              ) : (
-                <Download className="h-3.5 w-3.5" />
-              )}
-              {isExporting ? "Preparing download…" : "Download 8K unedited"}
-            </Button>
-            {!freeTrialResult && (
+            ) : (
               <Button
                 type="button"
-                variant="outline"
                 size="sm"
                 onClick={openEditor}
                 disabled={!baseImage || !edit || isExporting}
                 data-testid="open-editor"
                 className="min-h-11 w-full sm:w-auto"
+                title="Size, crop, adjust and brand, then finalize to download or share to the public gallery"
               >
                 <Pencil className="h-3.5 w-3.5" />
-                Editing mode
+                Edit &amp; finalize
               </Button>
+            )}
+            {showcaseSubmitted && (
+              <span
+                data-testid="showcase-status"
+                title={
+                  showcaseCanUpdate
+                    ? "Open Edit & finalize, finalize again, then choose Update public gallery to replace this entry."
+                    : undefined
+                }
+                className="inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded-lg border border-orange-500/30 bg-orange-500/10 px-3 py-2 text-[11px] font-medium text-orange-300 sm:w-auto"
+              >
+                <Clock className="h-3 w-3" />
+                {showcaseStatusText}
+              </span>
             )}
             <Button
               type="button"
@@ -2119,14 +2251,14 @@ export default function GeneratorPage({ user, refreshUser, config }) {
             </Button>
             {freeTrialResult && (
               <span className="text-[11px] leading-relaxed text-muted-foreground sm:ml-auto">
-                Top up for clean 8K + editing mode.
+                Top up for clean 8K you can edit &amp; finalize.
               </span>
             )}
           </div>
           {isExporting && (
             <BusyProgress
               active
-              label="Preparing your 8K download"
+              label="Preparing your watermarked 8K download"
               estimateMs={5200}
               size="sm"
             />
@@ -2330,11 +2462,14 @@ export default function GeneratorPage({ user, refreshUser, config }) {
                   {editedDims.w} × {editedDims.h} px
                 </span>
                 <span className="inline-flex flex-wrap items-center gap-1.5">
-                  {edit.rotation ? `${Math.round(edit.rotation)}°` : null}
+                  {edit.rotation ? `${Number(edit.rotation).toFixed(1)}°` : null}
                   {Number(edit.zoom || 1) !== 1 ? `${Number(edit.zoom).toFixed(2)}× zoom` : null}
-                  {Number(edit.tilt || 0) !== 0 ? `${Math.round(edit.tilt)}° lean` : null}
+                  {Number(edit.tilt || 0) !== 0 ? `${Number(edit.tilt).toFixed(1)}° tilt` : null}
+                  {Number(edit.tiltSide || 0) !== 0
+                    ? `${Number(edit.tiltSide).toFixed(1)}° side tilt`
+                    : null}
                   {promoActive ? "Branding on" : null}
-                  {!hasEdits ? "No edits yet" : null}
+                  {edit.finalized ? "Finalized" : hasEdits ? "Draft" : "No edits yet"}
                 </span>
               </div>
             )}
@@ -2429,24 +2564,20 @@ export default function GeneratorPage({ user, refreshUser, config }) {
         user={user}
         signedIn={!!user}
         onUserUpdated={refreshUser}
-        title="Editing mode"
-        subtitle="Crop, resize, adjust and brand in one place — non-destructive, saved to History."
-        onSave={saveEditorEdit}
-        onDownload={downloadEditedImage}
+        title="Edit & finalize"
+        subtitle="Size, crop, adjust and brand, then finalize to download or share. Drafts auto-save to History."
+        onDraftSave={saveEditorDraft}
+        onFinalize={finalizeEditorEdit}
+        onDownload={downloadFinalImage}
         onCancel={closeEditor}
         applying={editorApplying}
         applyingProgress={editorProgress}
-        applyingLabel="Downloading edited PNG…"
-        applyingProgressLabel="Preparing edited 8K PNG"
-        onSuccessSubmit={
-          showcaseEligible
-            ? () => {
-                setEditorOpen(false);
-                dismissPhotoNotice();
-                setShowcaseOpen(true);
-              }
-            : null
-        }
+        applyingLabel="Downloading final image…"
+        applyingProgressLabel="Preparing final 8K PNG"
+        onSuccessSubmit={showcaseSubmitLabel ? openShowcaseFromEditor : null}
+        successSubmitLabel={showcaseSubmitLabel || "Add to public gallery"}
+        originalDownloadUrl={currentGeneration?.original_download_url || undefined}
+        rawDownloadUrl={currentGeneration?.download_url || undefined}
       />
 
       <DownloadSuccessModal
@@ -2467,34 +2598,27 @@ export default function GeneratorPage({ user, refreshUser, config }) {
             : ""
         }
         onClose={() => setDownloadSuccess(null)}
-        onEdit={
-          freeTrialResult
-            ? null
-            : () => {
-                setDownloadSuccess(null);
-                openEditor();
-              }
-        }
-        editLabel="Editing mode"
-        onSubmitToGallery={
-          showcaseEligible
-            ? () => {
-                setDownloadSuccess(null);
-                dismissPhotoNotice();
-                setShowcaseOpen(true);
-              }
-            : null
-        }
       />
 
       <ShowcaseSubmitModal
         open={showcaseOpen}
         generation={currentGeneration}
-        onClose={() => setShowcaseOpen(false)}
+        update={showcaseUpdate}
+        previewSrc={showcasePreview}
+        initialName={
+          showcaseUpdate ? currentGeneration?.showcase?.display_name || "" : ""
+        }
+        initialCaption={
+          showcaseUpdate ? currentGeneration?.showcase?.caption || "" : ""
+        }
+        onClose={() => {
+          setShowcaseOpen(false);
+          setShowcasePreview("");
+        }}
         onSubmitted={(data) => {
           if (data?.user) refreshUser(data.user);
           const entry = data?.entry;
-          if (entry?.status) {
+          if (entry) {
             setCurrentGeneration((prev) =>
               prev
                 ? {
@@ -2502,9 +2626,12 @@ export default function GeneratorPage({ user, refreshUser, config }) {
                     showcase: {
                       ...(prev.showcase || {}),
                       eligible: false,
-                      status: entry.status,
+                      status: entry.status || prev.showcase?.status || null,
                       entry_id: entry.id ?? prev.showcase?.entry_id ?? null,
+                      can_update: true,
                       reason: "already_submitted",
+                      display_name: entry.display_name ?? "",
+                      caption: entry.caption ?? "",
                     },
                   }
                 : prev

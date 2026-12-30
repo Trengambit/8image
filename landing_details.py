@@ -149,6 +149,8 @@ def _joined_rows(conn):
                e.before_height AS showcase_before_height,
                e.after_width AS showcase_after_width,
                e.after_height AS showcase_after_height,
+               e.edited_width AS showcase_edited_width,
+               e.edited_height AS showcase_edited_height,
                e.updated_ts AS showcase_updated_ts,
                e.published_ts AS showcase_published_ts,
                e.created_ts AS showcase_created_ts
@@ -171,13 +173,21 @@ def _showcase_media_info(row) -> dict:
             "after_height": 0,
         }
     version = landing_demo._showcase_version(row)
+    keys = row.keys() if hasattr(row, "keys") else ()
+    edited_w = row["showcase_edited_width"] if "showcase_edited_width" in keys else None
+    edited_h = row["showcase_edited_height"] if "showcase_edited_height" in keys else None
     return {
         "before": landing_demo._versioned_media(entry_id, "before/display", version),
-        "after": landing_demo._versioned_media(entry_id, "after/display", version),
+        # Detail "after" shows the final edit; legacy rows fall back server-side.
+        "after": landing_demo._versioned_media(entry_id, "edited/display", version),
         "before_width": int(row["showcase_before_width"] or 0),
         "before_height": int(row["showcase_before_height"] or 0),
-        "after_width": int(row["showcase_after_width"] or 0),
-        "after_height": int(row["showcase_after_height"] or 0),
+        "after_width": int(
+            edited_w if edited_w is not None else (row["showcase_after_width"] or 0)
+        ),
+        "after_height": int(
+            edited_h if edited_h is not None else (row["showcase_after_height"] or 0)
+        ),
     }
 
 
@@ -326,6 +336,8 @@ def admin_sources(conn) -> list[dict]:
     for row in rows:
         version = landing_demo._showcase_version(row)
         entry_id = row["id"]
+        edited_w = row["edited_width"] if "edited_width" in row.keys() else None
+        edited_h = row["edited_height"] if "edited_height" in row.keys() else None
         sources.append(
             {
                 "key": f"showcase:{entry_id}",
@@ -334,11 +346,15 @@ def admin_sources(conn) -> list[dict]:
                 "label": row["display_name"] or "Customer result",
                 "note": row["caption"] or "",
                 "before": landing_demo._versioned_media(entry_id, "before/display", version),
-                "after": landing_demo._versioned_media(entry_id, "after/display", version),
+                "after": landing_demo._versioned_media(entry_id, "edited/display", version),
                 "before_width": int(row["before_width"] or 0),
                 "before_height": int(row["before_height"] or 0),
-                "after_width": int(row["after_width"] or 0),
-                "after_height": int(row["after_height"] or 0),
+                "after_width": int(
+                    edited_w if edited_w is not None else (row["after_width"] or 0)
+                ),
+                "after_height": int(
+                    edited_h if edited_h is not None else (row["after_height"] or 0)
+                ),
             }
         )
     return sources

@@ -153,6 +153,7 @@ export function defaultEdit(width, height) {
     rotation: 0,
     zoom: 1,
     tilt: 0,
+    tiltSide: 0,
     crop: { ...FULL_CROP },
     presetId: ORIGINAL_PRESET,
     outW: width,
@@ -160,6 +161,7 @@ export function defaultEdit(width, height) {
     customW: String(width),
     customH: String(height),
     label: "Original",
+    finalized: false,
   };
 }
 
@@ -211,6 +213,9 @@ function editHomography(W, H, edit, outW, outH) {
   const rotation = Number(edit?.rotation || 0);
   const zoom = Math.max(1, Number(edit?.zoom || 1));
   const tilt = Number(edit?.tilt || 0);
+  // Accept the API snake_case name too so callers cannot silently drop the
+  // side tilt when passing a saved recipe through.
+  const tiltSide = Number(edit?.tiltSide ?? edit?.tilt_side ?? 0);
   const rad = (rotation * Math.PI) / 180;
   const cosR = Math.cos(rad);
   const sinR = Math.sin(rad);
@@ -226,25 +231,51 @@ function editHomography(W, H, edit, outW, outH) {
     [0, 2 / H, -1],
     [0, 0, 1],
   ];
-  const theta = (tilt * Math.PI) / 180;
-  let tiltM;
-  if (Math.abs(tilt) > 1e-6) {
+  // Forward/back tilt (existing): vertical perspective around the stage
+  // centre, with per-axis z auto-cover so the frame never shows source edges.
+  const tiltM = (() => {
+    if (Math.abs(tilt) <= 1e-6) {
+      return [
+        [1, 0, 0],
+        [0, 1, 0],
+        [0, 0, 1],
+      ];
+    }
+    const theta = (tilt * Math.PI) / 180;
     const c = Math.cos(theta);
     const s = Math.sin(theta);
     const d = 3;
     const z = (1 + Math.abs(s) / d) / Math.max(0.0001, c);
-    tiltM = [
+    return [
       [c, 0, 0],
       [0, 1, 0],
       [0, -s / d, z * c],
     ];
-  } else {
-    tiltM = [
+  })();
+  // Side-to-side tilt: Y-axis twin of tiltM (mirrors the vertical
+  // perspective onto X). Must stay byte-identical to the backend
+  // `_edit_homography` side_m matrix; both compose as tiltM · sideM.
+  const sideM = (() => {
+    if (Math.abs(tiltSide) <= 1e-6) {
+      return [
+        [1, 0, 0],
+        [0, 1, 0],
+        [0, 0, 1],
+      ];
+    }
+    const theta = (tiltSide * Math.PI) / 180;
+    const c = Math.cos(theta);
+    const s = Math.sin(theta);
+    const d = 3;
+    const z = (1 + Math.abs(s) / d) / Math.max(0.0001, c);
+    return [
       [1, 0, 0],
-      [0, 1, 0],
-      [0, 0, 1],
+      [0, c, 0],
+      [-s / d, 0, z * c],
     ];
-  }
+  })();
+  // Forward/back applied after side-to-side (matches backend order).
+  const tiltCombined = matMul(tiltM, sideM);
   const unnorm = [
     [W / 2, 0, W / 2],
     [0, H / 2, H / 2],
@@ -263,7 +294,7 @@ function editHomography(W, H, edit, outW, outH) {
     ],
     [0, 0, 1],
   ];
-  const preTilt = matMul(unnorm, matMul(tiltM, matMul(norm, hCrop)));
+  const preTilt = matMul(unnorm, matMul(tiltCombined, matMul(norm, hCrop)));
   const total = matMul(invRot, preTilt);
   const denom = Math.abs(total[2][2]) < 1e-12 ? 1 : total[2][2];
   const normalized = total.map((row) => row.map((v) => v / denom));
@@ -348,6 +379,117 @@ function renderTiltedCanvas(image, edit, outW, outH, W, H) {
   return out;
 }
 
+const EXACT_TILT_MAX_PIXELS = 1100000;
+const EXACT_TILT_SOURCE_EDGE = 2000;
+
+/**
+ * Exact perspective renderer for edits that include a side-to-side tilt.
+ *
+ * The strip renderer above is an approximation that only works when the
+ * perspective denominator depends on y (forward/back tilt). Side tilt makes
+ * the denominator depend on x, so a full-width strip would use the wrong
+ * vertical scale on one side. This renderer instead walks every output pixel,
+ * maps it back through the same output->source homography used by the backend
+ * (`editHomography`), and bilinearly samples the (downscaled) source. It
+ * therefore matches the server bake's geometry for tilt and tiltSide combined.
+ * Only previews / client thumbnails use this; final exports are baked by the
+ * backend at full resolution.
+ */
+function renderExactTiltCanvas(image, edit, outW, outH) {
+  const { W, H } = imagePixelSize(image);
+  const area = outW * outH;
+  let rw = outW;
+  let rh = outH;
+  if (area > EXACT_TILT_MAX_PIXELS) {
+    const scale = Math.sqrt(EXACT_TILT_MAX_PIXELS / area);
+    rw = Math.max(1, Math.round(outW * scale));
+    rh = Math.max(1, Math.round(outH * scale));
+  }
+  const srcScale = Math.min(1, EXACT_TILT_SOURCE_EDGE / Math.max(W, H));
+  const sw = Math.max(2, Math.round(W * srcScale));
+  const sh = Math.max(2, Math.round(H * srcScale));
+  const src = document.createElement("canvas");
+  src.width = sw;
+  src.height = sh;
+  const sctx = src.getContext("2d", { willReadFrequently: true });
+  sctx.imageSmoothingEnabled = true;
+  sctx.imageSmoothingQuality = "high";
+  sctx.drawImage(image, 0, 0, sw, sh);
+  const srcData = sctx.getImageData(0, 0, sw, sh).data;
+
+  // Same crop/rotation/zoom/tilt/tiltSide homography as the backend, evaluated
+  // in the downscaled source's pixel space.
+  const { total: m } = editHomography(sw, sh, edit, rw, rh);
+  const out = document.createElement("canvas");
+  out.width = rw;
+  out.height = rh;
+  const octx = out.getContext("2d");
+  const outImg = octx.createImageData(rw, rh);
+  const dst = outImg.data;
+  const stride = sw * 4;
+  const m00 = m[0][0];
+  const m01 = m[0][1];
+  const m02 = m[0][2];
+  const m10 = m[1][0];
+  const m11 = m[1][1];
+  const m12 = m[1][2];
+  const m20 = m[2][0];
+  const m21 = m[2][1];
+  const m22 = m[2][2] || 1;
+  const maxX = sw - 1.0001;
+  const maxY = sh - 1.0001;
+  for (let oy = 0; oy < rh; oy++) {
+    const cy = oy + 0.5;
+    const rowX = m01 * cy + m02;
+    const rowY = m11 * cy + m12;
+    const rowW = m21 * cy + m22;
+    let di = oy * rw * 4;
+    for (let ox = 0; ox < rw; ox++, di += 4) {
+      const cx = ox + 0.5;
+      const wgt = rowW + m20 * cx;
+      let u = (m00 * cx + rowX) / wgt;
+      let v = (m10 * cx + rowY) / wgt;
+      // Canvas pixel centres sit at +0.5; clamp at the source edge so a crop
+      // that touches the frame never samples outside the image.
+      let x = u - 0.5;
+      let y = v - 0.5;
+      if (x < 0) x = 0;
+      else if (x > maxX) x = maxX;
+      if (y < 0) y = 0;
+      else if (y > maxY) y = maxY;
+      const x0 = x | 0;
+      const y0 = y | 0;
+      const fx = x - x0;
+      const fy = y - y0;
+      const i00 = y0 * stride + x0 * 4;
+      const i10 = i00 + 4;
+      const i01 = i00 + stride;
+      const i11 = i01 + 4;
+      const w00 = (1 - fx) * (1 - fy);
+      const w10 = fx * (1 - fy);
+      const w01 = (1 - fx) * fy;
+      const w11 = fx * fy;
+      dst[di] =
+        srcData[i00] * w00 + srcData[i10] * w10 + srcData[i01] * w01 + srcData[i11] * w11;
+      dst[di + 1] =
+        srcData[i00 + 1] * w00 +
+        srcData[i10 + 1] * w10 +
+        srcData[i01 + 1] * w01 +
+        srcData[i11 + 1] * w11;
+      dst[di + 2] =
+        srcData[i00 + 2] * w00 +
+        srcData[i10 + 2] * w10 +
+        srcData[i01 + 2] * w01 +
+        srcData[i11 + 2] * w11;
+      dst[di + 3] = 255;
+    }
+  }
+  octx.putImageData(outImg, 0, 0);
+  src.width = 0;
+  src.height = 0;
+  return out;
+}
+
 export function renderEditedCanvas(
   image,
   edit,
@@ -365,7 +507,24 @@ export function renderEditedCanvas(
   const outH = Math.max(1, Math.round(targetH * scale));
 
   const tilt = Number(edit?.tilt || 0);
-  if (Math.abs(tilt) > 1e-6) {
+  const tiltSide = Number(edit?.tiltSide ?? edit?.tilt_side ?? 0);
+  // Side tilt needs the exact projective sampling path (the strip renderer
+  // only handles the vertical-tilt case accurately). tiltSide=0 keeps the
+  // previous tilt-only path, so existing edits render exactly as before.
+  if (Math.abs(tiltSide) > 1e-6) {
+    const tilted = renderExactTiltCanvas(image, edit, outW, outH);
+    if (watermark && watermark.enabled) {
+      try {
+        drawPromoWatermark(tilted.getContext("2d"), tilted.width, tilted.height, watermark, {
+          logoImage: options?.logoImage || null,
+        });
+      } catch {
+        // A watermark drawing failure must not lose the edited image preview.
+      }
+    }
+    return tilted;
+  }
+  if (Math.abs(tilt) > 1e-6 || Math.abs(tiltSide) > 1e-6) {
     const tilted = renderTiltedCanvas(image, edit, outW, outH, W, H);
     if (watermark && watermark.enabled) {
       try {

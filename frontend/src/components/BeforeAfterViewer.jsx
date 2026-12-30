@@ -4,7 +4,6 @@ import {
   ChevronRight,
   Columns2,
   Download,
-  Pencil,
   Info,
   Infinity as InfinityIcon,
   MoveHorizontal,
@@ -12,6 +11,7 @@ import {
   X,
 } from "lucide-react";
 import { LoadingImage } from "@/components/LoadingImage";
+import { publicEntryEdited } from "@/lib/showcase";
 import { cn } from "@/lib/utils";
 
 /**
@@ -22,7 +22,8 @@ import { cn } from "@/lib/utils";
  *   {
  *     id, label, note, title,
  *     beforeSrc, afterSrc, beforeThumb, afterThumb,
- *     beforeDownload, afterDownload,
+ *     beforeDownload, rawDownload, editedDownload,
+ *     (legacy alias: afterDownload = raw 8K download)
  *     beforeWidth, beforeHeight, afterWidth, afterHeight,
  *   }
  * Download buttons only render when the *Download URL is provided.
@@ -30,21 +31,40 @@ import { cn } from "@/lib/utils";
 
 export function beforeAfterItemFromEntry(entry) {
   if (!entry) return null;
+  // Public "After" is the creator's final edit; `entry.after` stays the raw
+  // 8K used by the Raw 8K download.
+  const finalEdit = publicEntryEdited(entry) || {};
+  const raw = entry.after || {};
+  const before = entry.before || {};
   return {
     id: entry.id,
     label: entry.label || "Customer result",
     note: entry.caption || "",
     title: entry.display_name || entry.label || "Customer result",
-    beforeSrc: entry.before?.display_url || entry.before?.thumb_url || "",
-    afterSrc: entry.after?.display_url || entry.after?.thumb_url || "",
-    beforeThumb: entry.before?.thumb_url || entry.before?.display_url || "",
-    afterThumb: entry.after?.thumb_url || entry.after?.display_url || "",
-    beforeDownload: entry.before?.download_url || "",
-    afterDownload: entry.after?.download_url || "",
-    beforeWidth: entry.before?.width || 0,
-    beforeHeight: entry.before?.height || 0,
-    afterWidth: entry.after?.width || 0,
-    afterHeight: entry.after?.height || 0,
+    beforeSrc: before.display_url || before.thumb_url || "",
+    afterSrc:
+      finalEdit.display_url ||
+      finalEdit.thumb_url ||
+      raw.display_url ||
+      raw.thumb_url ||
+      "",
+    beforeThumb: before.thumb_url || before.display_url || "",
+    afterThumb:
+      finalEdit.thumb_url ||
+      finalEdit.display_url ||
+      raw.thumb_url ||
+      raw.display_url ||
+      "",
+    beforeDownload: before.download_url || "",
+    rawDownload: raw.download_url || "",
+    editedDownload: finalEdit.download_url || "",
+    // Legacy alias kept for callers (e.g. History compare) that only know the
+    // raw 8K value as `afterDownload`.
+    afterDownload: raw.download_url || "",
+    beforeWidth: before.width || 0,
+    beforeHeight: before.height || 0,
+    afterWidth: finalEdit.width || raw.width || 0,
+    afterHeight: finalEdit.height || raw.height || 0,
   };
 }
 
@@ -58,6 +78,7 @@ export function BeforeAfterSlider({
   initialPosition = 50,
   onOpen,
   showLabels = true,
+  afterLabel = "After · preview",
 }) {
   const [position, setPosition] = useState(initialPosition);
   const clamp = Math.max(0, Math.min(100, position));
@@ -115,7 +136,7 @@ export function BeforeAfterSlider({
             Before
           </span>
           <span className="pointer-events-none absolute right-3 top-3 z-20 rounded-full bg-orange-500 px-2.5 py-1 font-display text-[10px] font-semibold uppercase tracking-wider text-black">
-            After · preview
+            {afterLabel}
           </span>
         </>
       )}
@@ -158,7 +179,7 @@ export function BeforeAfterViewer({
   onIndexChange,
   onClose,
   showDownloads = true,
-  onEditingMode = null,
+  downloadTestIds = null,
   className,
 }) {
   const safeEntries = useMemo(() => entries.filter(Boolean), [entries]);
@@ -305,8 +326,11 @@ export function BeforeAfterViewer({
   const labelText = item.label || "";
   const showLabelPill =
     !!labelText && labelText.trim().toLowerCase() !== title.trim().toLowerCase();
+  const rawDownload =
+    item.rawDownload || item.afterDownload || "";
   const hasDownloads =
-    showDownloads && (item.beforeDownload || item.afterDownload);
+    showDownloads &&
+    (item.beforeDownload || rawDownload || item.editedDownload);
 
   const setPositionFromClientX = (clientX) => {
     const rect = sliderDragRef.current.rect || sliderFrameRef.current?.getBoundingClientRect();
@@ -681,39 +705,42 @@ export function BeforeAfterViewer({
                 <a
                   href={item.beforeDownload}
                   download
+                  data-testid={downloadTestIds?.original}
                   className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-border bg-card/70 px-3.5 py-2 font-display text-[11px] font-semibold text-white transition-colors hover:border-orange-500/60 hover:text-orange-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
                 >
                   <Download className="h-3.5 w-3.5" />
-                  Download Original
+                  Original
                 </a>
               )}
-              {item.afterDownload && (
+              {rawDownload && (
                 <a
-                  href={item.afterDownload}
+                  href={rawDownload}
                   download
+                  data-testid={downloadTestIds?.raw}
+                  className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-border bg-card/70 px-3.5 py-2 font-display text-[11px] font-semibold text-white transition-colors hover:border-orange-500/60 hover:text-orange-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  Raw 8K
+                </a>
+              )}
+              {item.editedDownload && (
+                <a
+                  href={item.editedDownload}
+                  download
+                  data-testid={downloadTestIds?.edited}
                   className="inline-flex min-h-11 items-center gap-1.5 rounded-full bg-orange-500 px-3.5 py-2 font-display text-[11px] font-semibold text-black transition-colors hover:bg-orange-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-300"
                 >
                   <Download className="h-3.5 w-3.5" />
-                  Download 8K
+                  Final edit
                 </a>
               )}
             </>
-          )}
-          {onEditingMode && (
-            <button
-              type="button"
-              onClick={onEditingMode}
-              className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-border bg-card/70 px-3.5 py-2 font-display text-[11px] font-semibold text-white transition-colors hover:border-orange-500/60 hover:text-orange-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
-            >
-              <Pencil className="h-3.5 w-3.5" />
-              Editing mode
-            </button>
           )}
         </div>
       </div>
       <p className="flex shrink-0 items-center justify-center gap-1.5 border-t border-white/5 bg-black/60 px-4 py-1.5 text-center font-display text-[10px] text-orange-100/80">
         <Info className="h-3 w-3 shrink-0 text-orange-400" aria-hidden="true" />
-        Preview images are downscaled for fast loading · full 8K resolution is download-only
+        Preview images are downscaled for fast loading · full-resolution files are download-only
       </p>
       <p className="hidden shrink-0 border-t border-white/5 bg-black/60 px-4 py-1.5 text-center font-display text-[10px] text-muted-foreground/70 sm:block">
         Esc closes · ← → browse · 1 Before · 2 After · 3 Both · S toggles slider / side-by-side

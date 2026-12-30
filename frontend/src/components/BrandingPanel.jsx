@@ -580,7 +580,7 @@ export function BrandingPanel({
                 Branding on
               </p>
               <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground">
-                Included when you save or download this image.
+      Included in Download final image when branding is on.
               </p>
             </div>
             <Button
@@ -1174,10 +1174,10 @@ export function BrandingPanel({
               value={cfg.rotation}
               min={-180}
               max={180}
-              step={1}
-              display={`${cfg.rotation}°`}
+              step={0.1}
+              display={`${(Number(cfg.rotation) || 0).toFixed(1)}°`}
               disabled={busy || !cfg.enabled}
-              onChange={(value) => patch({ rotation: Math.round(value) })}
+              onChange={(value) => patch({ rotation: Math.round(value * 10) / 10 })}
             />
           </div>
           <div className="mt-4 border-t border-border/50 pt-3">

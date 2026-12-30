@@ -221,8 +221,11 @@ CREATE TABLE IF NOT EXISTS generation_edits (
     out_h INTEGER NOT NULL,
     zoom REAL NOT NULL DEFAULT 1,
     tilt REAL NOT NULL DEFAULT 0,
+    tilt_side REAL NOT NULL DEFAULT 0,
     export_mode TEXT,
     watermark_config TEXT,
+    finalized_at TEXT,
+    finalized_ts REAL,
     created_at TEXT NOT NULL,
     created_ts REAL NOT NULL
 );
@@ -278,6 +281,13 @@ CREATE TABLE IF NOT EXISTS showcase_entries (
     before_bytes INTEGER,
     after_bytes INTEGER,
     watermark_config TEXT,
+    edited_full_path TEXT,
+    edited_display_path TEXT,
+    edited_thumb_path TEXT,
+    edited_width INTEGER,
+    edited_height INTEGER,
+    edited_bytes INTEGER,
+    edit_recipe TEXT,
     credit_awarded INTEGER NOT NULL DEFAULT 0,
     approved_by_user_id INTEGER,
     created_at TEXT NOT NULL,
@@ -699,7 +709,20 @@ def _migrate_in_transaction(conn: sqlite3.Connection) -> None:
     _ensure_column(conn, "generation_edits", "watermark_config", "TEXT")
     _ensure_column(conn, "generation_edits", "zoom", "REAL NOT NULL DEFAULT 1")
     _ensure_column(conn, "generation_edits", "tilt", "REAL NOT NULL DEFAULT 0")
+    _ensure_column(conn, "generation_edits", "tilt_side", "REAL NOT NULL DEFAULT 0")
     _ensure_column(conn, "generation_edits", "export_mode", "TEXT")
+    _ensure_column(conn, "generation_edits", "finalized_at", "TEXT")
+    _ensure_column(conn, "generation_edits", "finalized_ts", "REAL")
+    # Public gallery "final edit" version (unbranded render of the creator's
+    # saved recipe). Legacy rows keep these NULL and fall back to the raw
+    # ``after`` media at the public routes.
+    _ensure_column(conn, "showcase_entries", "edited_full_path", "TEXT")
+    _ensure_column(conn, "showcase_entries", "edited_display_path", "TEXT")
+    _ensure_column(conn, "showcase_entries", "edited_thumb_path", "TEXT")
+    _ensure_column(conn, "showcase_entries", "edited_width", "INTEGER")
+    _ensure_column(conn, "showcase_entries", "edited_height", "INTEGER")
+    _ensure_column(conn, "showcase_entries", "edited_bytes", "INTEGER")
+    _ensure_column(conn, "showcase_entries", "edit_recipe", "TEXT")
     conn.execute(
         "CREATE INDEX IF NOT EXISTS idx_abuse_events_generation "
         "ON abuse_events (generation_id)"

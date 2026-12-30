@@ -194,7 +194,7 @@ export function buildGuideText(config = DEFAULT_CONFIG) {
   out.push("");
   out.push(numbered(enhanceSteps(c).map((step) => `${step.title} — ${step.text}`)));
   out.push("");
-  out.push(subheading("The four result actions"));
+  out.push(subheading("The result actions"));
   RESULT_ACTIONS.forEach((action, index) => {
     out.push(`${index + 1}. ${action.label} — ${action.summary}`);
     out.push(wrap(action.detail, "   "));
@@ -202,7 +202,7 @@ export function buildGuideText(config = DEFAULT_CONFIG) {
   out.push("");
   out.push(
     wrap(
-      "Note: Saving or downloading an edited copy never changes the clean 8K result or a public gallery entry. The gallery always uses the clean original upload and clean 8K result."
+      "Note: paid and admin results no longer download or submit directly from the result page or History card. Open Edit & finalize and press Finalize — the gate that unlocks Download final image, Original, Raw 8K and Add / Update public gallery. Free-trial results keep their direct Download watermarked 8K button and Compare."
     )
   );
   out.push("");
@@ -211,12 +211,12 @@ export function buildGuideText(config = DEFAULT_CONFIG) {
   out.push(heading("04  Inside the editor"));
   out.push(wrap(LETTERS.editor.intro));
   out.push("");
-  out.push(subheading("How to open Editing mode"));
+  out.push(subheading("How to open the editor"));
   out.push(
     bullets([
-      "From a finished result: click Editing mode under a paid result. Your saved recipe is restored — or a fresh edit the first time.",
-      "From History: use Editing mode on a History card or in the image preview.",
-      "From the public gallery: Editing mode opens a fresh editor for your own copy and downloads it from the 8K master. The entry never changes and it is not saved to your History.",
+      "From a finished paid/admin result: click Edit & finalize. Your saved draft is restored — or a fresh edit the first time.",
+      "From History: Edit & finalize on a History card or in the image preview.",
+      "The public gallery is view-and-download only: there is no visitor Editing mode on gallery entries any more.",
     ])
   );
   out.push("");
@@ -227,7 +227,7 @@ export function buildGuideText(config = DEFAULT_CONFIG) {
   }
   out.push(
     wrap(
-      "The editor is a recipe, not a rewrite: every tab stores editable settings and the uploaded photo and clean 8K result are never overwritten. Save stores the recipe; Download renders it; close with X or Cancel to discard unsaved changes. Keyboard: the editor is a modal dialog that keeps focus inside; with a tab focused, left/right arrows switch steps and Home/End jump to the ends. Esc closes the editor unless you are typing in a text field."
+      "The editor is a recipe, not a rewrite: every step stores editable settings and the uploaded photo and clean 8K result are never overwritten. Drafts auto-save while you edit; press Finalize to commit and reveal Download final image, Original, Raw 8K and Add / Update public gallery. Any later change hides those actions again until you press Finalize once more. There is no Save or Download button in the top bar or a bottom action bar. Keyboard: the editor is a modal dialog that keeps focus inside; with a tab focused, left/right arrows switch steps and Home/End jump to the ends. Esc closes the editor unless you are typing in a text field."
     )
   );
   out.push("");
@@ -244,17 +244,18 @@ export function buildGuideText(config = DEFAULT_CONFIG) {
   out.push(subheading("Put a logo-only mark in the exact corner — step by step"));
   out.push(
     numbered([
-      "Editing mode → Branding tab → Add branding.",
+      "Result or History → Edit & finalize → Brand tab → Add branding.",
       "Logo → turn on Show logo. Content → clear the text. The infinity mark stays as a logo-only mark.",
       "Size, weight & position → drag Size (overlay width) down to about 24%, then Quick position bottom-left (about 4% inside the corner).",
       "Drag the mark into the corner: the visible ink reaches the exact edge and never goes past it.",
-      "Optional: Style → Background box — the box becomes the visible block and stays fully inside the image. Save or Download edited PNG to bake it in.",
+      "Optional: Style → Background box — the box becomes the visible block and stays fully inside the image.",
+      "Finalize → Download final image to bake the branding in. Original, Raw 8K and the public gallery entry stay unbranded.",
     ])
   );
   out.push("");
   out.push(
     wrap(
-      "Your branding is remembered: signed-in text, logo and style are saved to your profile when you save or download and prefilled next time. Uploaded SVG logos (max 512 KB) are stored with your profile too. The on-screen preview is downscaled for speed, but the downloaded PNG is rendered from the full-resolution 8K master with the same layout."
+      "Your branding is remembered: signed-in text, logo and style are saved to your profile when you finalize or download and prefilled next time. Uploaded SVG logos (max 512 KB) are stored with your profile too. Branding is included in the Finalize preview and Download final image; it is stripped from the public gallery's final edit. The on-screen preview is downscaled for speed, but the downloaded PNG is rendered from the full-resolution 8K master with the same layout."
     )
   );
   out.push("");
@@ -265,10 +266,11 @@ export function buildGuideText(config = DEFAULT_CONFIG) {
   out.push("");
   out.push(subheading("Which download do I want?"));
   const chooser = [
-    ["The clean 8K result, exactly as generated", "Result → Download 8K unedited (or History → Download 8K when you have no saved edit)"],
-    ["Your 8K result with the saved crop, adjust & branding", "History → Download 8K, or Editing mode → Download edited PNG"],
-    ["Your full-resolution source photo (EXIF/GPS stripped)", "History → Download original"],
-    ["A new size or ratio with your edits, saved to your computer", "Editing mode → Download edited PNG"],
+    ["Your final image — crop, tilt, rotate, zoom, Size target and branding (when on)", "Edit & finalize → Finalize → Download final image"],
+    ["The clean, unedited 8K result", "Edit & finalize → Finalize → Raw 8K (or a public gallery viewer → Raw 8K)"],
+    ["Your full-resolution source photo (EXIF/GPS stripped, orientation applied)", "Edit & finalize → Finalize → Original (or a public gallery viewer → Original)"],
+    ["The creator's finalized edit without branding, from the public gallery", "Public gallery viewer → Final edit"],
+    ["The free-trial watermarked 8K (no editor or Finalize)", "Result or History → Download watermarked 8K"],
   ];
   for (const [want, use] of chooser) {
     out.push(`- If you want: ${want}`);
@@ -290,14 +292,15 @@ export function buildGuideText(config = DEFAULT_CONFIG) {
     out.push(wrap(item.text));
     out.push("");
   }
-  out.push(subheading("Submitting your own result — and earning credits"));
+  out.push(subheading("Adding and updating a public gallery entry — and earning credits"));
   out.push(
     numbered([
       "Finish a paid (or admin) enhancement. Free-trial results are not eligible.",
-      "Choose Submit to public gallery on the result, the History card or the History preview — while the files are still within their 14-day window.",
-      "Read the consent note: the original photo and clean 8K become public permanently. Tick the box, then optionally add a display name and short caption.",
-      "Submit. An admin reviews it before it appears in the gallery; the result then shows “Public gallery — pending review” or “Published”.",
-      "Once approved, a non-admin entry earns 0.25 showcase credit; 4 credits add 1 token automatically. The entry uses the clean original + clean 8K (not your local crop/branding), and each result can be submitted once.",
+      "Choose Edit & finalize, make your edits, then press Finalize while the files are within their 14-day window.",
+      "Choose Add to public gallery — or Update public gallery when the result already has an entry.",
+      "Read the consent note: the original, raw 8K and final edit (without branding) become public permanently. Tick the box, then optionally add a display name and caption.",
+      "Submit. An admin reviews it before it appears; the entry then shows “pending review”, then “Published”. Customer updates go back to review and are hidden until approved.",
+      "Once approved, a non-admin entry earns 0.25 showcase credit; 4 credits add 1 token automatically. The entry shows your finalized edit with branding stripped, alongside Original and Raw 8K. Updates don't earn extra credit.",
     ])
   );
   out.push("");

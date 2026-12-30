@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import re
 import sys
@@ -46,19 +47,20 @@ OG_TITLE = "Help & tutorials — How to use 8image"
 OG_DESC_PREFIX = "Watch real desktop and phone demos, follow the written steps and look up every button"
 
 DEMOS = [
-    ("enhance-desktop", "desktop", "Enhance end to end"),
-    ("editor-desktop", "desktop", "Editor tabs"),
+    ("enhance-desktop", "desktop", "Enhance → Edit & finalize"),
+    ("editor-desktop", "desktop", "Five-step editor"),
     ("branding-logo-edge", "desktop", "Logo-only & exact edge"),
-    ("download-history", "desktop", "Downloads & History"),
-    ("gallery-desktop", "desktop", "Public gallery"),
-    ("mobile-editor", "phone", "Phone editor"),
-    ("submit-gallery", "desktop", "Gallery submission"),
+    ("download-history", "desktop", "Finalize & download"),
+    ("gallery-desktop", "desktop", "Public gallery: 3 downloads"),
+    ("mobile-editor", "phone", "Phone editor & touch lock"),
+    ("submit-gallery", "desktop", "Gallery submit & update"),
 ]
 MANIFEST = json.loads((OUT_HELP / "media-manifest.json").read_text(encoding="utf-8"))
 
 
 def fmt_clock(seconds: float) -> str:
-    s = max(0, int(round(float(seconds) or 0)))
+    # Match JavaScript's Math.round (half up), used by helpMedia.formatClock.
+    s = max(0, int(math.floor(float(seconds or 0) + 0.5)))
     return f"{s // 60}:{s % 60:02d}"
 
 
@@ -210,8 +212,20 @@ def run_http(base: str) -> None:
     guide = s.get(base + "/help/8image-help-guide.txt", timeout=30)
     check("written guide served at /help/8image-help-guide.txt", guide.status_code == 200 and "text/plain" in guide.headers.get("Content-Type", "") and len(guide.text) > 50000, (guide.status_code, len(guide.text)))
     check(
-        "guide covers quick start, demos, controls, FAQ",
-        all(k in guide.text for k in ["QUICK START", "WATCH THE DEMOS", "EVERY BUTTON, EXPLAINED", "TROUBLESHOOTING"]),
+        "guide covers quick start, demos, controls, FAQ and the Finalize flow",
+        all(
+            k in guide.text
+            for k in [
+                "QUICK START",
+                "WATCH THE DEMOS",
+                "EVERY BUTTON, EXPLAINED",
+                "TROUBLESHOOTING",
+                "Finalize is the gate",
+                "tilt side-to-side",
+                "Press one more time to unlock",
+                "Final edit",
+            ]
+        ),
     )
 
 
@@ -232,6 +246,7 @@ def run_browsers(base: str) -> None:
             page.get_by_role("heading", name="The 8image field guide.", level=1).wait_for(timeout=20000)
             page.wait_for_timeout(1600)
             body = page.locator("body").inner_text()
+            body_lower = body.lower()
             audit = audit_page(page)
             check(f"{width}: single h1 + no heading-level jumps", audit["h1Count"] == 1 and not audit["headingJumps"], (audit["h1Count"], audit["headingJumps"][:2]))
             check(f"{width}: no horizontal overflow", audit["overflow"]["sw"] <= audit["overflow"]["iw"] + 1, audit["overflow"])
@@ -242,24 +257,33 @@ def run_browsers(base: str) -> None:
             for phrase in [
                 "Free trial vs paid tokens",
                 "Watch the demos",
-                "Export size",
-                "Crop & ratio",
+                "Set the format, aspect and pixel size first",
+                "Crop target",
                 "Branding",
                 "Logo-only branding",
                 "Drag to the exact image edge",
-                "Double-tap sliders",
+                "Press one more time to unlock",
+                "Tilt side-to-side",
+                "98 controls",
+                "23 answers",
                 "Public gallery",
                 "Pricing & account",
                 "Every button, explained",
                 "Troubleshooting & FAQ",
-                "Download 8K unedited",
+                "Download final image",
+                "Raw 8K",
+                "Finalize is the gate",
                 "0.25",
                 "14 days",
                 "HEIC",
                 "50 MB",
             ]:
-                if phrase not in body:
+                if phrase.lower() not in body_lower:
                     check(f"{width}: copy mentions “{phrase}”", False, "missing from body")
+            check(
+                f"{width}: old double-tap wording is gone from the reference",
+                "double-tap" not in page.locator(".help-reference").inner_text().lower(),
+            )
             check(f"{width}: footer Help + AGPL source + legal links", page.locator('footer a[href="/help"]').count() == 1 and page.locator('footer a[href="https://github.com/Trengambit/8image"]').count() == 1 and page.locator('footer a[href="/terms"]').count() == 1)
             if width >= 1024:
                 nav_help = page.locator('nav[aria-label="Public navigation"] a[href="/help"]')
@@ -370,12 +394,22 @@ def run_browsers(base: str) -> None:
                 len(stamps) >= 5 and max(stamps) < clip_len + 0.5 and min(stamps) == 0,
                 (stamps, clip_len),
             )
+            manifest_captions = [c["text"] for c in MANIFEST["demos"][demo_id]["captions"]]
+            transcript_texts = [
+                text.strip()
+                for text in article.locator("details ul li > span:last-child").all_text_contents()
+            ]
+            check(
+                f"playlist: {demo_id} authored transcript matches the manifest captions",
+                transcript_texts == manifest_captions,
+                (transcript_texts[:2], manifest_captions[:2]),
+            )
 
         # Playback: pick enhance, press play, check currentTime, captions, pause, GIF, transcript.
         group = page.get_by_role("group", name="Filter demos by device")
         group.get_by_role("button", name=re.compile("^Desktop")).click()
         page.wait_for_timeout(200)
-        page.get_by_role("group", name="Choose a demo chapter").get_by_role("button", name=re.compile("Enhance end to end")).click()
+        page.get_by_role("group", name="Choose a demo chapter").get_by_role("button", name=re.compile("Enhance → Edit & finalize")).click()
         article = page.locator("#demo-enhance-desktop")
         article.wait_for(state="visible", timeout=8000)
         page.wait_for_timeout(400)
@@ -412,13 +446,14 @@ def run_browsers(base: str) -> None:
         transcript_visible = article.locator("details ul li").first.is_visible()
         transcript_text = article.locator("details").inner_text()
         t_lower = transcript_text.lower()
+        enhance_clock = fmt_clock(MANIFEST["demos"]["enhance-desktop"]["durationSec"])
         check(
             "steps & transcript expand and show both (with recorded length)",
             transcript_visible
             and "steps" in t_lower
             and "transcript" in t_lower
             and "Enhance a photo" in transcript_text
-            and "Recorded length 0:17" in transcript_text,
+            and f"Recorded length {enhance_clock}" in transcript_text,
             transcript_text[:240],
         )
         article.evaluate("(el) => el.querySelector('video')?.pause()")
@@ -475,7 +510,16 @@ def run_browsers(base: str) -> None:
         page.wait_for_timeout(350)
         check("Expand all opens every group", open_count() == 10, open_count())
         total_dt = ref.locator("dt").count()
-        check("every control row is present (88 rows across 10 groups)", total_dt >= 80, total_dt)
+        check("every control row is present (98 rows across 10 groups)", total_dt >= 90, total_dt)
+        ref_expanded = ref.inner_text()
+        check(
+            "reference covers the four Adjust sliders and their quick rows",
+            "Tilt forward / back" in ref_expanded
+            and "Tilt side-to-side" in ref_expanded
+            and "Quick rows" in ref_expanded
+            and "Target format, aspect & pixels" in ref_expanded
+            and "Press one more time to unlock" in ref_expanded,
+        )
         page.get_by_role("button", name="Collapse all").click()
         page.wait_for_timeout(300)
         check("Collapse all closes every group", open_count() == 0, open_count())
@@ -485,7 +529,7 @@ def run_browsers(base: str) -> None:
         phone_text = ref.inner_text()
         check(
             "Phone filter narrows the reference to phone-capable rows and keeps matching groups open",
-            0 < phone_dt < total_dt and "Slider lock hint" in phone_text and "Showing" in phone_text,
+            0 < phone_dt < total_dt and "Slider lock & unlock toast" in phone_text and "Showing" in phone_text,
             (phone_dt, total_dt),
         )
         page.get_by_role("group", name="Filter controls by device").get_by_role("button", name="All devices", exact=True).click()
@@ -502,7 +546,23 @@ def run_browsers(base: str) -> None:
         first_q = faq_groups.first.locator("details.help-faq-item summary").first
         first_q.click()
         page.wait_for_timeout(300)
-        check("opening a FAQ answer shows the text", faq_groups.first.locator("details.help-faq-item p").first.is_visible() and "restores your token" in faq_groups.first.inner_text())
+        first_answer_text = faq_groups.first.inner_text()
+        check(
+            "opening a FAQ answer shows the text (Finalize gate answer)",
+            faq_groups.first.locator("details.help-faq-item p").first.is_visible()
+            and "Finalize" in first_answer_text
+            and "Drafts save automatically" in first_answer_text,
+            first_answer_text[:200],
+        )
+        faq_groups.first.locator("details.help-faq-item summary").nth(3).click()
+        page.wait_for_timeout(350)
+        faq_text = faq_groups.first.inner_text()
+        check(
+            "FAQ explains the red lock and the “Press one more time to unlock” toast",
+            "Press one more time to unlock" in faq_text
+            and "Locked — tap twice to adjust" in faq_text,
+            faq_text[:200],
+        )
         check("playlist/reference interactions raised no console or page errors", not console_errors and not page_errors, (console_errors[:3], page_errors[:2]))
         page.close()
         ctx.close()

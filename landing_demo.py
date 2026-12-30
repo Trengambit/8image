@@ -146,9 +146,11 @@ def _showcase_public_payload(row) -> dict | None:
         "label": row["label"] or "Customer result",
         "note": row["note"] or "",
         "before": _versioned_media(entry_id, "before/display", version),
-        "after": _versioned_media(entry_id, "after/display", version),
+        # Public "after" surfaces show the creator's final edit (the route
+        # falls back to the raw after media for legacy rows).
+        "after": _versioned_media(entry_id, "edited/display", version),
         "before_thumb": _versioned_media(entry_id, "before/thumb", version),
-        "after_thumb": _versioned_media(entry_id, "after/thumb", version),
+        "after_thumb": _versioned_media(entry_id, "edited/thumb", version),
     }
 
 
@@ -225,8 +227,8 @@ def _showcase_entry_payload(entry) -> dict:
             "thumb_url": _versioned_media(entry_id, "before/thumb", version),
         },
         "after": {
-            "display_url": _versioned_media(entry_id, "after/display", version),
-            "thumb_url": _versioned_media(entry_id, "after/thumb", version),
+            "display_url": _versioned_media(entry_id, "edited/display", version),
+            "thumb_url": _versioned_media(entry_id, "edited/thumb", version),
         },
     }
 
@@ -260,9 +262,9 @@ def admin_payload(conn) -> dict:
             if entry_id:
                 version = _showcase_version(row)
                 before_url = _versioned_media(entry_id, "before/display", version)
-                after_url = _versioned_media(entry_id, "after/display", version)
+                after_url = _versioned_media(entry_id, "edited/display", version)
                 before_thumb = _versioned_media(entry_id, "before/thumb", version)
-                after_thumb = _versioned_media(entry_id, "after/thumb", version)
+                after_thumb = _versioned_media(entry_id, "edited/thumb", version)
             else:
                 before_url = after_url = before_thumb = after_thumb = ""
             reason = None

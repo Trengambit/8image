@@ -2,13 +2,16 @@ import { useEffect, useMemo, useState } from "react";
 import { ArrowRight, BadgeCheck, Download, Images, Maximize2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import {
+  publicEntryEditedDimensions,
+  publicEntryEditedUrl,
+} from "@/lib/showcase";
 import { CompareFrame } from "./CompareFrame";
 import { DownscaleNotice, LANDING_SHELL, SectionKicker } from "./primitives";
 
 /** Keep each tile close to the photo's natural aspect so nothing is letterboxed. */
 function tileAspect(entry) {
-  const width = Number(entry?.after?.width);
-  const height = Number(entry?.after?.height);
+  const { width, height } = publicEntryEditedDimensions(entry);
   if (!(width > 0) || !(height > 0)) return 4 / 3;
   const ratio = width / height;
   return Math.max(0.7, Math.min(1.7, ratio));
@@ -24,7 +27,7 @@ function measureColumns() {
 /**
  * Row-major justified gallery columns: 3 on wide desktops, 2 on tablets, 1 on
  * phones. Rows are grouped in server order, so reading the wall left-to-right,
- * top-to-bottom always follows the curated sequence.
+ * top-to-bottom always follows the newest-first server sequence.
  */
 function useGalleryColumns() {
   const [columns, setColumns] = useState(measureColumns);
@@ -55,8 +58,9 @@ function useGalleryColumns() {
 function GalleryTile({ entry, index, onOpen }) {
   const beforeThumb =
     entry.before?.display_url || entry.before?.thumb_url || entry.before?.displayUrl || "";
-  const afterThumb =
-    entry.after?.display_url || entry.after?.thumb_url || entry.after?.displayUrl || "";
+  // The displayed "after" is the creator's final edit (falling back to the raw
+  // 8K for legacy payloads).
+  const afterThumb = publicEntryEditedUrl(entry, "display");
   const title = entry.display_name || entry.label || "Customer result";
   const sceneLabel =
     entry.display_name && entry.label && entry.label !== "Customer result" ? entry.label : "";
@@ -70,13 +74,13 @@ function GalleryTile({ entry, index, onOpen }) {
           beforeSrc={beforeThumb}
           afterSrc={afterThumb}
           beforeAlt={`Before: ${title}`}
-          afterAlt={`After preview: ${title}`}
+          afterAlt={`Final edit preview: ${title}`}
           onOpen={onOpen}
           showOpenChip={false}
           fit="cover"
           compact
           beforeLabel="Before"
-          afterLabel="After"
+          afterLabel="Final edit"
           rangeLabel={`Reveal before and after for ${title}`}
           aspectStyle={{ aspectRatio: String(ratio) }}
           className="rounded-[1.25rem] ring-1 ring-white/10 transition-[box-shadow,transform] duration-500 ease-out group-hover:-translate-y-0.5 group-hover:ring-orange-500/40 group-hover:shadow-[0_30px_80px_-30px_rgba(0,0,0,0.9)]"
@@ -125,7 +129,7 @@ function GalleryTile({ entry, index, onOpen }) {
         </button>
         <span className="inline-flex items-center gap-1.5 text-[11px] text-muted-foreground/70">
           <Download className="h-3.5 w-3.5 text-orange-400/70" aria-hidden="true" />
-          Preview downscaled · 8K download in viewer
+          Preview downscaled · 3 downloads in viewer
         </span>
       </div>
     </article>
@@ -152,7 +156,7 @@ function GallerySkeleton() {
 
 /**
  * The public gallery spread: a justified salon wall of real approved results
- * in the server's curated order. Each tile keeps its photo's own aspect ratio
+ * in the server's newest-first order. Each tile keeps its photo's own aspect ratio
  * (justified rows), so portrait and landscape results sit together without
  * letterboxing or hard crops.
  */
@@ -186,8 +190,8 @@ export function GallerySection({
           <div className="lg:pb-1">
             <p className="text-[15px] leading-relaxed text-muted-foreground">
               Customers can submit eligible paid results for review, and every entry here was
-              approved. Anyone can view the before and after — and download the full-resolution
-              original and 8K result — no account needed.
+              approved. Each after image is the creator&apos;s final edit, shown without branding —
+              anyone can download the original, raw 8K and final edit, no account needed.
             </p>
             <DownscaleNotice className="mt-4" />
             {results.length > 0 && (

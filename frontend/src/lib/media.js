@@ -161,6 +161,10 @@ export function editorEditFromSaved(edit) {
   const presetId = edit?.preset_id || "custom";
   const outW = Number(edit?.out_w || 1);
   const outH = Number(edit?.out_h || 1);
+  const rawTiltSide = Number(edit?.tilt_side ?? edit?.tiltSide ?? 0);
+  const tiltSide = Number.isFinite(rawTiltSide)
+    ? Math.max(-45, Math.min(45, rawTiltSide))
+    : 0;
   const explicitMode = edit?.export_mode || edit?.exportMode;
   let exportMode;
   if (explicitMode === "max" || explicitMode === "platform" || explicitMode === "custom") {
@@ -180,6 +184,7 @@ export function editorEditFromSaved(edit) {
     rotation: Number(edit?.rotation || 0),
     zoom: Math.max(1, Number(edit?.zoom || 1)),
     tilt: Number(edit?.tilt || 0),
+    tiltSide,
     crop: {
       x: Number(edit?.crop?.x ?? 0),
       y: Number(edit?.crop?.y ?? 0),
@@ -194,6 +199,8 @@ export function editorEditFromSaved(edit) {
     customH: String(edit?.out_h || ""),
     label: edit?.label || "Edited",
     watermark: edit?.watermark_config || null,
+    finalized: !!edit?.finalized,
+    finalizedAt: edit?.finalized_at || edit?.finalizedAt || null,
   };
 }
 

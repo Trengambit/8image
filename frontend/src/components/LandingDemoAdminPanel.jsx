@@ -235,8 +235,9 @@ function AddImagesModal({ open, data, busyId, onClose, onAddShowcase, onAddBuilt
           showcase.length > 0 ? (
             <div className="flex flex-col gap-2">
               <p className="text-[11px] leading-relaxed text-muted-foreground">
-                Only published public gallery entries appear here. Adding one puts its before/after pair
-                on the landing hero demo; removing it from the demo does not affect the public gallery.
+                Only published public gallery entries appear here. Adding one puts its original and
+                final edit on the landing hero demo; removing it from the demo does not affect the
+                public gallery.
               </p>
               {showcase.map((entry) => {
                 const busy = busyId === entry.id;
@@ -1052,7 +1053,7 @@ export function LandingDemoAdminPanel() {
       <PageHeading
         eyebrow="Landing page"
         title="Hero demo images"
-        description="Control the landing page visuals: manage the hero before/after demo (set a position number, remove, edit captions, add published public gallery results or built-in samples) and choose public gallery images or upload your own for How it works. Changes go live immediately."
+        description="Control the landing page visuals: manage the 8 hand-picked images in the hero before/after carousel (set a position number, remove, edit captions, add published public gallery results or built-in samples) and choose public gallery images or upload your own for How it works. The carousel should contain 8 hand-picked images; changes go live immediately."
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <Button
@@ -1098,6 +1099,7 @@ export function LandingDemoAdminPanel() {
         <span>
           <strong className="font-medium text-foreground">{counts.demo}</strong> image
           {counts.demo === 1 ? "" : "s"} in the hero demo
+          <span className="text-muted-foreground/70"> · target 8 hand-picked carousel images</span>
         </span>
         <span>{counts.builtin_in_demo} built-in</span>
         <span>{counts.showcase_in_demo} from public gallery</span>

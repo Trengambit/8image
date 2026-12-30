@@ -65,7 +65,7 @@ FRONTEND = ROOT / "frontend"
 OUT_DIR = FRONTEND / "public" / "help"
 MANIFEST = OUT_DIR / "media-manifest.json"
 REPORT = Path(__file__).resolve().parent / "capture_report.json"
-SAMPLE = FRONTEND / "public" / "samples" / "street-before.webp"
+SAMPLE = FRONTEND / "public" / "samples" / "valley-before.webp"
 PW_EMAIL = "pwuser@example.com"
 PW_PASSWORD = "TestPass1!"
 DEFAULT_PORT = 5573
@@ -92,43 +92,43 @@ DEMO_SPECS = {
         "platform": "desktop",
         "signed_in": True,
         "needs_result": False,
-        "poster_at": 15.5,
+        "poster_at": 12.4,
     },
     "editor-desktop": {
         "platform": "desktop",
         "signed_in": True,
         "needs_result": True,
-        "poster_at": 16.0,
+        "poster_at": 35.8,
     },
     "branding-logo-edge": {
         "platform": "desktop",
         "signed_in": True,
         "needs_result": True,
-        "poster_at": 19.6,
+        "poster_at": 24.6,
     },
     "download-history": {
         "platform": "desktop",
         "signed_in": True,
         "needs_result": True,
-        "poster_at": 12.7,
+        "poster_at": 14.2,
     },
     "gallery-desktop": {
         "platform": "desktop",
         "signed_in": False,
         "needs_result": False,
-        "poster_at": 9.0,
+        "poster_at": 16.4,
     },
     "mobile-editor": {
         "platform": "phone",
         "signed_in": True,
         "needs_result": True,
-        "poster_at": 10.6,
+        "poster_at": 12.2,
     },
     "submit-gallery": {
         "platform": "desktop",
         "signed_in": True,
         "needs_result": True,
-        "poster_at": 9.0,
+        "poster_at": 12.4,
     },
 }
 
@@ -427,6 +427,11 @@ def prepare_result(browser, base: str, state: dict) -> None:
         page.get_by_role("button", name="Enhance to 8K", exact=True).click()
         page.locator('img[alt="Enhanced"]').first.wait_for(timeout=45000)
         page.get_by_text("Enhanced at 8K", exact=False).first.wait_for(timeout=15000)
+        page.get_by_test_id("result-actions").wait_for(state="visible", timeout=10000)
+        try:
+            dismiss_notice(page)
+        except Exception:
+            pass
         page.wait_for_timeout(1900)  # let thumbnail PATCH + history row settle
     finally:
         ctx.close()
@@ -519,34 +524,15 @@ def double_tap_slider(page, selector: str) -> None:
 # follow the clip. Captions are emitted with rec.beat() at the right moments.
 
 
-def rec_enhance_desktop(page, base: str, rec: Recorder) -> None:
-    page.goto(base + "/", wait_until="domcontentloaded")
-    page.get_by_role("heading", name="Enhance a photo").wait_for(timeout=20000)
-    rec.beat("Enhance a photo — upload a phone photo and get a DSLR-quality 8K PNG.")
-    pause(page, 1000)
-    page.locator('input[type="file"]').set_input_files(str(SAMPLE))
-    page.get_by_text("Photo ready ✓").wait_for(timeout=20000)
-    rec.beat("Choose a photo: JPEG, PNG, WebP or HEIC, up to 50 MB. The city-street sample is ready.")
-    pause(page, 1800)
-    page.get_by_role("button", name="Enhance to 8K", exact=True).click()
-    rec.beat("Click Enhance to 8K. One token is reserved for a paid account; a failed render restores it.")
-    page.locator('img[alt="Enhanced"]').first.wait_for(timeout=40000)
-    page.get_by_text("Enhanced at 8K", exact=False).first.wait_for(timeout=15000)
-    page.get_by_test_id("result-actions").wait_for(state="visible", timeout=10000)
-    pause(page, 700)
-    rec.beat("The render finishes and the before/after result appears with its actions.")
-    page.get_by_test_id("result-actions").scroll_into_view_if_needed()
-    pause(page, 2100)
-    rec.beat("Submit to public gallery, Download 8K unedited, Editing mode and Compare.")
-    pause(page, 700)
-    page.get_by_test_id("compare-button").click()
-    compare = page.get_by_role("dialog", name="Compare original and enhanced images")
-    compare.wait_for(state="visible", timeout=6000)
-    rec.beat("Compare opens the original and enhanced photo side by side. Esc closes it.")
-    pause(page, 1900)
-    page.keyboard.press("Escape")
-    compare.wait_for(state="detached", timeout=5000)
-    pause(page, 1200)
+def dismiss_notice(page) -> None:
+    """Dismiss the “Photo added — ready to enhance” toast if it is still up."""
+    try:
+        btn = page.get_by_role("button", name="Dismiss notification")
+        if btn.count() and btn.first.is_visible():
+            btn.first.click()
+            pause(page, 300)
+    except Exception:
+        pass
 
 
 def _open_history_editor(page, base: str) -> object:
@@ -559,80 +545,166 @@ def _open_history_editor(page, base: str) -> object:
     return edit_btn
 
 
+def _finalize_and_wait(page, dialog, timeout: int = 20000) -> None:
+    """Press the Finalize gate and wait for the final actions to unlock."""
+    dialog.get_by_test_id("editor-finalize").click()
+    dialog.get_by_test_id("editor-final-actions").wait_for(state="visible", timeout=timeout)
+    pause(page, 650)
+
+
+def touch_unlock_and_drag(
+    page,
+    selector: str,
+    frac_from: float = 0.5,
+    frac_to: float = 0.56,
+    toast_pause: int = 900,
+) -> tuple[str, str]:
+    """First tap (toast) → press again to unlock → drag → release re-locks."""
+    loc = page.locator(selector)
+    loc.scroll_into_view_if_needed()
+    pause(page, 300)
+    box = loc.bounding_box()
+    if not box:
+        raise RuntimeError(f"slider {selector} has no bounding box")
+    y = box["y"] + box["height"] / 2
+    cx = box["x"] + box["width"] * 0.5
+    pause(page, 480)
+    page.touchscreen.tap(cx, y)  # first tap: toast only, value unchanged
+    pause(page, toast_pause)
+    page.touchscreen.tap(cx, y)  # second press within the window: unlock
+    pause(page, 420)
+    armed = touch_state(page, selector)
+    touch_drag(
+        page,
+        box["x"] + box["width"] * frac_from,
+        y,
+        box["x"] + box["width"] * frac_to,
+        y,
+    )
+    locked = touch_state(page, selector)
+    print(f"    {selector}: unlocked state={armed!r}, after drag state={locked!r}", flush=True)
+    return armed, locked
+
+
+def rec_enhance_desktop(page, base: str, rec: Recorder) -> None:
+    page.goto(base + "/", wait_until="domcontentloaded")
+    page.get_by_role("heading", name="Enhance a photo").wait_for(timeout=20000)
+    rec.beat("Enhance a photo — upload a phone photo and get a DSLR-quality 8K PNG.")
+    pause(page, 900)
+    page.locator('input[type="file"]').set_input_files(str(SAMPLE))
+    page.get_by_text("Photo ready ✓").wait_for(timeout=20000)
+    rec.beat("Choose a photo — JPEG, PNG, WebP or HEIC, up to 50 MB. Here, the valley sample.")
+    pause(page, 1700)
+    page.get_by_role("button", name="Enhance to 8K", exact=True).click()
+    rec.beat("Click Enhance to 8K. One token is reserved; a failed render restores it.")
+    page.locator('img[alt="Enhanced"]').first.wait_for(timeout=40000)
+    page.get_by_text("Enhanced at 8K", exact=False).first.wait_for(timeout=15000)
+    page.get_by_test_id("result-actions").wait_for(state="visible", timeout=10000)
+    pause(page, 600)
+    dismiss_notice(page)
+    page.get_by_test_id("result-actions").scroll_into_view_if_needed()
+    pause(page, 800)
+    rec.beat("The result has just two actions: Edit & finalize and Compare. No direct download.")
+    pause(page, 2100)
+    page.get_by_test_id("compare-button").click()
+    compare = page.get_by_role("dialog", name="Compare original and enhanced images")
+    compare.wait_for(state="visible", timeout=6000)
+    rec.beat("Compare checks the original against the enhanced photo side by side. Esc closes it.")
+    pause(page, 2000)
+    page.keyboard.press("Escape")
+    compare.wait_for(state="detached", timeout=5000)
+    pause(page, 1000)
+
+
 def rec_editor_desktop(page, base: str, rec: Recorder) -> None:
     edit_btn = _open_history_editor(page, base)
-    rec.beat("Open History and choose Editing mode on a paid result.")
+    rec.beat("Open History and choose Edit & finalize on a paid result.")
     pause(page, 1000)
     edit_btn.click()
     dialog = page.get_by_role("dialog", name="Edit and crop image")
     dialog.wait_for(state="visible", timeout=20000)
-    pause(page, 1500)
-    rec.beat("The editor opens on Export size: Max quality, Platform upload or Custom size.")
+    pause(page, 1400)
+    rec.beat("The editor opens on Size: one list sets the format, aspect and pixels.")
+    pause(page, 1700)
+
+    dialog.get_by_test_id("editor-preset").select_option("instagram-post")
     pause(page, 1600)
+    rec.beat("Pick Instagram Post: 1:1 at 1080 × 1080 px. The crop frame refits to that aspect.")
+    pause(page, 1800)
 
     dialog.get_by_test_id("editor-tab-crop").click()
-    rec.beat("Crop & ratio: pick Instagram Post 1:1 and the orange frame fits the square.")
     pause(page, 700)
-    dialog.get_by_test_id("editor-preset").select_option("instagram-post")
-    pause(page, 1700)
-
-    dialog.get_by_test_id("editor-tab-size").click()
-    pause(page, 600)
-    dialog.get_by_test_id("editor-export-platform").click()
-    rec.beat("Back on Export size, Platform upload targets 1080 × 1080.")
-    pause(page, 1700)
-
-    dialog.get_by_test_id("editor-tab-adjust").click()
-    rec.beat("Adjust: rotate, zoom and lean. The crop from the previous tab stays locked.")
-    pause(page, 900)
-    drag_range(page, "#editor-rotation", -180, 180, 12)
-    pause(page, 500)
-    drag_range(page, "#editor-zoom", 1, 3, 1.45)
-    pause(page, 500)
-    drag_range(page, "#editor-tilt", -30, 30, 8)
+    rec.beat("Crop is locked to the Size target's aspect — drag the frame to frame the shot.")
+    pause(page, 700)
+    crop = dialog.get_by_test_id("editor-crop")
+    cb = crop.bounding_box()
+    page.mouse.move(cb["x"] + cb["width"] / 2, cb["y"] + cb["height"] / 2)
+    page.mouse.down()
+    page.mouse.move(cb["x"] + cb["width"] / 2 - 26, cb["y"] + cb["height"] / 2 - 16, steps=14)
+    page.mouse.up()
     pause(page, 1500)
 
-    dialog.get_by_test_id("editor-tab-branding").click()
-    rec.beat("Branding: Add branding, then turn on Show logo and place the block bottom-left.")
+    dialog.get_by_test_id("editor-tab-adjust").click()
+    pause(page, 800)
+    rec.beat("Adjust has four sliders: Tilt forward/back, Rotate, Tilt side-to-side and Zoom.")
     pause(page, 700)
-    dialog.get_by_test_id("branding-add").click()
-    pause(page, 1000)
-    dialog.get_by_test_id("branding-logo-section").locator("button").first.click()
+    for testid in ("editor-tilt-plus1", "editor-tilt-plus1", "editor-rotation-minus1", "editor-tilt-side-plus1"):
+        dialog.get_by_test_id(testid).click()
+        pause(page, 360)
+    pause(page, 350)
+    drag_range(page, "#editor-rotation", -180, 180, 7)
+    pause(page, 350)
+    drag_range(page, "#editor-zoom", 1, 3, 1.32)
+    pause(page, 900)
+    rec.beat("Quick rows nudge each angle by −1°, −0.1°, +0.1° or +1°; 0° resets it. Values step in 0.1°.")
+    pause(page, 1800)
+
+    dialog.get_by_test_id("editor-tab-branding").click()
+    pause(page, 700)
+    rec.beat("Brand: add branding, turn on Show logo, then place the block bottom-left.")
     pause(page, 600)
+    dialog.get_by_test_id("branding-add").click()
+    pause(page, 950)
+    dialog.get_by_test_id("branding-logo-section").locator("button").first.click()
+    pause(page, 500)
     toggle = dialog.get_by_role("switch", name="Show logo with branding")
     toggle.scroll_into_view_if_needed()
-    pause(page, 350)
+    pause(page, 250)
     toggle.click()
-    pause(page, 1200)
+    pause(page, 950)
     dialog.get_by_test_id("branding-position-section").locator("button").first.click()
-    pause(page, 650)
+    pause(page, 500)
     quick = dialog.get_by_test_id("quick-position-2-0")
     quick.scroll_into_view_if_needed()
-    pause(page, 350)
+    pause(page, 250)
     quick.click()
-    pause(page, 1400)
+    pause(page, 1300)
 
-    rec.beat("Save closes the editor and stores the recipe in History. The clean 8K stays untouched.")
+    dialog.get_by_test_id("editor-tab-finalize").click()
+    pause(page, 850)
+    rec.beat("Finalize shows the final preview and a summary of target, adjustments and branding.")
+    pause(page, 2000)
+    rec.beat("Press Finalize to commit. Only then do the download and gallery actions appear.")
+    pause(page, 550)
+    _finalize_and_wait(page, dialog)
     pause(page, 800)
-    dialog.get_by_test_id("editor-save").click()
-    dialog.wait_for(state="detached", timeout=12000)
-    # This clip edits from History, so the confirmation is History's notice
-    # ("Saved your edit (…)") rather than the Generator's "Edit saved to History".
-    page.get_by_text("Saved your edit", exact=False).first.wait_for(timeout=12000)
-    pause(page, 1700)
+    rec.beat("Finalized: Download final image, Add to public gallery, Original and Raw 8K are unlocked.")
+    pause(page, 2100)
 
 
 def rec_branding_logo_edge(page, base: str, rec: Recorder) -> None:
     edit_btn = _open_history_editor(page, base)
+    rec.beat("From History, choose Edit & finalize.")
+    pause(page, 850)
     edit_btn.click()
     dialog = page.get_by_role("dialog", name="Edit and crop image")
     dialog.wait_for(state="visible", timeout=20000)
-    pause(page, 700)
+    pause(page, 750)
     dialog.get_by_test_id("editor-tab-branding").click()
-    pause(page, 700)
-    rec.beat("In Editing mode, open the Branding tab and click Add branding.")
+    pause(page, 650)
+    rec.beat("Open Brand and click Add branding.")
     dialog.get_by_test_id("branding-add").click()
-    pause(page, 1400)
+    pause(page, 1350)
 
     rec.beat("Logo → Show logo adds the built-in infinity mark beside the text.")
     dialog.get_by_test_id("branding-logo-section").locator("button").first.click()
@@ -641,11 +713,11 @@ def rec_branding_logo_edge(page, base: str, rec: Recorder) -> None:
     toggle.scroll_into_view_if_needed()
     pause(page, 300)
     toggle.click()
-    pause(page, 1300)
+    pause(page, 1250)
 
     rec.beat("Clear the text and the mark becomes logo-only — no fallback domain.")
     dialog.get_by_test_id("branding-content-section").locator("button").first.click()
-    pause(page, 600)
+    pause(page, 550)
     textarea = dialog.get_by_test_id("watermark-text")
     textarea.scroll_into_view_if_needed()
     pause(page, 250)
@@ -653,7 +725,7 @@ def rec_branding_logo_edge(page, base: str, rec: Recorder) -> None:
     page.keyboard.press("Control+A")
     page.keyboard.press("Backspace")
     page.keyboard.press("Tab")
-    pause(page, 1600)
+    pause(page, 1500)
     logo_only_note = dialog.get_by_test_id("branding-logo-only-note").count()
     print(f"    logo-only note present: {logo_only_note}, text value: {textarea.input_value()!r}", flush=True)
 
@@ -697,58 +769,46 @@ def rec_branding_logo_edge(page, base: str, rec: Recorder) -> None:
     page.mouse.up()
     pause(page, 1600)
 
-    rec.beat("Logo and text scale together. Save or download to include the branding.")
-    pause(page, 1700)
+    rec.beat("Finalize, then Download final image to bake branding in. Original, Raw 8K and the gallery stay clean.")
+    pause(page, 700)
+    dialog.get_by_test_id("editor-tab-finalize").click()
+    pause(page, 900)
+    _finalize_and_wait(page, dialog)
+    pause(page, 900)
+    rec.beat("Finalized: logo and text scale together, and Download final image includes the branding.")
+    pause(page, 2000)
 
 
 def rec_download_history(page, base: str, rec: Recorder) -> None:
-    page.goto(base + "/history", wait_until="domcontentloaded")
-    page.get_by_role("heading", name="Your history", exact=True).wait_for(timeout=20000)
-    page.get_by_test_id("history-download-8k").first.wait_for(state="visible", timeout=20000)
+    edit_btn = _open_history_editor(page, base)
+    rec.beat("History holds each paid result. Its single action is Edit & finalize.")
     pause(page, 1000)
-    rec.beat("History holds every paid result, its expiry date and any saved edit label.")
-    pause(page, 1100)
-
-    dl_8k = page.get_by_test_id("history-download-8k").first
-    dl_8k.scroll_into_view_if_needed()
-    pause(page, 350)
-    with page.expect_download(timeout=90000) as info:
-        dl_8k.click()
-    info.value  # accepted
-    page.get_by_test_id("download-success").wait_for(state="visible", timeout=45000)
-    rec.beat("Download 8K saves the 8K PNG — with your saved edit recipe, or clean if you have no edit.")
-    pause(page, 1700)
-    rec.beat("Download complete confirms the file name, dimensions and size. Done closes it.")
-    pause(page, 1000)
-    page.get_by_role("button", name="Done", exact=True).click()
-    pause(page, 800)
-
-    dl_orig = page.get_by_test_id("history-download-original").first
-    with page.expect_download(timeout=60000) as info:
-        dl_orig.click()
-    info.value
-    page.get_by_test_id("download-success").wait_for(state="visible", timeout=30000)
-    rec.beat("Download original returns your full-resolution source — EXIF/GPS metadata stripped.")
-    pause(page, 1700)
-    page.get_by_role("button", name="Done", exact=True).click()
-    pause(page, 800)
-
-    rec.beat("Editing mode reopens the saved recipe; Download edited PNG renders it from the 8K master.")
-    edit_btn = page.get_by_test_id("history-editing-mode").first
     edit_btn.click()
     dialog = page.get_by_role("dialog", name="Edit and crop image")
     dialog.wait_for(state="visible", timeout=25000)
-    pause(page, 1200)
+    pause(page, 1000)
+    dialog.get_by_test_id("editor-tab-finalize").click()
+    pause(page, 900)
+    rec.beat("Nothing downloads from History directly — Finalize is the gate.")
+    pause(page, 1500)
+    _finalize_and_wait(page, dialog)
+    pause(page, 700)
+    rec.beat("Finalized. Download final image is ready — your crop, tilt, zoom and branding included.")
+    pause(page, 1300)
     with page.expect_download(timeout=90000) as info:
         dialog.get_by_test_id("editor-download").click()
     info.value
     dialog.get_by_test_id("editor-success").wait_for(state="visible", timeout=45000)
-    pause(page, 2000)
-    rec.beat("Done closes the editor. The original and clean 8K were never modified.")
-    pause(page, 800)
-    page.get_by_role("button", name="Done", exact=True).click()
+    pause(page, 1100)
+    rec.beat("Download complete shows the final file name, dimensions and size. Done closes; Keep editing returns.")
+    pause(page, 2100)
+    dialog.get_by_test_id("editor-success-keep-editing").click()
+    pause(page, 1000)
+    rec.beat("Back in the editor, Original and Raw 8K are the clean versions — Done closes the editor.")
+    pause(page, 1900)
+    dialog.get_by_test_id("editor-done").click()
     dialog.wait_for(state="detached", timeout=10000)
-    pause(page, 1300)
+    pause(page, 1000)
 
 
 def rec_gallery_desktop(page, base: str, rec: Recorder) -> None:
@@ -757,19 +817,21 @@ def rec_gallery_desktop(page, base: str, rec: Recorder) -> None:
     card = page.locator('button[aria-label^="Open fullscreen before and after viewer"]').first
     card.wait_for(state="visible", timeout=25000)
     pause(page, 1200)
-    rec.beat("The public gallery shows approved before/after results — signed out, no login needed.")
+    rec.beat("The public gallery shows approved results newest first — here, the creator's final edit.")
+    pause(page, 1600)
     card.scroll_into_view_if_needed()
     pause(page, 400)
     card.hover()
-    pause(page, 1500)
-    rec.beat("Hover a card and the original Before photo peeks through.")
+    pause(page, 1400)
+    rec.beat("Hover a card to peek at the original Before photo.")
     pause(page, 900)
 
     card.click()
     viewer = page.locator('[role="dialog"][aria-modal="true"]').last
     viewer.wait_for(state="visible", timeout=10000)
     pause(page, 1300)
-    rec.beat("Click to open the viewer, then drag the orange handle to reveal Before and After.")
+    rec.beat("The viewer opens the creator's final edit — there is no Editing mode for visitors.")
+    pause(page, 1500)
     slider_input = viewer.locator('input[aria-label="Reveal before and after"]')
     frame = slider_input.locator("xpath=..")
     fb = frame.bounding_box()
@@ -793,56 +855,54 @@ def rec_gallery_desktop(page, base: str, rec: Recorder) -> None:
     viewer.get_by_role("tab", name="Both", exact=True).click()
     pause(page, 700)
     viewer.get_by_role("button", name="Side by side", exact=True).click()
-    pause(page, 1300)
+    pause(page, 1400)
 
+    rec.beat("Every entry offers three free downloads: Original, Raw 8K and the Final edit.")
+    pause(page, 2300)
     rec.beat("The arrows browse other results. Esc or the close button returns to the grid.")
     viewer.get_by_role("button", name="Next result").click()
-    pause(page, 1600)
+    pause(page, 1700)
     page.keyboard.press("Escape")
     viewer.wait_for(state="detached", timeout=6000)
-    pause(page, 800)
-
-    rec.beat("Editing mode opens a fresh editor for a copy — it never changes the gallery entry.")
-    edit_btn = page.get_by_role("button", name="Editing mode").first
-    edit_btn.scroll_into_view_if_needed()
-    pause(page, 350)
-    edit_btn.click()
-    dialog = page.get_by_role("dialog", name="Edit and crop image")
-    dialog.wait_for(state="visible", timeout=30000)
-    pause(page, 1800)
-    dialog.get_by_role("button", name="Close editor").click()
-    dialog.wait_for(state="detached", timeout=8000)
-    pause(page, 1200)
+    pause(page, 1300)
 
 
 def rec_mobile_editor(page, base: str, rec: Recorder) -> None:
     edit_btn = _open_history_editor(page, base)
-    rec.beat("On a phone, open History and tap Editing mode.")
+    rec.beat("On a phone, open History and tap Edit & finalize.")
     pause(page, 900)
     edit_btn.tap()
     editor = page.get_by_role("dialog", name="Edit and crop image")
     editor.wait_for(state="visible", timeout=20000)
     pause(page, 1200)
-    rec.beat("The tabs move to the bottom: Size, Crop, Adjust, Brand — with a collapsible controls sheet above.")
+    rec.beat("Five tabs sit at the bottom: Size, Crop, Adjust, Brand and Finalize.")
+    pause(page, 900)
 
-    editor.get_by_test_id("editor-tab-crop").tap()
-    pause(page, 600)
-    rec.beat("Crop: choose a ratio and drag the crop frame.")
     editor.get_by_test_id("editor-preset").select_option("instagram-post")
-    pause(page, 800)
+    pause(page, 1100)
+    rec.beat("Size sets the format and pixels — Instagram Post, 1080 × 1080. Crop frames inside that aspect.")
+    pause(page, 600)
+    editor.get_by_test_id("editor-tab-crop").tap()
+    pause(page, 700)
     crop = editor.get_by_test_id("editor-crop")
     cb = crop.bounding_box()
-    touch_drag(page, cb["x"] + cb["width"] / 2, cb["y"] + cb["height"] / 2, cb["x"] + cb["width"] / 2 - 20, cb["y"] + cb["height"] / 2 - 14)
+    touch_drag(
+        page,
+        cb["x"] + cb["width"] / 2,
+        cb["y"] + cb["height"] / 2,
+        cb["x"] + cb["width"] / 2 - 20,
+        cb["y"] + cb["height"] / 2 - 14,
+    )
     pause(page, 700)
 
     editor.get_by_test_id("editor-sheet-toggle").tap()
     pause(page, 650)
     rec.beat("Tap the sheet handle to hide the controls; tapping a tab opens the sheet again.")
-    pause(page, 350)
+    pause(page, 500)
     editor.get_by_test_id("editor-tab-adjust").tap()
-    pause(page, 800)
-    rec.beat("Adjust: sliders are locked. A single swipe leaves the value alone.")
+    pause(page, 850)
 
+    rec.beat("Adjust: sliders are locked red. A single swipe leaves the value alone.")
     zoom = page.locator("#editor-zoom")
     zoom.scroll_into_view_if_needed()
     pause(page, 250)
@@ -853,27 +913,35 @@ def rec_mobile_editor(page, base: str, rec: Recorder) -> None:
     zoom_after_single = float(zoom.input_value())
     print(f"    locked single swipe on zoom: {zoom_before:g} -> {zoom_after_single:g}", flush=True)
 
-    rec.beat("Double-tap to unlock — “Drag to adjust now” — then drag. Let go and it re-locks.")
+    rec.beat("First tap: “Press one more time to unlock”. Press again, drag — release re-locks.")
+    pause(page, 300)
+    page.touchscreen.tap(zb["x"] + zb["width"] * 0.5, zb["y"] + zb["height"] / 2)
+    pause(page, 500)
+    toast = page.get_by_test_id("slider-unlock-toast")
+    toast.wait_for(state="visible", timeout=4000)
+    print(f"    unlock toast: {toast.inner_text()!r}", flush=True)
+    pause(page, 1100)
+    page.touchscreen.tap(zb["x"] + zb["width"] * 0.5, zb["y"] + zb["height"] / 2)
+    pause(page, 420)
+    armed = touch_state(page, "#editor-zoom")
+    touch_drag(page, zb["x"] + zb["width"] * 0.5, zb["y"] + zb["height"] / 2, zb["x"] + zb["width"] * 0.56, zb["y"] + zb["height"] / 2)
+    pause(page, 600)
+    locked = touch_state(page, "#editor-zoom")
+    print(f"    zoom after unlock+drag: {float(zoom.input_value()):g}, states={armed!r}->{locked!r}", flush=True)
+    pause(page, 400)
+
     rot = page.locator("#editor-rotation")
     rot.scroll_into_view_if_needed()
     pause(page, 300)
-    double_tap_slider(page, "#editor-rotation")
-    armed = touch_state(page, "#editor-rotation")
-    print(f"    rotation after double-tap: state={armed!r}", flush=True)
-    pause(page, 550)
-    rb = rot.bounding_box()
-    ry = rb["y"] + rb["height"] / 2
-    touch_drag(page, rb["x"] + rb["width"] * 0.5, ry, rb["x"] + rb["width"] * 0.545, ry)
-    pause(page, 600)
-    locked = touch_state(page, "#editor-rotation")
-    print(f"    rotation after drag: {float(rot.input_value()):g}°, state={locked!r}", flush=True)
-    pause(page, 350)
+    armed, locked = touch_unlock_and_drag(page, "#editor-rotation", 0.5, 0.545)
+    rot_value = float(rot.input_value())
+    print(f"    rotation after unlock+drag: {rot_value:g}°, states={armed!r}->{locked!r}", flush=True)
+    pause(page, 450)
 
-    double_tap_slider(page, "#editor-zoom")
-    pause(page, 500)
-    zb = zoom.bounding_box()
-    touch_drag(page, zb["x"] + zb["width"] * 0.3, zb["y"] + zb["height"] / 2, zb["x"] + zb["width"] * 0.56, zb["y"] + zb["height"] / 2)
-    pause(page, 600)
+    editor.get_by_test_id("editor-tilt-side-plus1").tap()
+    pause(page, 350)
+    editor.get_by_test_id("editor-tilt-side-plus1").tap()
+    pause(page, 550)
 
     rec.beat("Tap the preview for fullscreen; tap again (or the exit button) to return.")
     stage = editor.get_by_test_id("editor-stage")
@@ -886,19 +954,19 @@ def rec_mobile_editor(page, base: str, rec: Recorder) -> None:
     page.touchscreen.tap(sb["x"] + sb["width"] / 2, sb["y"] + sb["height"] / 2)
     pause(page, 800)
 
-    rec.beat("Branding: add text and a logo, then drag the block with a finger to the edge.")
+    rec.beat("Brand: add branding, turn on Show logo, then drag the block with a finger to the edge.")
     editor.get_by_test_id("editor-tab-branding").tap()
-    pause(page, 650)
+    pause(page, 700)
     editor.get_by_test_id("branding-add").tap()
     pause(page, 900)
     editor.get_by_test_id("branding-logo-section").locator("button").first.tap()
-    pause(page, 400)
+    pause(page, 450)
     editor.get_by_role("switch", name="Show logo with branding").tap()
     pause(page, 900)
     editor.get_by_test_id("branding-position-section").locator("button").first.tap()
     pause(page, 500)
     editor.get_by_test_id("quick-position-2-0").tap()
-    pause(page, 650)
+    pause(page, 700)
     overlay = editor.get_by_test_id("branding-overlay")
     overlay.wait_for(state="visible", timeout=8000)
     sb = stage.bounding_box()
@@ -906,54 +974,106 @@ def rec_mobile_editor(page, base: str, rec: Recorder) -> None:
     touch_drag(page, ob["x"] + ob["width"] / 2, ob["y"] + ob["height"] / 2, sb["x"] + 14, sb["y"] + sb["height"] - 14)
     pause(page, 1200)
 
-    rec.beat("Save or Download from the top bar — nothing destructive happens to the original.")
-    pause(page, 600)
-    editor.get_by_test_id("editor-save-mobile").tap()
-    editor.wait_for(state="detached", timeout=12000)
-    page.get_by_text("Saved your edit", exact=False).first.wait_for(timeout=12000)
-    pause(page, 1100)
+    rec.beat("Finalize: review the final preview and summary, then press Finalize.")
+    editor.get_by_test_id("editor-tab-finalize").tap()
+    pause(page, 900)
+    pause(page, 1300)
+    editor.get_by_test_id("editor-finalize").tap()
+    editor.get_by_test_id("editor-final-actions").wait_for(state="visible", timeout=15000)
+    pause(page, 900)
+    rec.beat("Finalized: Download final image, Add to public gallery, Original and Raw 8K are unlocked.")
+    pause(page, 1700)
+    with page.expect_download(timeout=90000) as info:
+        editor.get_by_test_id("editor-download").tap()
+    info.value
+    editor.get_by_test_id("editor-success").wait_for(state="visible", timeout=45000)
+    pause(page, 1200)
+    rec.beat("Download complete. Edits after Finalize need Finalize again; releasing a slider re-locks it.")
+    pause(page, 1900)
 
 
 def rec_submit_gallery(page, base: str, rec: Recorder) -> None:
-    page.goto(base + "/history", wait_until="domcontentloaded")
-    page.get_by_role("heading", name="Your history", exact=True).wait_for(timeout=20000)
-    submit = page.get_by_test_id("history-submit-gallery").first
-    submit.wait_for(state="visible", timeout=20000)
-    submit.scroll_into_view_if_needed()
-    pause(page, 1100)
-    rec.beat("From History, choose Submit to public gallery on an eligible paid result.")
+    edit_btn = _open_history_editor(page, base)
+    rec.beat("Add and update public gallery entries from the editor's Finalize step.")
+    pause(page, 950)
+    edit_btn.click()
+    dialog = page.get_by_role("dialog", name="Edit and crop image")
+    dialog.wait_for(state="visible", timeout=20000)
+    pause(page, 900)
+    dialog.get_by_test_id("editor-tab-finalize").click()
     pause(page, 800)
-    submit.click()
+    rec.beat("On the Finalize step, Add to public gallery appears for an eligible finalized result.")
+    pause(page, 1500)
+    if dialog.get_by_test_id("editor-final-actions").count() == 0:
+        _finalize_and_wait(page, dialog)
+    pause(page, 800)
+    dialog.get_by_test_id("editor-gallery-submit").click()
     modal = page.get_by_role("dialog").filter(has_text="Submit to the public gallery").last
     modal.wait_for(state="visible", timeout=10000)
-    pause(page, 1500)
-    rec.beat("Read the consent note: submitting makes the original and clean 8K permanently public.")
-    pause(page, 1900)
+    pause(page, 1400)
+    rec.beat("Read the consent note: the original, raw 8K and final edit without branding become public.")
+    pause(page, 2000)
 
     consent = modal.locator("#showcase-consent")
     consent.scroll_into_view_if_needed()
     pause(page, 300)
     consent.click()
-    pause(page, 700)
+    pause(page, 650)
     modal.locator('input[placeholder="e.g. Alex R."]').fill("Alex R.")
     pause(page, 350)
-    modal.locator('textarea[placeholder^="Tell viewers"]').fill("City walk — golden hour, cleaned up.")
+    modal.locator('textarea[placeholder^="Tell viewers"]').fill("Valley walk — softer haze, cleaner greens.")
     pause(page, 350)
-    rec.beat("Tick the consent box, then add an optional display name and caption.")
+    rec.beat("Tick consent, add an optional display name and caption, then submit.")
     pause(page, 1300)
 
-    rec.beat("Submit to public gallery. An admin reviews it before it appears publicly.")
-    modal.get_by_role("button", name="Submit to public gallery").click()
+    rec.beat("An admin reviews it first. Approved customer entries earn 0.25 credit — four credits add a token.")
+    modal.get_by_test_id("showcase-submit").click()
     page.get_by_text("An admin will review it", exact=False).first.wait_for(timeout=12000)
-    pause(page, 1900)
-    rec.beat("Approved customer entries earn a 0.25 showcase credit — four credits add one token.")
-    pause(page, 1700)
-    # The modal auto-closes after the success state; wait for the card pill.
+    pause(page, 1400)
+    pause(page, 1300)
+    modal.wait_for(state="detached", timeout=12000)
+    pause(page, 900)
+
+    # Owner update path: the same result now has an entry, so Finalize offers
+    # "Update public gallery"; customer updates return to review.
+    rec.beat("Owners can update an existing entry: Edit & finalize → Finalize → Update public gallery.")
+    edit_btn = page.get_by_test_id("history-editing-mode").first
+    edit_btn.wait_for(state="visible", timeout=20000)
+    edit_btn.click()
+    dialog = page.get_by_role("dialog", name="Edit and crop image")
+    dialog.wait_for(state="visible", timeout=20000)
+    pause(page, 1000)
+    dialog.get_by_test_id("editor-tab-finalize").click()
+    pause(page, 900)
+    update_btn = dialog.get_by_test_id("editor-gallery-submit")
+    print(f"    update button label: {update_btn.inner_text()!r}", flush=True)
+    pause(page, 650)
+    update_btn.click()
+    modal2 = page.get_by_role("dialog").filter(has_text="Update public gallery entry").last
+    modal2.wait_for(state="visible", timeout=10000)
+    pause(page, 1500)
+    rec.beat("Update public gallery: the new final edit replaces the old one and goes back to review.")
+    pause(page, 1600)
+    caption = modal2.locator('textarea[placeholder^="Tell viewers"]')
+    caption.click()
+    page.keyboard.press("Control+A")
+    caption.fill("Valley walk — softer haze, cleaner greens. Updated edit.")
+    pause(page, 500)
+    consent2 = modal2.locator("#showcase-consent")
+    consent2.scroll_into_view_if_needed()
+    pause(page, 250)
+    consent2.click()
+    pause(page, 550)
+    modal2.get_by_test_id("showcase-submit").click()
+    page.get_by_text("pending admin review", exact=False).first.wait_for(timeout=12000)
+    pause(page, 1600)
+    rec.beat("Customer updates are hidden until an admin re-approves — and no extra credit is awarded.")
+    pause(page, 1500)
     try:
-        page.get_by_text("pending review", exact=False).first.wait_for(timeout=8000)
+        modal2.wait_for(state="detached", timeout=12000)
     except Exception:
         pass
-    pause(page, 1500)
+    pause(page, 1400)
 
 
 SCENES = {
@@ -1145,12 +1265,20 @@ def main() -> None:
     manifest.setdefault("demos", {})
     completed: list[str] = []
     failed: list[dict] = []
-    shared_prepared = False
-    SHARED_RESULT_CLIPS = {
+    # A fresh E2E seed gives pwuser 4 usable paid renders (5 test tokens minus
+    # the seeded pending generation). Budget:
+    #   enhance-desktop  → creates result A (also used by editor-desktop)
+    #   editor-desktop   → edits + finalizes A
+    #   branding-logo-edge → fresh result B
+    #   download-history → fresh result C
+    #   mobile-editor    → fresh result D
+    #   submit-gallery   → reuses D (finalized) for Add / Update public gallery
+    #   gallery-desktop  → signed out, no render
+    # Only these three get a fresh prepared result right before recording.
+    PREPARE_BEFORE = {
         "branding-logo-edge",
         "download-history",
         "mobile-editor",
-        "submit-gallery",
     }
     try:
         if server is not None:
@@ -1161,15 +1289,8 @@ def main() -> None:
                 state = login_state(browser, base)
                 for demo_id in selected:
                     try:
-                        # Paid token budget: the seeded user has 4 usable tokens per fresh
-                        # server. The editor clip gets its own fresh result; the four
-                        # History-based clips share one more clean result (the editor clip
-                        # saves a recipe; these clips don't need separate generations).
-                        if demo_id == "editor-desktop":
+                        if demo_id in PREPARE_BEFORE:
                             prepare_result(browser, base, state)
-                        elif demo_id in SHARED_RESULT_CLIPS and not shared_prepared:
-                            prepare_result(browser, base, state)
-                            shared_prepared = True
                         raw_path, rec = record_demo(browser, base, state, demo_id, raw_dir)
                         entry = postprocess(demo_id, raw_path, rec, raw_dir, OUT_DIR, ffmpeg, not args.no_gif)
                         manifest["demos"][demo_id] = entry
