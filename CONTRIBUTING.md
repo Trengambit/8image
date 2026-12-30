@@ -160,7 +160,7 @@ when necessary.
 | `frontend/src/components/landing/`, `frontend/src/pages/help/` | Landing sections + Help hub content/player/reference |
 | `frontend/src/components/ui/TouchRange.jsx` | Native range wrapper with the phone double-tap lock (desktop mouse/keyboard untouched) |
 | `deploy/` | Reference systemd unit, test- and UI-gated deploy script, backup script, monitor, logrotate config |
-| `tools/` | One-off asset generators (logo, OG image, repo social preview, landing samples, README GIFs) + `help_media/` real-UI recorder/encoder/QA |
+| `tools/` | Asset builders (logo, OG image, repo social preview, README landing gallery + Detail spotlights, hero GIF/WebP, landing samples) + `help_media/` real-UI recorder/encoder/QA |
 | `tests/` | Backend integration tests and Playwright E2E checks |
 
 ## Where to wire a new feature

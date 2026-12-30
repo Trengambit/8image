@@ -23,7 +23,7 @@
 <p align="center">
   <picture>
     <source type="image/webp" srcset="assets/readme/hero-before-after.webp" />
-    <img src="assets/readme/hero-before-after.gif" alt="Before and after: real public gallery photos (Shores of Limassol, a masked statue and clouds over the city) enhanced by 8image" width="480" />
+    <img src="assets/readme/hero-before-after.gif" alt="Before and after: real public-gallery photos — Arena, Night street signs, Storm cloud over the park, Towers and storm clouds and Winter branches in falling snow — enhanced by 8image" width="420" />
   </picture>
 </p>
 
@@ -217,11 +217,108 @@ time of this update, production has **19 published public-gallery entries**, cur
 for the hero demo, uses the **"Street sedan, rebuilt"** public-gallery pair for **How it works**,
 and shows **12 Detail spotlights** (all sourced from public-gallery entries).
 
+The five rows below feature **Arena, pulled out of the dark**, **Night street signs**, **Storm cloud
+over the park**, **Towers and storm clouds**, and **Winter branches in falling snow**; all 12 zoomed
+**Detail spotlight** crops are [below](#detail-spotlights).
+
 | Before | After |
 | --- | --- |
-| <img src="assets/readme/showcase-shores-before.webp" alt="Shores of Limassol before enhancement (public gallery entry)" width="260" /> | <img src="assets/readme/showcase-shores-after.webp" alt="Shores of Limassol after 8image enhancement (public gallery entry)" width="260" /> |
-| <img src="assets/readme/showcase-statue-before.webp" alt="Masked statue before enhancement (featured public gallery entry)" width="260" /> | <img src="assets/readme/showcase-statue-after.webp" alt="Masked statue after 8image enhancement (featured public gallery entry)" width="260" /> |
-| <img src="assets/readme/showcase-clouds-before.webp" alt="Clouds over the city before enhancement (public gallery entry)" width="260" /> | <img src="assets/readme/showcase-clouds-after.webp" alt="Clouds over the city after 8image enhancement (public gallery entry)" width="260" /> |
+| <img src="assets/readme/showcase-arena-before.webp" alt="Arena, pulled out of the dark — original before enhancement (public gallery entry)" width="260" /> | <img src="assets/readme/showcase-arena-after.webp" alt="Arena, pulled out of the dark — after 8image enhancement (public gallery entry)" width="260" /> |
+| <img src="assets/readme/showcase-street-signs-before.webp" alt="Night street signs — original before enhancement (public gallery entry)" width="260" /> | <img src="assets/readme/showcase-street-signs-after.webp" alt="Night street signs — after 8image enhancement (public gallery entry)" width="260" /> |
+| <img src="assets/readme/showcase-storm-cloud-before.webp" alt="Storm cloud over the park — original before enhancement (public gallery entry)" width="260" /> | <img src="assets/readme/showcase-storm-cloud-after.webp" alt="Storm cloud over the park — after 8image enhancement (public gallery entry)" width="260" /> |
+| <img src="assets/readme/showcase-towers-before.webp" alt="Towers and storm clouds — original before enhancement (public gallery entry)" width="260" /> | <img src="assets/readme/showcase-towers-after.webp" alt="Towers and storm clouds — after 8image enhancement (public gallery entry)" width="260" /> |
+| <img src="assets/readme/showcase-winter-branches-before.webp" alt="Winter branches in falling snow — original before enhancement (public gallery entry)" width="260" /> | <img src="assets/readme/showcase-winter-branches-after.webp" alt="Winter branches in falling snow — after 8image enhancement (public gallery entry)" width="260" /> |
+
+### Detail spotlights
+
+All **12 Detail spotlights** from the landing page's [Detail spotlight section](https://image.8thfloorhq.com/#details), in curated order: the same shot and objects, zoomed in on the original and enhanced crops side by side. The crops use display previews; the full 8K result is download-only in the [public gallery](https://image.8thfloorhq.com/showcase). Titles, descriptions and source handles are the live production copy at the time of writing.
+
+<table>
+<tr>
+<td width="50%" valign="top">
+<img src="assets/readme/detail-01-car.webp" alt="Detail spotlight 01 — The car, rebuilt in crisp detail: original (left) and enhanced (right) crops" width="420" />
+<br /><strong>01 · The car, rebuilt in crisp detail</strong>
+<br />A soft, low-resolution street photo becomes a glossy black sedan — clean chrome, crisp headlights and a readable license plate.
+<br /><em>Source: Customer result</em>
+</td>
+<td width="50%" valign="top">
+<img src="assets/readme/detail-02-offroad-tire.webp" alt="Detail spotlight 02 — Off-road tire, every tread block sharp: original (left) and enhanced (right) crops" width="420" />
+<br /><strong>02 · Off-road tire, every tread block sharp</strong>
+<br />A close crop of the yellow off-roader&#x27;s wheel: the chunky tread blocks, sidewall lettering and rim edge were smeared in the original and now stand out cleanly.
+<br /><em>Source: VD</em>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<img src="assets/readme/detail-03-street-signs.webp" alt="Detail spotlight 03 — Street signs come into focus: original (left) and enhanced (right) crops" width="420" />
+<br /><strong>03 · Street signs come into focus</strong>
+<br />A blurry roadside cluster — laundry sign, 40 km/h limit and AH17 route shield — sharpens until each letter and number reads clearly.
+<br /><em>Source: H</em>
+</td>
+<td width="50%" valign="top">
+<img src="assets/readme/detail-04-tower-block.webp" alt="Detail spotlight 04 — A dull tower block, rebuilt in color: original (left) and enhanced (right) crops" width="420" />
+<br /><strong>04 · A dull tower block, rebuilt in color</strong>
+<br />Haze and grain lift off the high-rise: rich facade colors return, windows line up crisply and the overcast sky gains depth.
+<br /><em>Source: Vej</em>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<img src="assets/readme/detail-05-wildflowers.webp" alt="Detail spotlight 05 — Tiny wildflowers in the grass: original (left) and enhanced (right) crops" width="420" />
+<br /><strong>05 · Tiny wildflowers in the grass</strong>
+<br />A soft tangle of grass resolves into individual blades, with a tiny yellow wildflower sharp and easy to spot.
+<br /><em>Source: H</em>
+</td>
+<td width="50%" valign="top">
+<img src="assets/readme/detail-06-winter-branches.webp" alt="Detail spotlight 06 — Winter branches in falling snow: original (left) and enhanced (right) crops" width="420" />
+<br /><strong>06 · Winter branches in falling snow</strong>
+<br />A murky, flat snow scene gains contrast and detail: dark bark, scattered snowflakes and fallen limbs stand out clearly.
+<br /><em>Source: Vej</em>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<img src="assets/readme/detail-07-arena-banner.webp" alt="Detail spotlight 07 — Arena banner and crowd, pulled out of the dark: original (left) and enhanced (right) crops" width="420" />
+<br /><strong>07 · Arena banner and crowd, pulled out of the dark</strong>
+<br />A dim, muddy arena photo opens up: the red PLACE OF POSITIVE ENERGY lettering reads cleanly and thousands of faces emerge from the shadows.
+<br /><em>Source: VD</em>
+</td>
+<td width="50%" valign="top">
+<img src="assets/readme/detail-08-arena-performers.webp" alt="Detail spotlight 08 — Arena performers, sharp under the lights: original (left) and enhanced (right) crops" width="420" />
+<br /><strong>08 · Arena performers, sharp under the lights</strong>
+<br />A close-up from the arena floor: the performers were soft, dark figures in the original; now their costumes, poses and the packed stands behind them read clearly.
+<br /><em>Source: VD</em>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<img src="assets/readme/detail-09-buddha.webp" alt="Detail spotlight 09 — The golden Buddha, sharp in the shrine: original (left) and enhanced (right) crops" width="420" />
+<br /><strong>09 · The golden Buddha, sharp in the shrine</strong>
+<br />Deep in a rock shrine, the gilded Buddha is soft and noisy in the original. Enhanced, its face, robe folds and the rows of small figurines behind it come into focus.
+<br /><em>Source: H</em>
+</td>
+<td width="50%" valign="top">
+<img src="assets/readme/detail-10-on-stage.webp" alt="Detail spotlight 10 — On stage, out of the haze and glare: original (left) and enhanced (right) crops" width="420" />
+<br /><strong>10 · On stage, out of the haze and glare</strong>
+<br />Smoke, stage lights and the crowd separate cleanly: the performer&#x27;s raised arms, faces and phone screens stand out through the haze.
+<br /><em>Source: VD</em>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<img src="assets/readme/detail-11-hiker.webp" alt="Detail spotlight 11 — The lone hiker, crisp against the clouds: original (left) and enhanced (right) crops" width="420" />
+<br /><strong>11 · The lone hiker, crisp against the clouds</strong>
+<br />On the rocky summit, the hiker was a soft dark silhouette in the original; now the cap brim, backpack folds and jacket edges read clearly against the clouds.
+<br /><em>Source: VD</em>
+</td>
+<td width="50%" valign="top">
+<img src="assets/readme/detail-12-rooftop-sign.webp" alt="Detail spotlight 12 — The rooftop sign, sharp enough to read: original (left) and enhanced (right) crops" width="420" />
+<br /><strong>12 · The rooftop sign, sharp enough to read</strong>
+<br />High on the building beside the fountain, a tiny red logo is an unreadable smudge in the original; enhanced, the Bachn lettering and its emblem are crisp.
+<br /><em>Source: VD</em>
+</td>
+</tr>
+</table>
 
 ### Screenshots
 
@@ -926,6 +1023,7 @@ preview thumbnail BLOBs).
 ├── font_api.py             # public font catalog/metadata/font-file routes for Editing mode / Branding
 ├── tools/generate_logo.py  # Nano Banana 3 logo-candidate generator
 ├── tools/generate_landing_samples.py  # enhanced real landing samples via Kie (one-off)
+├── tools/build_readme_gallery.py  # fetches the five chosen landing pairs + 12 Detail spotlights from production into assets/readme/
 ├── tools/build_readme_assets.py  # rebuilds README hero GIF/WebP and stitches workflow GIF/WebP
 ├── tools/help_media/       # re-runnable real-UI recorder/encoder + QA for the 7 /help demo clips (see its README)
 ├── tools/make_og_image.py  # builds frontend/public/og-image.png (1200×630 share image)
@@ -2042,9 +2140,10 @@ Operational notes:
   (`assets/fonts/OFL*.txt`) are copied into `frontend/public/fonts/` alongside the font files.
 - Logo artwork generated with Nano Banana 3 via `tools/generate_logo.py`.
 - Built-in landing sample source photos are from Unsplash and were enhanced with 8image; the
-  README before/after media shows real approved public-gallery entries, and the screenshots and
-  workflow animation are captures of the live production site. The repository social preview
-  card (`.github/social-preview.png`) is built from a snapshot of the landing hero pair,
-  **"Street sedan, rebuilt"** (an approved public-gallery entry); its source snapshots live in
-  `assets/github/`.
+  README before/after media and the 12 Detail spotlight previews show real approved public-gallery
+  entries (crops come from the public display previews; the full 8K is download-only), and the
+  screenshots and workflow animation are captures of the live production site. The repository
+  social preview card (`.github/social-preview.png`) is built from a snapshot of the landing hero
+  pair, **"Street sedan, rebuilt"** (an approved public-gallery entry); its source snapshots live
+  in `assets/github/`.
 - Brand: [8thfloorhq.com](https://8thfloorhq.com).
