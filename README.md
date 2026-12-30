@@ -17,6 +17,7 @@
   <img alt="Stripe" src="https://img.shields.io/badge/Stripe-Checkout-635BFF?logo=stripe&logoColor=white" />
   <img alt="SQLite" src="https://img.shields.io/badge/SQLite-3-003B57?logo=sqlite&logoColor=white" />
   <a href="LICENSE"><img alt="License: AGPL-3.0" src="https://img.shields.io/badge/License-AGPL_3.0-blue.svg" /></a>
+  <a href="https://github.com/Trengambit/8image/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/Trengambit/8image/actions/workflows/ci.yml/badge.svg" /></a>
 </p>
 
 <p align="center">
@@ -563,9 +564,12 @@ Only `is_admin` accounts can load admin APIs; everyone else sees "Admins only".
   with a post-download success sheet offering Submit to public gallery / Editing mode / Done),
   **Editing mode**, and **Compare** (opens the fullscreen original-vs-enhanced lightbox).
 - **Full-screen tabbed Editing mode** (one place, all viewports; full-screen on desktop and mobile):
-  1. **Export size** — Max quality (native crop resolution), Platform upload size (uses the chosen
-     crop preset), or Custom width × height (64–8192 px). The chosen mode stays selected while you
-     change crop ratio or adjust the image.
+ 1. **Export size** — Max quality (native crop resolution), Platform upload size (uses the chosen
+     crop preset), or Custom width × height (64–8192 px in the UI). The chosen mode stays selected
+     while you change crop ratio or adjust the image. Server-side renders accept outputs up to
+     **9,984 px per side and 67,108,864 total pixels** (enough for native 8K, 9984×6656, and a
+     custom 8192×8192); larger payloads are rejected with `400 invalid_edit` before any image is
+     decoded or transformed.
   2. **Crop & ratio** — Original, Social/Video/Screens platform presets (Instagram Post/Portrait/
      Landscape/Story, Facebook Post/Cover, X Post/Header, LinkedIn Post/Banner, Pinterest Pin,
      YouTube Thumbnail/Banner/Shorts, TikTok, HD/4K/Phone wallpapers), Custom, draggable/resizable
@@ -617,6 +621,34 @@ Only `is_admin` accounts can load admin APIs; everyone else sees "Admins only".
 - When Turnstile is configured, the Generator shows a human check for free-trial generations only.
 - Responsive layouts on desktop and mobile with no horizontal overflow.
 
+### Server-side resource limits & throttling
+
+Heavy image/media endpoints are bounded in-process (suitable for the single-Waitress-process
+deployment; counters reset on restart and are not shared across instances):
+
+- **Edit/export caps:** output sides are capped at `EDIT_MAX_OUTPUT_DIMENSION` (default 9,984 px)
+  and total area at `EDIT_MAX_OUTPUT_PIXELS` (default 67,108,864 = 8192²). Applies to saved edit
+  recipes, `POST /api/generations/<id>/render`, and public-gallery `marketing-copy` bakes. Oversized
+  requests get `400 invalid_edit` before the master is opened/transformed.
+- **Signed-in edit renders:** `POST /api/generations/<id>/render` allows **20 requests / 10 minutes
+  per user**, and **1 concurrent render per user / 2 globally**; excess gets `429 rate_limited`
+  with `Retry-After`.
+- **Public Editing mode:** `POST /api/showcase/<id>/marketing-copy` keeps the existing **40 / hour
+  / IP** request limit, adds **1 concurrent bake per IP / 2 globally**, and rejects over-cap edit
+  payloads with `400 invalid_edit`; throttled/busy requests get `429 rate_limited` + `Retry-After`.
+- **HEIC conversion:** `POST /api/convert-heic` allows **20 conversions / 10 minutes per user** and
+  **1 per user / 2 globally**; excess gets `429 rate_limited`. The slot covers upload read +
+  decode.
+- **Public font files:** `GET /api/watermark/fonts/<id>/<weight>.ttf` allows **300 requests/minute
+  per IP** overall and a separate **90 cache misses / 5 minutes / IP** upstream-download budget,
+  with **3 concurrent upstream downloads** that may wait up to 8 seconds before returning
+  `429 rate_limited` + `Retry-After`. Cached files never consume the cache-miss budget, so normal
+  catalog previews/paging are unaffected.
+- **Tuning:** all limits have env knobs in the configuration table below; a rate limit of `0`
+  disables that window and concurrency values clamp to at least 1. Keep the output caps at least
+  native 8K and 8192². For multi-instance deployments move these counters and the render
+  concurrency gate to a shared store/queue.
+
 ### Public gallery
 - `/showcase` (legacy `/testimonials` 301-redirects here) lists approved entries (featured first,
   then admin order/publish time) in a two-column grid (`grid-cols-1 md:grid-cols-2
@@ -647,8 +679,8 @@ Only `is_admin` accounts can load admin APIs; everyone else sees "Admins only".
   result (**Submit to public gallery**) or History (first card action) with an explicit consent
   checkbox, optional display name (60 chars) and optional caption (240 chars). Customer
   submissions enter `pending`; admin-generated submissions are published immediately. Pending
-  submissions older than `MEDIA_RETENTION_DAYS` (or whose temp files expired) are cleaned up
-  automatically. Edited/branded recipes are never submitted — the clean original and clean 8K
+  submissions older than the fixed 14-day retention window (or whose temp files expired) are
+  cleaned up automatically. Edited/branded recipes are never submitted — the clean original and clean 8K
   master are copied.
 - **Credits & moderation:** the first approval of a non-admin customer entry awards **0.25 public
   gallery credit** to its owner; four credits add 1 token to the balance (`showcase_reward` ledger
@@ -837,6 +869,7 @@ preview thumbnail BLOBs).
 ├── email_service.py        # optional SMTP helper: verification, reset, receipts, lifecycle (8K ready/expiry) emails
 ├── kie_service.py          # Kie upload/createTask/recordInfo/stream; prompt
 ├── generation.py           # quota/refunds, worker, on-demand stream/watermark, thumbnails, local masters, direct CDN, saved edits, render
+├── rate_limit.py           # bounded in-process rate limits, render/download concurrency gates and shared edit-output caps
 ├── billing.py              # Checkout, Customers, Tax, Portal, refunds, webhook, fulfilment, transactions
 ├── admin.py                # stats/economics/analytics/users/tokens/status/generations/purchases/refunds/2FA/ledger/showcase/landing-demo/landing-details/landing-pipeline/font-catalog/reports
 ├── showcase.py             # public gallery, submissions, 0.25-credit rewards, permanent media, reports, admin meta edit, edited-copy/branding bake (incl. built-in infinity mark + logo_side) + clean restore
@@ -853,7 +886,8 @@ preview thumbnail BLOBs).
 ├── tests/test_saas_backend.py
 ├── tests/e2e_server.py + tests/ui_e2e.py  # mocked-server Playwright UI E2E
 ├── tests/fixtures/         # small binary fixtures (WOFF2 fallback coverage)
-├── deploy/                 # systemd unit, test-gated deploy script, backup script, monitor, logrotate
+├── .github/workflows/ci.yml # CI: backend tests, frontend build, full Chromium + targeted Firefox UI E2E
+├── deploy/                 # systemd unit, test+UI-gated deploy script, backup script, monitor, logrotate
 ├── assets/                 # logo.png, bundled fonts + OFL, README media (assets/readme/)
 ├── instance/               # SQLite DB, app log, media/ (git-ignored; temporary + public-gallery media)
 ├── frontend/
@@ -863,6 +897,7 @@ preview thumbnail BLOBs).
 │       ├── lib/analytics.js      # fire-and-forget first-party event helper (respects Do Not Track)
 │       ├── lib/attribution.js    # first-touch UTM/referrer capture + anonymous visitor id in localStorage
 │       ├── lib/routeMeta.js      # client-side route title/description/social meta updates for SPA navigation
+│       ├── lib/dialogA11y.js     # shared focus-trap/dialog-stack helpers used by Modal and custom lightboxes
 │       ├── lib/device.js   # first-party browser device fingerprint hash (sign-up + free-trial checks)
 │       ├── lib/api.js      # fetch wrapper, CSRF, routing, formatters, unauthorized event
 │       ├── lib/media.js    # direct-CDN/proxy fetch, image blob loading, downloads, edit mapping
@@ -881,7 +916,7 @@ preview thumbnail BLOBs).
 
 ## Requirements
 
-- Python 3.10+ (tested on 3.13)
+- Python 3.10+ (tested on 3.12 and 3.13)
 - Node.js 18+ and npm (to build the frontend)
 - A Kie.ai account with credits and API key — <https://kie.ai/api-key>
 - Optional: SMTP provider (email verification, password reset + receipts)
@@ -990,7 +1025,7 @@ cd frontend && npm run dev  # Vite on :5173, proxies /api, /heartbeat, /bye, /cl
 | `DATA_DIR` | `./instance` | SQLite DB, app log, default `media/` location (temporary paid/admin full-res media for 14 days plus permanent public-gallery media) and default `fonts/` cache. Use an absolute writable path in production and include it in backups. |
 | `MEDIA_DIR` | `DATA_DIR/media` | Override for stored original/8K media and permanent public-gallery files; must be writable. |
 | `FONT_CACHE_DIR` | `DATA_DIR/fonts` | Cache for the Fontsource branding font catalog/metadata and downloaded static font files (TTF preferred, WOFF2 fallback where no TTF exists); must be writable. |
-| `MEDIA_RETENTION_DAYS` | `14` | Lifetime of temporary paid/admin full-resolution media and pending public-gallery submissions before cleanup; keep at 14 to match Kie. History visibility itself stays fixed at 14 days. |
+| `MEDIA_RETENTION_DAYS` | ignored (14) | Deprecated compatibility alias. Temporary paid/admin full-resolution media and pending public-gallery submissions always use the same fixed **14-day** window as History/Kie; a differing value logs a warning and is ignored. |
 | `LOG_FILE` | `DATA_DIR/8image-log.txt` | App log path (rotated at 5 MB, 3 backups). |
 | `THUMBNAIL_MAX_DIM` | `1280` | Long-edge limit for stored History preview thumbnails. |
 | `SHOWCASE_DISPLAY_MAX_DIM` | `2560` | Long-edge limit for WebP public-gallery display previews. |
@@ -1001,6 +1036,16 @@ cd frontend && npm run dev  # Vite on :5173, proxies /api, /heartbeat, /bye, /cl
 | `KIE_SUBMIT_LIMIT` / `KIE_SUBMIT_WINDOW_SECONDS` | `18` / `10` | App-side createTask pacing (Kie limit is 20/10s). |
 | `GENERATION_TIMEOUT_SECONDS` | `480` | Task timeout before failing and refunding. |
 | `POLL_INTERVAL_SECONDS` / `POLL_WORKERS` | `2.5` / `8` | Background poller cadence and pool size. |
+| `EDIT_MAX_OUTPUT_DIMENSION` / `EDIT_MAX_OUTPUT_PIXELS` | `9984` / `67108864` | Per-side and total-pixel caps for edit/render outputs (native 8K 9984×6656 and custom 8192² fit; do not lower below either). Oversized payloads get `400 invalid_edit`. |
+| `RENDER_RATE_LIMIT` / `RENDER_RATE_WINDOW_SECONDS` | `20` / `600` | Per-user request window for signed-in edit renders (`0` disables the window). |
+| `RENDER_MAX_CONCURRENT` / `RENDER_MAX_CONCURRENT_PER_USER` | `2` / `1` | Global / per-user concurrent edit-render slots; excess gets `429 rate_limited` + `Retry-After`. |
+| `MARKETING_RATE_LIMIT` / `MARKETING_RATE_WINDOW_SECONDS` | `40` / `3600` | Per-IP request window for public-gallery `marketing-copy` renders. |
+| `MARKETING_MAX_CONCURRENT` / `MARKETING_MAX_CONCURRENT_PER_IP` | `2` / `1` | Global / per-IP concurrent public-gallery bake slots. |
+| `HEIC_RATE_LIMIT` / `HEIC_RATE_WINDOW_SECONDS` | `20` / `600` | Per-user request window for server-side HEIC/HEIF conversions. |
+| `HEIC_MAX_CONCURRENT` / `HEIC_MAX_CONCURRENT_PER_USER` | `2` / `1` | Global / per-user concurrent HEIC conversion slots. |
+| `FONT_FILE_RATE_LIMIT` / `FONT_FILE_RATE_WINDOW_SECONDS` | `300` / `60` | Per-IP request window for public font-file requests (cached hits + cache misses). |
+| `FONT_DOWNLOAD_RATE_LIMIT` / `FONT_DOWNLOAD_RATE_WINDOW_SECONDS` | `90` / `300` | Per-IP cache-miss/upstream font-download window; cached hits do not consume it. |
+| `FONT_DOWNLOAD_MAX_CONCURRENT` / `FONT_DOWNLOAD_WAIT_SECONDS` | `3` / `8` | Global concurrent upstream font downloads; queued requests wait up to this many seconds before `429 rate_limited`. |
 | `COOKIE_SECURE` | auto | `1` forces Secure cookies; auto-on when `PUBLIC_BASE_URL` starts with `https://`. |
 | `TRUST_PROXY` | off | Set `1` behind one trusted reverse proxy so client IP/scheme/host are honoured. |
 | `TRUST_CLOUDFLARE_IP` | `auto` (on when `TRUST_PROXY=1`) | Prefer Cloudflare's `CF-Connecting-IP` for the client IP used by rate limits/abuse counters. Correct behind Cloudflare Tunnel; set `0` behind Nginx/Caddy or any non-Cloudflare proxy that does not overwrite that header. |
@@ -1009,9 +1054,12 @@ cd frontend && npm run dev  # Vite on :5173, proxies /api, /heartbeat, /bye, /cl
 | `OPEN_BROWSER` | `1` | Set `0` to stop local browser auto-open. |
 | `SESSION_DAYS` | `30` | Session cookie lifetime. |
 
-**History visibility** is fixed at **14 days** to match Kie's media retention; there is no
-`HISTORY_RETENTION_DAYS` override. `MEDIA_RETENTION_DAYS` (default 14) controls temporary
-paid/admin media and pending public-gallery submission cleanup.
+**History visibility and temporary media** are fixed at **14 days** to match Kie's media retention;
+there is no `HISTORY_RETENTION_DAYS` override. Temporary paid/admin media, pending public-gallery
+submission cleanup and History expiry all share that one clock. `MEDIA_RETENTION_DAYS` is kept as
+a deprecated compatibility alias only: any value other than 14 logs a warning and is ignored.
+The rate/concurrency limits are in-process and reset on restart (no shared store); a rate limit of
+`0` disables that window and concurrency values clamp to at least 1.
 
 ---
 
@@ -1134,7 +1182,9 @@ Notes:
 raw/JSON bodies for `/api/enhance`), while media, download, render and font endpoints return
 images or attachments. State-changing calls require `X-CSRF-Token` from `GET /api/auth/me` (the
 Stripe-signed webhook is the exception). Protected requests without a valid session return
-`401 auth_required`; non-admin admin calls return `403 forbidden`.
+`401 auth_required`; non-admin admin calls return `403 forbidden`. Heavy image/media/font routes
+enforce the output caps and rate/concurrency limits described above: throttled or busy requests
+return `429 {"error": "...", "code": "rate_limited"}` with an integer `Retry-After` header.
 
 ### Auth
 | Method | Path | Purpose |
@@ -1157,7 +1207,7 @@ Stripe-signed webhook is the exception). Protected requests without a valid sess
 ### Generations & history
 | Method | Path | Purpose |
 | --- | --- | --- |
-| POST | `/api/convert-heic` | Authenticated raw/multipart HEIC/HEIF upload (max upload size) → `image/jpeg` (EXIF orientation applied, max edge 4096 px) for the Generator preview/upload; works identically in Firefox/Chrome/Safari/mobile. Rejects non-HEIC with `400 not_heic`. |
+| POST | `/api/convert-heic` | Authenticated raw/multipart HEIC/HEIF upload (max upload size) → `image/jpeg` (EXIF orientation applied, max edge 4096 px) for the Generator preview/upload; works identically in Firefox/Chrome/Safari/mobile. Rejects non-HEIC with `400 not_heic`. Throttled per user (20/10 min, 1 concurrent/user, 2 global; `429 rate_limited` + `Retry-After`). |
 | POST | `/api/enhance` | Accepts multipart `image`, a raw binary body, or JSON `{image_base64, filename?, ...}`, plus `device_token` (+ `captcha_token` for free trial when configured; the legacy `watermark` flag is ignored because mode determines it). Returns `202 {generation, user}`. Supports HEIC/HEIF up to 50 MB, max 20,000 px per side / 80 MP, and optional moderation pre-check. Free-trial results are always tiled-watermarked and cannot be edited; paid/admin results are always clean. Paid generations ignore free-trial gates. |
 | GET | `/api/generations/<id>` | Owner/admin status incl. `file_available`, `thumb_url`, `direct_available`, `original_url`, `original_download_url`, `compare_available`, `edits`, `expires_at`, refund, `moderation_status`, `showcase` eligibility/status. |
 | GET | `/api/generations/<id>/file` | Owner/admin image: serves the stored local master when present (applying the tiled watermark on the fly for free trials) or streams from Kie (`?download=1` attachment). `410 image_expired` after 14 days. |
@@ -1165,8 +1215,8 @@ Stripe-signed webhook is the exception). Protected requests without a valid sess
 | GET | `/api/generations/<id>/source` | Owner/admin clean (unwatermarked) result: returns Kie CDN URL for direct download; `409 watermark_required` for watermarked results. |
 | GET | `/api/generations/<id>/thumb` | Owner/admin preview JPEG from SQLite; `?generate=1` builds and caches it from Kie if missing. |
 | POST | `/api/generations/<id>/thumb` | Owner/admin uploads a small JPEG/PNG/WebP preview (≤2 MB); server re-encodes to ≤1,280 px JPEG in SQLite. |
-| POST | `/api/generations/<id>/edits` | Save/update the single current non-destructive edit recipe `{label, preset_id, rotation, zoom, tilt, crop{x,y,w,h}, export_mode, out_w, out_h, watermark}` (paid/admin only; branding `watermark` config includes text/font/logo/`logo_side`/etc.). Saves in place on repeat calls and deletes older legacy rows for that generation. Free-trial results return `403 free_trial_no_edit`. |
-| POST | `/api/generations/<id>/render` | Render the current recipe from the clean full-resolution master server-side (Pillow projective crop/rotation/zoom/lean + branding/logo; `format` png/jpg/webp) and return it as an attachment with `Cache-Control: no-store`. Uses the user's saved profile logo when `watermark.logo` is on, or the built-in infinity mark when no logo is uploaded, on `logo_side`. |
+| POST | `/api/generations/<id>/edits` | Save/update the single current non-destructive edit recipe `{label, preset_id, rotation, zoom, tilt, crop{x,y,w,h}, export_mode, out_w, out_h, watermark}` (paid/admin only; branding `watermark` config includes text/font/logo/`logo_side`/etc.). Output dimensions must fit the shared caps (≤9,984 px/side and ≤67,108,864 px total); oversized recipes get `400 invalid_edit`. Saves in place on repeat calls and deletes older legacy rows for that generation. Free-trial results return `403 free_trial_no_edit`. |
+| POST | `/api/generations/<id>/render` | Render the current recipe from the clean full-resolution master server-side (Pillow projective crop/rotation/zoom/lean + branding/logo; `format` png/jpg/webp) and return it as an attachment with `Cache-Control: no-store`. Uses the user's saved profile logo when `watermark.logo` is on, or the built-in infinity mark when no logo is uploaded, on `logo_side`. Same output caps (`400 invalid_edit`); throttled per user (20/10 min, 1 concurrent/user, 2 global; `429 rate_limited` + `Retry-After`). |
 | DELETE | `/api/generations/<id>/edits/<edit_id>` | Delete a saved edit recipe (compatibility helper). |
 | GET | `/api/history?limit=24&offset=0` | Current user's last-14-days generations newest-first, including `edits`, original/compare URLs and public-gallery eligibility/status. |
 | GET | `/api/account/export` | Download a JSON export of the current user's profile, OAuth links, public-gallery entries (`showcase_entries`), generations, edits, purchases and token ledger. |
@@ -1182,7 +1232,7 @@ Stripe-signed webhook is the exception). Protected requests without a valid sess
 | GET | `/api/showcase?featured=&limit=&offset=` | Published entries paginated (default limit 100, max 200), featured first then admin order/publish time; returns `items`, `total`, `offset`, `limit`, `has_more` and `published_count`. Multiple entries may be featured. Media/download URLs are versioned with the entry's `updated_ts`. The landing page requests `limit=12` (featured entries still sort first). |
 | GET | `/api/showcase/<id>/media/<side>/<display\|thumb>` | Public derivative media; does not touch the session so shared caches/CDNs can cache it (30 days with `?v=`, 1 hour without; unpublished entries admin-only). |
 | GET | `/api/showcase/<id>/download/<side>` | Public full-resolution public-gallery original/8K download (clean, untouched). |
-| POST | `/api/showcase/<id>/marketing-copy` | Public Editing mode render (route name kept for compatibility): `{config:{...watermark/branding...}, edit?:{crop, rotation, zoom, tilt, out_w, out_h, preset_id, export_mode}, format?: png\|jpg\|webp, logo_png_base64?}`. Always starts from the published entry's clean 8K master, applies projective crop/rotation/zoom/lean + branding (uploaded/profile logo, or the built-in infinity mark with `logo:true` and no upload, on the configured `logo_side`), returns an `8image-edited-<id8>.<ext>` attachment with `Cache-Control: no-store`, never changes stored files, and is rate-limited (40/hour/IP). A legacy `{config:{...crop}}` body without `edit` still bakes a cropped/watermarked copy and returns `8image-marketing-*`. |
+| POST | `/api/showcase/<id>/marketing-copy` | Public Editing mode render (route name kept for compatibility): `{config:{...watermark/branding...}, edit?:{crop, rotation, zoom, tilt, out_w, out_h, preset_id, export_mode}, format?: png\|jpg\|webp, logo_png_base64?}`. Always starts from the published entry's clean 8K master, applies projective crop/rotation/zoom/lean + branding (uploaded/profile logo, or the built-in infinity mark with `logo:true` and no upload, on the configured `logo_side`), returns an `8image-edited-<id8>.<ext>` attachment with `Cache-Control: no-store`, and never changes stored files. Output dimensions must fit the shared edit/output caps (`400 invalid_edit`); rate-limited to 40/hour/IP with 1 concurrent bake/IP and 2 global (`429 rate_limited` + `Retry-After`). A legacy `{config:{...crop}}` body without `edit` still bakes a cropped/watermarked copy and returns `8image-marketing-*`. |
 | GET | `/api/branding` | Signed-in user's saved branding profile: `{branding: {config, has_logo, logo_version}}`. |
 | PUT | `/api/branding` | Save the normalized Branding config (text, style, font, logo toggle, `logo_side` `left`/`right`, etc.) as the user's profile; returns `{ok, branding, user}`. `POST /api/branding/config` is an alias. A `logo` toggle with no uploaded logo renders the built-in infinity mark on the configured side. |
 | POST | `/api/branding/logo` | `{svg, png_base64}` upload/replace the user's SVG logo (sanitized, max 512 KB; PNG rasterization stored for server-side baking) and save it to their profile. |
@@ -1257,7 +1307,7 @@ compatibility aliases.
 | --- | --- | --- |
 | GET | `/api/watermark/fonts?q=&category=&limit=&offset=` | Public searchable/paginated Fontsource + bundled font catalog (`limit` ≤100, `offset` paging; returns `items` with `categories`, `total`, `offset`, `limit`, and the category list including the extra style categories) used by the shared Branding panel in Generator/History/public gallery and the admin edited-copy editor. |
 | GET | `/api/watermark/fonts/<font_id>` | Compact metadata for a bundled or Fontsource font (`family`, `category`, `weights`, `variable`, `builtin`). |
-| GET | `/api/watermark/fonts/<font_id>/<weight>.ttf` | Cached static font file for the resolved weight (downloaded from Fontsource on demand and stored under `FONT_CACHE_DIR`). Fontsource metadata often advertises only WOFF2, so the server derives and tries the matching TTF first, then falls back to WOFF2; the legacy `.ttf` URL serves either with the matching `font/ttf` or `font/woff2` Content-Type. The one cached file is used by both browser preview/export and Pillow baking. |
+| GET | `/api/watermark/fonts/<font_id>/<weight>.ttf` | Cached static font file for the resolved weight (downloaded from Fontsource on demand and stored under `FONT_CACHE_DIR`). Fontsource metadata often advertises only WOFF2, so the server derives and tries the matching TTF first, then falls back to WOFF2; the legacy `.ttf` URL serves either with the matching `font/ttf` or `font/woff2` Content-Type. The one cached file is used by both browser preview/export and Pillow baking. Throttled per IP: 300 requests/minute overall, 90 cache misses/5 minutes, 3 concurrent upstream downloads (wait up to 8 s, then `429 rate_limited` + `Retry-After`); cached hits never consume the miss budget. |
 
 ### Utility
 | Method | Path | Purpose |
@@ -1339,16 +1389,26 @@ SQLite `instance/8image.db` (WAL, foreign keys on, `BEGIN IMMEDIATE` for writes)
 - `admin_recovery_codes` — admin user, keyed HMAC-SHA256 hash of each single-use code, used flag/time.
 - `app_meta` — reserved key/value metadata (also stores the `landing_how_it_works_v1` pipeline
   source metadata: chosen public-gallery entry ids and/or upload dimensions; uploaded files live under
-  `media/landing/how-it-works/`).
+  `media/landing/how-it-works/`, and `showcase_missing_since_v1:<entry_id>` first-seen timestamps
+  for the missing-media grace period).
 
 Existing databases are migrated automatically (all new columns/tables added, legacy
 `DATA_DIR/generations` files purged, legacy rows without a task ID marked expired, and the
 `purchases`/`token_transactions` tables rebuilt with nullable `SET NULL` user foreign keys).
+The migration batch — DDL, financial-table rebuilds, `abuse_events` backfill and one-time landing
+seeds plus their `app_meta` markers — runs in one `BEGIN IMMEDIATE` transaction, so a failure rolls
+back cleanly and retries on the next startup; the backfill is also duplicate-safe for databases
+partially populated by older releases. Legacy clean-showcase repair records its completion marker
+only when every selected entry succeeds, so failed entries retry on later startups.
 A background maintenance thread (every 6 hours) prunes expired abuse/analytics rows and old
 password-reset/verification tokens, cleans expired temporary media, expires pending public-gallery
-submissions older than `MEDIA_RETENTION_DAYS`, and removes public-gallery entries whose files are
-missing (which also removes their landing demo/detail-spotlight links). Temporary paid/admin media
-and permanent public-gallery media live under the media directory instead.
+submissions older than the fixed 14-day window, and handles entries with missing media safely:
+destructive media cleanup is skipped when `MEDIA_DIR`/`MEDIA_DIR/showcase` (or the temp directory)
+looks missing, empty or unmounted; **published** public-gallery entries are never auto-deleted for
+missing files; other entries are removed only after their required media has been missing for 48
+hours (first-seen stored in `app_meta`) and cleanup also stops if a row is published before the
+delete. Temporary paid/admin media and permanent public-gallery media live under the media directory
+instead.
 
 ---
 
@@ -1368,7 +1428,7 @@ python tests/test_saas_backend.py
 python tests/e2e_server.py          # terminal 1, leave running
 python tests/ui_e2e.py              # terminal 2 (Chromium; E2E_BROWSER=firefox for Firefox)
 
-# Targeted Firefox run used for the 127 checks (bash syntax; in PowerShell set the
+# Targeted Firefox run used for the 155 checks (bash syntax; in PowerShell set the
 # same names with $env:E2E_BROWSER and $env:E2E_ONLY).
 E2E_BROWSER=firefox E2E_ONLY=test_public_pages,test_editor_preview_pipeline_and_branding,test_paid_generator_editor_and_history,test_paid_marketing_watermark python tests/ui_e2e.py
 
@@ -1386,6 +1446,18 @@ data and fail to bind). The destructive UI suite refuses a non-loopback `E2E_BAS
 `E2E_ONLY` accepts comma-separated full or short test names (for example
 `test_public_pages`); `E2E_BASE` overrides the default `http://127.0.0.1:5566`.
 `tests/desktop_walkthrough.py` is Windows-only (Win32 window positioning + tkinter).
+
+**CI and the deploy UI gate:** [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on
+every push, pull request and manual dispatch: backend tests (Python 3.12, currently **68**),
+frontend build (Node 22, **1979** modules), and a UI matrix with a fresh mocked server per job —
+full Chromium (**312** checks) and the targeted Firefox set (**155** checks). UI jobs upload server
+and browser logs plus screenshots even on failure. In addition, `deploy/deploy.sh` runs the same
+two Playwright suites after building the frontend and before restarting the service; it fails
+closed when Playwright/Chromium/Firefox or OS libraries are missing, restores the previous
+`frontend/dist` on failure, and leaves the running service untouched. Provision the deploy host
+once with `pip install -r requirements-dev.txt`, `python -m playwright install chromium firefox`
+and (if system libraries are missing) `playwright install-deps chromium firefox`; the live VPS is
+provisioned. `SKIP_UI_TESTS=1` is an explicit emergency override only.
 
 **The backend test suite** covers: config/pack pricing, CSRF, registration/login/logout, public
 catalog without internal economics, admin spoofing (reserved admin email, `@oauth.local`,
@@ -1414,7 +1486,11 @@ recipe/logo, legacy clean restore, permanent
 downloads and deletion), stored-original downloads, first-party analytics
 events + admin funnel/source/daily aggregation + analytics disable switch, email verification
 (gate, resend invalidation, single-use token, unlock), pending-checkout deletion guard and
-tax-inclusive receipt formatting. The suite sets an isolated temporary `DATA_DIR` before importing
+tax-inclusive receipt formatting, edit output caps + render/marketing-copy/HEIC/font rate and
+concurrency limits (429 + `Retry-After`, concurrency guards and font cache-hit exemptions),
+shared retention-clock semantics, safe cleanup on unhealthy/unmounted media storage and published
+entry protection/grace, legacy repair retry, and transactional/duplicate-safe migration backfill.
+The suite sets an isolated temporary `DATA_DIR` before importing
 the app, and `config.py` loads `.env` without overriding process environment variables so tests
 stay isolated.
 
@@ -1450,9 +1526,12 @@ filter/purchases/analytics/public-gallery approval + edited copy editor (incl. B
 and clean-entry integrity/2FA enable, challenge, wrong-code rejection, recovery-code login and
 disable, mobile overflow checks across app pages, mobile editor shell checks (bottom tab rail,
 flexible preview stage, collapsible controls sheet, tap-to-fullscreen and exit, expand button,
-single-open branding accordion, direct touch branding drag), and basic alt-text/accessible-name
-checks (280 checks in Chromium). Targeted public-gallery, editor preview pipeline/branding,
-HEIC/editor, History and paid branding passes are also run in Firefox (127 checks).
+single-open branding accordion, direct touch branding drag), accessible dialog focus traps and
+restore (History/Admin/Generator lightboxes), editor/viewer tab keyboard navigation and
+aria-controls, Escape while editing text, post-download Keep editing state, `/showcase` SPA
+canonical/OG/Twitter metadata, the footer AGPL source link, and basic alt-text/accessible-name
+checks (312 checks in Chromium). Targeted public-gallery, editor preview pipeline/branding,
+HEIC/editor, History and paid branding passes are also run in Firefox (155 checks).
 `tests/desktop_walkthrough.py`
 additionally runs a headed Firefox walkthrough in the 2/3-screen layout with a `CURRENT STEP`
 banner in the 1/3 panel.
@@ -1496,6 +1575,14 @@ cost ~$0.09 per image.
   `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy` and `Permissions-Policy`.
 - Uploads are validated by magic bytes + size and converted safely when HEIC/HEIF; filenames are
   sanitized and only kept as metadata.
+- **Bounded media work and fail-safe cleanup:** edit/render outputs are capped at 9,984 px/side and
+  67,108,864 total pixels; signed-in renders, public-gallery bakes, HEIC conversion and public
+  font-file downloads are rate- and concurrency-limited (`429` + `Retry-After`, in-process for the
+  single-Waitress deployment). Retention uses one fixed 14-day clock. Destructive media cleanup
+  verifies that `MEDIA_DIR` storage looks healthy and non-empty before acting, never auto-deletes
+  published public-gallery entries for missing files, and removes non-published broken entries
+  only after a 48-hour missing-media grace. Migrations/backfills/seed markers are transactional,
+  and failed one-time legacy repairs retry on later startups.
 - Admin access is DB-role-only, guarded at the blueprint level, and cannot be claimed by
   registration or OAuth. Admin addresses and internal OAuth placeholders are reserved. Admin 2FA
   is TOTP-based; login and step-up actions (disable 2FA / regenerate recovery codes) reject replayed
@@ -1595,13 +1682,24 @@ Implemented and deployed:
   Free crop boxes, optional blank copy drafts) from **Admin → Landing demo** / **Detail spotlights**.
 - **Progress & responsive UI:** all asynchronous operations use time-averaged progress bars; desktop
   layouts use the full viewport width and the editor is full-screen on desktop and mobile.
+- **Accessibility & editor state:** shared dialog focus trap/restore and dialog semantics for
+  History, Admin and Generator lightboxes; WAI-ARIA tablists with Arrow/Home/End keyboard
+  navigation and `aria-controls`/`tabpanel` in the editor and before/after viewer; Escape no longer
+  closes the editor while typing; post-download **Keep editing** preserves the active tab; and
+  `/showcase` client navigation refreshes canonical/OG/Twitter metadata.
 - **Lifecycle & retention:** optional email readiness/expiry notifications when SMTP is
   configured; retention pruning for abuse/analytics events and expired tokens, plus anonymized
-  purchase/token-ledger retention after account deletion.
+  purchase/token-ledger retention after account deletion. Temporary media, pending submissions and
+  History share one fixed 14-day clock; cleanup guards against unhealthy/unmounted media storage,
+  protects published entries and retries failed legacy repairs.
 - **Security & deploy hardening:** production fails closed on a weak/placeholder `SECRET_KEY` or a known placeholder admin password; security
   headers add HSTS and CSP; admin 2FA step-up actions reject replay and are rate-limited; account
   disable revokes sessions; tests run against an isolated temp `DATA_DIR`; contact/client-log
-  endpoints are rate-limited; `deploy/deploy.sh` gates on tests and rolls back a failed restart.
+  endpoints are rate-limited; edit/render/HEIC/font resources are capped and throttled; the
+  database migration batch and backfills are transactional/idempotent; `deploy/deploy.sh` gates on
+  backend tests, frontend build and the full Playwright UI suites, restores the previous build on
+  gate failure and rolls back a failed restart. GitHub Actions CI runs the same backend/build/UI
+  matrix on every push and PR.
 - **Operational edges:** account deletion is blocked while a recent Stripe Checkout is pending;
   receipt emails include subtotal, tax and total paid when Stripe Tax is on.
 - Earlier passes: CAPTCHA + disposable-domain + IP free-trial controls, admin TOTP 2FA with
@@ -1674,7 +1772,7 @@ host:
 | File | Purpose |
 | --- | --- |
 | `deploy/8image.service` | systemd unit: dedicated `8image` user, loopback-only port, sandbox (`ProtectSystem=strict`, `ProtectHome=yes`, write access only to the data dir, which holds the DB + log, `MemoryMax=6G`, `UMask=0077`) |
-| `deploy/deploy.sh` | refuse a dirty tree, pull fast-forward, install Python deps, run the backend test gate (`SKIP_TESTS=1` skips; not recommended), `npm ci && npm run build` with a backup of the previous `dist`, restart via `vsudo`/`sudo`, verify `/api/health`, and attempt an automatic rollback of the previous application commit + frontend build if the new version does not come up (code/frontend only — not DB/media; see operational notes) |
+| `deploy/deploy.sh` | refuse a dirty tree, pull fast-forward, install Python/Playwright tooling checks, run the backend test gate (`SKIP_TESTS=1` skips; not recommended), `npm ci && npm run build` with a backup of the previous `dist`, run the full Chromium + targeted Firefox UI gate against fresh isolated servers (`SKIP_UI_TESTS=1` skips; emergency only), restart via `vsudo`/`sudo`, verify `/api/health`, and roll back the previous application commit + frontend build if restart fails (code/frontend only — not DB/media; see operational notes) |
 | `deploy/8image-backup` | daily root-only SQLite online backup, `.env` copy and incremental hardlinked media snapshot (temporary masters + permanent public-gallery files); keeps the 14 newest of each |
 | `deploy/8image-monitor` + `.cron` | host-local cron monitor (every 5 minutes): service/health checks and error-log scan with SMTP alerts; state updates are retried/preserved so a temporary SMTP failure does not silently drop alerts |
 | `deploy/logrotate-8image` | daily app-log rotation, 14 compressed copies |
@@ -1692,6 +1790,19 @@ files, copy them into place (or rerun your provisioning step), preserve executab
 `sha256sum` with the repository copy, and run `8image-monitor --dry-run`. A stale installed monitor
 can silently drop SMTP alerts. The live monitor was synced from this repository during the
 2026-12-30 readiness pass.
+
+The deploy UI gate uses `/srv/8image/venv` and runs **312 Chromium + 155 targeted Firefox** checks
+after the build and before restarting `8image.service`; each suite gets a fresh
+`tests/e2e_server.py` on `127.0.0.1:5566` and a throwaway data dir. Provision the host once:
+`/srv/8image/venv/bin/pip install -r requirements-dev.txt`,
+`/srv/8image/venv/bin/python -m playwright install chromium firefox`, and if system libraries are
+missing, `vsudo /srv/8image/venv/bin/python -m playwright install-deps chromium firefox`. The live
+VPS is provisioned (Chromium/Firefox launch successfully). Missing tooling fails closed before
+build/restart with the exact commands. A UI-gate failure stops its servers, keeps the logs and
+restores the previous `frontend/dist`; the service is not restarted. `SKIP_UI_TESTS=1` is an
+explicit emergency override only. The same backend/build/UI matrix also runs in GitHub Actions CI
+on every push/PR. If `deploy/deploy.sh` itself is being changed, pre-pull once (`git pull --ff-only`)
+before executing it (or run it a second time) so the new UI gate is the script that runs.
 
 Key production env values behind a single trusted proxy:
 
@@ -1764,8 +1875,9 @@ Operational notes:
   on backups; the restore script is intentionally manual.
 - `deploy/deploy.sh` uses `vsudo` when present and falls back to `sudo`;
   override with `SUDO_CMD` if your host needs something else. It refuses to run
-  with a dirty working tree, runs the backend tests unless `SKIP_TESTS=1`, and
-  on a failed health check rolls back the previous application commit and
+  with a dirty working tree, runs the backend tests unless `SKIP_TESTS=1`, runs
+  the Playwright UI gate unless `SKIP_UI_TESTS=1`, and on a failed health check
+  rolls back the previous application commit and
   frontend build **only**. It does not revert database migrations/data or media,
   and it does not take a production backup. The failed commit also remains on
   `origin/main`, so push a revert or fix before running the script again;
@@ -1840,7 +1952,10 @@ Operational notes:
 - **License:** [GNU Affero General Public License v3.0](LICENSE) (AGPL-3.0). You are free to
   use, modify and self-host 8image; if you run a modified version as a network service, the AGPL
   requires you to make the corresponding source available to your users. See [LICENSE](LICENSE)
-  for the full terms.
+  for the full terms. Copyright © 2026 8thfloorhq.
+- **Source:** the public repository is
+  <https://github.com/Trengambit/8image>; the shared site footer links to **Source code
+  (AGPL-3.0)** on public and signed-in pages.
 - Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md) and
   [SECURITY.md](SECURITY.md).
 - Powered by [Kie.ai](https://kie.ai) and Google's **Nano Banana 3** model.

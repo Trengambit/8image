@@ -108,11 +108,19 @@ targeted Firefox set.
 The backend test suite makes **no real network calls** and needs no API keys. It
 covers auth/CSRF, admin guards, token accounting, Stripe checkout + webhooks,
 watermarking, email verification/reset, Turnstile gating, 2FA, analytics, SEO
-endpoints, account deletion, refunds and more.
+endpoints, account deletion, refunds, edit output caps, render/HEIC/font
+throttling and concurrency, retention/cleanup safety and migration atomicity.
+Current local counts: **68 backend, 312 Chromium, 155 targeted Firefox** checks.
 
-The production deploy script (`deploy/deploy.sh`) runs the backend test suite as
-a gate before building or restarting the service. You can still skip it in an
-emergency with `SKIP_TESTS=1`, but do not make that the default.
+GitHub Actions (`.github/workflows/ci.yml`) runs the backend suite, the frontend
+build, and both UI suites (full Chromium + targeted Firefox, each with a fresh
+mocked `e2e_server.py`) on every push, PR and manual dispatch. The production
+deploy script (`deploy/deploy.sh`) runs the backend suite, rebuilds the frontend,
+then runs the same full Chromium + targeted Firefox UI gate before restarting the
+service. The browser gate needs Playwright + browsers in the deploy venv (see
+README Production deployment); it fails closed if missing and restores the
+previous `frontend/dist` if a check fails. `SKIP_TESTS=1` / `SKIP_UI_TESTS=1` are
+explicit emergency overrides only — do not make them the default.
 
 Live Kie generations cost real money (~$0.09 for an 8K Nano Banana 3 image).
 If you add a feature that touches generation, prefer adding mocked coverage to
@@ -126,6 +134,7 @@ when necessary.
 | `app.py` | Module-level Flask app (`app` is created at import time), Waitress entry point, security headers, SEO routes |
 | `auth.py` | Accounts, sessions, CSRF, OAuth, email verification, 2FA login challenge |
 | `generation.py` | Kie submission, background polling, token/free-trial charging, local masters, watermark proxy, edits/render, lifecycle hooks |
+| `rate_limit.py` | Bounded in-process rate limiters, concurrency gates and shared edit-output caps |
 | `billing.py` | Stripe Checkout, webhooks, Customer Portal, refunds, token packs |
 | `admin.py` | Admin API: users, generations, purchases, analytics, margin, 2FA, public-gallery/landing demo controls |
 | `analytics.py` | First-party, cookie-less funnel events |
@@ -135,8 +144,9 @@ when necessary.
 | `watermark_fonts.py`, `font_api.py` | Branding font catalog (bundled + Fontsource), static font cache/serving (TTF preferred, WOFF2 fallback) and weight snapping |
 | `captcha.py`, `moderation.py`, `email_service.py`, `two_factor.py` | Abuse gates and integrations |
 | `config.py`, `db.py` | Environment config, pricing/margin math, SQLite schema + helpers |
+| `.github/workflows/` | CI: backend tests, frontend build and full Chromium + targeted Firefox UI E2E |
 | `frontend/` | React 18 + Vite + Tailwind UI (landing, auth, generator/editor, history, billing, account, admin, legal) |
-| `deploy/` | Reference systemd unit, test-gated deploy script, backup script, monitor, logrotate config |
+| `deploy/` | Reference systemd unit, test- and UI-gated deploy script, backup script, monitor, logrotate config |
 | `tools/` | One-off asset generators (logo, OG image, landing samples, README GIFs) |
 | `tests/` | Backend integration tests and Playwright E2E checks |
 
@@ -156,7 +166,14 @@ when necessary.
   in place. Add an old-database migration test.
 - **Media and cleanup:** keep full-resolution files under `MEDIA_DIR` (never in
   SQLite), reuse the safe path/atomic-write helpers, and hook expiry/account
-  deletion into the existing cleanup paths.
+  deletion into the existing cleanup paths. Never auto-delete **published**
+  public-gallery rows because media files are missing; keep the storage-health
+  guard, 48 h non-published grace and the single fixed 14-day retention clock.
+- **Heavy endpoints and dialogs:** new image/decode/download endpoints should use
+  `rate_limit.py` (bounded per-user/per-IP windows + global/per-key concurrency
+  leases) and the shared edit-output caps; custom dialogs/lightboxes should use
+  `frontend/src/lib/dialogA11y.js` so focus trapping, Escape ordering and scroll
+  lock stay consistent.
 - **Editor and Branding:** keep the client/server math paired —
   `frontend/src/lib/editor.js` with `showcase._edit_homography` /
   `bake_edit_file`, and `frontend/src/lib/watermark.js` with
@@ -185,7 +202,16 @@ A few behaviours are load-bearing for safety and margin; please preserve them:
   `DATA_DIR/media/temp` for 14 days, then deletes them; free-trial full-resolution
   media stays with Kie.ai, and approved public-gallery copies are stored permanently
   under `DATA_DIR/media/showcase`. SQLite never stores full-resolution image
-  bytes — only metadata, edit recipes and small preview thumbnails.
+  bytes — only metadata, edit recipes and small preview thumbnails. Temporary
+  media, pending submissions and History use that same fixed 14-day clock;
+  `MEDIA_RETENTION_DAYS` is an ignored compatibility alias.
+- **Heavy work is bounded and media cleanup is fail-safe.** Edit/render outputs
+  stay within the shared per-side/total-pixel caps; render, public bake, HEIC and
+  font-file routes enforce rate/concurrency limits with `429` + `Retry-After`.
+  Maintenance skips destructive cleanup when `MEDIA_DIR` storage looks unhealthy,
+  protects published entries and gives non-published broken entries a 48 h grace.
+  Keep migrations/backfills/seeding inside the `_migrate` transaction and only set
+  one-time repair markers after every entry succeeds.
 - **Admin is a database role**, never a client-supplied flag, and every admin
   route is guarded. Admin accounts cannot be claimed through registration or
   OAuth matching.
@@ -210,12 +236,14 @@ update tests. When behavior changes, update the matching legal pages in
 
 1. Keep changes focused; one topic per PR.
 2. Run `python tests/test_saas_backend.py` and `npm run build` inside
-   `frontend/` before pushing (the frontend build catches import and syntax
-   errors). The Playwright E2E suite is also available for UI changes.
+   `frontend/` before pushing; run the targeted Playwright checks for UI changes
+   (CI runs the full 312 Chromium / 155 Firefox matrix on every push and PR).
+   `deploy/deploy.sh` also enforces the UI gate before restarting production.
 3. If you add or rename an environment variable, document it in `.env.example`
    and the README configuration table.
 4. If you change the schema, use the additive `_ensure_column(...)` pattern in
-   `db.py` so existing SQLite databases upgrade in place.
+   `db.py` so existing SQLite databases upgrade in place, inside the existing
+   migration transaction; add an old-database upgrade test.
 5. Do not run tests or manual commands against production `DATA_DIR`/backups;
    use an isolated data directory.
 6. Describe **what** changed and **why**, and include screenshots for UI

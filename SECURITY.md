@@ -92,6 +92,17 @@ A few protections that are intentional and relevant to triage:
 - Security headers include HSTS on HTTPS responses, a Content Security Policy on
   HTML pages, and nosniff/frame-deny/referrer/permissions policies; private API
   responses are `Cache-Control: no-store`.
+- Heavy media work is bounded in-process: edit/render outputs are capped at
+  9,984 px/side and 67,108,864 total pixels; signed-in renders, public-gallery
+  bakes, HEIC conversion and public font-file downloads use rate and concurrency
+  limits returning `429` + `Retry-After`. This is sized for the documented
+  single-Waitress-process deployment, not a multi-instance/distributed limiter.
+- Maintenance cleanup verifies media-storage health before deleting anything,
+  never auto-deletes published public-gallery entries for missing files, gives
+  non-published broken entries a 48 h grace, and uses one fixed 14-day retention
+  clock (a differing `MEDIA_RETENTION_DAYS` is ignored with a warning).
+  Schema migrations/backfills/seeding run in one transaction and failed legacy
+  repairs are retried instead of being marked complete.
 - Production fails closed on a missing, placeholder or short `SECRET_KEY`, and
   while the seeded admin still uses a known placeholder `ADMIN_PASSWORD` (there
   is no password-complexity check, so choose a strong unique password); tests
@@ -117,5 +128,6 @@ vulnerabilities in the application code:
   root-only backup directory) out of the web root and out of git.
 - Run the documented daily backup job, keep an offsite copy, and test restoration
   (including removing stale SQLite `-wal`/`-shm` files when restoring a backup).
-- Run the backend test suite in the deploy gate (default in `deploy/deploy.sh`)
+- Run the backend test suite and Playwright UI gate in deployment (both are
+  default gates in `deploy/deploy.sh`; the same matrix runs in GitHub Actions CI)
   and keep an external synthetic monitor in addition to the host-local monitor.
