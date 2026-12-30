@@ -109,12 +109,13 @@ when necessary.
 | --- | --- |
 | `app.py` | Module-level Flask app (`app` is created at import time), Waitress entry point, security headers, SEO routes |
 | `auth.py` | Accounts, sessions, CSRF, OAuth, email verification, 2FA login challenge |
-| `generation.py` | Kie submission, background polling, token/free-trial charging, watermark proxy, lifecycle hooks |
+| `generation.py` | Kie submission, background polling, token/free-trial charging, local masters, watermark proxy, edits/render, lifecycle hooks |
 | `billing.py` | Stripe Checkout, webhooks, Customer Portal, refunds, token packs |
-| `admin.py` | Admin API: users, generations, purchases, analytics, margin, 2FA, showcase/landing demo controls |
+| `admin.py` | Admin API: users, generations, purchases, analytics, margin, 2FA, public-gallery/landing demo controls |
 | `analytics.py` | First-party, cookie-less funnel events |
-| `showcase.py` | Public showcase, permanent showcase media, admin moderation, promo watermark bake, reports |
-| `landing_demo.py` | Curated landing-page demo gallery |
+| `showcase.py` | Public gallery, permanent public-gallery media, admin moderation, edited-copy bake, reports |
+| `branding.py` | Per-user Branding profile and sanitized SVG logo storage/serving |
+| `landing_demo.py`, `landing_details.py`, `landing_pipeline.py` | Curated landing hero demo, Detail spotlights and How it works images |
 | `captcha.py`, `moderation.py`, `email_service.py`, `two_factor.py` | Abuse gates and integrations |
 | `config.py`, `db.py` | Environment config, pricing/margin math, SQLite schema + helpers |
 | `frontend/` | React 18 + Vite + Tailwind UI (landing, auth, generator/editor, history, billing, account, admin, legal) |
@@ -130,14 +131,15 @@ A few behaviours are load-bearing for safety and margin; please preserve them:
   free-trial limits come from `config.py`, never from the client. Failed or
   moderated generations are refunded atomically.
 - **The free-trial watermark is enforced server-side** and is tiled/repeated so
-  cropping cannot trivially remove it; free-trial results cannot be cropped or
-  rotated in the app. Paid and admin generations can also opt in to a
-  watermark; the admin promo-watermark editor previews the clean master and
-  supports enable/disable.
+  cropping cannot trivially remove it; free-trial results cannot be cropped,
+  rotated or edited in the app. Paid and admin generations are always clean;
+  optional Branding (text + sanitized per-user SVG logo) is stored in the edit
+  recipe and baked server-side, never over the clean master. Admins can save a
+  separate admin-only Edited copy without changing the public gallery.
 - **Paid/admin full-resolution media is temporary.** 8image stores the
   EXIF/GPS-stripped original and the 8K result for paid/admin generations under
   `DATA_DIR/media/temp` for 14 days, then deletes them; free-trial full-resolution
-  media stays with Kie.ai, and approved showcase copies are stored permanently
+  media stays with Kie.ai, and approved public-gallery copies are stored permanently
   under `DATA_DIR/media/showcase`. SQLite never stores full-resolution image
   bytes — only metadata, edit recipes and small preview thumbnails.
 - **Admin is a database role**, never a client-supplied flag, and every admin

@@ -64,12 +64,15 @@ A few protections that are intentional and relevant to triage:
   full-resolution originals (EXIF/GPS stripped) and 8K results are stored
   temporarily under `DATA_DIR/media/temp` for 14 days, then deleted; free-trial
   results are not stored at full resolution by 8image (they stay with Kie.ai and
-  are watermarked on demand). Approved showcase entries are intentionally public
-  under the showcase terms and license. Full-resolution bytes are never stored
-  in SQLite.
+  are watermarked on demand). Approved public-gallery entries are intentionally
+  public under the public-gallery terms and license. Full-resolution bytes are
+  never stored in SQLite.
 - Free-trial results are watermarked server-side with a tiled/repeated
-  watermark; free-trial cropping/rotation is disabled in the app. Paid tokens
-  and quota are validated and charged server-side, and failed generations are
+  watermark; free-trial cropping, rotation and editing are disabled in the app,
+  and paid/admin results are clean. Optional Branding (including an SVG logo
+  sanitized server-side and rasterized for Pillow baking) is stored per user and
+  applied only from the stored recipe. Paid tokens and quota are validated and
+  charged server-side, and failed generations are
   refunded atomically.
 - Admin access is a database role, protected by a blueprint-level and per-route
   guard, with optional TOTP 2FA. TOTP login and step-up (disable/regenerate
@@ -82,7 +85,7 @@ A few protections that are intentional and relevant to triage:
   withhold free-trial credits or block free-trial generations. Paid tokens and
   paid generations are not subject to free-trial limits.
 - Contact/report submissions and browser client-log posts are rate-limited and
-  sanitized; public showcase entries have a report action.
+  sanitized; public-gallery entries have a report action.
 - Stripe webhooks are verified with the signing secret and processed
   idempotently; admin refund initiation is serialized to avoid double refunds.
 - Security headers include HSTS on HTTPS responses, a Content Security Policy on

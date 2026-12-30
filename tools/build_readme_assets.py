@@ -4,7 +4,7 @@ Usage:
     python tools/build_readme_assets.py hero
     python tools/build_readme_assets.py workflow <frames_dir> [--out assets/readme/workflow.gif]
 
-`hero` builds a looping before/after wipe animation from the public showcase
+`hero` builds a looping before/after wipe animation from the public-gallery
 preview pairs in assets/readme/ (showcase-shores, showcase-statue,
 showcase-clouds) and writes two files:
 
@@ -12,9 +12,9 @@ showcase-clouds) and writes two files:
     assets/readme/hero-before-after.gif   (480x640 animated GIF fallback)
 
 `workflow` stitches numbered PNG frames (001.png, 002.png, ...) captured from
-the running app into a palette-optimized GIF. If a `durations.txt` file sits
-next to the frames (one duration in milliseconds per line), those timings are
-used; otherwise every frame gets 160 ms.
+the running app into a palette-optimized GIF and an animated WebP fallback. If
+a `durations.txt` file sits next to the frames (one duration in milliseconds
+per line), those timings are used; otherwise every frame gets 160 ms.
 
 Only Pillow is required (already a runtime dependency of 8image).
 """
@@ -133,13 +133,19 @@ def compose_frame(
     return Image.alpha_composite(frame, overlay).convert("RGB")
 
 
-def save_webp(frames: list[Image.Image], out_path: Path, fps: int = FPS) -> None:
+def save_webp(
+    frames: list[Image.Image],
+    out_path: Path,
+    fps: int = FPS,
+    durations: list[int] | None = None,
+) -> None:
     out_path.parent.mkdir(parents=True, exist_ok=True)
+    duration = durations if durations else int(1000 / fps)
     frames[0].save(
         out_path,
         save_all=True,
         append_images=frames[1:],
-        duration=int(1000 / fps),
+        duration=duration,
         loop=0,
         quality=72,
         method=4,
@@ -259,14 +265,20 @@ def build_workflow(frames_dir: Path, out_path: Path) -> None:
         optimize=True,
         disposal=1,
     )
-    print(f"wrote {out_path.relative_to(ROOT)} ({len(frames)} frames, {out_path.stat().st_size / 1048576:.2f} MB)")
+    webp_path = out_path.with_suffix(".webp")
+    save_webp(frames, webp_path, durations=durations)
+    for path in (out_path, webp_path):
+        print(
+            f"wrote {path.relative_to(ROOT)} "
+            f"({len(frames)} frames, {path.stat().st_size / 1048576:.2f} MB)"
+        )
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
 
-    hero = sub.add_parser("hero", help="build the before/after wipe GIF + WebP from landing samples")
+    hero = sub.add_parser("hero", help="build the before/after wipe GIF + WebP from README gallery pairs")
     hero.add_argument("--out-dir", type=Path, default=README_ASSETS)
 
     workflow = sub.add_parser("workflow", help="stitch numbered UI frames into a GIF")
