@@ -6,13 +6,18 @@ the admin/showcase HTTP layer and by server-side PIL watermark baking.
 Fontsource resources:
   * Catalog list:  https://api.fontsource.org/v1/fonts
   * Font details:  https://api.fontsource.org/v1/fonts/<id>
-  * Static TTFs:   the jsDelivr URLs found in each font's ``variants`` map.
+  * Static files:  the jsDelivr URLs found in each font's ``variants`` map.
+                   Fontsource commonly lists only WOFF2 files; most families
+                   also serve a matching TTF, which we try first by deriving
+                   its URL from the WOFF2 URL. WOFF2 is the fallback for
+                   families that publish no TTF.
 
 Everything fetched from the network is cached under ``font_cache_dir()``
 (``config.FONT_CACHE_DIR`` or ``<DATA_DIR>/fonts``):
   * ``catalog.json``             Fontsource catalog list (24h TTL)
   * ``meta-<font_id>.json``      Per-font metadata including variants (24h TTL)
-  * ``<font_id>-<weight>.ttf``   Downloaded static TTF files
+  * ``<font_id>-<weight>.ttf``   Downloaded static font file (TTF, or WOFF2
+                                 when Fontsource has no TTF for that family)
 
 Catalog searches degrade gracefully to stale disk cache or a small curated
 fallback list when Fontsource is unreachable. Metadata/font downloads raise
@@ -36,7 +41,7 @@ import uuid
 
 import config
 
-try:  # Pillow is optional for catalog browsing; used to validate downloaded TTFs.
+try:  # Pillow is optional for catalog browsing; used to validate downloaded fonts.
     from PIL import ImageFont
 except Exception:  # pragma: no cover - exercised only without Pillow installed
     ImageFont = None
@@ -847,7 +852,7 @@ def _http_fetch_font_bytes(url: str) -> bytes:
         url,
         headers={
             "User-Agent": USER_AGENT,
-            "Accept": "font/ttf,application/octet-stream,*/*",
+            "Accept": "font/ttf,font/woff2,font/woff,application/octet-stream,*/*",
         },
     )
     chunks: list[bytes] = []
@@ -1247,7 +1252,8 @@ def get_font_meta(font_id: str) -> dict:
         meta = _normalize_font_meta(remote, fid)
         if not meta.get("variants"):
             raise FontError(
-                f"No TTF variants are available for font '{fid}'.", status=404
+                f"No downloadable font variants are available for font '{fid}'.",
+                status=404,
             )
         _store_meta(fid, meta, write_disk=True)
         return copy.deepcopy(meta)
@@ -1298,47 +1304,74 @@ def resolve_weight(font_id: str, weight) -> int:
     return _resolve_weight_from_meta(meta, weight)
 
 
-def _entry_ttf(entry) -> str | None:
+def _font_url_candidates(entry) -> list[str]:
+    """Return ordered candidate download URLs from a Fontsource entry.
+
+    Fontsource metadata may advertise a TTF, only WOFF2/WOFF, or a mix. Prefer
+    an advertised TTF; otherwise derive the matching TTF URL from WOFF2 (most
+    Fontsource families still publish both) and keep the advertised file as a
+    fallback for families that truly have no TTF.
+    """
     if not isinstance(entry, dict):
-        return None
+        return []
+    advertised: list[str] = []
     url = entry.get("url")
     if isinstance(url, dict):
-        ttf = url.get("ttf")
-        if isinstance(ttf, str) and ttf.strip():
-            return ttf.strip()
-    elif isinstance(url, str) and url.strip().lower().endswith(".ttf"):
-        return url.strip()
-    ttf = entry.get("ttf")
-    if isinstance(ttf, str) and ttf.strip():
-        return ttf.strip()
-    return None
+        for key in ("ttf", "woff2", "woff"):
+            value = url.get(key)
+            if isinstance(value, str) and value.strip():
+                advertised.append(value.strip())
+    elif isinstance(url, str) and url.strip():
+        advertised.append(url.strip())
+    for key in ("ttf", "woff2", "woff"):
+        value = entry.get(key)
+        if isinstance(value, str) and value.strip():
+            advertised.append(value.strip())
+
+    candidates: list[str] = []
+
+    def add(value: str) -> None:
+        if value and value not in candidates:
+            candidates.append(value)
+
+    # Explicit TTF URLs first, regardless of key order in the provider payload.
+    for value in advertised:
+        if value.lower().split("?", 1)[0].endswith(".ttf"):
+            add(value)
+    for value in advertised:
+        path = value.lower().split("?", 1)[0]
+        if path.endswith((".woff2", ".woff")):
+            base = value.rsplit(".", 1)[0]
+            add(f"{base}.ttf")
+            add(value)
+    return candidates
 
 
-def _pick_ttf_from_subset_map(subset_map) -> str | None:
+def _pick_font_urls_from_subset_map(subset_map) -> list[str]:
     if not isinstance(subset_map, dict) or not subset_map:
-        return None
-    direct = _entry_ttf(subset_map)
+        return []
+    direct = _font_url_candidates(subset_map)
     if direct:
         return direct
     for subset in ("latin", "latin-ext"):
-        ttf = _entry_ttf(subset_map.get(subset))
-        if ttf:
-            return ttf
+        candidates = _font_url_candidates(subset_map.get(subset))
+        if candidates:
+            return candidates
     for entry in subset_map.values():
-        ttf = _entry_ttf(entry)
-        if ttf:
-            return ttf
-    return None
+        candidates = _font_url_candidates(entry)
+        if candidates:
+            return candidates
+    return []
 
 
-def _pick_ttf_from_weight_variants(weight_variants) -> str | None:
+def _pick_font_urls_from_weight_variants(weight_variants) -> list[str]:
     if not isinstance(weight_variants, dict) or not weight_variants:
-        return None
+        return []
     normal = weight_variants.get("normal")
     if isinstance(normal, dict) and normal:
-        ttf = _pick_ttf_from_subset_map(normal)
-        if ttf:
-            return ttf
+        candidates = _pick_font_urls_from_subset_map(normal)
+        if candidates:
+            return candidates
     ordered_styles = []
     for name in sorted(weight_variants.keys()):
         if name == "normal":
@@ -1346,16 +1379,16 @@ def _pick_ttf_from_weight_variants(weight_variants) -> str | None:
         ordered_styles.append(weight_variants.get(name))
     for style_map in ordered_styles:
         if isinstance(style_map, dict) and style_map:
-            ttf = _pick_ttf_from_subset_map(style_map)
-            if ttf:
-                return ttf
-    return _entry_ttf(weight_variants)
+            candidates = _pick_font_urls_from_subset_map(style_map)
+            if candidates:
+                return candidates
+    return _font_url_candidates(weight_variants)
 
 
 def _select_variant_source(variants: dict, weight: int):
-    """Return ``(weight_used, ttf_url)`` choosing latin normal TTF when possible."""
+    """Return ``(weight_used, candidate_urls)`` preferring latin normal TTFs."""
     if not isinstance(variants, dict) or not variants:
-        return None, None
+        return None, []
     weight_entries: dict[int, dict] = {}
     for key, value in variants.items():
         if not isinstance(value, dict):
@@ -1366,20 +1399,22 @@ def _select_variant_source(variants: dict, weight: int):
             continue
         weight_entries[parsed_weight] = value
     if not weight_entries:
-        ttf = _pick_ttf_from_weight_variants(variants)
-        return (int(weight), ttf) if ttf else (None, None)
+        candidates = _pick_font_urls_from_weight_variants(variants)
+        return (int(weight), candidates) if candidates else (None, [])
     exact = weight_entries.get(int(weight))
     if exact is not None:
-        ttf = _pick_ttf_from_weight_variants(exact)
-        if ttf:
-            return int(weight), ttf
+        candidates = _pick_font_urls_from_weight_variants(exact)
+        if candidates:
+            return int(weight), candidates
     for candidate_weight in sorted(
         weight_entries, key=lambda w: (abs(w - int(weight)), w)
     ):
-        ttf = _pick_ttf_from_weight_variants(weight_entries[candidate_weight])
-        if ttf:
-            return candidate_weight, ttf
-    return None, None
+        candidates = _pick_font_urls_from_weight_variants(
+            weight_entries[candidate_weight]
+        )
+        if candidates:
+            return candidate_weight, candidates
+    return None, []
 
 
 def _cached_font_file_ok(path: str) -> bool:
@@ -1398,7 +1433,7 @@ def _validate_and_store_font(data: bytes, dest_path: str, font_id: str, weight: 
     magic = data[:4]
     if not (
         data.startswith(b"\x00\x01\x00\x00")
-        or magic in (b"true", b"OTTO", b"ttcf")
+        or magic in (b"true", b"OTTO", b"ttcf", b"wOF2", b"wOFF")
     ):
         raise FontError(
             f"Downloaded file for '{font_id}' ({weight}) is not a font.", status=502
@@ -1442,11 +1477,12 @@ def _download_font_file(url: str, dest_path: str, font_id: str, weight: int) -> 
 
 
 def font_file_path(font_id: str, weight: int = 400) -> tuple[str, int]:
-    """Return ``(absolute_ttf_path, effective_weight)`` for PIL baking.
+    """Return ``(absolute_font_path, effective_weight)`` for PIL baking.
 
     Bundled fonts resolve to ``assets/fonts/<file>`` with the weight clamped
     to the variable font's range. Dynamic fonts resolve to a downloaded static
-    TTF named ``<font_id>-<weight>.ttf`` in the local font cache.
+    font file named ``<font_id>-<weight>.ttf`` in the local font cache (TTF
+    when available, otherwise the Fontsource WOFF2 fallback).
     """
     fid = normalize_font_id(font_id)
     if fid is None:
@@ -1471,15 +1507,13 @@ def font_file_path(font_id: str, weight: int = 400) -> tuple[str, int]:
     meta = get_font_meta(fid)
     effective = _resolve_weight_from_meta(meta, weight)
     variants = meta.get("variants") if isinstance(meta.get("variants"), dict) else {}
-    selected_weight, ttf_url = _select_variant_source(variants, effective)
-    if not ttf_url:
+    selected_weight, font_urls = _select_variant_source(variants, effective)
+    if not font_urls:
         raise FontError(
-            f"No downloadable TTF is available for font '{fid}'.", status=404
+            f"No downloadable font file is available for font '{fid}'.", status=404
         )
     if selected_weight is not None:
         effective = int(selected_weight)
-    if not _valid_http_url(ttf_url):
-        raise FontError(f"Invalid TTF URL for font '{fid}'.", status=502)
 
     dest = os.path.abspath(
         os.path.join(font_cache_dir(), f"{fid}-{effective}.ttf")
@@ -1491,7 +1525,29 @@ def font_file_path(font_id: str, weight: int = 400) -> tuple[str, int]:
     with lock:
         if _cached_font_file_ok(dest):
             return dest, effective
-        _download_font_file(ttf_url, dest, fid, effective)
+        last_error: FontError | None = None
+        for index, font_url in enumerate(font_urls):
+            if not _valid_http_url(font_url):
+                last_error = FontError(
+                    f"Invalid font URL for font '{fid}'.", status=502
+                )
+                continue
+            try:
+                _download_font_file(font_url, dest, fid, effective)
+            except FontError as exc:
+                last_error = exc
+                if index + 1 < len(font_urls):
+                    logger.info(
+                        "Font candidate unavailable for %s (%s @ %s), trying fallback: %s",
+                        fid,
+                        effective,
+                        font_url,
+                        exc,
+                    )
+                continue
+            break
+        if last_error is not None and not _cached_font_file_ok(dest):
+            raise last_error
 
     if not _cached_font_file_ok(dest):
         raise FontError(

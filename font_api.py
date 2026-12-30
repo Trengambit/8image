@@ -1,4 +1,4 @@
-"""Public watermark-font catalog, metadata and cached TTF file endpoints.
+"""Public watermark-font catalog, metadata and cached font-file endpoints.
 
 Anyone can browse the Fontsource catalog and load preview/export fonts (the
 public showcase marketing-copy editor needs them without signing in). The
@@ -73,9 +73,19 @@ def watermark_font_file(font_id: str, weight: int):
         return _font_error_response(exc)
     if not path or not os.path.isfile(path):
         return jsonify({"error": "Font file not found.", "code": "font_not_found"}), 404
+    mimetype = "font/ttf"
+    try:
+        with open(path, "rb") as font_file:
+            magic = font_file.read(4)
+        if magic == b"wOF2":
+            mimetype = "font/woff2"
+        elif magic == b"wOFF":
+            mimetype = "font/woff"
+    except OSError:
+        pass
     response = send_file(
         path,
-        mimetype="font/ttf",
+        mimetype=mimetype,
         as_attachment=False,
         conditional=True,
         etag=True,

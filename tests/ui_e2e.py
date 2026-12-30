@@ -13,6 +13,9 @@ Environment switches:
     E2E_BROWSER=chromium|firefox (default chromium)
     E2E_HEADED=1 (show the browser window)
     E2E_SUFFIX=run1 (emoji-free unique suffix for new test accounts)
+    E2E_ONLY=test_public_pages,test_paid_generator_editor_and_history
+        (comma-separated full or short test names; default: all 12 sections)
+    E2E_ALLOW_REMOTE=1 (opt in to a non-loopback E2E_BASE; tests mutate data)
 """
 
 import json
@@ -40,6 +43,13 @@ import config  # noqa: E402
 import two_factor  # noqa: E402
 
 BASE = os.environ.get("E2E_BASE", "http://127.0.0.1:5566").rstrip("/")
+_BASE_HOST = (urlparse(BASE).hostname or "").lower()
+if _BASE_HOST not in {"127.0.0.1", "localhost", "::1"} and os.environ.get("E2E_ALLOW_REMOTE") != "1":
+    raise SystemExit(
+        "Refusing to run destructive UI E2E against non-loopback E2E_BASE "
+        f"{BASE!r}. Start tests/e2e_server.py locally, or set E2E_ALLOW_REMOTE=1 "
+        "only when the target is disposable and non-production."
+    )
 BROWSER = os.environ.get("E2E_BROWSER", "chromium").lower()
 HEADED = os.environ.get("E2E_HEADED", "0") == "1"
 SUFFIX = os.environ.get("E2E_SUFFIX") or str(int(time.time()))[-6:]

@@ -623,7 +623,7 @@ _LANDING_DESCRIPTION = (
     "Turn phone photos into DSLR-quality 8K PNGs with 8image. 2 free watermarked "
     "enhancements (limited per account, device and network), no credit card, no "
     "subscription — then prepaid packs from $1. Browse the public before/after "
-    "public gallery and download full-resolution results."
+    "gallery and download full-resolution results."
 )
 _LANDING_OG_DESCRIPTION = (
     "Upload a phone photo and get a DSLR-quality 8K PNG in minutes. 2 free "

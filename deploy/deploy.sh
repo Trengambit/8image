@@ -5,9 +5,11 @@
 # Pulls the current branch (fast-forward only), installs Python dependencies,
 # runs the backend test suite (skip with SKIP_TESTS=1), rebuilds the frontend
 # with a backup of the previous dist, restarts 8image.service and verifies
-# /api/health. If the restart fails, the script attempts to roll back to the
-# previous commit/build and reports clear manual recovery instructions if that
-# also fails. SUDO_CMD defaults to `vsudo` when present, otherwise `sudo`.
+# /api/health. If the restart fails, the script attempts to roll back the
+# previous application commit/build (not DB data, migrations or media) and
+# reports clear manual recovery instructions if that also fails. The failed
+# commit remains on origin/main: push a revert/fix before the next deploy.
+# SUDO_CMD defaults to `vsudo` when present, otherwise `sudo`.
 set -euo pipefail
 
 APP_DIR=/srv/8image/app
@@ -134,7 +136,7 @@ fi
 echo "ERROR: 8image did not become healthy after restarting." >&2
 show_logs
 
-echo "==> Attempting automatic rollback to $PREV_COMMIT" >&2
+echo "==> Attempting automatic code/frontend rollback to $PREV_COMMIT" >&2
 if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
   echo "ERROR: tracked files changed during deploy; refusing automatic git reset." >&2
   git status --short >&2
@@ -177,7 +179,7 @@ rollback_deploy() {
 }
 
 if rollback_deploy; then
-  echo "Rolled back to $PREV_COMMIT; 8image is healthy on 127.0.0.1:8230. The deploy failed — investigate before retrying." >&2
+  echo "Rolled back application code/frontend to $PREV_COMMIT; 8image is healthy on 127.0.0.1:8230. DB/media were not reverted and the failed commit remains on origin/main; investigate and push a revert/fix before retrying." >&2
   rm -rf "$BACKUP_DIR"
   BACKUP_DIR=""
   exit 1
@@ -191,5 +193,5 @@ if [ -d "$BACKUP_DIR/dist" ]; then
   # Preserve the backup for manual recovery; clear the variable so the EXIT trap leaves it.
   BACKUP_DIR=""
 fi
-echo "To recover manually: restore the previous commit/build, fix the cause, then re-run this script." >&2
+echo "To recover manually: restore the previous commit/build, restore DB/media from a backup if the failed version changed data, fix the cause and push it, then re-run this script." >&2
 exit 1

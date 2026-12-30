@@ -1,0 +1,6 @@
+# Development/test-only dependencies (not needed to run 8image).
+# Playwright powers tests/ui_e2e.py, tests/desktop_walkthrough.py and the
+# live/browser helper scripts. After installing, fetch the browser binaries:
+#   python -m playwright install chromium firefox
+-r requirements.txt
+playwright==1.66.1

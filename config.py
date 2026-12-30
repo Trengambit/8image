@@ -256,9 +256,11 @@ MAX_ACTIVE_GENERATIONS = env_int("MAX_ACTIVE_GENERATIONS", 100)
 MAX_ACTIVE_PER_USER = env_int("MAX_ACTIVE_PER_USER", 2)
 
 # ── Image retention ───────────────────────────────────────────────────
-# 8image does not store generated images. Kie.ai keeps task media for 14 days
-# and we only persist the task ID, so history access ends 14 days after
-# completion. This is intentionally fixed to match Kie's retention.
+# Kie.ai keeps task media for 14 days, so history access ends 14 days after
+# completion (intentionally fixed to match Kie's retention). Paid/admin
+# originals and results are also kept temporarily under MEDIA_DIR/temp for
+# MEDIA_RETENTION_DAYS (14 by default); free-trial media stays Kie-only and
+# approved public-gallery copies are permanent.
 KIE_MEDIA_RETENTION_DAYS = 14
 HISTORY_RETENTION_DAYS = KIE_MEDIA_RETENTION_DAYS
 MEDIA_RETENTION_DAYS = env_int("MEDIA_RETENTION_DAYS", 14)
@@ -362,8 +364,9 @@ OPENAI_MODERATION_MODEL = env_str("OPENAI_MODERATION_MODEL", "omni-moderation-la
 OPENAI_MODERATION_URL = "https://api.openai.com/v1/moderations"
 
 # ── Media delivery / thumbnails ───────────────────────────────────────
-# Small preview thumbnails are stored in SQLite (no local full-res images) so
-# History does not download 120 MB 8K PNGs for every card.
+# Full-resolution originals/results live under MEDIA_DIR; small preview
+# thumbnails are stored in SQLite so History does not download 120 MB 8K PNGs
+# for every card.
 THUMBNAIL_MAX_DIM = env_int("THUMBNAIL_MAX_DIM", 1280)
 THUMBNAIL_UPLOAD_MAX_BYTES = 2 * 1024 * 1024
 

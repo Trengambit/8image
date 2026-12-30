@@ -6,12 +6,14 @@ Flow:
 2. The source image is uploaded to Kie.ai and a Nano Banana 3 task is created
    using a paced submission limiter (Kie limit: 20 new tasks / 10s).
 3. A background poller watches every processing task and marks the row success
-   or refunds quota on failure. The result is NOT downloaded or saved to disk.
-4. 8image stores only the Kie task ID (plus metadata). When the owner opens or
-   downloads an image, we look the task up with Kie's recordInfo, stream the
-   result through our authenticated endpoint, and apply the watermark on the
-   fly when required. Kie keeps task media for 14 days, so history access ends
-   after 14 days.
+   or refunds quota on failure. For paid/admin generations, the poller also
+   streams the full-resolution result to `MEDIA_DIR/temp` for the 14-day
+   History window; free-trial results stay at Kie only.
+4. 8image stores the Kie task ID, metadata, preview thumbnail and (for
+   paid/admin rows) temporary local media paths. On view/download it serves
+   the local master when present, otherwise resolves the task through Kie's
+   recordInfo and streams it; free-trial watermarks are applied on the fly.
+   Kie keeps task media for 14 days, so history access ends after 14 days.
 """
 
 import base64
@@ -279,11 +281,12 @@ def apply_watermark(image_bytes: bytes) -> bytes:
 
 
 def purge_legacy_local_images() -> int:
-    """Remove any locally-stored result files left by older 8image versions.
+    """Remove flat result files left by the old ``DATA_DIR/generations`` layout.
 
-    Current versions never write user images to disk. Successful rows that have
-    a Kie task ID keep working (the image is fetched from Kie on demand); rows
-    without a task ID can no longer be served and are marked expired.
+    Current paid/admin masters live under ``MEDIA_DIR/temp`` and permanent
+    public-gallery copies under ``MEDIA_DIR/showcase``. Successful legacy rows
+    that have a Kie task ID keep working (from local media or Kie on demand);
+    rows without a task ID can no longer be served and are marked expired.
     """
     removed = 0
     legacy_dir = config.LEGACY_GENERATIONS_DIR
@@ -324,7 +327,7 @@ def purge_legacy_local_images() -> int:
     if removed or cur.rowcount:
         logger.info(
             "Purged legacy local image storage (%d file(s) removed, %d row(s) cleared). "
-            "8image no longer stores generated images.",
+            "Current media lives under MEDIA_DIR.",
             removed,
             cur.rowcount if cur else 0,
         )
@@ -933,7 +936,7 @@ def _edits_map(conn: sqlite3.Connection, generation_ids: list[str]) -> dict[str,
     return result
 
 
-# ── On-demand Kie result lookup (no images are stored by 8image) ──────
+# ── Kie result lookup and local full-resolution masters ───────────────
 class ResultUnavailableError(Exception):
     def __init__(self, message: str, *, expired: bool = False, status: int = 502):
         super().__init__(message)
@@ -968,9 +971,9 @@ def _forget_result_url(task_id: str) -> None:
 def _resolve_result_url(task_id: str, *, force: bool = False) -> str:
     """Return a fresh-enough Kie result URL for a task ID, using recordInfo.
 
-    Only the task ID is persisted. The resolved URL is kept in a small
-    in-memory cache for a few minutes to avoid hammering recordInfo; it is
-    never written to the database or disk.
+    The resolved URL is kept in a small in-memory cache for a few minutes to
+    avoid hammering recordInfo; it is never written to the database or disk.
+    Paid/admin full-resolution files are stored separately under MEDIA_DIR.
     """
     now = time.time()
     if not force:
@@ -1566,7 +1569,8 @@ class GenerationWorker:
                 credits = task.get("creditsConsumed") or task.get("credits_consumed")
                 # Remember the URL briefly so the browser's immediately
                 # following image request does not need another recordInfo
-                # call. This is in-memory only; the DB stores just task_id.
+                # call. This is in-memory only; the DB stores task_id plus
+                # local media paths/metadata.
                 _remember_result_url(task_id, result_url)
                 with db.db_connection() as conn:
                     gen = conn.execute(
@@ -2031,8 +2035,8 @@ def _generation_available_error(conn, row, gen_id: str):
             _mark_file_expired(gen_id)
         return jsonify({
             "error": (
-                "This image has expired. Kie.ai stores generated images for "
-                f"{config.HISTORY_RETENTION_DAYS} days and 8image does not keep the full-resolution image."
+                "This image has expired. Images are available for "
+                f"{config.HISTORY_RETENTION_DAYS} days after generation."
             ),
             "code": "image_expired",
         }), 410
@@ -2651,8 +2655,8 @@ def generation_file(gen_id: str):
             _mark_file_expired(gen_id)
         return jsonify({
             "error": (
-                "This image has expired. Kie.ai stores generated images for "
-                f"{config.HISTORY_RETENTION_DAYS} days and 8image does not keep a copy."
+                "This image has expired. Images are available for "
+                f"{config.HISTORY_RETENTION_DAYS} days after generation."
             ),
             "code": "image_expired",
         }), 410

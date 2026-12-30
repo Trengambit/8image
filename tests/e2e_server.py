@@ -4,6 +4,9 @@ Runs on 127.0.0.1:5566 with a throwaway DATA_DIR. It is intentionally separate
 from ``tools/playwright_server.py`` so the quick UI smoke checks keep their
 existing seed and defaults.
 
+It deletes ``tools/.e2e-data`` on startup, so start one fresh instance before
+each full or targeted UI E2E run (and stop it before starting another).
+
 Outgoing email is captured in ``tools/.e2e-data/outbox.json`` instead of being
 sent. Stripe Checkout / Customer Portal calls return local fake URLs
 (``/fake-checkout`` / ``/fake-portal``) so the UI redirect can be verified

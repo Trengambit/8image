@@ -3587,6 +3587,11 @@ class SaasBackendTest(unittest.TestCase):
             self.assertIn('property="og:url" content="https://8image.test/"', html)
             self.assertIn('name="twitter:card" content="summary_large_image"', html)
             self.assertIn('name="robots" content="index,follow"', html)
+            self.assertIn(
+                "Browse the public before/after gallery and download full-resolution results.",
+                html,
+            )
+            self.assertNotIn("before/after public gallery", html)
             self.assertIn("application/ld+json", html)
             self.assertIn('"@type":"FAQPage"', html)
             self.assertIn('"@type":"SoftwareApplication"', html)
@@ -7107,12 +7112,39 @@ class SaasBackendTest(unittest.TestCase):
                         }
                     },
                 }
+            if font_id == "allura":
+                return {
+                    "id": "allura",
+                    "family": "Allura",
+                    "category": "display",
+                    "weights": [400],
+                    "variable": False,
+                    "license": "OFL-1.1",
+                    "builtin": False,
+                    # Current Fontsource metadata may advertise only WOFF2.
+                    "variants": {
+                        "400": {
+                            "normal": {
+                                "latin": {
+                                    "url": {
+                                        "woff2": "https://example.test/allura-400.woff2"
+                                    }
+                                }
+                            }
+                        }
+                    },
+                }
             return orig_meta(font_id)
 
         with open(
             os.path.join(config.ASSETS_DIR, "fonts", "Inter-Variable.ttf"), "rb"
         ) as fh:
             ttf_bytes = fh.read()
+        with open(
+            os.path.join(ROOT, "tests", "fixtures", "space-grotesk-400-normal.woff2"),
+            "rb",
+        ) as fh:
+            woff2_bytes = fh.read()
         wf.get_font_meta = fake_meta
         wf._http_fetch_font_bytes = lambda url: ttf_bytes
         master_path = os.path.join(TMP_DATA, "detail-bake-master.png")
@@ -7145,6 +7177,33 @@ class SaasBackendTest(unittest.TestCase):
             self.assertEqual(r.headers.get("X-Watermark-Font-Weight"), "400")
             self.assertEqual(r.data, ttf_bytes)
             r.close()
+
+            # WOFF2-only Fontsource metadata: derive and try the matching TTF
+            # first, then fall back to the advertised WOFF2 when that 404s.
+            seen_urls = []
+
+            def fetch_woff2_fallback(url):
+                seen_urls.append(url)
+                if url.endswith(".woff2"):
+                    return woff2_bytes
+                self.assertTrue(url.endswith(".ttf"), url)
+                raise wf.FontError(
+                    f"Font download returned HTTP 404 for {url}.", status=404
+                )
+
+            wf._http_fetch_font_bytes = fetch_woff2_fallback
+            r = anon.get("/api/watermark/fonts/allura/400.ttf")
+            self.assertEqual(r.status_code, 200)
+            self.assertTrue(r.headers.get("Content-Type", "").startswith("font/woff2"))
+            self.assertEqual(r.data, woff2_bytes)
+            r.close()
+            self.assertEqual(
+                seen_urls,
+                [
+                    "https://example.test/allura-400.ttf",
+                    "https://example.test/allura-400.woff2",
+                ],
+            )
         finally:
             wf.get_font_meta = orig_meta
             wf._http_fetch_font_bytes = orig_fetch
