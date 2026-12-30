@@ -119,8 +119,8 @@ Current local counts: **70 backend, 383 Chromium, 156 targeted Firefox** checks.
 GitHub Actions (`.github/workflows/ci.yml`) runs the backend suite, the frontend
 build, and both UI suites (full Chromium + targeted Firefox, each with a fresh
 mocked `e2e_server.py`) on every push, PR and manual dispatch. The production
-deploy script (`deploy/deploy.sh`) runs the backend suite, rebuilds the frontend,
-then runs the same full Chromium + targeted Firefox UI gate before restarting the
+deploy script (`deploy/deploy.sh`) rebuilds the frontend, runs the backend suite
+against that fresh build, then runs the same full Chromium + targeted Firefox UI gate before restarting the
 service. The browser gate needs Playwright + browsers in the deploy venv (see
 README Production deployment); it fails closed if missing and restores the
 previous `frontend/dist` if a check fails. `SKIP_TESTS=1` / `SKIP_UI_TESTS=1` are

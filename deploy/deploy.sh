@@ -3,12 +3,13 @@
 #   bash /srv/8image/app/deploy/deploy.sh
 #
 # Pulls the current branch (fast-forward only), installs Python dependencies,
-# runs the backend test suite (skip with SKIP_TESTS=1), rebuilds the frontend
-# with a backup of the previous dist, runs the Playwright UI deploy gate
-# against a fresh isolated tests/e2e_server.py on 127.0.0.1:5566, restarts
-# 8image.service and verifies /api/health. If the build, UI gate or restart
-# fails, the script aborts/rolls back and restores the previous frontend build;
-# it does not revert DB data, migrations or media.
+# rebuilds the frontend with a backup of the previous dist, runs the backend
+# test suite against that fresh build (skip with SKIP_TESTS=1), runs the
+# Playwright UI deploy gate against a fresh isolated tests/e2e_server.py on
+# 127.0.0.1:5566, restarts 8image.service and verifies /api/health. If the
+# build, backend tests, UI gate or restart fails, the script aborts/rolls back
+# and restores the previous frontend build; it does not revert DB data,
+# migrations or media.
 #
 # The UI gate runs the full Chromium suite and the targeted Firefox set. It
 # needs Playwright and both browsers installed once in the venv:
@@ -283,27 +284,6 @@ else
   fi
 fi
 
-if [ "${SKIP_TESTS:-0}" = "1" ]; then
-  echo "WARNING: SKIP_TESTS=1 — skipping the backend test gate." >&2
-else
-  echo "==> Running backend test suite (isolated temp DATA_DIR)"
-  # tests/test_saas_backend.py sets DATA_DIR to its own tempfile before
-  # importing the app, and config.py loads .env with override=False, so these
-  # tests cannot touch the production data directory from this checkout. The
-  # gate runs as the checkout owner, who may not be able to read the
-  # root:8image .env, so TEST_ENV supplies test-only admin credentials.
-  TEST_LOG="$(mktemp)"
-  if ! env "${TEST_ENV[@]}" "$VENV/bin/python" tests/test_saas_backend.py >"$TEST_LOG" 2>&1; then
-    echo "ERROR: backend tests failed; deployment aborted before frontend build/restart." >&2
-    echo "--- last 80 lines of test output ---" >&2
-    tail -n 80 "$TEST_LOG" >&2 || true
-    rm -f "$TEST_LOG"
-    exit 1
-  fi
-  tail -n 3 "$TEST_LOG"
-  rm -f "$TEST_LOG"
-fi
-
 cd "$APP_DIR/frontend"
 echo "==> Installing frontend dependencies"
 npm ci --no-audit --no-fund
@@ -319,9 +299,33 @@ DIST_RESTORE_PENDING=1
 
 echo "==> Building frontend"
 if ! npm run build; then
-  echo "ERROR: frontend build failed; deployment aborted before restart." >&2
+  echo "ERROR: frontend build failed; deployment aborted before tests/restart." >&2
   restore_previous_dist
   exit 1
+fi
+
+if [ "${SKIP_TESTS:-0}" = "1" ]; then
+  echo "WARNING: SKIP_TESTS=1 — skipping the backend test gate." >&2
+else
+  echo "==> Running backend test suite (isolated temp DATA_DIR; against the freshly built frontend)"
+  # tests/test_saas_backend.py sets DATA_DIR to its own tempfile before
+  # importing the app, and config.py loads .env with override=False, so these
+  # tests cannot touch the production data directory from this checkout. The
+  # gate runs as the checkout owner, who may not be able to read the
+  # root:8image .env, so TEST_ENV supplies test-only admin credentials.
+  # The suite exercises the built SPA/help assets, so build first (as CI does).
+  cd "$APP_DIR"
+  TEST_LOG="$(mktemp)"
+  if ! env "${TEST_ENV[@]}" "$VENV/bin/python" tests/test_saas_backend.py >"$TEST_LOG" 2>&1; then
+    echo "ERROR: backend tests failed; deployment aborted before restart; restoring previous frontend build." >&2
+    echo "--- last 80 lines of test output ---" >&2
+    tail -n 80 "$TEST_LOG" >&2 || true
+    rm -f "$TEST_LOG"
+    restore_previous_dist
+    exit 1
+  fi
+  tail -n 3 "$TEST_LOG"
+  rm -f "$TEST_LOG"
 fi
 
 if [ "${SKIP_UI_TESTS:-0}" = "1" ]; then

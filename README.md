@@ -1502,10 +1502,11 @@ and `tools/.e2e-data`.
 every push, pull request and manual dispatch: backend tests (Python 3.12, currently **70**),
 frontend build (Node 22, **1997** modules), and a UI matrix with a fresh mocked server per job —
 full Chromium (**383** checks) and the targeted Firefox set (**156** checks). UI jobs upload server
-and browser logs plus screenshots even on failure. In addition, `deploy/deploy.sh` runs the same
-two Playwright suites after building the frontend and before restarting the service; it fails
-closed when Playwright/Chromium/Firefox or OS libraries are missing, restores the previous
-`frontend/dist` on failure, and leaves the running service untouched. Provision the deploy host
+and browser logs plus screenshots even on failure. In addition, `deploy/deploy.sh` rebuilds the
+frontend, runs the backend suite against that fresh build (it now checks help assets/HTML), then
+runs the same two Playwright suites before restarting the service; it fails closed when
+Playwright/Chromium/Firefox or OS libraries are missing, restores the previous `frontend/dist` if
+the build/backend tests/UI gate fail, and leaves the running service untouched. Provision the deploy host
 once with `pip install -r requirements-dev.txt`, `python -m playwright install chromium firefox`
 and (if system libraries are missing) `playwright install-deps chromium firefox`; the live VPS is
 provisioned. `SKIP_UI_TESTS=1` is an explicit emergency override only.
@@ -1768,8 +1769,8 @@ Implemented and deployed:
   disable revokes sessions; tests run against an isolated temp `DATA_DIR`; contact/client-log
   endpoints are rate-limited; edit/render/HEIC/font resources are capped and throttled; the
   database migration batch and backfills are transactional/idempotent; `deploy/deploy.sh` gates on
-  backend tests, frontend build and the full Playwright UI suites, restores the previous build on
-  gate failure and rolls back a failed restart. GitHub Actions CI runs the same backend/build/UI
+  the frontend build, backend tests against the fresh build, then the full Playwright UI suites;
+  it restores the previous build on gate failure and rolls back a failed restart. GitHub Actions CI runs the same backend/build/UI
   matrix on every push and PR.
 - **Operational edges:** account deletion is blocked while a recent Stripe Checkout is pending;
   receipt emails include subtotal, tax and total paid when Stripe Tax is on.
@@ -1843,7 +1844,7 @@ host:
 | File | Purpose |
 | --- | --- |
 | `deploy/8image.service` | systemd unit: dedicated `8image` user, loopback-only port, sandbox (`ProtectSystem=strict`, `ProtectHome=yes`, write access only to the data dir, which holds the DB + log, `MemoryMax=6G`, `UMask=0077`) |
-| `deploy/deploy.sh` | refuse a dirty tree, pull fast-forward, install Python/Playwright tooling checks, run the backend test gate (`SKIP_TESTS=1` skips; not recommended), `npm ci && npm run build` with a backup of the previous `dist`, run the full Chromium + targeted Firefox UI gate against fresh isolated servers (`SKIP_UI_TESTS=1` skips; emergency only), restart via `vsudo`/`sudo`, verify `/api/health`, and roll back the previous application commit + frontend build if restart fails (code/frontend only — not DB/media; see operational notes) |
+| `deploy/deploy.sh` | refuse a dirty tree, pull fast-forward, install Python/Playwright tooling checks, `npm ci && npm run build` with a backup of the previous `dist`, run the backend test gate against that fresh build (`SKIP_TESTS=1` skips; not recommended), run the full Chromium + targeted Firefox UI gate against fresh isolated servers (`SKIP_UI_TESTS=1` skips; emergency only), restart via `vsudo`/`sudo`, verify `/api/health`, and roll back the previous application commit + frontend build if restart fails (code/frontend only — not DB/media; see operational notes) |
 | `deploy/8image-backup` | daily root-only SQLite online backup, `.env` copy and incremental hardlinked media snapshot (temporary masters + permanent public-gallery files); keeps the 14 newest of each |
 | `deploy/8image-monitor` + `.cron` | host-local cron monitor (every 5 minutes): service/health checks and error-log scan with SMTP alerts; state updates are retried/preserved so a temporary SMTP failure does not silently drop alerts |
 | `deploy/logrotate-8image` | daily app-log rotation, 14 compressed copies |
@@ -1946,8 +1947,9 @@ Operational notes:
   on backups; the restore script is intentionally manual.
 - `deploy/deploy.sh` uses `vsudo` when present and falls back to `sudo`;
   override with `SUDO_CMD` if your host needs something else. It refuses to run
-  with a dirty working tree, runs the backend tests unless `SKIP_TESTS=1`, runs
-  the Playwright UI gate unless `SKIP_UI_TESTS=1`, and on a failed health check
+  with a dirty working tree, rebuilds the frontend, runs the backend tests against
+  that fresh build unless `SKIP_TESTS=1`, runs the Playwright UI gate unless
+  `SKIP_UI_TESTS=1`, and on a failed health check
   rolls back the previous application commit and
   frontend build **only**. It does not revert database migrations/data or media,
   and it does not take a production backup. The failed commit also remains on
