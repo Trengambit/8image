@@ -1319,7 +1319,7 @@ function DownloadSection({ number, config }) {
         {[
           ["The clean 8K result, exactly as generated", "Result → Download 8K unedited (or History → Download 8K when you have no saved edit)"],
           ["Your 8K result with the saved crop, adjust & branding", "History → Download 8K, or Editing mode → Download edited PNG"],
-          ["The exact photo you uploaded", "History → Download original"],
+          ["Your full-resolution source photo (EXIF/GPS stripped)", "History → Download original"],
           ["A new size or ratio with your edits, saved to your computer", "Editing mode → Download edited PNG"],
         ].map(([want, use], index) => (
           <div

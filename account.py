@@ -191,7 +191,7 @@ def delete_account():
         return jsonify({
             "error": (
                 "You have a checkout in progress. Complete it or wait for it to expire "
-                "(up to 24 hours) before deleting your account, so a payment cannot land "
+                "(up to 25 hours) before deleting your account, so a payment cannot land "
                 "after deletion."
             ),
             "code": "pending_checkout",

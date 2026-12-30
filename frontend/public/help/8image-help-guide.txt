@@ -206,7 +206,8 @@ works.
 Steps:
 1.    Open History and find a result; note the expiry date and the edit label.
 2.    Download 8K → Download complete (name, dimensions, size) → Done.
-3.    Download original → Download complete → Done: the exact uploaded photo.
+3.    Download original → Download complete → Done: your full-resolution source,
+   EXIF/GPS stripped.
 4.    Editing mode → Download edited PNG → Download complete → Done.
 5.    Keep editing returns to the same tab; Done closes the editor. Original and
    clean 8K stay untouched.
@@ -217,7 +218,8 @@ Transcript:
        you have no edit.
   0:06  Download complete confirms the file name, dimensions and size. Done
        closes it.
-  0:08  Download original returns the exact photo you uploaded.
+  0:08  Download original returns your full-resolution source — EXIF/GPS
+       metadata stripped.
   0:10  Editing mode reopens the saved recipe; Download edited PNG renders it
        from the 8K master.
   0:14  Done closes the editor. The original and clean 8K were never modified.
@@ -470,7 +472,7 @@ Which download do I want?
     Use: no saved edit)
 - If you want: Your 8K result with the saved crop, adjust & branding
     Use: History → Download 8K, or Editing mode → Download edited PNG
-- If you want: The exact photo you uploaded
+- If you want: Your full-resolution source photo (EXIF/GPS stripped)
     Use: History → Download original
 - If you want: A new size or ratio with your edits, saved to your computer
     Use: Editing mode → Download edited PNG
@@ -479,8 +481,10 @@ Three downloads, three jobs
 ------------------------------------------------------------------------------
 Download 8K unedited (result page) is the clean full-resolution PNG with no
 edits. History → Download 8K applies your saved recipe (or the clean 8K with
-no edit). History → Download original returns the exact uploaded file.
-Download edited PNG in Editing mode renders a fresh PNG from the 8K master.
+no edit). History → Download original returns your full-resolution source with
+EXIF/GPS metadata stripped and orientation applied (converted to PNG when the
+photo needed rotating). Download edited PNG in Editing mode renders a fresh
+PNG from the 8K master.
 
 Names, sizes and Download complete
 ------------------------------------------------------------------------------
@@ -525,10 +529,10 @@ toggles slider / side-by-side; Esc closes.
 
 Download and edit a copy
 ------------------------------------------------------------------------------
-Download Original returns the uploaded photo; Download 8K the clean
-full-resolution PNG — both work signed out. Editing mode opens a fresh editor
-for your own copy, rendered from the 8K master; it never changes the gallery
-entry or your History.
+Download Original returns the full-resolution source upload (EXIF/GPS
+stripped); Download 8K returns the clean full-resolution PNG — both work
+signed out. Editing mode opens a fresh editor for your own copy, rendered from
+the 8K master; it never changes the gallery entry or your History.
 
 Report or request removal
 ------------------------------------------------------------------------------
@@ -913,14 +917,15 @@ Your library of enhancements, downloads and saved edits.
     to public gallery (when eligible), Download 8K, Editing mode, Close. Esc
     closes it.
 - Download original [History card / preview] (desktop + phone)
-    Downloads the exact photo you uploaded. Available for paid and admin
-    results while the file is kept.
+    Downloads your full-resolution uploaded source with EXIF/GPS metadata
+    stripped and orientation applied (a rotated JPEG is saved as PNG).
+    Available for paid and admin results while the file is kept.
 - Download 8K [History card / preview] (desktop + phone)
     Downloads the 8K PNG with your current saved edit recipe applied (or the
     clean 8K if you have not edited it). Shows a Download complete dialog.
 - Submit to public gallery [History card / preview] (desktop + phone)
-    Shown for eligible paid results that have not been submitted. Opens the
-    same submission form as the result page.
+    Shown for eligible paid or admin results that have not been submitted.
+    Opens the same submission form as the result page.
 - Editing mode [History card / preview] (desktop + phone)
     Reopens the editor with the saved crop, rotation, zoom, lean and branding
     restored. Saving or downloading updates the one current recipe for that
@@ -940,9 +945,9 @@ Viewer, downloads, editing and reporting on /showcase.
     Click or tap to open the fullscreen before/after viewer. Hover (or
     keyboard focus) reveals the Before image behind the After preview.
 - Download Original / Download 8K [Gallery card / viewer / gallery viewer] (desktop + phone)
-    Direct downloads of the owner's original upload and the clean
-    full-resolution 8K PNG. No login needed; the on-page images are downscaled
-    previews.
+    Direct downloads of the owner's full-resolution source upload (EXIF/GPS
+    stripped, orientation applied) and the clean full-resolution 8K PNG. No
+    login needed; the on-page images are downscaled previews.
 - Editing mode [Gallery card / viewer] (desktop + phone)
     Opens a fresh editor for that image. All four tabs work and Download
     edited PNG renders from the full-resolution 8K master. It never changes

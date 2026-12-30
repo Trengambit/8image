@@ -308,7 +308,7 @@ export const BRANDING_RULES = [
 export const DOWNLOAD_GUIDE = [
   {
     title: "Three downloads, three jobs",
-    text: "Download 8K unedited (result page) is the clean full-resolution PNG with no edits. History → Download 8K applies your saved recipe (or the clean 8K with no edit). History → Download original returns the exact uploaded file. Download edited PNG in Editing mode renders a fresh PNG from the 8K master.",
+    text: "Download 8K unedited (result page) is the clean full-resolution PNG with no edits. History → Download 8K applies your saved recipe (or the clean 8K with no edit). History → Download original returns your full-resolution source with EXIF/GPS metadata stripped and orientation applied (converted to PNG when the photo needed rotating). Download edited PNG in Editing mode renders a fresh PNG from the 8K master.",
   },
   {
     title: "Names, sizes and Download complete",
@@ -338,7 +338,7 @@ export const GALLERY_GUIDE = {
     },
     {
       title: "Download and edit a copy",
-      text: "Download Original returns the uploaded photo; Download 8K the clean full-resolution PNG — both work signed out. Editing mode opens a fresh editor for your own copy, rendered from the 8K master; it never changes the gallery entry or your History.",
+      text: "Download Original returns the full-resolution source upload (EXIF/GPS stripped); Download 8K returns the clean full-resolution PNG — both work signed out. Editing mode opens a fresh editor for your own copy, rendered from the 8K master; it never changes the gallery entry or your History.",
     },
     {
       title: "Report or request removal",
@@ -866,7 +866,7 @@ export function controlGroups(config = DEFAULT_CONFIG) {
         {
           control: "Download original",
           where: "History card / preview",
-          what: "Downloads the exact photo you uploaded. Available for paid and admin results while the file is kept.",
+          what: "Downloads your full-resolution uploaded source with EXIF/GPS metadata stripped and orientation applied (a rotated JPEG is saved as PNG). Available for paid and admin results while the file is kept.",
           tags: ["desktop", "phone"],
         },
         {
@@ -878,7 +878,7 @@ export function controlGroups(config = DEFAULT_CONFIG) {
         {
           control: "Submit to public gallery",
           where: "History card / preview",
-          what: "Shown for eligible paid results that have not been submitted. Opens the same submission form as the result page.",
+          what: "Shown for eligible paid or admin results that have not been submitted. Opens the same submission form as the result page.",
           tags: ["desktop", "phone"],
         },
         {
@@ -915,7 +915,7 @@ export function controlGroups(config = DEFAULT_CONFIG) {
         {
           control: "Download Original / Download 8K",
           where: "Gallery card / viewer / gallery viewer",
-          what: "Direct downloads of the owner's original upload and the clean full-resolution 8K PNG. No login needed; the on-page images are downscaled previews.",
+          what: "Direct downloads of the owner's full-resolution source upload (EXIF/GPS stripped, orientation applied) and the clean full-resolution 8K PNG. No login needed; the on-page images are downscaled previews.",
           tags: ["desktop", "phone"],
         },
         {

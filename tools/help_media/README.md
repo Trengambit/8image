@@ -20,16 +20,16 @@ Everything behind the real-UI demo library on the public **Help & tutorials** pa
 
 | Clip | Platform | Duration | WebM | GIF fallback | Poster |
 | --- | --- | --- | --- | --- | --- |
-| `enhance-desktop` | desktop | 16.8s | 0.69 MB | 2.11 MB | 82 KB |
-| `editor-desktop` | desktop | 28.1s | 1.31 MB | 4.44 MB | 76 KB |
-| `branding-logo-edge` | desktop | 22.0s | 0.74 MB | 3.44 MB | 78 KB |
-| `download-history` | desktop | 16.2s | 0.74 MB | 2.03 MB | 10 KB |
-| `gallery-desktop` | desktop | 21.5s | 0.92 MB | 2.20 MB | 40 KB |
-| `mobile-editor` | phone | 29.8s | 0.66 MB | 3.21 MB | 41 KB |
-| `submit-gallery` | desktop | 16.6s | 0.53 MB | 2.27 MB | 48 KB |
-| **Total** | | | **5.58 MB** | **19.70 MB** | **375 KB** |
+| `enhance-desktop` | desktop | 16.8s | 0.69 MiB | 2.11 MiB | 82 KiB |
+| `editor-desktop` | desktop | 28.1s | 1.31 MiB | 4.44 MiB | 76 KiB |
+| `branding-logo-edge` | desktop | 22.0s | 0.74 MiB | 3.44 MiB | 78 KiB |
+| `download-history` | desktop | 16.2s | 0.60 MiB | 1.62 MiB | 10 KiB |
+| `gallery-desktop` | desktop | 21.5s | 0.92 MiB | 2.20 MiB | 40 KiB |
+| `mobile-editor` | phone | 29.8s | 0.66 MiB | 3.21 MiB | 41 KiB |
+| `submit-gallery` | desktop | 16.6s | 0.53 MiB | 2.27 MiB | 48 KiB |
+| **Total** | | | **5.44 MiB** | **19.30 MiB** | **375 KiB** |
 
-Total incl. posters: **25.65 MB**. Full numbers, captions and per-file names live in
+Total incl. posters: **25.10 MiB**. Full numbers, captions and per-file names live in
 `frontend/public/help/media-manifest.json` (generated; do not hand-edit) and
 `capture_report.json`.
 

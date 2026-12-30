@@ -110,14 +110,14 @@ Key product rules:
   credits or block free-trial generations, while paid tokens and paid generations are never subject
   to free-trial limits. Optional pre-upload OpenAI image moderation and Kie content-policy failure
   classification with automatic refunds complete the moderation stack.
-- **Marketing site & growth basics:** a full-width public landing page at `/` for logged-out
+- **Marketing site & growth basics:** a public landing page at `/` for logged-out
   visitors, redesigned as an orange-on-black editorial issue with numbered chapters (01–07):
   an admin-curated before/after hero demo of real user-generated results (the ordered demo is
   inlined into the SPA shell so the hero paints the first curated result immediately instead of
   flashing the built-in fallback), a full-bleed orange ticker ribbon, admin-curated **Detail
   spotlights** as a diptych wall (zoomed original-vs-enhanced crops, Tracking or Free crop boxes,
   optional blank copy drafts), a visual three-step **How it works** pipeline using a public-gallery
-  pair or admin-uploaded images, a full-width orange proof band (8K / 14d / 0 subscriptions / ¼
+  pair or admin-uploaded images, an orange proof band (8K / 14d / 0 subscriptions / ¼
   public-gallery credit), a justified **public gallery** wall of up to 12 published results, a
   spacious six-row price list, a two-column sticky FAQ and a cinematic image-bleed final CTA. The
   same data, actions, anchors (`#samples`, `#details`, `#how-it-works`, `#showcase`, `#pricing`,
@@ -648,9 +648,10 @@ Only `is_admin` accounts can load admin APIs; everyone else sees "Admins only".
   of hitting 100% early. Render progress uses a rolling average of recent durations; HEIC
   conversion, uploads, editor save/download, public-gallery renders, font loading, admin actions
   and auth actions all use progress bars.
-- **Full-width desktop layout:** the app shell, Generator, History, public gallery and landing page
-  use the full viewport width with larger images and bigger controls instead of narrow centered
-  columns; the editor takes the whole viewport on desktop and mobile.
+- **Wide desktop layout:** the app shell, Generator, History and public gallery use the full
+  viewport width with larger images and bigger controls instead of narrow centered columns; the
+  landing page's editorial sections sit in a centred 1440px shell, and the editor takes the whole
+  viewport on desktop and mobile.
 - When Turnstile is configured, the Generator shows a human check for free-trial generations only.
 - Responsive layouts on desktop and mobile with no horizontal overflow.
 
@@ -727,13 +728,14 @@ deployment; counters reset on restart and are not shared across instances):
   a separate admin-only file server-side from the clean master. Public gallery display/download
   URLs always point to the clean generated master.
 - The landing page public-gallery grid requests `limit=12` from the public gallery API, so it shows
-  up to twelve published entries in a large two-column grid — featured entries first, then the
-  admin order — rather than only the featured ones. The hero demo is curated separately in
+  up to twelve published entries in a responsive justified gallery wall (three columns at
+  ≥1280px, two at ≥768px, one on phones) — featured entries first, then the admin order — rather
+  than only the featured ones. The hero demo is curated separately in
   **Admin → Landing demo** (see above) and is inlined into the SPA shell so the first curated image
   paints synchronously. Production's demo and landing public-gallery surfaces both use real
   published public-gallery results; the built-in enhanced samples remain available in the admin
   catalog.
-- **Detail spotlight** section on the landing page (`#details`, right after the hero): admin-curated
+- **Detail spotlight** section on the landing page (`#details`, just after the hero ticker): admin-curated
   zoomed crops of the original and enhanced image, shown side by side with title and description.
   Tracking mode uses the same normalized crop on both; Free mode stores separate crops per side
   (the display trims both panes to the enhanced crop’s aspect ratio so they align cleanly). Loaded
@@ -1698,7 +1700,7 @@ Implemented and deployed:
   available in the admin catalog), server-inlined into the SPA shell so refresh never flashes the
   built-in fallback; a full-bleed orange ticker; admin-curated **Detail spotlights** as a diptych
   wall (currently 12); a visual three-step **How it works** pipeline using the **"Street sedan,
-  rebuilt"** public-gallery pair (or an uploaded custom pair); a full-width orange 8K/proof band;
+  rebuilt"** public-gallery pair (or an uploaded custom pair); an orange 8K/proof band;
   a justified public-gallery wall with before/after compare frames and fullscreen viewer; a
   six-row price list with pack CTAs that carry the chosen pack through sign-up to Billing; a
   two-column sticky FAQ; an image-bleed final CTA; and footer links to Public gallery / Help /
@@ -1708,7 +1710,7 @@ Implemented and deployed:
   GIF fallback + poster + live captions + steps + transcript), searchable/device-filterable control
   reference (88 controls in 10 groups), troubleshooting/common-question FAQs and a downloadable
   written guide. Designed mobile-first with a sticky jump bar, no horizontal overflow, and a
-  compact height budget (11,504 px desktop / 17,867 px phone).
+  compact height budget (11,543 px desktop / 17,925 px phone).
 - **SEO & social basics:** server-rendered per-route titles, descriptions, OG/Twitter metadata and
   JSON-LD (`WebSite`, `SoftwareApplication` + pack offers, `FAQPage`), 1200×630 share image
   (`/og-image.png`), route-aware canonical URLs, `noindex` for app/unknown routes with a real 404
@@ -1751,7 +1753,8 @@ Implemented and deployed:
   published public-gallery items), **How it works** images and **Detail spotlights** (Tracking or
   Free crop boxes, optional blank copy drafts) from **Admin → Landing demo** / **Detail spotlights**.
 - **Progress & responsive UI:** all asynchronous operations use time-averaged progress bars; desktop
-  layouts use the full viewport width and the editor is full-screen on desktop and mobile.
+  app layouts use the full viewport width (the landing uses a centred 1440px editorial shell) and
+  the editor is full-screen on desktop and mobile.
 - **Accessibility & editor state:** shared dialog focus trap/restore and dialog semantics for
   History, Admin and Generator lightboxes; WAI-ARIA tablists with Arrow/Home/End keyboard
   navigation and `aria-controls`/`tabpanel` in the editor and before/after viewer; Escape no longer

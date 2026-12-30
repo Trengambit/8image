@@ -728,7 +728,7 @@ def rec_download_history(page, base: str, rec: Recorder) -> None:
         dl_orig.click()
     info.value
     page.get_by_test_id("download-success").wait_for(state="visible", timeout=30000)
-    rec.beat("Download original returns the exact photo you uploaded.")
+    rec.beat("Download original returns your full-resolution source — EXIF/GPS metadata stripped.")
     pause(page, 1700)
     page.get_by_role("button", name="Done", exact=True).click()
     pause(page, 800)

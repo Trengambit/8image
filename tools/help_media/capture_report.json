@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-30T13:30:32Z",
+  "generatedAt": "2026-12-30T15:46:10Z",
   "base": "http://127.0.0.1:5573",
   "demos": {
     "enhance-desktop": {
@@ -33,9 +33,9 @@
       "durationSec": 16.21,
       "width": 1280,
       "height": 800,
-      "webmBytes": 779499,
-      "gifBytes": 2123491,
-      "posterBytes": 10264,
+      "webmBytes": 630302,
+      "gifBytes": 1701858,
+      "posterBytes": 10207,
       "capturedAt": "2026-12-30"
     },
     "gallery-desktop": {
@@ -68,12 +68,18 @@
   },
   "totals": {
     "clips": 7,
-    "webmBytes": 5853601,
-    "gifBytes": 20655537,
-    "posterBytes": 383681,
-    "totalBytes": 26892819
+    "webmBytes": 5704404,
+    "gifBytes": 20233904,
+    "posterBytes": 383624,
+    "totalBytes": 26321932
   },
   "thisRun": {
-    "note": "synced from media-manifest.json after poster/GIF refresh; last full capture used --only for editor/branding/mobile re-records"
+    "selected": [
+      "download-history"
+    ],
+    "completed": [
+      "download-history"
+    ],
+    "failed": []
   }
 }

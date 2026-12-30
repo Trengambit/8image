@@ -247,23 +247,33 @@ class ConcurrencyLimiter:
 # concurrency (1) stops one account from launching parallel 8K transforms;
 # the global cap bounds peak memory.
 RENDER_RATE_LIMIT = config.env_int("RENDER_RATE_LIMIT", 20)
-RENDER_RATE_WINDOW_SECONDS = 600.0
+RENDER_RATE_WINDOW_SECONDS = config.env_float(
+    "RENDER_RATE_WINDOW_SECONDS", 600.0
+)
 RENDER_MAX_CONCURRENT = config.env_int("RENDER_MAX_CONCURRENT", 2)
-RENDER_MAX_CONCURRENT_PER_USER = 1
+RENDER_MAX_CONCURRENT_PER_USER = config.env_int(
+    "RENDER_MAX_CONCURRENT_PER_USER", 1
+)
 
 # Anonymous public-gallery marketing-copy bakes. The existing 40/hour/IP
 # sliding window is preserved; per-IP concurrency protection is added.
 MARKETING_RATE_LIMIT = config.env_int("MARKETING_RATE_LIMIT", 40)
-MARKETING_RATE_WINDOW_SECONDS = 3600.0
+MARKETING_RATE_WINDOW_SECONDS = config.env_float(
+    "MARKETING_RATE_WINDOW_SECONDS", 3600.0
+)
 MARKETING_MAX_CONCURRENT = config.env_int("MARKETING_MAX_CONCURRENT", 2)
-MARKETING_MAX_CONCURRENT_PER_IP = 1
+MARKETING_MAX_CONCURRENT_PER_IP = config.env_int(
+    "MARKETING_MAX_CONCURRENT_PER_IP", 1
+)
 
 # Signed-in HEIC/HEIF server-side decode + JPEG re-encode (up to 80 MP input):
 # 20 conversions / 10 min / user.
 HEIC_RATE_LIMIT = config.env_int("HEIC_RATE_LIMIT", 20)
-HEIC_RATE_WINDOW_SECONDS = 600.0
+HEIC_RATE_WINDOW_SECONDS = config.env_float("HEIC_RATE_WINDOW_SECONDS", 600.0)
 HEIC_MAX_CONCURRENT = config.env_int("HEIC_MAX_CONCURRENT", 2)
-HEIC_MAX_CONCURRENT_PER_USER = 1
+HEIC_MAX_CONCURRENT_PER_USER = config.env_int(
+    "HEIC_MAX_CONCURRENT_PER_USER", 1
+)
 
 # Public font files. Cached files are cheap (send_file + immutable browser
 # cache), so the 300/min/IP request window is generous enough for the 24-item
@@ -271,9 +281,13 @@ HEIC_MAX_CONCURRENT_PER_USER = 1
 # 5 min per IP and a small global download slot (3) with a short wait so a
 # cold-cache burst queues instead of failing the preview.
 FONT_FILE_RATE_LIMIT = config.env_int("FONT_FILE_RATE_LIMIT", 300)
-FONT_FILE_RATE_WINDOW_SECONDS = 60.0
+FONT_FILE_RATE_WINDOW_SECONDS = config.env_float(
+    "FONT_FILE_RATE_WINDOW_SECONDS", 60.0
+)
 FONT_DOWNLOAD_RATE_LIMIT = config.env_int("FONT_DOWNLOAD_RATE_LIMIT", 90)
-FONT_DOWNLOAD_RATE_WINDOW_SECONDS = 300.0
+FONT_DOWNLOAD_RATE_WINDOW_SECONDS = config.env_float(
+    "FONT_DOWNLOAD_RATE_WINDOW_SECONDS", 300.0
+)
 FONT_DOWNLOAD_MAX_CONCURRENT = config.env_int("FONT_DOWNLOAD_MAX_CONCURRENT", 3)
 FONT_DOWNLOAD_WAIT_SECONDS = config.env_float("FONT_DOWNLOAD_WAIT_SECONDS", 8.0)
 

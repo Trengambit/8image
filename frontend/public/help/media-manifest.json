@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-30T13:30:32Z",
+  "generatedAt": "2026-12-30T15:46:10Z",
   "demos": {
     "enhance-desktop": {
       "title": "enhance-desktop",
@@ -179,12 +179,12 @@
       "width": 1280,
       "height": 800,
       "webm": "download-history.webm",
-      "webmBytes": 779499,
+      "webmBytes": 630302,
       "poster": "download-history-poster.jpg",
-      "posterBytes": 10264,
+      "posterBytes": 10207,
       "posterAtSec": 12.7,
       "gif": "download-history.gif",
-      "gifBytes": 2123491,
+      "gifBytes": 1701858,
       "gifWidth": 420,
       "gifHeight": 262,
       "gifFps": 6,
@@ -194,30 +194,30 @@
         {
           "start": 0.0,
           "text": "History holds every paid result, its expiry date and any saved edit label.",
-          "end": 4.0
+          "end": 4.08
         },
         {
-          "start": 4.0,
+          "start": 4.08,
           "text": "Download 8K saves the 8K PNG — with your saved edit recipe, or clean if you have no edit.",
-          "end": 5.7
+          "end": 5.79
         },
         {
-          "start": 5.7,
+          "start": 5.79,
           "text": "Download complete confirms the file name, dimensions and size. Done closes it.",
-          "end": 7.67
+          "end": 7.69
         },
         {
-          "start": 7.67,
-          "text": "Download original returns the exact photo you uploaded.",
-          "end": 10.2
+          "start": 7.69,
+          "text": "Download original returns your full-resolution source — EXIF/GPS metadata stripped.",
+          "end": 10.22
         },
         {
-          "start": 10.2,
+          "start": 10.22,
           "text": "Editing mode reopens the saved recipe; Download edited PNG renders it from the 8K master.",
-          "end": 14.0
+          "end": 14.02
         },
         {
-          "start": 14.0,
+          "start": 14.02,
           "text": "Done closes the editor. The original and clean 8K were never modified.",
           "end": 16.16
         }

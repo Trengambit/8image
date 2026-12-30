@@ -16,6 +16,7 @@ import os
 import re
 import shutil
 import sqlite3
+import subprocess
 import sys
 import tempfile
 import time
@@ -9493,6 +9494,55 @@ class SaasBackendTest(unittest.TestCase):
         self.assertEqual(rate_limit.retry_after_headers(0), {"Retry-After": "1"})
         self.assertEqual(rate_limit.retry_after_headers(2.1), {"Retry-After": "3"})
         self.assertEqual(rate_limit.retry_after_headers(None), {"Retry-After": "1"})
+
+        # Every documented heavy-route env knob is read at import and wired
+        # into the limiters (request windows and both concurrency dimensions).
+        overrides = {
+            "RENDER_RATE_WINDOW_SECONDS": "123.5",
+            "RENDER_MAX_CONCURRENT_PER_USER": "3",
+            "MARKETING_RATE_WINDOW_SECONDS": "456",
+            "MARKETING_MAX_CONCURRENT_PER_IP": "4",
+            "HEIC_RATE_WINDOW_SECONDS": "789",
+            "HEIC_MAX_CONCURRENT_PER_USER": "5",
+            "FONT_FILE_RATE_WINDOW_SECONDS": "87",
+            "FONT_DOWNLOAD_RATE_WINDOW_SECONDS": "654",
+        }
+        probe = (
+            "import json, rate_limit as r; "
+            "print(json.dumps({"
+            "'render_window': r.render_rate_limiter.window_seconds, "
+            "'render_per_user': r.render_concurrency.per_key, "
+            "'marketing_window': r.marketing_rate_limiter.window_seconds, "
+            "'marketing_per_ip': r.marketing_concurrency.per_key, "
+            "'heic_window': r.heic_rate_limiter.window_seconds, "
+            "'heic_per_user': r.heic_concurrency.per_key, "
+            "'font_file_window': r.font_file_rate_limiter.window_seconds, "
+            "'font_download_window': r.font_download_rate_limiter.window_seconds"
+            "}))"
+        )
+        env = {**os.environ, **overrides}
+        result = subprocess.run(
+            [sys.executable, "-c", probe],
+            cwd=ROOT,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr[-1000:])
+        self.assertEqual(
+            json.loads(result.stdout.strip().splitlines()[-1]),
+            {
+                "render_window": 123.5,
+                "render_per_user": 3,
+                "marketing_window": 456.0,
+                "marketing_per_ip": 4,
+                "heic_window": 789.0,
+                "heic_per_user": 5,
+                "font_file_window": 87.0,
+                "font_download_window": 654.0,
+            },
+        )
 
 
 if __name__ == "__main__":

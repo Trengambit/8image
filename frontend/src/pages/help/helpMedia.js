@@ -115,7 +115,7 @@ export const DEMOS = [
     steps: [
       "Open History and find a result; note the expiry date and the edit label.",
       "Download 8K → Download complete (name, dimensions, size) → Done.",
-      "Download original → Download complete → Done: the exact uploaded photo.",
+      "Download original → Download complete → Done: your full-resolution source, EXIF/GPS stripped.",
       "Editing mode → Download edited PNG → Download complete → Done.",
       "Keep editing returns to the same tab; Done closes the editor. Original and clean 8K stay untouched.",
     ],
@@ -123,7 +123,7 @@ export const DEMOS = [
       { at: "0:00", text: "History holds every paid result, its expiry date and any saved edit label." },
       { at: "0:04", text: "Download 8K saves the 8K PNG — with your saved edit recipe, or clean if you have no edit." },
       { at: "0:06", text: "Download complete confirms the file name, dimensions and size. Done closes it." },
-      { at: "0:08", text: "Download original returns the exact photo you uploaded." },
+      { at: "0:08", text: "Download original returns your full-resolution source — EXIF/GPS metadata stripped." },
       { at: "0:10", text: "Editing mode reopens the saved recipe; Download edited PNG renders it from the 8K master." },
       { at: "0:14", text: "Done closes the editor. The original and clean 8K were never modified." },
     ],
