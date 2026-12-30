@@ -114,8 +114,9 @@ when necessary.
 | `admin.py` | Admin API: users, generations, purchases, analytics, margin, 2FA, public-gallery/landing demo controls |
 | `analytics.py` | First-party, cookie-less funnel events |
 | `showcase.py` | Public gallery, permanent public-gallery media, admin moderation, edited-copy bake, reports |
-| `branding.py` | Per-user Branding profile and sanitized SVG logo storage/serving |
+| `branding.py` | Per-user Branding profile (including `logo_side`) and sanitized SVG logo storage/serving |
 | `landing_demo.py`, `landing_details.py`, `landing_pipeline.py` | Curated landing hero demo, Detail spotlights and How it works images |
+| `watermark_fonts.py`, `font_api.py` | Branding font catalog (bundled + Fontsource), TTF cache/serving and weight snapping |
 | `captcha.py`, `moderation.py`, `email_service.py`, `two_factor.py` | Abuse gates and integrations |
 | `config.py`, `db.py` | Environment config, pricing/margin math, SQLite schema + helpers |
 | `frontend/` | React 18 + Vite + Tailwind UI (landing, auth, generator/editor, history, billing, account, admin, legal) |
@@ -133,9 +134,10 @@ A few behaviours are load-bearing for safety and margin; please preserve them:
 - **The free-trial watermark is enforced server-side** and is tiled/repeated so
   cropping cannot trivially remove it; free-trial results cannot be cropped,
   rotated or edited in the app. Paid and admin generations are always clean;
-  optional Branding (text + sanitized per-user SVG logo) is stored in the edit
-  recipe and baked server-side, never over the clean master. Admins can save a
-  separate admin-only Edited copy without changing the public gallery.
+  optional Branding (text + built-in infinity placeholder or sanitized per-user
+  SVG logo on the configured left/right side) is stored in the edit recipe and
+  baked server-side, never over the clean master. Admins can save a separate
+  admin-only Edited copy without changing the public gallery.
 - **Paid/admin full-resolution media is temporary.** 8image stores the
   EXIF/GPS-stripped original and the 8K result for paid/admin generations under
   `DATA_DIR/media/temp` for 14 days, then deletes them; free-trial full-resolution
@@ -158,7 +160,8 @@ A few behaviours are load-bearing for safety and margin; please preserve them:
 
 If a change affects one of these, explain the reasoning in your PR and add or
 update tests. When behavior changes, update the matching legal pages in
-`frontend/src/pages/LegalPage.jsx` and the README so public copy stays accurate.
+`frontend/src/pages/LegalPage.jsx`, the README, and the other GitHub docs
+(`CONTRIBUTING.md`, `SECURITY.md`, `.env.example`) so public copy stays accurate.
 
 ## Pull requests
 

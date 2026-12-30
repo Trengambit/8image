@@ -69,10 +69,11 @@ A few protections that are intentional and relevant to triage:
   never stored in SQLite.
 - Free-trial results are watermarked server-side with a tiled/repeated
   watermark; free-trial cropping, rotation and editing are disabled in the app,
-  and paid/admin results are clean. Optional Branding (including an SVG logo
-  sanitized server-side and rasterized for Pillow baking) is stored per user and
-  applied only from the stored recipe. Paid tokens and quota are validated and
-  charged server-side, and failed generations are
+  and paid/admin results are clean. Optional Branding (including a built-in
+  infinity placeholder or an SVG logo sanitized server-side and rasterized for
+  Pillow baking, with left/right `logo_side`) is stored per user and applied
+  only from the normalized stored recipe. Paid tokens and quota are validated
+  and charged server-side, and failed generations are
   refunded atomically.
 - Admin access is a database role, protected by a blueprint-level and per-route
   guard, with optional TOTP 2FA. TOTP login and step-up (disable/regenerate
