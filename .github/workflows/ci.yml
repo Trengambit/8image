@@ -28,6 +28,9 @@ jobs:
     name: Backend tests
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # The SPA/SEO tests render frontend/dist; reuse the build artifact so the
+    # backend job tests the same bundle as the UI jobs on a clean checkout.
+    needs: frontend
     steps:
       - uses: actions/checkout@v4
       # Python 3.12 matches the production venv.
@@ -38,6 +41,11 @@ jobs:
           cache-dependency-path: requirements.txt
       - name: Check deploy script syntax
         run: bash -n deploy/deploy.sh
+      - uses: actions/download-artifact@v4
+        with:
+          name: frontend-dist
+      - name: Unpack frontend build
+        run: tar -xzf frontend-dist.tgz -C frontend
       - name: Install Python dependencies
         run: python -m pip install --disable-pip-version-check -r requirements.txt
       - name: Run backend integration tests
@@ -82,7 +90,7 @@ jobs:
             label: full Chromium
             e2e_only: ""
           - browser: firefox
-            label: targeted Firefox 127-check set
+            label: targeted Firefox 155-check set
             e2e_only: "test_public_pages,test_editor_preview_pipeline_and_branding,test_paid_generator_editor_and_history,test_paid_marketing_watermark"
     steps:
       - uses: actions/checkout@v4
