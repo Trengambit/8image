@@ -2684,7 +2684,21 @@ def test_paid_generator_editor_and_history(browser):
         editor_tabs,
     )
     dialog.get_by_test_id("editor-tab-size").focus()
+
+    def wait_for_active_editor_tab(test_id):
+        # Keyboard activation schedules a React state update; wait for the tab
+        # to be selected *and* focused instead of racing it on slower CI hosts.
+        page.wait_for_function(
+            """(id) => {
+                const el = document.querySelector(`[data-testid="${id}"]`);
+                return !!el && el.getAttribute('aria-selected') === 'true' && document.activeElement === el;
+            }""",
+            arg=test_id,
+            timeout=5000,
+        )
+
     page.keyboard.press("ArrowRight")
+    wait_for_active_editor_tab("editor-tab-crop")
     check(
         "editor tablist ArrowRight moves selection and focus to Crop & ratio",
         dialog.get_by_test_id("editor-tab-crop").get_attribute("aria-selected") == "true"
@@ -2696,6 +2710,7 @@ def test_paid_generator_editor_and_history(browser):
         and dialog.get_by_test_id("editor-tab-size").get_attribute("tabindex") == "-1",
     )
     page.keyboard.press("End")
+    wait_for_active_editor_tab("editor-tab-branding")
     end_ok = (
         dialog.get_by_test_id("editor-tab-branding").get_attribute("aria-selected") == "true"
         and dialog.get_by_test_id("editor-tab-branding").evaluate(
@@ -2703,6 +2718,7 @@ def test_paid_generator_editor_and_history(browser):
         )
     )
     page.keyboard.press("Home")
+    wait_for_active_editor_tab("editor-tab-size")
     home_ok = (
         dialog.get_by_test_id("editor-tab-size").get_attribute("aria-selected") == "true"
         and dialog.get_by_test_id("editor-tab-size").evaluate(
@@ -2715,8 +2731,10 @@ def test_paid_generator_editor_and_history(browser):
         (end_ok, home_ok),
     )
     page.keyboard.press("ArrowLeft")
+    wait_for_active_editor_tab("editor-tab-branding")
     wrap_left = dialog.get_by_test_id("editor-tab-branding").get_attribute("aria-selected") == "true"
     page.keyboard.press("ArrowRight")
+    wait_for_active_editor_tab("editor-tab-size")
     wrap_right = dialog.get_by_test_id("editor-tab-size").get_attribute("aria-selected") == "true"
     check("editor tablist arrow keys wrap between first and last tabs", wrap_left and wrap_right)
     page.keyboard.press("Escape")
