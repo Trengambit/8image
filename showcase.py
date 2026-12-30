@@ -2035,7 +2035,7 @@ def public_showcase():
         f"""
         SELECT * FROM showcase_entries
         {where}
-        ORDER BY featured DESC, sort_order ASC, published_ts DESC, created_ts DESC
+        ORDER BY published_ts DESC, created_ts DESC, id DESC
         LIMIT ? OFFSET ?
         """,
         (*params, limit, offset),

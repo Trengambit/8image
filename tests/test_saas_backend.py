@@ -7968,6 +7968,69 @@ class SaasBackendTest(unittest.TestCase):
                 shutil.rmtree(entry_dir, ignore_errors=True)
             self.logout()
 
+    def test_public_gallery_is_newest_first_and_ignores_featured_order(self):
+        """Public order is purely newest published; landing asks for the same list.
+
+        Featured/sort_order used to pin older entries to the top. They must no
+        longer affect the public gallery or the landing latest-12 block.
+        """
+        self.logout()
+        anon = self.app.test_client()
+        anon.environ_base["REMOTE_ADDR"] = "203.0.113.211"
+        stamp = int(time.time() * 1000)
+        ids = [f"newest-order-{stamp}-{index}" for index in range(3)]
+        dirs: list[str] = []
+        conn = db.connect()
+        try:
+            base = time.time() + 10
+            for index, entry_id in enumerate(ids):
+                dirs.append(
+                    self.insert_showcase_entry(conn, entry_id, created_ts=base + index)
+                )
+            # Pin every entry in the old curation order: newest must still win.
+            with db.transaction(conn):
+                conn.execute(
+                    "UPDATE showcase_entries SET featured = 1 WHERE id IN (?, ?, ?)",
+                    ids,
+                )
+                conn.execute(
+                    "UPDATE showcase_entries SET sort_order = 0 WHERE id = ?", (ids[0],)
+                )
+                conn.execute(
+                    "UPDATE showcase_entries SET sort_order = 1 WHERE id = ?", (ids[1],)
+                )
+                conn.execute(
+                    "UPDATE showcase_entries SET sort_order = 2 WHERE id = ?", (ids[2],)
+                )
+
+            def ours(path: str) -> list[str]:
+                response = anon.get(path)
+                self.assertEqual(response.status_code, 200, response.get_json())
+                found = [
+                    item["id"]
+                    for item in response.get_json()["items"]
+                    if item["id"] in ids
+                ]
+                response.close()
+                return found
+
+            expected = [ids[2], ids[1], ids[0]]
+            self.assertEqual(ours("/api/showcase?limit=100"), expected)
+            # The landing block uses /api/showcase?limit=12 and inherits the
+            # exact same newest-first order.
+            self.assertEqual(ours("/api/showcase?limit=12"), expected)
+            # Even the legacy featured filter keeps newest-first order.
+            self.assertEqual(ours("/api/showcase?featured=1&limit=100"), expected)
+        finally:
+            with db.transaction(conn):
+                conn.execute(
+                    f"DELETE FROM showcase_entries WHERE id IN ({','.join('?' for _ in ids)})",
+                    ids,
+                )
+            conn.close()
+            for entry_dir in dirs:
+                shutil.rmtree(entry_dir, ignore_errors=True)
+
     def test_watermark_font_catalog_and_dynamic_font_bake(self):
         import showcase as showcase_mod
         import watermark_fonts as wf
