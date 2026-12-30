@@ -118,8 +118,7 @@ function ChoiceButton({ active, onClick, children, disabled = false, title, clas
   );
 }
 
-function CollapsibleSection({ title, hint, defaultOpen = true, children, "data-testid": testId }) {
-  const [open, setOpen] = useState(defaultOpen);
+function CollapsibleSection({ title, hint, open, onToggle, children, "data-testid": testId }) {
   return (
     <section
       data-testid={testId}
@@ -127,7 +126,7 @@ function CollapsibleSection({ title, hint, defaultOpen = true, children, "data-t
     >
       <button
         type="button"
-        onClick={() => setOpen((v) => !v)}
+        onClick={onToggle}
         aria-expanded={open}
         className="flex w-full items-center justify-between gap-3 px-3 py-2.5 text-left transition-colors hover:bg-white/[0.03] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-orange-500/40"
       >
@@ -279,6 +278,7 @@ export function BrandingPanel({
   const [readyFonts, setReadyFonts] = useState({});
   const [fontTick, setFontTick] = useState(0);
   const [snapEnabled, setSnapEnabled] = useState(true);
+  const [openSection, setOpenSection] = useState("content");
   const fontGenerationRef = useRef(0);
   const fontLoadingMoreRef = useRef(false);
   const fontListRef = useRef(null);
@@ -296,6 +296,8 @@ export function BrandingPanel({
   );
 
   const patch = (next) => onChange({ ...cfg, ...next });
+  const toggleSection = (section) =>
+    setOpenSection((previous) => (previous === section ? "" : section));
 
   const preloadDynamicFont = useCallback((fontId) => {
     const id = String(fontId || "").trim();
@@ -577,21 +579,21 @@ export function BrandingPanel({
       {/* Add / remove branding without an extra on/off switch */}
       <div
         className={cn(
-          "rounded-xl border p-3",
+          "rounded-xl border p-2.5 sm:p-3",
           cfg.enabled
             ? "border-orange-500/40 bg-orange-500/[0.08]"
             : "border-border/70 bg-black/30"
         )}
       >
         {cfg.enabled ? (
-          <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center justify-between gap-2">
             <div className="min-w-0 flex-1">
               <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-orange-200">
                 <Sparkles className="h-3.5 w-3.5" />
                 Branding on
               </p>
-              <p className="mt-0.5 text-[11px] leading-relaxed text-muted-foreground">
-                Included whenever you save or download this image. Cancel discards it.
+              <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground">
+                Included when you save or download this image.
               </p>
             </div>
             <Button
@@ -600,17 +602,17 @@ export function BrandingPanel({
               size="sm"
               onClick={() => patch({ enabled: false })}
               disabled={busy}
-              className="min-h-10 border-red-500/30 text-red-300 hover:border-red-400/60 hover:text-red-200"
+              className="min-h-10 shrink-0 border-red-500/30 px-2.5 text-red-300 hover:border-red-400/60 hover:text-red-200"
             >
               <Trash2 className="h-3.5 w-3.5" />
               Remove branding
             </Button>
           </div>
         ) : (
-          <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center justify-between gap-2">
             <div className="min-w-0 flex-1">
               <p className="text-xs font-semibold text-foreground">Branding watermark</p>
-              <p className="mt-0.5 text-[11px] leading-relaxed text-muted-foreground">
+              <p className="mt-0.5 hidden text-[11px] leading-relaxed text-muted-foreground sm:block">
                 Add your text and/or logo. Your settings are prefilled from your last use
                 {signedIn ? " and saved to your profile." : "."}
               </p>
@@ -631,7 +633,13 @@ export function BrandingPanel({
       </div>
 
       <fieldset disabled={busy || !cfg.enabled} className={cn("space-y-3", !cfg.enabled && "opacity-60")}>
-        <CollapsibleSection title="Content" hint="Text appears exactly as typed" defaultOpen>
+        <CollapsibleSection
+          title="Content"
+          hint="Text appears exactly as typed"
+          open={openSection === "content"}
+          onToggle={() => toggleSection("content")}
+          data-testid="branding-content-section"
+        >
           <label htmlFor="watermark-text" className="sr-only">
             Branding text
           </label>
@@ -657,7 +665,9 @@ export function BrandingPanel({
         <CollapsibleSection
           title="Logo"
           hint="Built-in infinity mark, or upload your own SVG logo"
-          defaultOpen
+          open={openSection === "logo"}
+          onToggle={() => toggleSection("logo")}
+          data-testid="branding-logo-section"
         >
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="min-w-0 flex-1">
@@ -777,7 +787,8 @@ export function BrandingPanel({
         <CollapsibleSection
           title="Font"
           hint={`${selectedFontLabel} · browse thousands of open-source fonts`}
-          defaultOpen={false}
+          open={openSection === "font"}
+          onToggle={() => toggleSection("font")}
           data-testid="branding-font-section"
         >
           <div className="rounded-xl border border-border/70 bg-black/30 p-3">
@@ -911,7 +922,8 @@ export function BrandingPanel({
         <CollapsibleSection
           title="Style"
           hint="Color, outline and background box"
-          defaultOpen={false}
+          open={openSection === "style"}
+          onToggle={() => toggleSection("style")}
           data-testid="branding-style-section"
         >
           <p className="mb-1.5 text-[11px] font-medium text-foreground">Text color</p>
@@ -1096,8 +1108,9 @@ export function BrandingPanel({
 
         <CollapsibleSection
           title="Size, weight & position"
-          hint="Drag the branding on the preview too"
-          defaultOpen={false}
+          hint="Drag the branding on the image to position it"
+          open={openSection === "position"}
+          onToggle={() => toggleSection("position")}
           data-testid="branding-position-section"
         >
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

@@ -590,6 +590,16 @@ Only `is_admin` accounts can load admin APIs; everyone else sees "Admins only".
     **Download edited PNG** persists the recipe and branding profile, renders from the clean 8K
     master, and shows a **Download complete** view with Done / Keep editing / Submit to public
     gallery (when eligible). Free-trial results are read-only (no Editing mode).
+- **Phone editing layout:** on phones the editor switches to a phone-first shell: a compact top bar
+  (close, reset, save/download), a large flexible preview stage, four equal bottom tabs
+  (**Size**, **Crop**, **Adjust**, **Brand**) and a collapsible controls sheet (chevron handle;
+  collapse it to a slim strip for a near-full-screen view). Tapping the preview toggles an
+  immersive fullscreen preview (tap again or use the exit button to return); dragging the crop
+  frame or branding block edits without triggering fullscreen, and the expand button in the sheet
+  header works even when a full crop covers the image. Branding sections are a single-open
+  accordion, and the branding block can be dragged directly on the image with an enlarged touch
+  target, guide snapping and edge clamping (arrow keys nudge it for keyboard users). Desktop keeps
+  the side-by-side stage and controls panel.
 - **History:** cards render the current edit over the thumbnail and expose **Submit to public
   gallery**, **Download original**, **Download 8K**, and **Editing mode** (restores the exact
   recipe used in the Generator; always non-destructive and re-editable). Public gallery
@@ -1393,7 +1403,8 @@ three-step visual pipeline and 8K/proof stats band, How it works public-gallery
 picker/upload/reset, position-number reordering, public-gallery API/media/viewer downloads and
 credits, public Editing mode editor (export-size/crop/adjust/branding tabs, locked export/crop state across tabs, large-source preview transforms, `image.8thfloorhq.com`
 branding prefill, dynamic typeface previews + paged font catalog, preparing progress bar,
-built-in infinity default logo with left/right placement, quick-position corner alignment, server-rendered edited PNG download), landing section order + raised spotlight cap (all
+built-in infinity default logo with left/right placement, quick-position corner alignment,
+single-open branding accordion, server-rendered edited PNG download), landing section order + raised spotlight cap (all
 returned spotlights rendered), sign-up validation, email verification banner + resend + single-use verify link +
 free-trial unlock and automatic watermark enforcement (no generator watermark toggle, unverified
 free-trial blocking, watermarked 8K download + success sheet), HEIC upload conversion to a JPEG
@@ -1410,9 +1421,12 @@ Billing, account export JSON, sign-out-other-devices session revocation, passwor
 deletion (cancel/wrong-password/success), admin overview/users/add-tokens/ledger/generations
 filter/purchases/analytics/public-gallery approval + edited copy editor (incl. Branding controls)
 and clean-entry integrity/2FA enable, challenge, wrong-code rejection, recovery-code login and
-disable, mobile overflow checks across app pages, and basic alt-text/accessible-name checks
-(271 checks in Chromium). Targeted public-gallery, editor preview pipeline/branding, HEIC/editor,
-History and branding passes are also run in Firefox (115 checks). `tests/desktop_walkthrough.py`
+disable, mobile overflow checks across app pages, mobile editor shell checks (bottom tab rail,
+flexible preview stage, collapsible controls sheet, tap-to-fullscreen and exit, expand button,
+single-open branding accordion, direct touch branding drag), and basic alt-text/accessible-name
+checks (280 checks in Chromium). Targeted public-gallery, editor preview pipeline/branding,
+HEIC/editor, History and paid branding passes are also run in Firefox (127 checks).
+`tests/desktop_walkthrough.py`
 additionally runs a headed Firefox walkthrough in the 2/3-screen layout with a `CURRENT STEP`
 banner in the 1/3 panel.
 
@@ -1539,8 +1553,10 @@ Implemented and deployed:
   tabbed editor (**Export size**, **Crop & ratio**, **Adjust**, **Branding**) is shared by Generator,
   History, public-gallery **Editing mode** and the admin **Edited copy** surface, with a single
   non-destructive recipe per generation, per-user branding profile + built-in infinity placeholder
-  logo or sanitized SVG logo (left/right placement), server-side Pillow rendering, progress bars
-  and a post-download success view. The public gallery always shows
+  logo or sanitized SVG logo (left/right placement), phone-first mobile shell (large preview stage,
+  bottom tab rail, collapsible controls sheet, tap-to-fullscreen, single-open branding accordion and
+  direct touch branding drag), server-side Pillow rendering, progress bars and a post-download
+  success view. The public gallery always shows
   the clean original → generated pair (separate admin-only edited copies never replace public-gallery
   media), has display previews, a responsive two-column grid, pagination, multiple featured entries,
   three primary card/viewer actions (**Download Original**, **Download 8K**, **Editing mode**) plus

@@ -3,9 +3,12 @@ import {
   AlertCircle,
   Check,
   CheckCircle2,
+  ChevronDown,
   Crop,
+  Expand,
   Info,
   Maximize2,
+  Minimize2,
   Move,
   RotateCcw,
   RotateCw,
@@ -91,6 +94,14 @@ function makePreviewSource(image, maxEdge = 2000) {
   return canvas;
 }
 
+function isMobileViewport() {
+  return (
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(max-width: 1023px)").matches
+  );
+}
+
 export function ImageEditor({
   open,
   image,
@@ -133,6 +144,9 @@ export function ImageEditor({
     defaultBrandingConfig()
   );
   const [activeTab, setActiveTab] = useState(cropOnly ? "crop" : "size");
+  const [immersive, setImmersive] = useState(false);
+  const [sheetCollapsed, setSheetCollapsed] = useState(false);
+  const [stageBox, setStageBox] = useState({ w: 0, h: 0 });
   const [stagePreviewUrl, setStagePreviewUrl] = useState("");
   const [outputPreviewUrl, setOutputPreviewUrl] = useState("");
   const [brandingHitPct, setBrandingHitPct] = useState({ w: 30, h: 12 });
@@ -153,6 +167,9 @@ export function ImageEditor({
     error: "",
   });
   const stageRef = useRef(null);
+  const stageAreaRef = useRef(null);
+  const stagePointerStartRef = useRef(null);
+  const immersiveRef = useRef(false);
   const dialogRef = useRef(null);
   const closeButtonRef = useRef(null);
   const dragCleanupRef = useRef(null);
@@ -181,15 +198,19 @@ export function ImageEditor({
   const tabs = useMemo(() => {
     if (cropOnly) {
       return [
-        { id: "crop", label: "Crop & ratio", icon: Crop },
-        ...(showWatermarkTab ? [{ id: "branding", label: "Branding", icon: Stamp }] : []),
+        { id: "crop", label: "Crop & ratio", shortLabel: "Crop", icon: Crop },
+        ...(showWatermarkTab
+          ? [{ id: "branding", label: "Branding", shortLabel: "Brand", icon: Stamp }]
+          : []),
       ];
     }
     return [
-      { id: "size", label: "Export size", icon: Scaling },
-      { id: "crop", label: "Crop & ratio", icon: Crop },
-      { id: "adjust", label: "Adjust", icon: SlidersHorizontal },
-      ...(showWatermarkTab ? [{ id: "branding", label: "Branding", icon: Stamp }] : []),
+      { id: "size", label: "Export size", shortLabel: "Size", icon: Scaling },
+      { id: "crop", label: "Crop & ratio", shortLabel: "Crop", icon: Crop },
+      { id: "adjust", label: "Adjust", shortLabel: "Adjust", icon: SlidersHorizontal },
+      ...(showWatermarkTab
+        ? [{ id: "branding", label: "Branding", shortLabel: "Brand", icon: Stamp }]
+        : []),
     ];
   }, [cropOnly, showWatermarkTab]);
 
@@ -245,6 +266,9 @@ export function ImageEditor({
     }
     setWatermarkCfg(normalizedWm);
     setActiveTab(cropOnly ? "crop" : "size");
+    setImmersive(false);
+    setSheetCollapsed(false);
+    stagePointerStartRef.current = null;
     setOutputPreviewUrl("");
     setBrandingLayoutPct(null);
     setStagePreviewUrl("");
@@ -289,6 +313,37 @@ export function ImageEditor({
     setPreviewSource(makePreviewSource(image, 1800));
   }, [open, image]);
 
+  // Fit the stage to the exact space left by the header, bottom tabs and
+  // controls sheet (mobile) or the side panel (desktop).
+  useEffect(() => {
+    if (!open) return undefined;
+    const el = stageAreaRef.current;
+    if (!el) return undefined;
+    const measure = () => {
+      const rect = el.getBoundingClientRect();
+      const w = Math.max(0, Math.round(rect.width));
+      const h = Math.max(0, Math.round(rect.height));
+      setStageBox((prev) => (prev.w === w && prev.h === h ? prev : { w, h }));
+    };
+    measure();
+    let observer = null;
+    if (typeof ResizeObserver !== "undefined") {
+      observer = new ResizeObserver(measure);
+      observer.observe(el);
+    }
+    window.addEventListener("resize", measure);
+    window.addEventListener("orientationchange", measure);
+    return () => {
+      if (observer) observer.disconnect();
+      window.removeEventListener("resize", measure);
+      window.removeEventListener("orientationchange", measure);
+    };
+  }, [open, successInfo, immersive]);
+
+  useEffect(() => {
+    immersiveRef.current = immersive;
+  }, [immersive]);
+
   // Keep open/close effects (focus trap, Escape, body scroll lock).
   useEffect(() => {
     if (!open) return undefined;
@@ -302,7 +357,11 @@ export function ImageEditor({
     }, 0);
     const onKey = (e) => {
       if (e.key === "Escape") {
-        onCancelRef.current?.();
+        if (immersiveRef.current) {
+          setImmersive(false);
+        } else {
+          onCancelRef.current?.();
+        }
         return;
       }
       if (e.key !== "Tab") return;
@@ -396,6 +455,19 @@ export function ImageEditor({
   const cropLocked = activeTab !== "crop";
   const currentStageAspect = showCropOverlay ? stageAspect : outputAspect;
   const wmActive = !!watermarkCfg?.enabled;
+  let stageFitW = 0;
+  let stageFitH = 0;
+  if (stageBox.w > 0 && stageBox.h > 0) {
+    const availW = Math.max(0, stageBox.w);
+    const availH = Math.max(0, stageBox.h);
+    if (availW / Math.max(1, availH) > currentStageAspect) {
+      stageFitH = availH;
+      stageFitW = availH * currentStageAspect;
+    } else {
+      stageFitW = availW;
+      stageFitH = availW / currentStageAspect;
+    }
+  }
 
   const fullEdit = useMemo(
     () => ({
@@ -655,8 +727,12 @@ export function ImageEditor({
     const startX = e.clientX;
     const startY = e.clientY;
     const startCrop = crop;
+    let moved = false;
     const onMove = (ev) => {
       if (ev.cancelable) ev.preventDefault();
+      if (!moved && Math.hypot(ev.clientX - startX, ev.clientY - startY) > 6) {
+        moved = true;
+      }
       const dx = (ev.clientX - startX) / rect.width;
       const dy = (ev.clientY - startY) / rect.height;
       if (action === "move") {
@@ -669,18 +745,35 @@ export function ImageEditor({
         setCrop(resizeCrop(startCrop, action, dx, dy, normAspect));
       }
     };
-    const cleanup = () => {
+    const cleanup = (ev) => {
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", cleanup);
       window.removeEventListener("pointercancel", cleanup);
       dragCleanupRef.current = null;
       setDragging(false);
+      if (
+        action === "move" &&
+        !moved &&
+        ev &&
+        ev.type === "pointerup" &&
+        isMobileViewport() &&
+        !busy
+      ) {
+        setImmersive((value) => !value);
+      }
     };
     dragCleanupRef.current = cleanup;
     setDragging(true);
     window.addEventListener("pointermove", onMove, { passive: false });
     window.addEventListener("pointerup", cleanup);
     window.addEventListener("pointercancel", cleanup);
+  };
+
+  const clampBrandAxis = (value, footprint) => {
+    if (!footprint || footprint <= 0) return clamp(value, 0, 1);
+    if (footprint >= 1) return 0.5;
+    const half = footprint / 2;
+    return clamp(value, half, 1 - half);
   };
 
   const startBrandDrag = (e) => {
@@ -691,18 +784,16 @@ export function ImageEditor({
     const startX = e.clientX;
     const startY = e.clientY;
     const startCfg = watermarkCfg;
-    const clampAxis = (value, footprint) => {
-      if (!footprint || footprint <= 0) return clamp(value, 0, 1);
-      if (footprint >= 1) return 0.5;
-      const half = footprint / 2;
-      return clamp(value, half, 1 - half);
-    };
+    let moved = false;
     const footX = brandingLayoutPct?.aabbW || brandingLayoutPct?.boxW || 0;
     const footY = brandingLayoutPct?.aabbH || brandingLayoutPct?.boxH || 0;
     const onMove = (ev) => {
       if (ev.cancelable) ev.preventDefault();
-      let nx = clampAxis(startCfg.x + (ev.clientX - startX) / rect.width, footX);
-      let ny = clampAxis(startCfg.y + (ev.clientY - startY) / rect.height, footY);
+      if (!moved && Math.hypot(ev.clientX - startX, ev.clientY - startY) > 6) {
+        moved = true;
+      }
+      let nx = clampBrandAxis(startCfg.x + (ev.clientX - startX) / rect.width, footX);
+      let ny = clampBrandAxis(startCfg.y + (ev.clientY - startY) / rect.height, footY);
       if (!ev.altKey) {
         const gx = nearestWatermarkGuide(nx, 0.022);
         const gy = nearestWatermarkGuide(ny, 0.022);
@@ -713,16 +804,68 @@ export function ImageEditor({
         normalizeWatermarkConfig({ ...prev, x: round4(nx), y: round4(ny) })
       );
     };
-    const cleanup = () => {
+    const cleanup = (ev) => {
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", cleanup);
       window.removeEventListener("pointercancel", cleanup);
+      if (dragCleanupRef.current === cleanup) dragCleanupRef.current = null;
       setBrandDragging(false);
+      if (
+        !moved &&
+        ev &&
+        ev.type === "pointerup" &&
+        isMobileViewport() &&
+        !busy
+      ) {
+        setImmersive((value) => !value);
+      }
     };
+    if (dragCleanupRef.current) dragCleanupRef.current();
+    dragCleanupRef.current = cleanup;
     setBrandDragging(true);
     window.addEventListener("pointermove", onMove, { passive: false });
     window.addEventListener("pointerup", cleanup);
     window.addEventListener("pointercancel", cleanup);
+  };
+
+  const handleBrandKeyDown = (e) => {
+    if (!wmActive) return;
+    const step = e.shiftKey ? 0.05 : 0.01;
+    let dx = 0;
+    let dy = 0;
+    if (e.key === "ArrowLeft") dx = -step;
+    else if (e.key === "ArrowRight") dx = step;
+    else if (e.key === "ArrowUp") dy = -step;
+    else if (e.key === "ArrowDown") dy = step;
+    else return;
+    e.preventDefault();
+    e.stopPropagation();
+    const footX = brandingLayoutPct?.aabbW || brandingLayoutPct?.boxW || 0;
+    const footY = brandingLayoutPct?.aabbH || brandingLayoutPct?.boxH || 0;
+    setWatermarkCfg((prev) => {
+      let nx = clampBrandAxis(Number(prev.x || 0) + dx, footX);
+      let ny = clampBrandAxis(Number(prev.y || 0) + dy, footY);
+      if (!e.altKey) {
+        const gx = nearestWatermarkGuide(nx, 0.022);
+        const gy = nearestWatermarkGuide(ny, 0.022);
+        if (gx !== null) nx = gx;
+        if (gy !== null) ny = gy;
+      }
+      return normalizeWatermarkConfig({ ...prev, x: round4(nx), y: round4(ny) });
+    });
+  };
+
+  const handleStagePointerDown = (e) => {
+    if (!isMobileViewport()) return;
+    stagePointerStartRef.current = { x: e.clientX, y: e.clientY };
+  };
+
+  const handleStageClick = (e) => {
+    const start = stagePointerStartRef.current;
+    stagePointerStartRef.current = null;
+    if (!start || !isMobileViewport() || busy) return;
+    if (Math.hypot(e.clientX - start.x, e.clientY - start.y) > 10) return;
+    setImmersive((value) => !value);
   };
 
   const handleCropKeyDown = (e) => {
@@ -912,6 +1055,8 @@ export function ImageEditor({
       : "Crop, resize, adjust and brand your image in one place. Everything is non-destructive.");
   const primaryActionLabel = applyLabel || (cropOnly ? "Apply crop" : "Apply changes");
   const hasAsyncActions = !!(onSave || onDownload);
+  const activeTabMeta = tabs.find((tab) => tab.id === activeTab);
+  const activeTabLabel = activeTabMeta?.label || "Controls";
 
   // Applying-progress display (used by admin/public server-baked copy flows).
   const progressPhase = applyingProgress?.phase || "preparing";
@@ -993,7 +1138,7 @@ export function ImageEditor({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="flex h-[100dvh] w-full flex-col overflow-hidden bg-[#0b0b0c]"
+        className="relative flex h-[100dvh] w-full flex-col overflow-hidden bg-[#0b0b0c]"
       >
         {successInfo ? (
           <div
@@ -1063,41 +1208,118 @@ export function ImageEditor({
           </div>
         ) : (
           <>
-            <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border/70 px-3 py-2.5 pt-[max(0.6rem,env(safe-area-inset-top))] sm:px-5 sm:py-3">
-              <div className="min-w-0">
+            <div
+              className={cn(
+                "order-1 flex shrink-0 items-center gap-2 border-b border-border/70 px-2 py-1.5 pt-[max(0.45rem,env(safe-area-inset-top))] sm:px-5 sm:py-3 lg:order-none lg:gap-3",
+                immersive && "hidden"
+              )}
+            >
+              <div className="order-2 min-w-0 flex-1 lg:order-1">
                 <h2 className="flex items-center gap-2 font-display text-base font-semibold text-white">
                   <Crop className="h-4 w-4 shrink-0 text-orange-400" />
-                  {modalTitle}
+                  <span className="truncate sm:hidden">Edit</span>
+                  <span className="hidden truncate sm:inline">{modalTitle}</span>
                 </h2>
                 <p className="mt-0.5 hidden truncate text-xs text-muted-foreground sm:block">
                   {modalSubtitle}
                 </p>
               </div>
-              <div className="flex shrink-0 items-center gap-2">
-                <span
-                  data-testid="editor-target-dims"
-                  className="hidden font-display text-xs font-medium tabular-nums text-orange-300 sm:inline"
-                >
-                  {formatDims(targetW, targetH)}
-                </span>
+              <span
+                data-testid="editor-target-dims"
+                className="hidden font-display text-xs font-medium tabular-nums text-orange-300 lg:order-2 lg:inline"
+              >
+                {formatDims(targetW, targetH)}
+              </span>
+              <div className="order-3 flex shrink-0 items-center gap-1 sm:gap-1.5 lg:hidden">
                 <button
-                  ref={closeButtonRef}
                   type="button"
-                  onClick={onCancel}
+                  onClick={handleReset}
                   disabled={busy}
-                  aria-label="Close editor"
-                  className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-border text-muted-foreground transition-colors hover:border-orange-500/50 hover:text-foreground disabled:opacity-40"
+                  aria-label="Reset crop"
+                  data-testid="editor-reset-mobile"
+                  className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-border text-muted-foreground transition-colors hover:border-orange-500/50 hover:text-foreground disabled:opacity-40"
                 >
-                  <X className="h-4 w-4" />
+                  <Undo2 className="h-4 w-4" />
                 </button>
+                {hasAsyncActions ? (
+                  <>
+                    {onSave && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        data-testid="editor-save-mobile"
+                        aria-label="Save edit"
+                        title="Save edit"
+                        onClick={handleSave}
+                        disabled={!canApply || busy}
+                        className="min-h-11 px-2.5"
+                      >
+                        {savingLocal ? (
+                          <InlineProgress active estimateMs={1800} />
+                        ) : (
+                          <Check className="h-4 w-4" />
+                        )}
+                      </Button>
+                    )}
+                    {onDownload && (
+                      <Button
+                        type="button"
+                        data-testid="editor-download-mobile"
+                        onClick={handleDownload}
+                        disabled={!canApply || busy}
+                        className="min-h-11 px-3"
+                      >
+                        {downloadingLocal ? (
+                          <InlineProgress active estimateMs={4200} />
+                        ) : (
+                          <Maximize2 className="h-4 w-4" />
+                        )}
+                        <span className="truncate">
+                          {downloadingLocal ? "Preparing…" : "Download"}
+                        </span>
+                      </Button>
+                    )}
+                  </>
+                ) : (
+                  <Button
+                    type="button"
+                    data-testid="editor-apply-mobile"
+                    onClick={handleApply}
+                    disabled={!canApply || busy}
+                    className="min-h-11 px-3"
+                  >
+                    {applying ? (
+                      <InlineProgress active estimateMs={2800} />
+                    ) : (
+                      <Check className="h-4 w-4" />
+                    )}
+                    <span className="truncate">
+                      {applying ? applyingLabel : "Apply"}
+                    </span>
+                  </Button>
+                )}
               </div>
+              <button
+                ref={closeButtonRef}
+                type="button"
+                onClick={onCancel}
+                disabled={busy}
+                aria-label="Close editor"
+                className="order-1 inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-border text-muted-foreground transition-colors hover:border-orange-500/50 hover:text-foreground disabled:opacity-40 lg:order-4"
+              >
+                <X className="h-4 w-4" />
+              </button>
             </div>
 
-            {/* Main workflow tabs */}
+            {/* Main workflow tabs: bottom rail on phones, top strip on desktop */}
             <div
               role="tablist"
               aria-label="Editing steps"
-              className="flex shrink-0 gap-1 overflow-x-auto border-b border-border/70 bg-black/40 px-2 py-1.5 sm:px-4"
+              className={cn(
+                "order-4 flex shrink-0 gap-1 overflow-x-auto border-t border-border/70 bg-[#0b0b0c] px-1.5 py-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] lg:order-none lg:border-b lg:border-t-0 lg:bg-black/40 lg:px-4",
+                immersive && "hidden"
+              )}
             >
               {tabs.map((tab, index) => {
                 const Icon = tab.icon;
@@ -1108,25 +1330,25 @@ export function ImageEditor({
                     type="button"
                     role="tab"
                     aria-selected={active}
+                    aria-label={tab.label}
                     data-testid={`editor-tab-${tab.id}`}
                     onClick={() => {
                       setActiveTab(tab.id);
-                      if (tab.id === "size" && presetId === ORIGINAL_PRESET) {
-                        // keep full image unless user picks a size; no-op
-                      }
+                      setSheetCollapsed(false);
                     }}
                     className={cn(
-                      "inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/40",
+                      "inline-flex min-h-11 min-w-0 flex-1 items-center justify-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/40 sm:gap-1.5 sm:px-3 sm:text-xs lg:flex-none lg:justify-start",
                       active
                         ? "bg-orange-500/15 text-orange-300"
                         : "text-muted-foreground hover:bg-white/5 hover:text-foreground"
                     )}
                   >
-                    <span className="inline-flex h-5 w-5 items-center justify-center rounded-full border border-current/30 text-[10px] font-semibold">
+                    <span className="hidden h-5 w-5 items-center justify-center rounded-full border border-current/30 text-[10px] font-semibold lg:inline-flex">
                       {index + 1}
                     </span>
-                    <Icon className="h-3.5 w-3.5" />
-                    {tab.label}
+                    <Icon className="h-3.5 w-3.5 shrink-0" />
+                    <span className="sm:hidden">{tab.shortLabel}</span>
+                    <span className="hidden sm:inline">{tab.label}</span>
                   </button>
                 );
               })}
@@ -1135,19 +1357,42 @@ export function ImageEditor({
               </span>
             </div>
 
-            <div className="flex min-h-0 flex-1 flex-col overflow-hidden lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(410px,520px)] xl:grid-cols-[minmax(0,1fr)_minmax(440px,580px)]">
-              {/* Preview stage: fixed at the top on phones, full remaining width on desktop */}
-              <div className="flex shrink-0 items-center justify-center overflow-hidden bg-black/70 p-2 [--stage-h:34dvh] sm:p-4 sm:[--stage-h:42dvh] lg:min-h-0 lg:flex-1 lg:p-5 lg:[--stage-h:calc(100dvh-190px)]">
+            <div className="order-2 flex min-h-0 flex-1 flex-col overflow-hidden lg:order-none lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(410px,520px)] xl:grid-cols-[minmax(0,1fr)_minmax(440px,580px)]">
+              {/* Preview stage: takes all remaining space on phones, full panel height on desktop */}
+              <div
+                className={cn(
+                  "flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-black/70 p-1 sm:p-3 lg:min-h-0 lg:flex-1 lg:p-5",
+                  immersive && "bg-black p-0"
+                )}
+              >
                 <div
-                  className="w-full"
-                  style={{ maxWidth: `calc(var(--stage-h) * ${currentStageAspect})` }}
+                  ref={stageAreaRef}
+                  data-testid="editor-stage-area"
+                  onPointerDown={handleStagePointerDown}
+                  onClick={handleStageClick}
+                  className="flex h-full w-full touch-none items-center justify-center overflow-hidden"
                 >
                   <div
-                    ref={stageRef}
-                    data-testid="editor-stage"
-                    className="relative w-full touch-none select-none overflow-hidden rounded-md bg-black"
-                    style={{ aspectRatio: `${currentStageAspect}` }}
+                    className="relative"
+                    style={
+                      stageFitW > 0 && stageFitH > 0
+                        ? { width: `${stageFitW}px`, height: `${stageFitH}px` }
+                        : {
+                            width: "100%",
+                            aspectRatio: `${currentStageAspect}`,
+                            maxHeight: "100%",
+                          }
+                    }
                   >
+                    <div
+                      ref={stageRef}
+                      data-testid="editor-stage"
+                      className={cn(
+                        "relative h-full w-full touch-none select-none overflow-hidden bg-black",
+                        immersive ? "rounded-none" : "rounded-md"
+                      )}
+                      style={{ aspectRatio: `${currentStageAspect}` }}
+                    >
                     {showCropOverlay ? (
                       <>
                         {stagePreviewUrl && (
@@ -1243,10 +1488,12 @@ export function ImageEditor({
                             <div
                               role="group"
                               tabIndex={0}
-                              aria-label="Branding overlay — drag to move"
+                              data-testid="branding-overlay"
+                              aria-label="Branding overlay — drag to move, arrow keys to nudge"
                               onPointerDown={startBrandDrag}
+                              onKeyDown={handleBrandKeyDown}
                               className={cn(
-                                "absolute z-20 cursor-grab touch-none rounded border border-dashed border-orange-400/80 bg-orange-500/[0.06] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-orange-400",
+                                "absolute z-20 cursor-grab touch-none rounded border border-dashed border-orange-400/80 bg-orange-500/[0.06] outline-none transition-colors after:absolute after:-inset-4 after:content-[''] focus-visible:ring-2 focus-visible:ring-orange-400",
                                 brandDragging && "cursor-grabbing bg-orange-500/15"
                               )}
                               style={{
@@ -1264,9 +1511,51 @@ export function ImageEditor({
                   </div>
                 </div>
               </div>
+              </div>
 
-              {/* Controls: independently scrollable on phones and desktop */}
-              <div className="min-h-0 flex-1 overflow-y-auto border-t border-border/70 p-3 pb-6 sm:p-5 lg:border-l lg:border-t-0">
+              {/* Controls: compact collapsible sheet on phones, side panel on desktop */}
+              <div
+                data-testid="editor-controls"
+                className={cn(
+                  "min-h-0 border-t border-border/70 lg:flex-1 lg:overflow-y-auto lg:border-l lg:border-t-0 lg:p-5",
+                  sheetCollapsed ? "shrink-0" : "max-h-[34dvh] overflow-y-auto",
+                  immersive && "hidden"
+                )}
+              >
+                <div className="sticky top-0 z-10 flex items-center gap-1 border-b border-border/50 bg-[#0b0b0c]/95 px-2 py-1 backdrop-blur lg:hidden">
+                  <button
+                    type="button"
+                    data-testid="editor-sheet-toggle"
+                    aria-expanded={!sheetCollapsed}
+                    aria-label={sheetCollapsed ? "Show editing controls" : "Hide editing controls"}
+                    onClick={() => setSheetCollapsed((value) => !value)}
+                    className="flex min-h-10 flex-1 items-center justify-center gap-2 rounded-lg px-2 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-white/5 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/40"
+                  >
+                    <span aria-hidden="true" className="h-1 w-7 rounded-full bg-white/25" />
+                    <span>{activeTabLabel}</span>
+                    <ChevronDown
+                      className={cn(
+                        "h-4 w-4 transition-transform",
+                        !sheetCollapsed && "rotate-180"
+                      )}
+                    />
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="editor-fullscreen-toggle"
+                    aria-label="Open fullscreen preview"
+                    onClick={() => setImmersive(true)}
+                    className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-border text-muted-foreground transition-colors hover:border-orange-500/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/40"
+                  >
+                    <Expand className="h-4 w-4" />
+                  </button>
+                </div>
+                <div
+                  className={cn(
+                    "p-3 pt-2 pb-5 sm:p-5 sm:pt-3 lg:p-0",
+                    sheetCollapsed && "hidden lg:block"
+                  )}
+                >
                 {(errorMessage || localError) && (
                   <div
                     role="alert"
@@ -1637,11 +1926,15 @@ export function ImageEditor({
                 )}
               </div>
             </div>
+            </div>
 
             {progressActive && (
               <div
                 data-testid="editor-progress"
-                className="shrink-0 border-t border-border/70 bg-[#0b0b0c] px-3 pt-2.5 sm:px-5"
+                className={cn(
+                  "order-3 shrink-0 border-t border-border/70 bg-[#0b0b0c] px-3 pt-2.5 sm:px-5 lg:order-none",
+                  immersive && "hidden"
+                )}
               >
                 <ProgressBar
                   value={progressBarValue}
@@ -1653,7 +1946,12 @@ export function ImageEditor({
               </div>
             )}
             {!progressActive && (savingLocal || downloadingLocal) && (
-              <div className="shrink-0 border-t border-border/70 bg-[#0b0b0c] px-3 pt-2.5 sm:px-5">
+              <div
+                className={cn(
+                  "order-3 shrink-0 border-t border-border/70 bg-[#0b0b0c] px-3 pt-2.5 sm:px-5 lg:order-none",
+                  immersive && "hidden"
+                )}
+              >
                 <BusyProgress
                   active
                   label={downloadingLocal ? "Preparing edited image" : "Saving your edit"}
@@ -1667,7 +1965,7 @@ export function ImageEditor({
             {/* Sticky action bar */}
             <div
               className={cn(
-                "flex shrink-0 items-center gap-2 bg-[#0b0b0c] px-3 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] sm:px-5 sm:py-3",
+                "order-5 hidden shrink-0 items-center gap-2 bg-[#0b0b0c] px-3 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] sm:px-5 sm:py-3 lg:order-none lg:flex",
                 !progressActive && "border-t border-border/70"
               )}
             >
@@ -1763,6 +2061,26 @@ export function ImageEditor({
                 </Button>
               )}
             </div>
+
+            {immersive && (
+              <>
+                <button
+                  type="button"
+                  data-testid="editor-fullscreen-exit"
+                  aria-label="Exit fullscreen preview"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setImmersive(false);
+                  }}
+                  className="absolute right-3 top-[max(0.75rem,env(safe-area-inset-top))] z-30 inline-flex h-11 w-11 items-center justify-center rounded-full border border-white/20 bg-black/60 text-white backdrop-blur focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
+                >
+                  <Minimize2 className="h-4 w-4" />
+                </button>
+                <span className="pointer-events-none absolute bottom-[max(0.75rem,env(safe-area-inset-bottom))] left-1/2 z-30 -translate-x-1/2 whitespace-nowrap rounded-full border border-white/10 bg-black/60 px-3 py-1.5 text-[11px] font-medium text-white/80 backdrop-blur">
+                  Tap image to exit fullscreen
+                </span>
+              </>
+            )}
           </>
         )}
       </div>

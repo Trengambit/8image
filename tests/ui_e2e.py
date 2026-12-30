@@ -573,9 +573,9 @@ def test_public_pages(browser):
         == "image.8thfloorhq.com",
         public_editor.get_by_test_id("watermark-text").input_value(),
     )
-    public_editor.get_by_test_id("branding-font-section").locator("button").first.click()
     public_editor.get_by_test_id("watermark-text").fill("E2E public edit")
     public_editor.get_by_test_id("watermark-text").blur()
+    public_editor.get_by_test_id("branding-font-section").locator("button").first.click()
     font_catalog = public_editor.get_by_test_id("watermark-font-catalog")
     font_catalog.scroll_into_view_if_needed()
     page.wait_for_function(
@@ -1029,6 +1029,7 @@ def test_editor_preview_pipeline_and_branding(browser):
     )
     page.wait_for_timeout(350)
     no_logo_src = preview_src(output_preview, previous=brand_base)
+    dialog.get_by_test_id("branding-logo-section").locator("button").first.click()
     dialog.get_by_role("switch", name="Show logo with branding").click()
     logo_left_src = preview_src(output_preview, previous=no_logo_src)
     check(
@@ -1689,6 +1690,7 @@ def test_paid_marketing_watermark(browser):
             == "image.8thfloorhq.com",
             editor.get_by_test_id("watermark-text").input_value(),
         )
+        editor.get_by_test_id("branding-logo-section").locator("button").first.click()
         check(
             "infinity mark is replaced by a logo toggle",
             editor.get_by_role("switch", name="Show logo with branding").count() == 1
@@ -1716,13 +1718,23 @@ def test_paid_marketing_watermark(browser):
             }""",
             timeout=8000,
         )
-        me = page.request.get(BASE + "/api/auth/me").json()["user"]
-        check("uploaded SVG logo is saved to the user's profile", me["branding"]["has_logo"] is True)
+        me = None
+        for _ in range(20):
+            me = page.request.get(BASE + "/api/auth/me").json()["user"]
+            if me and me.get("branding", {}).get("has_logo") is True:
+                break
+            page.wait_for_timeout(100)
+        check(
+            "uploaded SVG logo is saved to the user's profile",
+            bool(me and me["branding"]["has_logo"] is True),
+            me.get("branding") if me else me,
+        )
         logo_svg = page.request.get(BASE + "/api/branding/logo")
         check(
             "profile logo endpoint serves the saved SVG",
             logo_svg.ok and "image/svg+xml" in logo_svg.headers.get("content-type", ""),
         )
+        editor.get_by_test_id("branding-content-section").locator("button").first.click()
         editor.get_by_test_id("watermark-text").fill("E2E Brand")
         editor.get_by_test_id("watermark-text").blur()
         page.wait_for_timeout(500)
@@ -1770,9 +1782,11 @@ def test_paid_marketing_watermark(browser):
         history_editor = page.get_by_role("dialog", name="Edit and crop image")
         history_editor.wait_for(state="visible", timeout=8000)
         history_editor.get_by_test_id("editor-tab-branding").click()
+        restored_text = history_editor.get_by_test_id("watermark-text").input_value() == "E2E Brand"
+        history_editor.get_by_test_id("branding-logo-section").locator("button").first.click()
         check(
             "history editing mode restores branding text and logo",
-            history_editor.get_by_test_id("watermark-text").input_value() == "E2E Brand"
+            restored_text
             and history_editor.get_by_role("img", name="Branding logo preview").count() == 1,
         )
         history_editor.get_by_test_id("editor-cancel").click()
@@ -2051,6 +2065,13 @@ def test_admin_ui(browser):
         editor.wait_for(state="visible", timeout=8000)
         editor.get_by_test_id("editor-tab-branding").click()
         editor.get_by_test_id("branding-add").click()
+        editor.get_by_test_id("watermark-text").fill("E2E Promo")
+        editor.get_by_test_id("watermark-text").blur()
+        page.wait_for_timeout(300)
+        check(
+            "branding custom text updates the editor",
+            editor.get_by_test_id("watermark-text").input_value() == "E2E Promo",
+        )
         editor.get_by_test_id("branding-font-section").locator("button").first.click()
         editor.get_by_test_id("branding-style-section").locator("button").first.click()
         editor.get_by_test_id("branding-position-section").locator("button").first.click()
@@ -2062,16 +2083,9 @@ def test_admin_ui(browser):
             and editor.locator("#watermark-opacity").count() == 1
             and editor.locator("#watermark-outline-width").count() == 1
             and editor.locator("#watermark-rotation").count() == 1
-            and editor.get_by_role("switch", name="Enable text outline").count() == 1
-            and editor.get_by_role("switch", name="Snap to guides").count() == 1
+            and editor.locator('[role="switch"][aria-label="Enable text outline"]').count() == 1
+            and editor.locator('[role="switch"][aria-label="Snap to guides"]').count() == 1
             and editor.get_by_text("guides magnet at center and thirds", exact=False).count() >= 1,
-        )
-        editor.get_by_test_id("watermark-text").fill("E2E Promo")
-        editor.get_by_test_id("watermark-text").blur()
-        page.wait_for_timeout(300)
-        check(
-            "branding custom text updates the editor",
-            editor.get_by_test_id("watermark-text").input_value() == "E2E Promo",
         )
         editor.wait_for(state="visible", timeout=5000)
         editor.get_by_test_id("editor-apply").click()
@@ -2342,13 +2356,13 @@ def test_admin_promo_watermark_preview_export_parity(browser):
         editor.wait_for(state="visible", timeout=8000)
         editor.get_by_test_id("editor-tab-branding").click()
         editor.get_by_test_id("branding-add").click()
-        editor.get_by_test_id("branding-style-section").locator("button").first.click()
-        editor.get_by_test_id("branding-position-section").locator("button").first.click()
         editor.get_by_test_id("watermark-text").fill("Parity Promo")
         editor.get_by_test_id("watermark-text").blur()
+        editor.get_by_test_id("branding-style-section").locator("button").first.click()
         outline = editor.get_by_role("switch", name="Enable text outline")
         outline.click()
         check("branding outline can be enabled", outline.get_attribute("aria-checked") == "true")
+        editor.get_by_test_id("branding-position-section").locator("button").first.click()
         for selector, value in (("#watermark-x", "0.48"), ("#watermark-y", "0.52")):
             page.locator(selector).evaluate(
                 """(el, v) => {
@@ -2436,6 +2450,223 @@ def test_mobile_responsive(browser):
         )
         check(f"mobile {path} no page errors", not ui.page_errors, ui.page_errors)
     ui.screenshot("05-mobile-account")
+
+    # Mobile editing mode: bottom tab rail, large flexible stage, collapsible
+    # controls sheet, tap-to-fullscreen and direct branding drag.
+    page.goto(BASE + "/showcase", wait_until="networkidle")
+    open_edit = page.locator('button[title^="Open editing mode"]').first
+    open_edit.wait_for(timeout=10000)
+    open_edit.click()
+    editor = page.get_by_role("dialog", name="Edit and crop image")
+    editor.wait_for(state="visible", timeout=15000)
+    page.wait_for_timeout(900)
+    vp = page.evaluate("() => ({ w: window.innerWidth, h: window.innerHeight })")
+
+    def editor_geometry():
+        return page.evaluate(
+            """() => {
+                const rect = (sel) => {
+                    const el = document.querySelector(sel);
+                    if (!el) return null;
+                    const r = el.getBoundingClientRect();
+                    return { x: r.x, y: r.y, w: r.width, h: r.height };
+                };
+                const tablist = document.querySelector('[role="tablist"]');
+                const tabs = Array.from(document.querySelectorAll('[role="tab"]'));
+                return {
+                    stage: rect('[data-testid="editor-stage"]'),
+                    stageArea: rect('[data-testid="editor-stage-area"]'),
+                    controls: rect('[data-testid="editor-controls"]'),
+                    sheetToggle: rect('[data-testid="editor-sheet-toggle"]'),
+                    tablist: rect('[role="tablist"]'),
+                    tabScroll: tablist ? { sw: tablist.scrollWidth, cw: tablist.clientWidth } : null,
+                    tabs: tabs.map((tab) => {
+                        const r = tab.getBoundingClientRect();
+                        return { label: tab.getAttribute('aria-label'), x: r.x, y: r.y, w: r.width, h: r.height };
+                    }),
+                    mobileDownload: !!document.querySelector('[data-testid="editor-download-mobile"]'),
+                    desktopDownloadVisible: (() => {
+                        const el = document.querySelector('[data-testid="editor-download"]');
+                        if (!el) return false;
+                        const r = el.getBoundingClientRect();
+                        return !!(r.width && r.height);
+                    })(),
+                    desktopCancelVisible: (() => {
+                        const el = document.querySelector('[data-testid="editor-cancel"]');
+                        if (!el) return false;
+                        const r = el.getBoundingClientRect();
+                        return !!(r.width && r.height);
+                    })(),
+                    overflow: { sw: document.documentElement.scrollWidth, iw: window.innerWidth },
+                    exitVisible: (() => {
+                        const el = document.querySelector('[data-testid="editor-fullscreen-exit"]');
+                        if (!el) return false;
+                        const r = el.getBoundingClientRect();
+                        return !!(r.width && r.height);
+                    })(),
+                };
+            }"""
+        )
+
+    geo = editor_geometry()
+    check(
+        "mobile editor fits the viewport with a bottom tab rail and top actions",
+        geo["overflow"]["sw"] <= geo["overflow"]["iw"] + 1
+        and geo["tabScroll"]["sw"] <= geo["tabScroll"]["cw"] + 1
+        and len(geo["tabs"]) == 4
+        and all(
+            tab["w"] > 0 and tab["h"] >= 40 and tab["y"] > geo["controls"]["y"]
+            for tab in geo["tabs"]
+        )
+        and geo["mobileDownload"]
+        and not geo["desktopDownloadVisible"]
+        and not geo["desktopCancelVisible"],
+        geo,
+    )
+    check(
+        "mobile editor gives the preview most of the screen",
+        geo["stageArea"]["h"] >= vp["h"] * 0.45
+        and geo["stageArea"]["w"] >= vp["w"] * 0.95
+        and (
+            geo["stage"]["h"] >= geo["stageArea"]["h"] * 0.9
+            or geo["stage"]["w"] >= geo["stageArea"]["w"] * 0.9
+        )
+        and geo["controls"]["h"] <= vp["h"] * 0.4,
+        (geo, vp),
+    )
+    open_h = geo["stageArea"]["h"]
+    editor.get_by_test_id("editor-sheet-toggle").tap()
+    page.wait_for_timeout(450)
+    collapsed = editor_geometry()
+    check(
+        "mobile controls sheet collapses to enlarge the image",
+        editor.get_by_test_id("editor-sheet-toggle").get_attribute("aria-expanded") == "false"
+        and collapsed["controls"]["h"] <= 64
+        and collapsed["stageArea"]["h"] >= open_h * 1.15
+        and collapsed["stageArea"]["h"] >= vp["h"] * 0.7
+        and not editor.get_by_test_id("editor-panel-size").is_visible(),
+        (open_h, collapsed["stageArea"], collapsed["controls"]),
+    )
+    editor.get_by_test_id("editor-sheet-toggle").tap()
+    page.wait_for_timeout(450)
+
+    stage_box = editor.get_by_test_id("editor-stage").bounding_box()
+    page.touchscreen.tap(
+        stage_box["x"] + stage_box["width"] / 2,
+        stage_box["y"] + stage_box["height"] / 2,
+    )
+    page.wait_for_timeout(450)
+    fs = editor_geometry()
+    check(
+        "tapping the image enters fullscreen preview",
+        fs["exitVisible"]
+        and fs["tablist"]["w"] == 0
+        and fs["stageArea"]["h"] >= vp["h"] * 0.98
+        and fs["stageArea"]["w"] >= vp["w"] * 0.98
+        and (
+            fs["stage"]["h"] >= fs["stageArea"]["h"] * 0.9
+            or fs["stage"]["w"] >= fs["stageArea"]["w"] * 0.9
+        ),
+        (fs, vp),
+    )
+    stage_box = editor.get_by_test_id("editor-stage").bounding_box()
+    page.touchscreen.tap(
+        stage_box["x"] + stage_box["width"] / 2,
+        stage_box["y"] + stage_box["height"] / 2,
+    )
+    page.wait_for_timeout(450)
+    back = editor_geometry()
+    check(
+        "tapping the fullscreen image again restores the editor controls",
+        not back["exitVisible"]
+        and back["tablist"]["h"] > 0
+        and back["controls"]["h"] > 0,
+        back,
+    )
+    editor.get_by_test_id("editor-fullscreen-toggle").tap()
+    page.wait_for_timeout(350)
+    entered_via_button = editor_geometry()["exitVisible"]
+    editor.get_by_test_id("editor-fullscreen-exit").tap()
+    page.wait_for_timeout(350)
+    exited_via_button = not editor_geometry()["exitVisible"]
+    check(
+        "fullscreen button enters and exits the fullscreen preview",
+        entered_via_button and exited_via_button,
+        (entered_via_button, exited_via_button),
+    )
+
+    editor.get_by_test_id("editor-tab-branding").tap()
+    page.wait_for_timeout(500)
+    check(
+        "branding sections act as a single-open accordion",
+        editor.get_by_test_id("branding-content-section").locator("button").first.get_attribute("aria-expanded") == "true"
+        and editor.get_by_test_id("branding-logo-section").locator("button").first.get_attribute("aria-expanded") == "false"
+        and editor.get_by_test_id("branding-position-section").locator("button").first.get_attribute("aria-expanded") == "false",
+    )
+    editor.get_by_test_id("branding-add").tap()
+    page.wait_for_timeout(900)
+    editor.get_by_test_id("branding-logo-section").locator("button").first.tap()
+    page.wait_for_timeout(250)
+    editor.get_by_test_id("branding-position-section").locator("button").first.tap()
+    page.wait_for_timeout(300)
+    check(
+        "opening one branding section closes the previous one",
+        editor.get_by_test_id("branding-position-section").locator("button").first.get_attribute("aria-expanded") == "true"
+        and editor.get_by_test_id("branding-logo-section").locator("button").first.get_attribute("aria-expanded") == "false"
+        and editor.get_by_test_id("branding-content-section").locator("button").first.get_attribute("aria-expanded") == "false"
+        and editor.get_by_test_id("quick-position-2-0").count() == 1,
+    )
+    overlay = editor.get_by_test_id("branding-overlay")
+    overlay.wait_for(state="visible", timeout=8000)
+    ob = overlay.bounding_box()
+    before_x = float(page.locator("#watermark-x").input_value())
+    before_y = float(page.locator("#watermark-y").input_value())
+    x1 = ob["x"] + ob["width"] / 2
+    y1 = ob["y"] + ob["height"] / 2
+    x2 = x1 - min(50, vp["w"] * 0.14)
+    y2 = y1 - min(70, vp["h"] * 0.1)
+    used_touch = False
+    try:
+        cdp = page.context.new_cdp_session(page)
+        cdp.send(
+            "Input.dispatchTouchEvent",
+            {"type": "touchStart", "touchPoints": [{"x": x1, "y": y1, "id": 1}]},
+        )
+        for step in range(1, 9):
+            cdp.send(
+                "Input.dispatchTouchEvent",
+                {
+                    "type": "touchMove",
+                    "touchPoints": [
+                        {
+                            "x": x1 + (x2 - x1) * step / 8,
+                            "y": y1 + (y2 - y1) * step / 8,
+                            "id": 1,
+                        }
+                    ],
+                },
+            )
+            page.wait_for_timeout(20)
+        cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+        cdp.detach()
+        used_touch = True
+    except Exception:
+        page.mouse.move(x1, y1)
+        page.mouse.down()
+        page.mouse.move(x2, y2, steps=10)
+        page.mouse.up()
+    page.wait_for_timeout(450)
+    after_x = float(page.locator("#watermark-x").input_value())
+    after_y = float(page.locator("#watermark-y").input_value())
+    check(
+        "branding can be positioned by dragging it directly on the image",
+        abs(after_x - before_x) > 0.01
+        and abs(after_y - before_y) > 0.01,
+        (before_x, before_y, after_x, after_y, used_touch),
+    )
+    editor.get_by_role("button", name="Close editor").click()
+    editor.wait_for(state="detached", timeout=5000)
+
     ui.check_errors("mobile responsive")
     ui.logout()
     ui.close()
