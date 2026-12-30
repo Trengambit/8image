@@ -377,6 +377,13 @@ export function ImageEditor({
     const previousFocus = typeof document !== "undefined" ? document.activeElement : null;
     const focusTimer = setTimeout(() => {
       try {
+        const root = dialogRef.current;
+        const active = document.activeElement;
+        // Only set the initial focus when focus is not already inside the
+        // dialog. A user (or test) can focus a tab before this zero-timeout
+        // fires on a slow device; stealing it back to the close button would
+        // break keyboard tab navigation.
+        if (root && active && active !== root && root.contains(active)) return;
         closeButtonRef.current?.focus?.();
       } catch {
         // best-effort
