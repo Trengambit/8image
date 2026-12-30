@@ -19,6 +19,7 @@ export const PUBLIC_INDEX_PATHS = new Set([
   "/refunds",
   "/acceptable-use",
   "/showcase",
+  "/help",
 ]);
 
 const ROUTE_META = {
@@ -45,6 +46,14 @@ const ROUTE_META = {
     ogTitle: "Public gallery — 8image before & after results",
     ogDescription:
       "See real before/after results enhanced with 8image and view the public gallery.",
+  },
+  "/help": {
+    title: "Help & tutorials — How to use 8image",
+    description:
+      "Learn 8image step by step: upload a photo, enhance it to 8K, crop, adjust, add branding, download and use the public gallery — with desktop and phone demo videos, transcripts and a full control reference.",
+    ogTitle: "Help & tutorials — How to use 8image",
+    ogDescription:
+      "Watch real desktop and phone demos, follow the written steps and look up every button in the 8image editor, history and public gallery.",
   },
   "/login": {
     title: "Sign in — 8image",

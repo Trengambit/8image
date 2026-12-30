@@ -520,10 +520,14 @@ def _load_font(size: int, font_key: str = WATERMARK_DEFAULT_FONT, weight: int = 
     return font
 
 
-def watermark_text_for(case: str, mark: bool, text: str | None = None) -> str:
-    base = text if isinstance(text, str) and text.strip() else WATERMARK_BASE_TEXT
+def watermark_text_for(
+    case: str, mark: bool, text: str | None = None, *, allow_empty: bool = False
+) -> str:
+    base = text if isinstance(text, str) and text.strip() else ""
+    if not base and not allow_empty:
+        base = WATERMARK_BASE_TEXT
     base = base.replace("\r\n", "\n").replace("\r", "\n").strip()[:200]
-    if not base:
+    if not base and not allow_empty:
         base = WATERMARK_BASE_TEXT
     case = (case or "lower").lower()
     if case == "uppercase":
@@ -601,11 +605,16 @@ def normalize_watermark_config(raw: dict | None) -> dict:
     logo_side = str(raw.get("logo_side", default.get("logo_side", "left"))).strip().lower()
     if logo_side not in LOGO_SIDES:
         logo_side = default.get("logo_side", "left")
+    mark = as_bool(raw.get("mark"), default["mark"])
+    logo = as_bool(raw.get("logo"), default.get("logo", False))
     text_raw = raw.get("text", default["text"])
     if not isinstance(text_raw, str):
         text_raw = default["text"]
     text = text_raw.replace("\r\n", "\n").replace("\r", "\n").strip()[:200]
-    if not text:
+    # Empty text is a valid logo-only watermark when the built-in mark or the
+    # uploaded logo is shown. Without text and without a logo/mark, keep the
+    # seeded default domain so "Add branding" always has visible content.
+    if not text and not (mark or logo):
         text = default["text"]
     text = "\n".join(text.split("\n")[:6])
     background_raw = str(raw.get("background", default["background"])).strip().lower()
@@ -646,8 +655,8 @@ def normalize_watermark_config(raw: dict | None) -> dict:
         "enabled": as_bool(raw.get("enabled"), default["enabled"]),
         "text": text,
         "case": case,
-        "mark": as_bool(raw.get("mark"), default["mark"]),
-        "logo": as_bool(raw.get("logo"), default.get("logo", False)),
+        "mark": mark,
+        "logo": logo,
         "font": font,
         "weight": weight,
         "color": _normalize_hex_color(raw.get("color"), default["color"]),
@@ -812,10 +821,6 @@ def bake_watermark_file(
         # The infinity mark is rendered as the same vector lemniscate as the
         # frontend canvas; an uploaded SVG/PNG logo replaces it when enabled,
         # and "Show logo" without an upload uses the built-in infinity mark.
-        body_text = watermark_text_for(cfg["case"], False, cfg["text"])
-        raw_lines = body_text.split("\n")[:6]
-        target_width = max(4.0, width * float(cfg["scale"]))
-
         use_legacy_mark = bool(cfg["mark"])
         use_custom_logo = (
             bool(cfg.get("logo")) and logo_img is not None and not use_legacy_mark
@@ -825,6 +830,18 @@ def bake_watermark_file(
         )
         has_icon = use_builtin_mark or use_custom_logo
         logo_side = "right" if cfg.get("logo_side") == "right" else "left"
+        # A logo/mark with empty text is logo-only branding: draw no text at
+        # all (no fallback to the default domain).
+        body_text = watermark_text_for(
+            cfg["case"], False, cfg["text"], allow_empty=has_icon
+        )
+        if not has_icon and not body_text.strip():
+            body_text = WATERMARK_BASE_TEXT
+        raw_lines = body_text.split("\n")[:6]
+        # Logo-only: centre it on its own and let the logo use the full overlay
+        # width (there is no gap for missing text).
+        has_text = any(line.strip() for line in raw_lines)
+        target_width = max(4.0, width * float(cfg["scale"]))
 
         def _logo_size(font_size: float, img: Image.Image) -> tuple[float, float]:
             img_w = max(1.0, float(img.width))
@@ -841,12 +858,16 @@ def bake_watermark_file(
             _, advances = _measure_advances(base_font, line)
             base_glyph_widths.append(sum(advances))
         if use_builtin_mark:
-            icon_base_width = MARK_WIDTH_EM * 100.0
+            icon_base_width = MARK_WIDTH_EM * 100.0 + (
+                0.0 if has_text else MARK_STROKE_EM * 100.0
+            )
         elif use_custom_logo:
             icon_base_width, _ = _logo_size(100.0, logo_img)
         else:
             icon_base_width = 0.0
-        mark_base_extra = (icon_base_width + MARK_GAP_EM * 100.0) if has_icon else 0.0
+        mark_base_extra = (
+            icon_base_width + (MARK_GAP_EM * 100.0 if has_text else 0.0)
+        ) if has_icon else 0.0
         base_line_widths = [
             glyph_width + (mark_base_extra if index == 0 else 0.0)
             for index, glyph_width in enumerate(base_glyph_widths)
@@ -862,7 +883,7 @@ def bake_watermark_file(
             mark_width, mark_height = _logo_size(float(font_size), logo_img)
         else:
             mark_width = mark_height = 0.0
-        mark_gap = font_size * MARK_GAP_EM if has_icon else 0.0
+        mark_gap = font_size * MARK_GAP_EM if (has_icon and has_text) else 0.0
         mark_stroke = (
             max(1, int(round(font_size * MARK_STROKE_EM)))
             if use_builtin_mark
@@ -1092,6 +1113,30 @@ def bake_watermark_file(
         center_y = float(cfg["y"]) * height
         dest_x = int(round(center_x - layer.width / 2.0))
         dest_y = int(round(center_y - layer.height / 2.0))
+        # Clamp the *visible* pixels (alpha bbox) inside the image. Invisible
+        # parts of the working layer (padding/margin) must not stop the
+        # branding from reaching the image edge, while a visible background
+        # box, outline, logo or glyphs may never be clipped outside it. This
+        # mirrors the editor's visible-ink placement clamp.
+        try:
+            visible_bbox = layer.getbbox(alpha_only=True)
+        except TypeError:  # very old Pillow without alpha_only
+            visible_bbox = layer.getbbox()
+        if visible_bbox is None:
+            visible_bbox = (0, 0, layer.width, layer.height)
+        vis_left, vis_top, vis_right, vis_bottom = visible_bbox
+        min_dest_x = -int(vis_left)
+        max_dest_x = width - int(vis_right)
+        min_dest_y = -int(vis_top)
+        max_dest_y = height - int(vis_bottom)
+        if max_dest_x < min_dest_x:
+            dest_x = int(round((width - (vis_right - vis_left)) / 2.0 - vis_left))
+        else:
+            dest_x = max(min_dest_x, min(max_dest_x, dest_x))
+        if max_dest_y < min_dest_y:
+            dest_y = int(round((height - (vis_bottom - vis_top)) / 2.0 - vis_top))
+        else:
+            dest_y = max(min_dest_y, min(max_dest_y, dest_y))
         if has_alpha:
             x0 = max(0, dest_x)
             y0 = max(0, dest_y)

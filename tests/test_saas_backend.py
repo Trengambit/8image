@@ -3785,6 +3785,95 @@ class SaasBackendTest(unittest.TestCase):
         finally:
             config.PUBLIC_BASE_URL = old_base
 
+    def test_help_tutorial_page_metadata_guide_and_demo_assets(self):
+        self.logout()
+        old_base = config.PUBLIC_BASE_URL
+        config.PUBLIC_BASE_URL = "https://8image.test"
+        try:
+            r = self.client.get("/help")
+            self.assertEqual(r.status_code, 200)
+            html = r.get_data(as_text=True)
+            self.assertIn("Help &amp; tutorials — How to use 8image", html)
+            self.assertIn('rel="canonical" href="https://8image.test/help"', html)
+            self.assertIn('property="og:url" content="https://8image.test/help"', html)
+            self.assertIn(
+                'property="og:title" content="Help &amp; tutorials — How to use 8image"',
+                html,
+            )
+            self.assertIn('name="robots" content="index,follow"', html)
+            self.assertIn("Learn 8image step by step", html)
+            self.assertIn("full control reference", html)
+            self.assertIn("application/ld+json", html)
+            self.assertIn('"@type":"WebPage"', html)
+            self.assertIn('"url":"https://8image.test/help"', html)
+            self.assertNotIn("FAQPage", html)
+            self.assertNotIn("{{", html)
+            r.close()
+
+            sitemap = self.client.get("/sitemap.xml").get_data(as_text=True)
+            self.assertIn("<loc>https://8image.test/help</loc>", sitemap)
+
+            guide = self.client.get("/help/8image-help-guide.txt")
+            self.assertEqual(guide.status_code, 200)
+            self.assertIn("text/plain", guide.headers.get("Content-Type", ""))
+            guide_text = guide.get_data(as_text=True)
+            self.assertGreater(len(guide_text), 10000)
+            self.assertIn("Export size", guide_text)
+            self.assertIn("double-tap", guide_text.lower())
+            self.assertIn("logo-only", guide_text.lower())
+            guide.close()
+
+            manifest_resp = self.client.get("/help/media-manifest.json")
+            self.assertEqual(manifest_resp.status_code, 200)
+            self.assertIn("json", manifest_resp.headers.get("Content-Type", ""))
+            manifest = manifest_resp.get_json()
+            demos = manifest.get("demos") or {}
+            expected = {
+                "enhance-desktop",
+                "editor-desktop",
+                "branding-logo-edge",
+                "download-history",
+                "gallery-desktop",
+                "mobile-editor",
+                "submit-gallery",
+            }
+            self.assertEqual(set(demos), expected)
+            for demo_id in sorted(expected):
+                entry = demos[demo_id]
+                self.assertGreaterEqual(entry.get("durationSec", 0), 8, demo_id)
+                self.assertGreaterEqual(len(entry.get("captions") or []), 3, demo_id)
+                self.assertGreater(entry.get("webmBytes", 0), 100000, demo_id)
+                self.assertGreater(entry.get("gifBytes", 0), 100000, demo_id)
+                self.assertGreater(entry.get("posterBytes", 0), 5000, demo_id)
+                for suffix, expected_type in (
+                    (".webm", "video/webm"),
+                    (".gif", "image/gif"),
+                    ("-poster.jpg", "image/jpeg"),
+                ):
+                    asset = self.client.head(f"/help/{demo_id}{suffix}")
+                    self.assertEqual(asset.status_code, 200, (demo_id, suffix))
+                    self.assertIn(
+                        expected_type,
+                        asset.headers.get("Content-Type", "").lower(),
+                        (demo_id, suffix),
+                    )
+                    self.assertGreater(
+                        int(asset.headers.get("Content-Length", "0")),
+                        10000,
+                        (demo_id, suffix),
+                    )
+                    asset.close()
+
+            # A help sub-path that is not a real asset stays a normal noindex 404.
+            missing = self.client.get("/help/no-such-demo")
+            self.assertEqual(missing.status_code, 404)
+            self.assertIn(
+                'name="robots" content="noindex,nofollow"',
+                missing.get_data(as_text=True),
+            )
+        finally:
+            config.PUBLIC_BASE_URL = old_base
+
     # ── first-party analytics / funnel ────────────────────────────────────
     def test_analytics_events_and_admin_funnel(self):
         self.logout()
@@ -8450,6 +8539,366 @@ class SaasBackendTest(unittest.TestCase):
                 except OSError:
                     pass
             self.logout()
+
+
+    def test_branding_logo_only_and_visible_ink_edge_bounds(self):
+        import showcase as showcase_mod
+
+        # ── normalization: logo-only text vs the seeded default ──────────
+        cfg = showcase_mod.normalize_watermark_config(
+            {"enabled": True, "text": "", "logo": True, "mark": False}
+        )
+        self.assertEqual(cfg["text"], "")
+        self.assertTrue(cfg["logo"])
+        self.assertFalse(cfg["mark"])
+        cfg = showcase_mod.normalize_watermark_config({"text": "  \n ", "mark": True})
+        self.assertEqual(cfg["text"], "")
+        self.assertTrue(cfg["mark"])
+        # Without text and without a logo/mark the seeded domain is kept.
+        for raw in (
+            {"text": ""},
+            {"text": "   ", "logo": False, "mark": False},
+            {},
+        ):
+            self.assertEqual(
+                showcase_mod.normalize_watermark_config(raw)["text"],
+                showcase_mod.WATERMARK_BASE_TEXT,
+            )
+        # Only an explicit empty string means logo-only; a missing text key
+        # still keeps the seeded default for older/partial configs.
+        self.assertEqual(
+            showcase_mod.normalize_watermark_config({"logo": True})["text"],
+            showcase_mod.WATERMARK_BASE_TEXT,
+        )
+        self.assertEqual(
+            showcase_mod.watermark_text_for("original", False, "", allow_empty=True), ""
+        )
+        self.assertEqual(
+            showcase_mod.watermark_text_for("original", False, ""),
+            showcase_mod.WATERMARK_BASE_TEXT,
+        )
+
+        # A logo-only branding config survives edit-recipe parsing/persistence.
+        parsed = generation._parse_edit_payload(
+            {
+                "crop": {"x": 0.0, "y": 0.0, "w": 1.0, "h": 1.0},
+                "out_w": 64,
+                "out_h": 64,
+                "watermark": {"enabled": True, "text": "", "logo": True, "mark": False},
+            },
+            allow_watermark=True,
+        )
+        saved_wm = json.loads(parsed["watermark_config"])
+        self.assertEqual(saved_wm["text"], "")
+        self.assertTrue(saved_wm["logo"])
+
+        # ── per-user branding profile persists the logo-only config ─────
+        self.logout()
+        self.register(f"logo-only-{time.time_ns()}@example.com")
+        r = self.client.put(
+            "/api/branding",
+            json={
+                "config": {
+                    "enabled": True,
+                    "text": "",
+                    "logo": True,
+                    "mark": False,
+                    "scale": 0.45,
+                    "color": "#f97316",
+                }
+            },
+            headers=self.headers(),
+        )
+        self.assertEqual(r.status_code, 200, r.get_json())
+        saved = r.get_json()["branding"]["config"]
+        self.assertEqual(saved["text"], "")
+        self.assertTrue(saved["logo"])
+        self.assertEqual(saved["scale"], 0.45)
+        fetched = self.client.get("/api/branding").get_json()["branding"]["config"]
+        self.assertEqual(fetched["text"], "")
+        self.assertTrue(fetched["logo"])
+        self.logout()
+
+        # ── Pillow bake: logo-only draws the logo and no fallback text ──
+        def is_orange(r_px, g_px, b_px):
+            return r_px > 170 and 60 < g_px < 190 and b_px < 100
+
+        def is_white(r_px, g_px, b_px):
+            return r_px > 235 and g_px > 235 and b_px > 235
+
+        def is_blue(r_px, g_px, b_px):
+            return b_px > 180 and r_px < 90 and g_px < 140
+
+        def pixel_bbox(path, predicate):
+            with Image.open(path) as im:
+                rgb = im.convert("RGB")
+            px = rgb.load()
+            minx, miny = rgb.width, rgb.height
+            maxx = maxy = -1
+            count = 0
+            for y in range(rgb.height):
+                for x in range(rgb.width):
+                    if predicate(*px[x, y]):
+                        count += 1
+                        minx = min(minx, x)
+                        maxx = max(maxx, x)
+                        miny = min(miny, y)
+                        maxy = max(maxy, y)
+            return {
+                "size": rgb.size,
+                "minx": minx,
+                "miny": miny,
+                "maxx": maxx,
+                "maxy": maxy,
+                "count": count,
+            }
+
+        stamp = time.time_ns()
+        master_path = os.path.join(TMP_DATA, f"branding-edge-master-{stamp}.png")
+        names = (
+            "logo_only",
+            "mark_only",
+            "text_logo",
+            "default",
+            "explicit_default",
+            "custom_logo_only",
+            "hhh_center",
+            "hhh_left",
+            "hhh_right",
+            "hhh_bottom",
+            "hhh_rot45_center",
+            "hhh_rot45_edge",
+            "hhh_rot30_center",
+            "hhh_rot30_edge",
+            "hhh_bg_center",
+            "hhh_bg_edge",
+            "hhh_bg_rot_center",
+            "hhh_bg_rot_edge",
+        )
+        paths = {
+            name: os.path.join(TMP_DATA, f"branding-edge-{name}-{stamp}.png")
+            for name in names
+        }
+        # Dark plain master so text/logo/background pixels can be measured
+        # without interfering photo content.
+        with open(master_path, "wb") as fh:
+            fh.write(make_png(color=(25, 25, 25), size=(600, 400)))
+        base = {
+            "enabled": True,
+            "text": "",
+            "font": "space-grotesk",
+            "weight": 700,
+            "color": "#f97316",
+            "scale": 0.5,
+            "x": 0.5,
+            "y": 0.5,
+            "padding_x": 0.28,
+            "padding_y": 0.16,
+        }
+        try:
+            showcase_mod.bake_watermark_file(
+                master_path, paths["logo_only"], {**base, "logo": True}
+            )
+            showcase_mod.bake_watermark_file(
+                master_path,
+                paths["mark_only"],
+                {**base, "mark": True, "logo": False},
+            )
+            showcase_mod.bake_watermark_file(
+                master_path,
+                paths["text_logo"],
+                {**base, "text": "HHH", "logo": True},
+            )
+            showcase_mod.bake_watermark_file(
+                master_path,
+                paths["default"],
+                {**base, "logo": False, "mark": False},
+            )
+            showcase_mod.bake_watermark_file(
+                master_path,
+                paths["explicit_default"],
+                {
+                    **base,
+                    "text": showcase_mod.WATERMARK_BASE_TEXT,
+                    "logo": False,
+                    "mark": False,
+                },
+            )
+            with open(paths["logo_only"], "rb") as fh:
+                logo_only_bytes = fh.read()
+            with open(paths["mark_only"], "rb") as fh:
+                mark_only_bytes = fh.read()
+            with open(paths["text_logo"], "rb") as fh:
+                text_logo_bytes = fh.read()
+            with open(paths["default"], "rb") as fh:
+                default_bytes = fh.read()
+            with open(paths["explicit_default"], "rb") as fh:
+                explicit_default_bytes = fh.read()
+            # The built-in mark only (legacy `mark`) is pixel-identical to
+            # logo-only: no fallback text is drawn for either.
+            self.assertEqual(logo_only_bytes, mark_only_bytes)
+            self.assertNotEqual(logo_only_bytes, text_logo_bytes)
+            self.assertNotEqual(logo_only_bytes, default_bytes)
+            # Empty text without any logo/mark still bakes the seeded default.
+            self.assertEqual(default_bytes, explicit_default_bytes)
+            logo_box = pixel_bbox(paths["logo_only"], is_orange)
+            default_box = pixel_bbox(paths["default"], is_orange)
+            self.assertGreater(logo_box["count"], 500)
+            # Logo-only is the tall infinity mark, not a line of default text.
+            self.assertGreater(
+                logo_box["maxy"] - logo_box["miny"],
+                2 * (default_box["maxy"] - default_box["miny"]),
+            )
+            # Logo-only fills the requested overlay width (= scale * image
+            # width) and is centred on its own.
+            self.assertLessEqual(
+                abs((logo_box["maxx"] - logo_box["minx"] + 1) - 301), 2
+            )
+            self.assertLessEqual(abs((logo_box["minx"] + logo_box["maxx"]) / 2.0 - 300), 2)
+
+            # Custom uploaded logo + empty text: only the logo is baked (the
+            # orange text colour never appears).
+            custom_logo_png = make_png(color=(20, 80, 240), size=(120, 120))
+            showcase_mod.bake_watermark_file(
+                master_path,
+                paths["custom_logo_only"],
+                {**base, "logo": True, "mark": False, "text": ""},
+                logo_png_bytes=custom_logo_png,
+            )
+            self.assertGreater(pixel_bbox(paths["custom_logo_only"], is_blue)["count"], 500)
+            self.assertEqual(pixel_bbox(paths["custom_logo_only"], is_orange)["count"], 0)
+
+            # ── visible-ink edge clamping in the Pillow bake ─────────────
+            # Huge invisible padding must not stop "HHH" from reaching the
+            # edge, and visible ink must never be clipped outside the image.
+            edge_base = {
+                "enabled": True,
+                "text": "HHH",
+                "font": "space-grotesk",
+                "weight": 700,
+                "color": "#f97316",
+                "scale": 0.4,
+                "logo": False,
+                "mark": False,
+                "padding_x": 1.0,
+                "padding_y": 0.8,
+            }
+            edge_cases = {
+                "hhh_center": {"x": 0.5, "y": 0.5},
+                "hhh_left": {"x": 0.0, "y": 0.5},
+                "hhh_right": {"x": 1.0, "y": 0.5},
+                "hhh_bottom": {"x": 0.5, "y": 1.0},
+                "hhh_rot45_center": {"x": 0.5, "y": 0.5, "rotation": 45},
+                "hhh_rot45_edge": {"x": 1.0, "y": 0.0, "rotation": 45},
+                "hhh_rot30_center": {"x": 0.5, "y": 0.5, "rotation": -30},
+                "hhh_rot30_edge": {"x": 0.0, "y": 1.0, "rotation": -30},
+            }
+            for name, overrides in edge_cases.items():
+                showcase_mod.bake_watermark_file(
+                    master_path, paths[name], {**edge_base, **overrides}
+                )
+            boxes = {name: pixel_bbox(paths[name], is_orange) for name in edge_cases}
+            for name, box in boxes.items():
+                with self.subTest(edge=name):
+                    self.assertGreater(box["count"], 1000)
+                    self.assertGreaterEqual(box["minx"], 0)
+                    self.assertGreaterEqual(box["miny"], 0)
+                    self.assertLessEqual(box["maxx"], 599)
+                    self.assertLessEqual(box["maxy"], 399)
+            center = boxes["hhh_center"]
+            for name in ("hhh_left", "hhh_right", "hhh_bottom"):
+                with self.subTest(not_clipped=name):
+                    self.assertLessEqual(
+                        abs(
+                            (boxes[name]["maxx"] - boxes[name]["minx"])
+                            - (center["maxx"] - center["minx"])
+                        ),
+                        1,
+                    )
+                    self.assertLessEqual(
+                        abs(
+                            (boxes[name]["maxy"] - boxes[name]["miny"])
+                            - (center["maxy"] - center["miny"])
+                        ),
+                        1,
+                    )
+            # The visible ink touches the exact image edges (no padding gap).
+            self.assertLessEqual(boxes["hhh_left"]["minx"], 1)
+            self.assertGreaterEqual(boxes["hhh_right"]["maxx"], 598)
+            self.assertGreaterEqual(boxes["hhh_bottom"]["maxy"], 398)
+            # Rotated blocks clamp by their rotated AABB: a rotated edge bake
+            # is fully inside and has the same size as the centred one.
+            for suffix in ("rot45", "rot30"):
+                with self.subTest(rotated=suffix):
+                    rot_center = boxes[f"hhh_{suffix}_center"]
+                    rot_edge = boxes[f"hhh_{suffix}_edge"]
+                    self.assertLessEqual(
+                        abs(
+                            (rot_edge["maxx"] - rot_edge["minx"])
+                            - (rot_center["maxx"] - rot_center["minx"])
+                        ),
+                        1,
+                    )
+                    self.assertLessEqual(
+                        abs(
+                            (rot_edge["maxy"] - rot_edge["miny"])
+                            - (rot_center["maxy"] - rot_center["miny"])
+                        ),
+                        1,
+                    )
+
+            # A *visible* background box must stay fully inside and is clamped
+            # inwards instead of being clipped at the requested edge.
+            bg_base = {
+                **edge_base,
+                "background": "#ffffff",
+                "background_opacity": 1.0,
+                "opacity": 1.0,
+            }
+            bg_cases = {
+                "hhh_bg_center": {"x": 0.5, "y": 0.5},
+                "hhh_bg_edge": {"x": 1.0, "y": 0.5},
+                "hhh_bg_rot_center": {"x": 0.5, "y": 0.5, "rotation": 45},
+                "hhh_bg_rot_edge": {"x": 1.0, "y": 0.0, "rotation": 45},
+            }
+            for name, overrides in bg_cases.items():
+                showcase_mod.bake_watermark_file(
+                    master_path, paths[name], {**bg_base, **overrides}
+                )
+            bg_boxes = {name: pixel_bbox(paths[name], is_white) for name in bg_cases}
+            for name, box in bg_boxes.items():
+                with self.subTest(background=name):
+                    self.assertGreater(box["count"], 10000)
+                    self.assertGreaterEqual(box["minx"], 0)
+                    self.assertGreaterEqual(box["miny"], 0)
+                    self.assertLessEqual(box["maxx"], 599)
+                    self.assertLessEqual(box["maxy"], 399)
+            bg_center = bg_boxes["hhh_bg_center"]
+            bg_edge = bg_boxes["hhh_bg_edge"]
+            self.assertLessEqual(
+                abs(
+                    (bg_edge["maxx"] - bg_edge["minx"])
+                    - (bg_center["maxx"] - bg_center["minx"])
+                ),
+                1,
+            )
+            self.assertGreaterEqual(bg_edge["maxx"], 598)
+            self.assertGreater(bg_edge["minx"], 50)
+            bg_rot_center = bg_boxes["hhh_bg_rot_center"]
+            bg_rot_edge = bg_boxes["hhh_bg_rot_edge"]
+            self.assertLessEqual(
+                abs(
+                    (bg_rot_edge["maxx"] - bg_rot_edge["minx"])
+                    - (bg_rot_center["maxx"] - bg_rot_center["minx"])
+                ),
+                1,
+            )
+        finally:
+            for path in (master_path, *paths.values()):
+                try:
+                    os.remove(path)
+                except OSError:
+                    pass
 
 
     # ── render resource caps, rate limits and concurrency guards ──────

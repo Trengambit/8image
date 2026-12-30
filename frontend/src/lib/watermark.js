@@ -311,14 +311,14 @@ export function watermarkCropFor(rawConfig) {
   return cfg.crop;
 }
 
-function normalizeWatermarkText(raw) {
+function normalizeWatermarkText(raw, { allowEmpty = false } = {}) {
   if (typeof raw !== "string") return WATERMARK_DEFAULTS.text;
   const cleaned = raw
     .replace(/\r\n/g, "\n")
     .replace(/\r/g, "\n")
     .trim()
     .slice(0, 200);
-  if (!cleaned) return WATERMARK_DEFAULTS.text;
+  if (!cleaned) return allowEmpty ? "" : WATERMARK_DEFAULTS.text;
   return cleaned.split("\n").slice(0, 6).join("\n");
 }
 
@@ -343,12 +343,17 @@ export function normalizeWatermarkConfig(raw) {
     : Math.round(rawWeight);
   const alignValue = String(src.align || "").toLowerCase();
   const logoSideValue = String(src.logo_side || "").toLowerCase();
+  const mark = typeof src.mark === "boolean" ? src.mark : WATERMARK_DEFAULTS.mark;
+  const logo = typeof src.logo === "boolean" ? src.logo : WATERMARK_DEFAULTS.logo;
   return {
     enabled: typeof src.enabled === "boolean" ? src.enabled : WATERMARK_DEFAULTS.enabled,
-    text: normalizeWatermarkText(src.text),
+    // Empty text is valid when a logo/mark is shown: that is a logo-only
+    // watermark. Without text and without a logo/mark, keep the seeded
+    // default domain so a plain "Add branding" always has visible content.
+    text: normalizeWatermarkText(src.text, { allowEmpty: mark || logo }),
     case: WATERMARK_CASE_VALUES.includes(caseValue) ? caseValue : WATERMARK_DEFAULTS.case,
-    mark: typeof src.mark === "boolean" ? src.mark : WATERMARK_DEFAULTS.mark,
-    logo: typeof src.logo === "boolean" ? src.logo : WATERMARK_DEFAULTS.logo,
+    mark,
+    logo,
     font,
     weight,
     color: normalizeColor(src.color, WATERMARK_DEFAULTS.color),
@@ -556,6 +561,9 @@ export function computeWatermarkLayout(ctx, width, height, rawConfig, options = 
   const effectiveWeight = nearestWatermarkWeight(cfg.font, cfg.weight);
   const text = watermarkTextFor(cfg);
   const rawLines = watermarkBodyTextFor(cfg).split("\n").slice(0, 6);
+  // A logo/mark without any text is logo-only branding: it is centred on its
+  // own (no gap for missing text) and uses the full overlay width for the logo.
+  const hasText = rawLines.some((line) => line.trim().length > 0);
   const useLegacyMark = !!cfg.mark;
   const logoImage = options?.logoImage;
 
@@ -578,11 +586,13 @@ export function computeWatermarkLayout(ctx, width, height, rawConfig, options = 
   ctx.font = `${effectiveWeight} 100px ${fontOpt.stack}`;
   const baseLines = rawLines.map((line) => measureChars(ctx, line));
   const iconBaseWidth = useBuiltinMark
-    ? MARK_WIDTH_EM * 100
+    ? MARK_WIDTH_EM * 100 + (hasText ? 0 : MARK_STROKE_EM * 100)
     : useCustomLogo
     ? logoSizeFor(100).width
     : 0;
-  const markBaseWidth = hasIcon ? iconBaseWidth + MARK_GAP_EM * 100 : 0;
+  const markBaseWidth = hasIcon
+    ? iconBaseWidth + (hasText ? MARK_GAP_EM * 100 : 0)
+    : 0;
   const baseLineWidths = baseLines.map(
     (line, index) => line.glyphWidth + (index === 0 ? markBaseWidth : 0)
   );
@@ -627,9 +637,45 @@ export function computeWatermarkLayout(ctx, width, height, rawConfig, options = 
         return 0;
       }
     });
+    // Per-character ink extents at the final size. The visible bounds below
+    // use these instead of the padded layout box so invisible padding does
+    // not stop the branding from reaching the image edge.
+    const glyphInk = chars.map((ch, charIndex) => {
+      const fallbackWidth = widths[charIndex] || 0;
+      const hasInk = ch.trim().length > 0;
+      try {
+        const metrics = ctx.measureText(ch);
+        const hasHorizontalMetrics =
+          Number.isFinite(metrics.actualBoundingBoxLeft) &&
+          Number.isFinite(metrics.actualBoundingBoxRight);
+        const left = hasHorizontalMetrics ? metrics.actualBoundingBoxLeft : 0;
+        let right = hasHorizontalMetrics ? metrics.actualBoundingBoxRight : fallbackWidth;
+        if (hasInk && !(right > 0) && !(left > 0)) right = fallbackWidth;
+        let inkAscent = Number.isFinite(metrics.actualBoundingBoxAscent)
+          ? Math.max(0, metrics.actualBoundingBoxAscent)
+          : 0;
+        let inkDescent = Number.isFinite(metrics.actualBoundingBoxDescent)
+          ? Math.max(0, metrics.actualBoundingBoxDescent)
+          : 0;
+        if (!(inkAscent > 0) && !(inkDescent > 0)) {
+          // Metrics unavailable (or a blank glyph): fall back to estimates.
+          inkAscent = fontSize * 0.74;
+          inkDescent = fontSize * 0.22;
+        }
+        return { hasInk, left, right, ascent: inkAscent, descent: inkDescent };
+      } catch {
+        return {
+          hasInk,
+          left: 0,
+          right: fallbackWidth,
+          ascent: fontSize * 0.74,
+          descent: fontSize * 0.22,
+        };
+      }
+    });
     const glyphWidth = widths.reduce((sum, w) => sum + w, 0);
     const gaps = Math.max(0, chars.length - 1);
-    const markExtra = index === 0 && mark ? mark.width + mark.gap : 0;
+    const markExtra = index === 0 && mark ? mark.width + (hasText ? mark.gap : 0) : 0;
     const lineWidth = Math.max(0, glyphWidth + letterSpacingPx * gaps + markExtra);
     let ascent = fontSize * 0.74;
     let descent = fontSize * 0.22;
@@ -652,7 +698,7 @@ export function computeWatermarkLayout(ctx, width, height, rawConfig, options = 
     maxAscent = Math.max(maxAscent, ascent);
     maxDescent = Math.max(maxDescent, descent);
     maxLineWidth = Math.max(maxLineWidth, lineWidth);
-    return { chars, widths, rawLine, lineWidth, ascent, descent };
+    return { chars, widths, glyphInk, rawLine, lineWidth, ascent, descent };
   });
   ctx.restore();
 
@@ -664,6 +710,110 @@ export function computeWatermarkLayout(ctx, width, height, rawConfig, options = 
   const boxW = Math.max(1, maxLineWidth + padX * 2);
   const boxH = Math.max(1, blockHeight + padY * 2);
   const outlineWidthPx = cfg.outline ? Math.max(0, fontSize * cfg.outline_width) : 0;
+
+  // Tight bounds of everything that is actually painted (glyphs, logo/mark,
+  // outline, and the background box only when it is visible). Coordinates are
+  // relative to the watermark layout centre. This is what placement clamps,
+  // the 3x3 quick positions and the editor overlay use: invisible padding
+  // must not block edge placement, while a visible background box must stay
+  // fully inside the image.
+  let inkLeft = Infinity;
+  let inkRight = -Infinity;
+  let inkTop = Infinity;
+  let inkBottom = -Infinity;
+  const addInk = (left, right, top, bottom) => {
+    if (![left, right, top, bottom].every((value) => Number.isFinite(value))) return;
+    if (left < inkLeft) inkLeft = left;
+    if (right > inkRight) inkRight = right;
+    if (top < inkTop) inkTop = top;
+    if (bottom > inkBottom) inkBottom = bottom;
+  };
+  const innerLeft = -boxW / 2 + padX;
+  const innerRight = boxW / 2 - padX;
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i];
+    let startX = -line.lineWidth / 2;
+    if (cfg.align === "left") startX = innerLeft;
+    else if (cfg.align === "right") startX = innerRight - line.lineWidth;
+    const baselineY = -blockHeight / 2 + maxAscent + i * lineStep;
+    const showMark = i === 0 && mark;
+    const textWidth =
+      line.widths.reduce((sum, w) => sum + w, 0) +
+      letterSpacingPx * Math.max(0, line.chars.length - 1);
+    let textStartX = startX;
+    let markCx = 0;
+    if (showMark) {
+      if (mark.side === "right") {
+        markCx = startX + textWidth + (hasText ? mark.gap : 0) + mark.width / 2;
+      } else {
+        textStartX = startX + mark.width + (hasText ? mark.gap : 0);
+        markCx = startX + mark.width / 2;
+      }
+    }
+    let x = textStartX;
+    for (let j = 0; j < line.chars.length; j += 1) {
+      const glyph = line.glyphInk[j];
+      if (glyph?.hasInk) {
+        addInk(
+          x - glyph.left - outlineWidthPx,
+          x + glyph.right + outlineWidthPx,
+          baselineY - glyph.ascent - outlineWidthPx,
+          baselineY + glyph.descent + outlineWidthPx
+        );
+      }
+      x += line.widths[j] + letterSpacingPx;
+    }
+    if (showMark) {
+      const markCy = baselineY + (line.descent - line.ascent) / 2;
+      // The built-in mark is stroked (and outlined when outline is on); a
+      // custom logo image is drawn at exactly mark.width × mark.height.
+      const markExtent =
+        mark.kind === "mark" ? mark.strokeWidth / 2 + outlineWidthPx : 0;
+      addInk(
+        markCx - mark.width / 2 - markExtent,
+        markCx + mark.width / 2 + markExtent,
+        markCy - mark.height / 2 - markExtent,
+        markCy + mark.height / 2 + markExtent
+      );
+    }
+  }
+  const backgroundVisible = cfg.background !== "none" && cfg.background_opacity > 0;
+  if (!Number.isFinite(inkLeft) || !Number.isFinite(inkRight)) {
+    inkLeft = -boxW / 2;
+    inkRight = boxW / 2;
+    inkTop = -boxH / 2;
+    inkBottom = boxH / 2;
+  }
+  const visLeft = backgroundVisible ? Math.min(inkLeft, -boxW / 2) : inkLeft;
+  const visRight = backgroundVisible ? Math.max(inkRight, boxW / 2) : inkRight;
+  const visTop = backgroundVisible ? Math.min(inkTop, -boxH / 2) : inkTop;
+  const visBottom = backgroundVisible ? Math.max(inkBottom, boxH / 2) : inkBottom;
+  const rotationRad = ((cfg.rotation || 0) * Math.PI) / 180;
+  const rotCos = Math.cos(rotationRad);
+  const rotSin = Math.sin(rotationRad);
+  const rotatedX = [];
+  const rotatedY = [];
+  for (const [px, py] of [
+    [visLeft, visTop],
+    [visRight, visTop],
+    [visRight, visBottom],
+    [visLeft, visBottom],
+  ]) {
+    rotatedX.push(px * rotCos - py * rotSin);
+    rotatedY.push(px * rotSin + py * rotCos);
+  }
+  const bounds = {
+    left: visLeft,
+    right: visRight,
+    top: visTop,
+    bottom: visBottom,
+    minX: Math.min(...rotatedX),
+    maxX: Math.max(...rotatedX),
+    minY: Math.min(...rotatedY),
+    maxY: Math.max(...rotatedY),
+    background: backgroundVisible,
+    rotation: cfg.rotation || 0,
+  };
 
   return {
     cfg,
@@ -685,6 +835,8 @@ export function computeWatermarkLayout(ctx, width, height, rawConfig, options = 
     outlineWidthPx,
     targetGlyphWidth,
     mark,
+    hasText,
+    bounds,
   };
 }
 
@@ -796,9 +948,14 @@ export function drawPromoWatermark(ctx, width, height, rawConfig, options = {}) 
     let markCx = 0;
     if (showMark) {
       if (layout.mark.side === "right") {
-        markCx = startX + textWidth + layout.mark.gap + layout.mark.width / 2;
+        markCx =
+          startX +
+          textWidth +
+          (layout.hasText ? layout.mark.gap : 0) +
+          layout.mark.width / 2;
       } else {
-        textStartX = startX + layout.mark.width + layout.mark.gap;
+        textStartX =
+          startX + layout.mark.width + (layout.hasText ? layout.mark.gap : 0);
         markCx = startX + layout.mark.width / 2;
       }
     }
@@ -864,6 +1021,198 @@ export function drawPromoWatermark(ctx, width, height, rawConfig, options = {}) 
 
   ctx.restore();
   return layout;
+}
+
+const WM_POSITION_PRECISION = 10000;
+
+function clampRounded(value, lo, hi) {
+  if (!(lo <= hi)) return round4((lo + hi) / 2);
+  const rounded = round4(Math.min(hi, Math.max(lo, value)));
+  if (rounded < lo) return Math.ceil(lo * WM_POSITION_PRECISION - 1e-7) / WM_POSITION_PRECISION;
+  if (rounded > hi) return Math.floor(hi * WM_POSITION_PRECISION + 1e-7) / WM_POSITION_PRECISION;
+  return rounded;
+}
+
+/**
+ * Normalized (0..1 of the output canvas) visible bounds of a watermark layout,
+ * relative to the layout centre. `ink*` describe the unrotated visible rect
+ * (padding excluded unless a background box is drawn); rotation is applied
+ * when the rotated AABB / placement limits are computed.
+ */
+export function watermarkLayoutPct(layout, width, height) {
+  if (!layout?.bounds || !(width > 0) || !(height > 0)) return null;
+  const b = layout.bounds;
+  const rad = ((b.rotation || 0) * Math.PI) / 180;
+  const cos = Math.abs(Math.cos(rad));
+  const sin = Math.abs(Math.sin(rad));
+  return {
+    inkLeft: b.left / width,
+    inkRight: b.right / width,
+    inkTop: b.top / height,
+    inkBottom: b.bottom / height,
+    // Width / height of the image; rotation happens in pixel space, so the
+    // normalized bounds must compensate for a non-square canvas.
+    aspect: width / height,
+    rotation: b.rotation || 0,
+    background: !!b.background,
+    // Legacy padded-box metrics (kept for fallbacks / older callers).
+    boxW: layout.boxW / width,
+    boxH: layout.boxH / height,
+    aabbW: (layout.boxW * cos + layout.boxH * sin) / width,
+    aabbH: (layout.boxW * sin + layout.boxH * cos) / height,
+    padX: layout.padX / width,
+    padY: layout.padY / height,
+  };
+}
+
+/** Rotated axis-aligned bounds of the visible rect, relative to the centre. */
+export function watermarkRotatedAabb(metrics, rotation = metrics?.rotation || 0) {
+  if (!metrics) return null;
+  const { inkLeft: left, inkRight: right, inkTop: top, inkBottom: bottom } = metrics;
+  if (![left, right, top, bottom].every((value) => Number.isFinite(value))) {
+    const w = Number(metrics.aabbW ?? metrics.boxW ?? 0);
+    const h = Number(metrics.aabbH ?? metrics.boxH ?? 0);
+    if (w > 0 && h > 0) {
+      return { minX: -w / 2, maxX: w / 2, minY: -h / 2, maxY: h / 2 };
+    }
+    return null;
+  }
+  const rad = ((Number(rotation) || 0) * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  // Rotate in pixel space (assume width = aspect, height = 1) and normalize
+  // back, so a portrait/landscape image gets the correct rotated AABB.
+  const aspect = Number.isFinite(Number(metrics.aspect)) && Number(metrics.aspect) > 0
+    ? Number(metrics.aspect)
+    : 1;
+  const xs = [];
+  const ys = [];
+  for (const [px, py] of [
+    [left, top],
+    [right, top],
+    [right, bottom],
+    [left, bottom],
+  ]) {
+    xs.push(px * cos - (py / aspect) * sin);
+    ys.push(px * aspect * sin + py * cos);
+  }
+  return {
+    minX: Math.min(...xs),
+    maxX: Math.max(...xs),
+    minY: Math.min(...ys),
+    maxY: Math.max(...ys),
+  };
+}
+
+/**
+ * Allowed x/y range for the layout centre so the rotated *visible* bounds stay
+ * inside the image. Limits are rounded inward to 4 decimals so a rounded
+ * position can never push visible content past the edge.
+ */
+export function watermarkPositionLimits(metrics, rotation = metrics?.rotation || 0) {
+  const aabb = watermarkRotatedAabb(metrics, rotation);
+  if (!aabb) return { minX: 0, maxX: 1, minY: 0, maxY: 1, aabb: null };
+  let minX = Math.ceil(-aabb.minX * WM_POSITION_PRECISION - 1e-7) / WM_POSITION_PRECISION;
+  let maxX = Math.floor((1 - aabb.maxX) * WM_POSITION_PRECISION + 1e-7) / WM_POSITION_PRECISION;
+  let minY = Math.ceil(-aabb.minY * WM_POSITION_PRECISION - 1e-7) / WM_POSITION_PRECISION;
+  let maxY = Math.floor((1 - aabb.maxY) * WM_POSITION_PRECISION + 1e-7) / WM_POSITION_PRECISION;
+  // A rotated block can be larger than the image; centre it in that case.
+  if (!(minX <= maxX)) {
+    const mid = round4((minX + maxX) / 2);
+    minX = mid;
+    maxX = mid;
+  }
+  if (!(minY <= maxY)) {
+    const mid = round4((minY + maxY) / 2);
+    minY = mid;
+    maxY = mid;
+  }
+  return { minX, maxX, minY, maxY, aabb };
+}
+
+/** Clamp an x/y centre so the visible branding stays fully on-canvas. */
+export function clampWatermarkPosition(
+  metrics,
+  x,
+  y,
+  rotation = metrics?.rotation || 0
+) {
+  const limits = watermarkPositionLimits(metrics, rotation);
+  const nx = Number.isFinite(Number(x)) ? Number(x) : 0.5;
+  const ny = Number.isFinite(Number(y)) ? Number(y) : 0.5;
+  return {
+    x: clampRounded(nx, limits.minX, limits.maxX),
+    y: clampRounded(ny, limits.minY, limits.maxY),
+  };
+}
+
+/**
+ * Clamp then magnet-snap to the 1/3, 1/2, 2/3 guides (only when the snapped
+ * position is still within the visible-bounds limits).
+ */
+export function snapWatermarkPosition(
+  metrics,
+  x,
+  y,
+  rotation = metrics?.rotation || 0,
+  { snapX = true, snapY = true, threshold = 0.022 } = {}
+) {
+  const limits = watermarkPositionLimits(metrics, rotation);
+  let nx = clampRounded(Number.isFinite(Number(x)) ? Number(x) : 0.5, limits.minX, limits.maxX);
+  let ny = clampRounded(Number.isFinite(Number(y)) ? Number(y) : 0.5, limits.minY, limits.maxY);
+  if (snapX) {
+    const guide = nearestWatermarkGuide(nx, threshold);
+    if (guide !== null) {
+      const candidate = round4(guide);
+      if (candidate >= limits.minX - 1e-9 && candidate <= limits.maxX + 1e-9) nx = candidate;
+    }
+  }
+  if (snapY) {
+    const guide = nearestWatermarkGuide(ny, threshold);
+    if (guide !== null) {
+      const candidate = round4(guide);
+      if (candidate >= limits.minY - 1e-9 && candidate <= limits.maxY + 1e-9) ny = candidate;
+    }
+  }
+  return { x: nx, y: ny };
+}
+
+/**
+ * 3x3 quick-position centres that place the rotated *visible* bounding block
+ * `margin` (default 4%) inside the image edges.
+ */
+export function watermarkQuickPositions(metrics, margin = 0.04, rotation = metrics?.rotation || 0) {
+  const limits = watermarkPositionLimits(metrics, rotation);
+  let minX;
+  let maxX;
+  let minY;
+  let maxY;
+  if (limits.aabb) {
+    ({ minX, maxX, minY, maxY } = limits.aabb);
+  } else {
+    const w = Math.max(0.04, Math.min(0.94, Number(metrics?.boxW) || 0.3));
+    const h = Math.max(0.04, Math.min(0.94, Number(metrics?.boxH) || 0.16));
+    minX = -w / 2;
+    maxX = w / 2;
+    minY = -h / 2;
+    maxY = h / 2;
+  }
+  const place = (lo, hi, index) => {
+    const size = hi - lo;
+    const centre = (lo + hi) / 2;
+    if (size >= 1 - margin * 2) return round4(0.5 - centre);
+    if (index === 0) return round4(margin - lo);
+    if (index === 2) return round4(1 - margin - hi);
+    return round4(0.5 - centre);
+  };
+  const axis = (lo, hi, min, max) =>
+    [0, 1, 2].map((index) =>
+      clampRounded(place(lo, hi, index), min, max)
+    );
+  return {
+    xs: axis(minX, maxX, limits.minX, limits.maxX),
+    ys: axis(minY, maxY, limits.minY, limits.maxY),
+  };
 }
 
 export function nearestWatermarkGuide(value, threshold = 0.02) {

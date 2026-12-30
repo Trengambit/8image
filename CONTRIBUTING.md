@@ -102,15 +102,19 @@ comma-separated test sections (for example
 target another loopback server. The destructive suite refuses a non-loopback
 `E2E_BASE` unless `E2E_ALLOW_REMOTE=1` is explicitly set; only use that for a
 disposable, non-production target. `tests/desktop_walkthrough.py` is
-Windows-only. See the README Testing section for the full commands and the
-targeted Firefox set.
+Windows-only. For isolated parallel runs, start `e2e_server.py` with
+`E2E_PORT` + `E2E_DATA_DIR=<disposable workspace dir>` and match it with
+`E2E_BASE`; the defaults (`:5566`, `tools/.e2e-data`) are unchanged. See the
+README Testing section for the full commands and the targeted Firefox set.
 
 The backend test suite makes **no real network calls** and needs no API keys. It
 covers auth/CSRF, admin guards, token accounting, Stripe checkout + webhooks,
 watermarking, email verification/reset, Turnstile gating, 2FA, analytics, SEO
 endpoints, account deletion, refunds, edit output caps, render/HEIC/font
-throttling and concurrency, retention/cleanup safety and migration atomicity.
-Current local counts: **68 backend, 312 Chromium, 155 targeted Firefox** checks.
+throttling and concurrency, retention/cleanup safety and migration atomicity,
+logo-only branding + visible-ink edge bounds/bakes, and `/help` route
+metadata/guide/media-manifest coverage.
+Current local counts: **70 backend, 383 Chromium, 156 targeted Firefox** checks.
 
 GitHub Actions (`.github/workflows/ci.yml`) runs the backend suite, the frontend
 build, and both UI suites (full Chromium + targeted Firefox, each with a fresh
@@ -145,9 +149,12 @@ when necessary.
 | `captcha.py`, `moderation.py`, `email_service.py`, `two_factor.py` | Abuse gates and integrations |
 | `config.py`, `db.py` | Environment config, pricing/margin math, SQLite schema + helpers |
 | `.github/workflows/` | CI: backend tests, frontend build and full Chromium + targeted Firefox UI E2E |
-| `frontend/` | React 18 + Vite + Tailwind UI (landing, auth, generator/editor, history, billing, account, admin, legal) |
+| `frontend/` | React 18 + Vite + Tailwind UI (editorial landing, help hub, auth, generator/editor, history, billing, account, admin, legal) |
+| `frontend/public/help/` | Self-hosted help demo media (7× WebM + GIF + poster), `media-manifest.json`, written guide |
+| `frontend/src/components/landing/`, `frontend/src/pages/help/` | Landing sections + Help hub content/player/reference |
+| `frontend/src/components/ui/TouchRange.jsx` | Native range wrapper with the phone double-tap lock (desktop mouse/keyboard untouched) |
 | `deploy/` | Reference systemd unit, test- and UI-gated deploy script, backup script, monitor, logrotate config |
-| `tools/` | One-off asset generators (logo, OG image, landing samples, README GIFs) |
+| `tools/` | One-off asset generators (logo, OG image, landing samples, README GIFs) + `help_media/` real-UI recorder/encoder/QA |
 | `tests/` | Backend integration tests and Playwright E2E checks |
 
 ## Where to wire a new feature
@@ -160,7 +167,10 @@ when necessary.
 - **SPA page:** add the lazy import and path sets in `frontend/src/App.jsx`, add
   its title/description to `frontend/src/lib/routeMeta.js`, and mirror it in
   `app.py` (`KNOWN_ROUTES`, `PUBLIC_INDEX_PATHS` and `ROUTE_META`). Public pages
-  also belong in `sitemap.xml`; app pages stay `noindex`.
+  also belong in `sitemap.xml`; app pages stay `noindex`. `/help` is the
+  reference implementation, including a self-hosted media manifest and written
+  guide; refresh recordings with `tools/help_media/capture.py` when editor/UI
+  interactions change (see `tools/help_media/README.md`).
 - **Database:** add the table/column to the initial schema in `db.py` and to the
   additive `_migrate`/`_ensure_column` path so existing SQLite databases upgrade
   in place. Add an old-database migration test.
@@ -178,7 +188,10 @@ when necessary.
   `frontend/src/lib/editor.js` with `showcase._edit_homography` /
   `bake_edit_file`, and `frontend/src/lib/watermark.js` with
   `showcase.normalize_watermark_config` / the Pillow baker. Verify preview and
-  exported output in both Chromium and the backend tests.
+  exported output in both Chromium and the backend tests. Placement clamps must
+  use visible-ink bounds (not invisible padding), keep visible pixels on-canvas,
+  allow logo-only (`text:""` + logo), and preserve the phone double-tap slider
+  lock while desktop mouse/keyboard stay immediate.
 - **Tests and docs:** add a backend test for backend behavior and a Playwright
   check for user-visible flows; update README, `.env.example`, legal copy and
   any affected docs in the same change.
@@ -195,7 +208,10 @@ A few behaviours are load-bearing for safety and margin; please preserve them:
   rotated or edited in the app. Paid and admin generations are always clean;
   optional Branding (text + built-in infinity placeholder or sanitized per-user
   SVG logo on the configured left/right side) is stored in the edit recipe and
-  baked server-side, never over the clean master. Admins can save a separate
+  baked server-side, never over the clean master. Logo-only branding is valid
+  when Show logo is on and text is empty; placement uses visible-ink bounds so
+  branding can reach (but never leave) the image edge, and visible background
+  boxes stay fully inside. Admins can save a separate
   admin-only Edited copy without changing the public gallery.
 - **Paid/admin full-resolution media is temporary.** 8image stores the
   EXIF/GPS-stripped original and the 8K result for paid/admin generations under
@@ -237,7 +253,7 @@ update tests. When behavior changes, update the matching legal pages in
 1. Keep changes focused; one topic per PR.
 2. Run `python tests/test_saas_backend.py` and `npm run build` inside
    `frontend/` before pushing; run the targeted Playwright checks for UI changes
-   (CI runs the full 312 Chromium / 155 Firefox matrix on every push and PR).
+   (CI runs the full 383 Chromium / 156 Firefox matrix on every push and PR).
    `deploy/deploy.sh` also enforces the UI gate before restarting production.
 3. If you add or rename an environment variable, document it in `.env.example`
    and the README configuration table.

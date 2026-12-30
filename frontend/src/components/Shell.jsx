@@ -14,6 +14,7 @@ import {
   UserRound,
   ArrowRight,
   Image as ImageIcon,
+  BookOpen,
 } from "lucide-react";
 import { BrandLockup } from "@/components/Logo";
 import { Modal } from "@/components/Modal";
@@ -32,6 +33,8 @@ const NAV_ITEMS = [
 
 const LANDING_ANCHORS = [
   { id: "samples", label: "Before / after" },
+  { id: "details", label: "Details", wideOnly: true },
+  { id: "how-it-works", label: "How it works" },
   { id: "showcase", label: "Public gallery" },
   { id: "pricing", label: "Pricing" },
   { id: "faq", label: "FAQ" },
@@ -173,6 +176,7 @@ export function Header({ user, path, onLogout }) {
 
 export function PublicHeader({ showAnchors = false, signedIn = false }) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const onHelp = typeof window !== "undefined" && window.location.pathname === "/help";
   const isOnLandingPage = () =>
     window.location.pathname === "/" || window.location.pathname === "/landing";
   const landingPath = signedIn ? "/landing" : "/";
@@ -228,51 +232,51 @@ export function PublicHeader({ showAnchors = false, signedIn = false }) {
         >
           <BrandLockup size={32} subtitleClassName="hidden sm:block" />
         </button>
-        {showAnchors && (
-          <nav className="hidden items-center gap-6 font-display text-xs font-medium text-muted-foreground md:flex">
-            <a
-              href="#samples"
-              onClick={(e) => scrollToAnchor(e, "samples")}
-              className="inline-flex min-h-10 items-center transition-colors hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60"
-            >
-              Before / after
-            </a>
-            <a
-              href="#showcase"
-              onClick={(e) => scrollToAnchor(e, "showcase")}
-              className="inline-flex min-h-10 items-center transition-colors hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60"
-            >
-              Public gallery
-            </a>
-            <a
-              href="#pricing"
-              onClick={(e) => scrollToAnchor(e, "pricing")}
-              className="inline-flex min-h-10 items-center transition-colors hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60"
-            >
-              Pricing
-            </a>
-            <a
-              href="#faq"
-              onClick={(e) => scrollToAnchor(e, "faq")}
-              className="inline-flex min-h-10 items-center transition-colors hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60"
-            >
-              FAQ
-            </a>
-          </nav>
-        )}
+        <nav
+          aria-label="Public navigation"
+          className="hidden items-center gap-4 font-display text-xs font-medium text-muted-foreground lg:flex xl:gap-6"
+        >
+          {showAnchors &&
+            LANDING_ANCHORS.map((anchor) => (
+              <a
+                key={anchor.id}
+                href={`#${anchor.id}`}
+                onClick={(e) => scrollToAnchor(e, anchor.id)}
+                className={cn(
+                  "min-h-10 items-center transition-colors hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60",
+                  anchor.wideOnly ? "hidden xl:inline-flex" : "inline-flex"
+                )}
+              >
+                {anchor.label}
+              </a>
+            ))}
+          <a
+            href="/help"
+            aria-current={onHelp ? "page" : undefined}
+            onClick={(e) => {
+              e.preventDefault();
+              navigate("/help");
+            }}
+            className={cn(
+              "inline-flex min-h-10 items-center gap-1.5 transition-colors hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60",
+              onHelp && "text-orange-400"
+            )}
+          >
+            <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
+            Help
+          </a>
+        </nav>
         <div className="flex shrink-0 items-center gap-1 sm:gap-2">
-          {showAnchors && (
-            <button
-              type="button"
-              onClick={() => setMenuOpen(true)}
-              aria-label="Open navigation menu"
-              aria-expanded={menuOpen}
-              aria-controls="public-mobile-menu"
-              className="inline-flex h-11 w-11 items-center justify-center rounded-full border border-border bg-card/60 text-muted-foreground transition-colors hover:border-orange-500/50 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60 md:hidden"
-            >
-              <MenuIcon className="h-4 w-4" />
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => setMenuOpen(true)}
+            aria-label="Open navigation menu"
+            aria-expanded={menuOpen}
+            aria-controls="public-mobile-menu"
+            className="inline-flex h-11 w-11 items-center justify-center rounded-full border border-border bg-card/60 text-muted-foreground transition-colors hover:border-orange-500/50 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60 lg:hidden"
+          >
+            <MenuIcon className="h-4 w-4" />
+          </button>
           {signedIn ? (
             <>
               <button
@@ -315,15 +319,15 @@ export function PublicHeader({ showAnchors = false, signedIn = false }) {
         </div>
       </div>
     </header>
-    {showAnchors && (
-      <Modal
-        open={menuOpen}
-        onClose={() => setMenuOpen(false)}
-        title="Menu"
-        className="max-w-xs"
-        bodyClassName="p-3"
-      >
-        <div id="public-mobile-menu">
+    <Modal
+      open={menuOpen}
+      onClose={() => setMenuOpen(false)}
+      title="Menu"
+      className="max-w-xs"
+      bodyClassName="p-3"
+    >
+      <div id="public-mobile-menu">
+        {showAnchors && (
           <nav aria-label="Landing page sections" className="flex flex-col gap-1">
             {LANDING_ANCHORS.map((item) => (
               <button
@@ -337,7 +341,33 @@ export function PublicHeader({ showAnchors = false, signedIn = false }) {
               </button>
             ))}
           </nav>
-          <div className="mt-3 grid grid-cols-1 gap-2 border-t border-border/60 pt-3">
+        )}
+        <div
+          className={cn(
+            "grid grid-cols-1",
+            showAnchors && "mt-3 border-t border-border/60 pt-3"
+          )}
+        >
+          <button
+            type="button"
+            onClick={() => {
+              setMenuOpen(false);
+              navigate("/help");
+            }}
+            aria-current={onHelp ? "page" : undefined}
+            className={cn(
+              "inline-flex min-h-12 w-full items-center justify-between rounded-xl px-3 text-left font-display text-sm font-medium transition-colors hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60",
+              onHelp ? "text-orange-400" : "text-foreground"
+            )}
+          >
+            <span className="inline-flex items-center gap-2">
+              <BookOpen className="h-4 w-4" aria-hidden="true" />
+              Help &amp; tutorials
+            </span>
+            <ArrowRight className="h-4 w-4 text-muted-foreground" />
+          </button>
+        </div>
+        <div className="mt-3 grid grid-cols-1 gap-2 border-t border-border/60 pt-3">
             {signedIn ? (
               <>
                 <Button
@@ -393,10 +423,9 @@ export function PublicHeader({ showAnchors = false, signedIn = false }) {
                 </Button>
               </>
             )}
-          </div>
         </div>
-      </Modal>
-    )}
+      </div>
+    </Modal>
     </>
   );
 }
@@ -408,6 +437,7 @@ export function Footer() {
       <nav className="flex flex-wrap items-center justify-center gap-x-1 gap-y-0 py-1 text-[11px]">
         {[
           ["/showcase", "Public gallery"],
+          ["/help", "Help & tutorials"],
           ["/terms", "Terms"],
           ["/privacy", "Privacy"],
           ["/refunds", "Refunds"],

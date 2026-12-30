@@ -2,7 +2,9 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import { fileURLToPath, URL } from "node:url";
 
-const BACKEND = "http://127.0.0.1:5000";
+// Keep the default local backend on :5000; parallel UI workstreams can point
+// the Vite proxy at their own throwaway backend with VITE_API_TARGET.
+const BACKEND = process.env.VITE_API_TARGET || "http://127.0.0.1:5000";
 
 export default defineConfig({
   plugins: [react()],
@@ -12,6 +14,12 @@ export default defineConfig({
     },
   },
   server: {
+    // The editor/agent tooling can leave short-lived *.tmpdir folders beside
+    // source files while saving. Watching those on Windows can crash chokidar
+    // with EBUSY and take the dev server down, so ignore them explicitly.
+    watch: {
+      ignored: ["**/node_modules/**", "**/.git/**", "**/*.tmpdir/**", "**/*.tmp/**"],
+    },
     proxy: {
       "/api": BACKEND,
       "/heartbeat": BACKEND,

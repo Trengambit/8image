@@ -171,6 +171,30 @@ a,
   }
 }
 
+/* Landing page: full-bleed orange ticker ribbon between hero and spotlight.
+   Applied with motion-safe: utilities so reduced-motion visitors get the
+   static first frame instead. The track holds two identical halves. */
+@keyframes landing-marquee {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+/* Landing FAQ: a short, soft settle for the answer panel when it opens. */
+@keyframes landing-answer {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 /* Indeterminate bar for long server-side PNG bakes (marketing copy). */
 @keyframes editor-progress-indeterminate {
   0% {

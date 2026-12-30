@@ -5,7 +5,9 @@ from ``tools/playwright_server.py`` so the quick UI smoke checks keep their
 existing seed and defaults.
 
 It deletes ``tools/.e2e-data`` on startup, so start one fresh instance before
-each full or targeted UI E2E run (and stop it before starting another).
+each full or targeted UI E2E run (and stop it before starting another). Set
+``E2E_PORT`` and ``E2E_DATA_DIR`` (a disposable workspace directory) to run
+isolated parallel instances; the defaults stay 5566 and ``tools/.e2e-data``.
 
 Outgoing email is captured in ``tools/.e2e-data/outbox.json`` instead of being
 sent. Stripe Checkout / Customer Portal calls return local fake URLs
@@ -27,7 +29,14 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
 PORT = int(os.environ.get("E2E_PORT", "5566"))
-DATA_DIR = os.path.join(ROOT, "tools", ".e2e-data")
+# Optional override lets parallel local runs (for example, one per frontend
+# workstream) keep their throwaway servers isolated. The default is unchanged:
+# the suite still wipes tools/.e2e-data on startup.
+DATA_DIR = os.path.abspath(
+    os.environ.get("E2E_DATA_DIR") or os.path.join(ROOT, "tools", ".e2e-data")
+)
+if DATA_DIR == ROOT or os.path.commonpath([DATA_DIR, ROOT]) == DATA_DIR:
+    raise SystemExit("E2E_DATA_DIR must be a disposable directory inside the workspace.")
 OUTBOX = os.path.join(DATA_DIR, "outbox.json")
 shutil.rmtree(DATA_DIR, ignore_errors=True)
 os.makedirs(DATA_DIR, exist_ok=True)

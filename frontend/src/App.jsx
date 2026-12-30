@@ -24,11 +24,13 @@ const VerifyEmailPage = lazy(() => import("@/pages/VerifyEmailPage"));
 const LegalPage = lazy(() => import("@/pages/LegalPage"));
 const ResetPasswordPage = lazy(() => import("@/pages/ResetPasswordPage"));
 const TestimonialsPage = lazy(() => import("@/pages/TestimonialsPage"));
+const HelpPage = lazy(() => import("@/pages/HelpPage"));
 
 const LEGAL_PATHS = new Set(["/terms", "/privacy", "/refunds", "/acceptable-use"]);
 const AUTH_PATHS = new Set(["/login", "/signup"]);
 const CONTACT_PATHS = new Set(["/contact", "/report-abuse"]);
 const SHOWCASE_PATHS = new Set(["/showcase", "/testimonials"]);
+const HELP_PATHS = new Set(["/help"]);
 const PROTECTED_PATHS = new Set(["/history", "/billing", "/account", "/admin"]);
 const KNOWN_PATHS = new Set([
   "/",
@@ -45,6 +47,7 @@ const KNOWN_PATHS = new Set([
   "/reset-password",
   "/showcase",
   "/testimonials",
+  "/help",
   ...LEGAL_PATHS,
 ]);
 const normalizePath = (value) => (value === "/testimonials" ? "/showcase" : value);
@@ -586,6 +589,25 @@ export default function App() {
           <main className="w-full flex-1 px-4 py-8 sm:px-6 sm:py-10 lg:px-8">
             <Suspense fallback={<InlineLoading label="Loading public gallery…" />}>
               <TestimonialsPage auth={auth} refreshUser={refreshUser} />
+            </Suspense>
+          </main>
+          <Footer />
+        </div>
+      </>
+    );
+  }
+
+  // Public help / tutorial hub: same public shell whether signed in or out, so
+  // the guide works as a shareable link for visitors and customers alike.
+  if (HELP_PATHS.has(path)) {
+    return (
+      <>
+        <Notice notice={notice} onDismiss={() => setNotice(null)} />
+        <div className="flex min-h-dvh flex-col">
+          <PublicHeader showAnchors signedIn={!!auth.user} />
+          <main className="w-full flex-1">
+            <Suspense fallback={<InlineLoading label="Loading help & tutorials…" />}>
+              <HelpPage auth={auth} signedIn={!!auth.user} />
             </Suspense>
           </main>
           <Footer />

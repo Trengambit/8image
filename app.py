@@ -603,6 +603,7 @@ PUBLIC_INDEX_PATHS = {
     "/refunds",
     "/acceptable-use",
     "/showcase",
+    "/help",
 }
 
 KNOWN_ROUTES = {
@@ -620,6 +621,7 @@ KNOWN_ROUTES = {
     "/reset-password",
     "/showcase",
     "/testimonials",
+    "/help",
     "/terms",
     "/privacy",
     "/refunds",
@@ -656,6 +658,19 @@ ROUTE_META = {
         "description": "Browse real 8image before/after results from approved public gallery entries. View and download the full-resolution results.",
         "og_title": "Public gallery — 8image before & after results",
         "og_description": "See real before/after results enhanced with 8image and view the public gallery.",
+    },
+    "/help": {
+        "title": "Help & tutorials — How to use 8image",
+        "description": (
+            "Learn 8image step by step: upload a photo, enhance it to 8K, crop, adjust, "
+            "add branding, download and use the public gallery — with desktop and phone "
+            "demo videos, transcripts and a full control reference."
+        ),
+        "og_title": "Help & tutorials — How to use 8image",
+        "og_description": (
+            "Watch real desktop and phone demos, follow the written steps and look up "
+            "every button in the 8image editor, history and public gallery."
+        ),
     },
     "/login": {
         "title": "Sign in — 8image",
@@ -1169,6 +1184,7 @@ def sitemap_xml():
         ("/refunds", "0.3", "yearly"),
         ("/acceptable-use", "0.3", "yearly"),
         ("/showcase", "0.7", "weekly"),
+        ("/help", "0.6", "monthly"),
     ]
     urls = "".join(
         "  <url>\n"

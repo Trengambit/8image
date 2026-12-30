@@ -92,9 +92,12 @@ Key product rules:
   **Crop & ratio** (Instagram, YouTube, Shorts/TikTok, Facebook, X, LinkedIn, Pinterest, wallpapers
   and custom), **Adjust** (free rotation with automatic zoom so there are never black corners,
   zoom, and forward/back perspective lean), and **Branding** (text, fonts, built-in infinity logo
-  placeholder or uploaded SVG logo on either side). Each step stays applied in the preview and
-  export as you move forward (crop locks on Adjust; Branding shows the final cropped/adjusted
-  frame). Exports are rendered server-side at the exact target dimensions.
+  placeholder or uploaded SVG logo on either side — or a logo with no text at all). Visible
+  branding can be dragged flush to the exact image edge (invisible padding no longer blocks it),
+  while a visible background box stays fully inside; phone sliders stay locked until double-tapped
+  so scrolling cannot change values. Each step stays applied in the preview and export as you
+  move forward (crop locks on Adjust; Branding shows the final cropped/adjusted frame). Exports
+  are rendered server-side at the exact target dimensions.
 - **Accounts & security:** email/password, optional password reset by email, Google/GitHub/
   X/TikTok/Facebook/Instagram OAuth, change password, sign out other devices, CSRF protection, and an
   admin role that cannot be claimed by registration, request fields or OAuth email matching.
@@ -108,22 +111,35 @@ Key product rules:
   to free-trial limits. Optional pre-upload OpenAI image moderation and Kie content-policy failure
   classification with automatic refunds complete the moderation stack.
 - **Marketing site & growth basics:** a full-width public landing page at `/` for logged-out
-  visitors with an admin-curated before/after hero demo of real user-generated results (the ordered
-  demo is inlined into the SPA shell so the hero paints the first curated result immediately instead
-  of flashing the built-in fallback), followed by sections in this order: admin-curated **Detail
-  spotlights** (zoomed side-by-side detail crops, Tracking or Free crop boxes, optional blank copy
-  drafts), a visual three-step before/after pipeline using a public-gallery pair or admin-uploaded
-  images, a scannable 8K/proof stats band, a two-column **public gallery** grid showing published
-  results, live pricing table and FAQ. Desktop layouts use the full viewport width with larger
-  images instead of narrow centered columns. Images use display-resolution previews with a
-  conditional fade-in/progress loader (no half-loaded frames and no rotating spinners on fast/cached
-  images). Open Graph/Twitter tags, a 1200×630 share image, canonical URLs, JSON-LD, `robots.txt`,
+  visitors, redesigned as an orange-on-black editorial issue with numbered chapters (01–07):
+  an admin-curated before/after hero demo of real user-generated results (the ordered demo is
+  inlined into the SPA shell so the hero paints the first curated result immediately instead of
+  flashing the built-in fallback), a full-bleed orange ticker ribbon, admin-curated **Detail
+  spotlights** as a diptych wall (zoomed original-vs-enhanced crops, Tracking or Free crop boxes,
+  optional blank copy drafts), a visual three-step **How it works** pipeline using a public-gallery
+  pair or admin-uploaded images, a full-width orange proof band (8K / 14d / 0 subscriptions / ¼
+  public-gallery credit), a justified **public gallery** wall of up to 12 published results, a
+  spacious six-row price list, a two-column sticky FAQ and a cinematic image-bleed final CTA. The
+  same data, actions, anchors (`#samples`, `#details`, `#how-it-works`, `#showcase`, `#pricing`,
+  `#faq`) and CTA tracking remain. Images use display-resolution previews with a conditional
+  fade-in/progress loader (no half-loaded frames and no rotating spinners on fast/cached images).
+  Open Graph/Twitter tags, a 1200×630 share image, canonical URLs, JSON-LD, `robots.txt`,
   `sitemap.xml` and web manifest; privacy-friendly first-party analytics (cookie-less, no raw IPs,
   Do Not Track respected); and public `/contact` + `/report-abuse` pages backed by a stored contact
   form that notifies support by email when configured and confirms receipt in the UI (plus report
-  actions on public-gallery entries).
-  Signed-in users can open the same landing page at `/landing` by clicking the header logo; its
-  CTAs switch to **Open app** / **History** / Billing pack links instead of sign-up.
+  actions on public-gallery entries). Signed-in users can open the same landing page at `/landing`
+  by clicking the header logo; its CTAs switch to **Open app** / **History** / Billing pack links
+  instead of sign-up.
+- **Help & tutorials hub (`/help`):** a public, indexable field guide linked from the landing
+  header, hero, How it works, FAQ, final CTA and every footer. Eleven chapters cover Quick start,
+  a single-player **real-UI demo hub** (7 clips: 6 desktop + 1 touch-recorded phone; each with
+  muted/lazy WebM, an animated GIF fallback, poster, live captions, numbered steps and a full
+  transcript), Enhance, Inside the editor, Branding & exact edges, Download & history, Public
+  gallery & rewards, On your phone, Pricing & account, a searchable/device-filterable **control
+  reference** covering every button in collapsible groups, and Troubleshooting & common questions.
+  It also offers a sticky table of contents, support links and a downloadable plain-text guide at
+  `/help/8image-help-guide.txt`. Media is self-hosted under `frontend/public/help/`; regenerate it
+  with `tools/help_media/capture.py` (see [`tools/help_media/README.md`](tools/help_media/README.md)).
 - **Public gallery & credits:** `/showcase` (legacy `/testimonials` 301-redirects there) lists
   approved entries in a larger two-column grid with display-resolution previews and free, no-login
   downloads of the full-resolution
@@ -209,9 +225,9 @@ and shows **12 Detail spotlights** (all sourced from public-gallery entries).
 
 ### Screenshots
 
-| Landing page | Public gallery before/after viewer |
-| --- | --- |
-| <img src="assets/readme/screenshot-landing.jpg" alt="8image landing page showing the current curated before/after hero demo and public gallery navigation" width="420" /> | <img src="assets/readme/screenshot-showcase.jpg" alt="8image public gallery before/after viewer with slider controls, free Download Original and Download 8K buttons, and Editing mode" width="420" /> |
+| Landing page (redesigned) | Help & tutorials hub | Public gallery before/after viewer |
+| --- | --- | --- |
+| <img src="assets/readme/screenshot-landing.jpg" alt="Redesigned 8image landing page: editorial orange-on-black hero with the live before/after demo, chapter navigation, help links and CTAs" width="420" /> | <img src="assets/readme/screenshot-help.jpg" alt="8image Help & tutorials hub: the field-guide hero with desktop and phone demo collage, quick task cards and an on-this-page chapter list" width="420" /> | <img src="assets/readme/screenshot-showcase.jpg" alt="8image public gallery before/after viewer with slider controls, free Download Original and Download 8K buttons, and Editing mode" width="420" /> |
 
 ---
 
@@ -526,7 +542,10 @@ Only `is_admin` accounts can load admin APIs; everyone else sees "Admins only".
   popularity-sorted categories (Headlines, Condensed, Elegant, Modern, Vintage, Tech, Minimal),
   weight/size/spacing/opacity/rotation/colors/outline/background box/alignment/guide snapping and
   3×3 quick positions that align the whole branding block (including the logo) a fixed 4% inside
-  the chosen corner. Server-side baking uses matching Pillow layout.
+  the chosen corner. Visible-ink edge placement lets glyphs/logo/outline reach the exact image
+  edge when no background box is shown, while a visible background box stays fully inside;
+  logo-only branding is allowed by turning Show logo on and clearing the text. Server-side baking
+  uses matching Pillow layout and clamps the composed layer's alpha bounds inside the image.
 - **Landing demo:** curate the ordered landing-page hero demo: choose a position number to move
   items directly (items shift down instead of stepping with arrows), remove items (without deleting
   the source built-in sample or public-gallery entry), edit each item's label/note, and add removed
@@ -581,16 +600,24 @@ Only `is_admin` accounts can load admin APIs; everyone else sees "Admins only".
      rendered server-side with an exact projective transform + Pillow bicubic resampling.
   4. **Branding** (collapsible sections, scrollable): **Add branding** / **Remove branding**
      instead of an on/off switch; text prefilled with the user's last branding text or
-     `image.8thfloorhq.com`; text always renders as typed (no uppercase/lowercase toggles); the
-     **logo** toggle uses the built-in vector infinity mark by default (same color as the text
-     and scaled with the text) and can be placed left or right of the text; uploading an SVG
-     logo (max 512 KB, validated and sanitized server-side) replaces the placeholder, is saved to
-     the user's profile, and is reusable/replaceable at any time. The preview keeps the crop and
-     Adjust settings live into Branding. Branding settings (text, style, colors, outline,
-     background box, position, size, font, logo side) are saved per user and prefilled next time.
-     Fonts are chosen from the single searchable, paged Fontsource catalog (3,000+ families,
-     including the bundled fonts), with curated style categories (Headlines, Condensed, Elegant,
-     Modern, Vintage, Tech, Minimal) sorted by popularity within each category.
+     `image.8thfloorhq.com`; text always renders as typed (no uppercase/lowercase toggles).
+     **Logo-only branding** is supported: turn **Show logo** on and clear the text field (no
+     fallback domain is drawn); with both text and logo off, the default domain returns so Add
+     branding always shows something. The **logo** toggle uses the built-in vector infinity mark
+     by default (same color as the text and scaled with the text) and can be placed left or right
+     of the text; uploading an SVG logo (max 512 KB, validated and sanitized server-side) replaces
+     the placeholder, is saved to the user's profile, and is reusable/replaceable at any time.
+     The overlay, position sliders and guide snapping use the **visible branding bounds** (glyphs
+     + logo/mark + outline, or the background box when it is visible). With no background box,
+     invisible padding no longer blocks placement, so the branding can be dragged/slid flush to
+     the exact image edge and nothing can go outside; a background box or outline is kept fully
+     inside. The 3×3 quick cells align the visible block about 4% inside the corner, and rotation
+     is clamped using the rotated visible bounds. The preview keeps the crop and Adjust settings
+     live into Branding. Branding settings (text, style, colors, outline, background box, position,
+     size, font, logo side) are saved per user and prefilled next time. Fonts are chosen from the
+     single searchable, paged Fontsource catalog (3,000+ families, including the bundled fonts),
+     with curated style categories (Headlines, Condensed, Elegant, Modern, Vintage, Tech, Minimal)
+     sorted by popularity within each category.
   - Cancel discards changes; **Save** (Generator and History) persists the edit recipe and closes;
     **Download edited PNG** persists the recipe and branding profile, renders from the clean 8K
     master, and shows a **Download complete** view with Done / Keep editing / Submit to public
@@ -603,8 +630,14 @@ Only `is_admin` accounts can load admin APIs; everyone else sees "Admins only".
   frame or branding block edits without triggering fullscreen, and the expand button in the sheet
   header works even when a full crop covers the image. Branding sections are a single-open
   accordion, and the branding block can be dragged directly on the image with an enlarged touch
-  target, guide snapping and edge clamping (arrow keys nudge it for keyboard users). Desktop keeps
-  the side-by-side stage and controls panel.
+  target, guide snapping and edge clamping (arrow keys nudge it for keyboard users). **Touch
+  sliders are double-tap locked:** every Adjust and Branding slider has a comfortable 44px touch
+  area and shows “Double-tap to adjust” on phones. A single tap or a swipe/scroll that starts on
+  a slider changes nothing (vertical drags scroll the controls sheet); double-tap arms it (“Drag
+  to adjust now”), dragging sets the value, and lifting the finger re-locks it. Mouse and keyboard
+  input remain immediate, with no double-tap needed. On desktop the controls column fills the
+  full height under the tabs and scrolls internally (it no longer stops at the mobile 34dvh cap),
+  beside the flexible preview stage.
 - **History:** cards render the current edit over the thumbnail and expose **Submit to public
   gallery**, **Download original**, **Download 8K**, and **Editing mode** (restores the exact
   recipe used in the Generator; always non-destructive and re-editable). Public gallery
@@ -744,6 +777,17 @@ deployment; counters reset on restart and are not shared across instances):
   Bernoulli, drawn identically on the canvas preview and in Pillow baking): enabling **Show logo**
   with no uploaded SVG uses it, it inherits the text color and scales with the text, and
   `logo_side` places it left or right of the text.
+- **Logo-only branding:** explicit empty text is valid when Show logo or the legacy `mark` flag is
+  on. Both `frontend/src/lib/watermark.js` and `showcase.normalize_watermark_config` preserve
+  `text: ""` + `logo: true` for preview, saved recipes, branding profiles and Pillow bakes; the
+  logo is centred with no text gap and fills the requested overlay width. Missing text or empty
+  text without any logo/mark still falls back to `image.8thfloorhq.com`.
+- **Exact-edge placement (visible-ink bounds):** the canvas layout computes tight bounds from
+  per-glyph `actualBoundingBox*` extents, the logo/mark stroke, outline and — only when visible —
+  the background box. Position limits, snap/quick positions, rotation AABB and the dashed overlay
+  use these bounds; invisible padding therefore does not stop short text reaching the edge, while
+  visible pixels never leave the canvas. Pillow baking clamps the composed layer's alpha bbox the
+  same way, so preview, edited PNG and public-gallery bakes agree.
 - Inter for body and **Space Grotesk** for display text; both are self-hosted (no third-party web
   font requests). The Branding font picker bundles seven variable fonts under `assets/fonts/` and
   `frontend/public/fonts/` (Space Grotesk, Inter, Oswald, Playfair Display, Montserrat, Caveat and
@@ -872,7 +916,7 @@ preview thumbnail BLOBs).
 ├── rate_limit.py           # bounded in-process rate limits, render/download concurrency gates and shared edit-output caps
 ├── billing.py              # Checkout, Customers, Tax, Portal, refunds, webhook, fulfilment, transactions
 ├── admin.py                # stats/economics/analytics/users/tokens/status/generations/purchases/refunds/2FA/ledger/showcase/landing-demo/landing-details/landing-pipeline/font-catalog/reports
-├── showcase.py             # public gallery, submissions, 0.25-credit rewards, permanent media, reports, admin meta edit, edited-copy/branding bake (incl. built-in infinity mark + logo_side) + clean restore
+├── showcase.py             # public gallery, submissions, 0.25-credit rewards, permanent media, reports, admin meta edit, edited-copy/branding bake (incl. built-in infinity mark + logo_side, logo-only, visible-ink edge clamp) + clean restore
 ├── landing_demo.py         # curated landing-page hero before/after gallery + public /api/landing/demo
 ├── landing_details.py      # curated landing-page zoomed detail spotlights + public /api/landing/details
 ├── landing_pipeline.py     # public-gallery-chosen or admin-uploaded How it works images + public /api/landing/how-it-works
@@ -881,6 +925,7 @@ preview thumbnail BLOBs).
 ├── tools/generate_logo.py  # Nano Banana 3 logo-candidate generator
 ├── tools/generate_landing_samples.py  # enhanced real landing samples via Kie (one-off)
 ├── tools/build_readme_assets.py  # rebuilds README hero GIF/WebP and stitches workflow GIF/WebP
+├── tools/help_media/       # re-runnable real-UI recorder/encoder + QA for the 7 /help demo clips (see its README)
 ├── tools/make_og_image.py  # builds frontend/public/og-image.png (1200×630 share image)
 ├── make_icon.py            # derives .ico/.png/favicons from assets/logo.png
 ├── tests/test_saas_backend.py
@@ -891,9 +936,9 @@ preview thumbnail BLOBs).
 ├── assets/                 # logo.png, bundled fonts + OFL, README media (assets/readme/)
 ├── instance/               # SQLite DB, app log, media/ (git-ignored; temporary + public-gallery media)
 ├── frontend/
-│   ├── public/             # logo/favicon assets, samples/*.webp (+ display/ and thumbs/ derivatives), fonts/*.ttf + OFL notices, og-image.png, site.webmanifest
+│   ├── public/             # logo/favicon assets, samples/*.webp (+ display/ and thumbs/ derivatives), fonts/*.ttf + OFL notices, help/ media (WebM + GIF + posters, manifest, written guide), og-image.png, site.webmanifest
 │   └── src/
-│       ├── App.jsx         # auth state, SPA routing, public landing/auth/legal/contact routes, analytics page views
+│       ├── App.jsx         # auth state, SPA routing, public landing/help/auth/legal/contact routes, analytics page views
 │       ├── lib/analytics.js      # fire-and-forget first-party event helper (respects Do Not Track)
 │       ├── lib/attribution.js    # first-touch UTM/referrer capture + anonymous visitor id in localStorage
 │       ├── lib/routeMeta.js      # client-side route title/description/social meta updates for SPA navigation
@@ -903,9 +948,10 @@ preview thumbnail BLOBs).
 │       ├── lib/media.js    # direct-CDN/proxy fetch, image blob loading, downloads, edit mapping
 │       ├── lib/editor.js   # presets + crop/rotation/zoom/tilt math (auto-cover, affine/projective preview render)
 │       ├── lib/branding.js # branding profile defaults, prefill, logo upload + rasterization helpers
-│       ├── lib/watermark.js # shared branding/watermark config (incl. logo_side), layout, quick-position metrics and canvas renderer + built-in infinity mark (preview/export parity)
-│       ├── components/     # ImageEditor, BeforeAfterViewer, RenderProgress, LoadingImage, DetailCrop, DetailSpotlightSection, DetailSpotlightAdminPanel, BrandingPanel, ProgressBar, DownloadSuccessModal, ShowcaseAdminPanel, ShowcaseSubmitModal, ShowcaseCreditBadge, LandingDemoAdminPanel, PositionSelect, CaptchaWidget, Shell, Modal, ui primitives
-│       └── pages/          # Landing, Auth, VerifyEmail, Contact, Generator, History, Billing, Account, Admin, Legal, ResetPassword, Testimonials (public gallery at /showcase)
+│       ├── lib/watermark.js # shared branding/watermark config (incl. logo_side/logo-only), visible-ink bounds/position limits, canvas renderer + built-in infinity mark (preview/export parity)
+│       ├── components/     # ImageEditor, BeforeAfterViewer, BrandingPanel, TouchRange, landing/* (editorial landing sections), DetailSpotlightSection/Admin, Showcase*, ProgressBar, Shell, Modal, ui primitives, …
+│       ├── components/landing/ # HeroSection, CompareFrame, Marquee, PipelineSection, ProofBand, GallerySection, PricingSection, FaqSection, FinalCta, primitives
+│       └── pages/          # Landing, Help, pages/help/* (content, media catalog, demo player, control reference, FAQ), Auth, VerifyEmail, Contact, Generator, History, Billing, Account, Admin, Legal, ResetPassword, Testimonials (public gallery at /showcase)
 ├── .env.example
 ├── requirements.txt / requirements-dev.txt  # runtime deps; runtime + Playwright for tests
 ├── start.bat / start.sh / start.command / launch.vbs / stop.bat
@@ -1428,7 +1474,7 @@ python tests/test_saas_backend.py
 python tests/e2e_server.py          # terminal 1, leave running
 python tests/ui_e2e.py              # terminal 2 (Chromium; E2E_BROWSER=firefox for Firefox)
 
-# Targeted Firefox run used for the 155 checks (bash syntax; in PowerShell set the
+# Targeted Firefox run used for the 156 checks (bash syntax; in PowerShell set the
 # same names with $env:E2E_BROWSER and $env:E2E_ONLY).
 E2E_BROWSER=firefox E2E_ONLY=test_public_pages,test_editor_preview_pipeline_and_branding,test_paid_generator_editor_and_history,test_paid_marketing_watermark python tests/ui_e2e.py
 
@@ -1445,12 +1491,17 @@ data and fail to bind). The destructive UI suite refuses a non-loopback `E2E_BAS
 `E2E_ALLOW_REMOTE=1` is explicitly set; use that only for a disposable, non-production target.
 `E2E_ONLY` accepts comma-separated full or short test names (for example
 `test_public_pages`); `E2E_BASE` overrides the default `http://127.0.0.1:5566`.
+For isolated parallel runs, set `E2E_PORT` + `E2E_DATA_DIR` (a disposable workspace directory) when
+starting `tests/e2e_server.py`, and `E2E_BASE` for `ui_e2e.py`; `tools/help_media/capture.py`
+uses its own `:5573` server/data dir. The Vite dev proxy targets `http://127.0.0.1:5000` by
+default; set `VITE_API_TARGET` to point it at an isolated backend. The defaults remain `:5566`
+and `tools/.e2e-data`.
 `tests/desktop_walkthrough.py` is Windows-only (Win32 window positioning + tkinter).
 
 **CI and the deploy UI gate:** [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on
-every push, pull request and manual dispatch: backend tests (Python 3.12, currently **68**),
-frontend build (Node 22, **1979** modules), and a UI matrix with a fresh mocked server per job —
-full Chromium (**312** checks) and the targeted Firefox set (**155** checks). UI jobs upload server
+every push, pull request and manual dispatch: backend tests (Python 3.12, currently **70**),
+frontend build (Node 22, **1997** modules), and a UI matrix with a fresh mocked server per job —
+full Chromium (**383** checks) and the targeted Firefox set (**156** checks). UI jobs upload server
 and browser logs plus screenshots even on failure. In addition, `deploy/deploy.sh` runs the same
 two Playwright suites after building the frontend and before restarting the service; it fails
 closed when Playwright/Chromium/Firefox or OS libraries are missing, restores the previous
@@ -1472,7 +1523,7 @@ subnet abuse controls, failed free-trial counter release + OAuth verified-email 
 auth rate limits, security headers and API `Cache-Control: no-store`, Turnstile CAPTCHA on
 sign-up/free trial (not paid), admin 2FA setup/enable/login/replay rejection/recovery codes/
 regenerate/disable/non-admin denial, thumbnails (upload, ETag/304, Kie fallback), saved edit
-recipes + single-current-recipe upsert/ownership, HEIC `/api/convert-heic` conversion, per-user branding profile + sanitized SVG/PNG logo upload/serving + built-in infinity placeholder logo with left/right placement, server-side `/api/generations/<id>/render` (crop/rotation/zoom/lean + logo branding), public-gallery edited-copy render with recipe/logo while the entry stays clean, direct-CDN source URLs for clean images, account JSON export +
+recipes + single-current-recipe upsert/ownership, HEIC `/api/convert-heic` conversion, per-user branding profile + sanitized SVG/PNG logo upload/serving + built-in infinity placeholder logo with left/right placement, server-side `/api/generations/<id>/render` (crop/rotation/zoom/lean + logo branding), public-gallery edited-copy render with recipe/logo while the entry stays clean, logo-only branding normalization/profile/edit-recipe/Pillow-bake coverage, visible-ink edge bounds (huge padding reaches the edge, rotation ±30/45 not clipped, visible background box stays inside), public brand/bake parity, help route metadata/JSON-LD/sitemap, the downloadable written guide, the 7-clip media manifest + all 21 WebM/GIF/poster assets, direct-CDN source URLs for clean images, account JSON export +
 self-delete guard, moderation pre-check + Kie policy failure classification/filter/stats,
 Stripe Customer/Tax/Portal/admin refund + token clawback + idempotent refund record, public
 landing SEO meta/JSON-LD/robots/sitemap/OG assets + inlined landing-demo bootstrap (JSON and CSP
@@ -1497,7 +1548,11 @@ stay isolated.
 **Automated Playwright E2E (`tests/ui_e2e.py`)** runs against `tests/e2e_server.py`, which uses an
 isolated temp DB, mocked Kie responses, captured email (no real SMTP), fake Stripe checkout/portal
 redirects, and fake OAuth credentials. The full suite runs in Chromium covering:
-public/legal/contact/report-abuse pages, copy-email, generic password-reset request messaging,
+public/legal/contact/report-abuse pages, copy-email, the **Help & tutorials hub** (direct + SPA
+metadata/canonical/JSON-LD, TOC anchors, one-at-a-time Desktop/Phone demo playlist, real WebM
+playback + GIF fallback + posters, 7-clip manifest and all 21 assets, searchable/device-filterable
+collapsible control reference, troubleshooting FAQs, 390px jump nav/overflow/height budget),
+landing help links and the phone primary CTA above the fold, generic password-reset request messaging,
 invalid verification links, OAuth provider buttons and start redirect, Do Not Track analytics
 suppression, landing hero demo ordering/thumbnails and delayed-demo API no-flash behavior, landing
 detail spotlight section + admin crop editor (Tracking/Free modes, blank-copy drafts, position
@@ -1507,7 +1562,11 @@ picker/upload/reset, position-number reordering, public-gallery API/media/viewer
 credits, public Editing mode editor (export-size/crop/adjust/branding tabs, locked export/crop state across tabs, large-source preview transforms, `image.8thfloorhq.com`
 branding prefill, dynamic typeface previews + paged font catalog, preparing progress bar,
 built-in infinity default logo with left/right placement, quick-position corner alignment,
-single-open branding accordion, server-rendered edited PNG download), landing section order + raised spotlight cap (all
+single-open branding accordion, server-rendered edited PNG download), **branding exact-edge
+placement** (mouse drag past the corner, sliders, ±25° rotation and logo-only all stop flush at the
+visible edge without clipping; tight overlay; desktop controls column fills the viewport; 44px
+phone slider targets with single-tap/scroll-ignored, double-tap-drag, auto-relock behavior;
+logo-only preview/public download/payload/server bake), landing section order + raised spotlight cap (all
 returned spotlights rendered), sign-up validation, email verification banner + resend + single-use verify link +
 free-trial unlock and automatic watermark enforcement (no generator watermark toggle, unverified
 free-trial blocking, watermarked 8K download + success sheet), HEIC upload conversion to a JPEG
@@ -1530,8 +1589,8 @@ single-open branding accordion, direct touch branding drag), accessible dialog f
 restore (History/Admin/Generator lightboxes), editor/viewer tab keyboard navigation and
 aria-controls, Escape while editing text, post-download Keep editing state, `/showcase` SPA
 canonical/OG/Twitter metadata, the footer AGPL source link, and basic alt-text/accessible-name
-checks (312 checks in Chromium). Targeted public-gallery, editor preview pipeline/branding,
-HEIC/editor, History and paid branding passes are also run in Firefox (155 checks).
+checks including `/help` (383 checks in Chromium). Targeted public-gallery, editor preview
+pipeline/branding, HEIC/editor, History and paid branding passes are also run in Firefox (156 checks).
 `tests/desktop_walkthrough.py`
 additionally runs a headed Firefox walkthrough in the 2/3-screen layout with a `CURRENT STEP`
 banner in the 1/3 panel.
@@ -1632,16 +1691,23 @@ cost ~$0.09 per image.
 
 Implemented and deployed:
 
-- **Public landing page** at `/` for logged-out visitors: an admin-curated before/after hero demo
-  (currently 12 curated public-gallery entries out of 19 published; the nine built-in enhanced
-  Unsplash samples remain available in the admin catalog), server-inlined into the SPA shell so
-  refresh never flashes the built-in fallback; admin-curated **Detail spotlights** (currently 12);
-  a visual three-step **How it
-  works** pipeline using the **"Street sedan, rebuilt"** public-gallery pair (or an uploaded custom
-  pair) and a compact 8K/proof stats band; a large two-column public-gallery grid with before/after
-  sliders and a fullscreen viewer; live pricing table with pack CTAs that carry the chosen pack
-  through sign-up to Billing; FAQ; final CTA; and footer links to Public gallery / Contact / Report
-  abuse / legal pages.
+- **Public landing page** at `/` for logged-out visitors, redesigned as an editorial orange/black
+  issue with numbered chapters: an admin-curated before/after hero demo (currently 12 curated
+  public-gallery entries out of 19 published; the nine built-in enhanced Unsplash samples remain
+  available in the admin catalog), server-inlined into the SPA shell so refresh never flashes the
+  built-in fallback; a full-bleed orange ticker; admin-curated **Detail spotlights** as a diptych
+  wall (currently 12); a visual three-step **How it works** pipeline using the **"Street sedan,
+  rebuilt"** public-gallery pair (or an uploaded custom pair); a full-width orange 8K/proof band;
+  a justified public-gallery wall with before/after compare frames and fullscreen viewer; a
+  six-row price list with pack CTAs that carry the chosen pack through sign-up to Billing; a
+  two-column sticky FAQ; an image-bleed final CTA; and footer links to Public gallery / Help /
+  Contact / Report abuse / legal pages.
+- **Help & tutorials hub** at `/help`: indexable, linked from the landing header/hero/How it works/
+  FAQ/CTA and every footer; 11 chapters, a single-player 7-clip real-UI demo hub (WebM + animated
+  GIF fallback + poster + live captions + steps + transcript), searchable/device-filterable control
+  reference (88 controls in 10 groups), troubleshooting/common-question FAQs and a downloadable
+  written guide. Designed mobile-first with a sticky jump bar, no horizontal overflow, and a
+  compact height budget (11,504 px desktop / 17,867 px phone).
 - **SEO & social basics:** server-rendered per-route titles, descriptions, OG/Twitter metadata and
   JSON-LD (`WebSite`, `SoftwareApplication` + pack offers, `FAQPage`), 1200×630 share image
   (`/og-image.png`), route-aware canonical URLs, `noindex` for app/unknown routes with a real 404
@@ -1667,9 +1733,12 @@ Implemented and deployed:
   tabbed editor (**Export size**, **Crop & ratio**, **Adjust**, **Branding**) is shared by Generator,
   History, public-gallery **Editing mode** and the admin **Edited copy** surface, with a single
   non-destructive recipe per generation, per-user branding profile + built-in infinity placeholder
-  logo or sanitized SVG logo (left/right placement), phone-first mobile shell (large preview stage,
+  logo or sanitized SVG logo (left/right placement, or logo-only with no text), visible-ink edge
+  placement (branding can touch but never leave the image; visible background boxes stay inside),
+  phone-first mobile shell (large preview stage,
   bottom tab rail, collapsible controls sheet, tap-to-fullscreen, single-open branding accordion and
-  direct touch branding drag), server-side Pillow rendering, progress bars and a post-download
+  direct touch branding drag, 44px double-tap-locked sliders so scrolling cannot change values),
+  full-height desktop controls panel, server-side Pillow rendering, progress bars and a post-download
   success view. The public gallery always shows
   the clean original → generated pair (separate admin-only edited copies never replace public-gallery
   media), has display previews, a responsive two-column grid, pagination, multiple featured entries,
@@ -1686,7 +1755,9 @@ Implemented and deployed:
   History, Admin and Generator lightboxes; WAI-ARIA tablists with Arrow/Home/End keyboard
   navigation and `aria-controls`/`tabpanel` in the editor and before/after viewer; Escape no longer
   closes the editor while typing; post-download **Keep editing** preserves the active tab; and
-  `/showcase` client navigation refreshes canonical/OG/Twitter metadata.
+  `/showcase` and `/help` client navigation refreshes canonical/OG/Twitter metadata; the Help hub
+  has a single h1, native details/summary accordions, named controls, alt text, reduced-motion
+  handling and sticky section navigation.
 - **Lifecycle & retention:** optional email readiness/expiry notifications when SMTP is
   configured; retention pruning for abuse/analytics events and expired tokens, plus anonymized
   purchase/token-ledger retention after account deletion. Temporary media, pending submissions and
@@ -1791,7 +1862,7 @@ files, copy them into place (or rerun your provisioning step), preserve executab
 can silently drop SMTP alerts. The live monitor was synced from this repository during the
 2026-12-30 readiness pass.
 
-The deploy UI gate uses `/srv/8image/venv` and runs **312 Chromium + 155 targeted Firefox** checks
+The deploy UI gate uses `/srv/8image/venv` and runs **383 Chromium + 156 targeted Firefox** checks
 after the build and before restarting `8image.service`; each suite gets a fresh
 `tests/e2e_server.py` on `127.0.0.1:5566` and a throwaway data dir. Provision the host once:
 `/srv/8image/venv/bin/pip install -r requirements-dev.txt`,

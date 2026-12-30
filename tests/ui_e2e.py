@@ -10,11 +10,12 @@ Usage:
 
 Environment switches:
     E2E_BASE=http://127.0.0.1:5566
+    E2E_DATA_DIR=C:\\temp\\8image-e2e (throwaway dir used by e2e_server.py; default tools/.e2e-data)
     E2E_BROWSER=chromium|firefox (default chromium)
     E2E_HEADED=1 (show the browser window)
     E2E_SUFFIX=run1 (emoji-free unique suffix for new test accounts)
     E2E_ONLY=test_public_pages,test_paid_generator_editor_and_history
-        (comma-separated full or short test names; default: all 12 sections)
+        (comma-separated full or short test names; default: all sections)
     E2E_ALLOW_REMOTE=1 (opt in to a non-loopback E2E_BASE; tests mutate data)
 """
 
@@ -53,7 +54,12 @@ if _BASE_HOST not in {"127.0.0.1", "localhost", "::1"} and os.environ.get("E2E_A
 BROWSER = os.environ.get("E2E_BROWSER", "chromium").lower()
 HEADED = os.environ.get("E2E_HEADED", "0") == "1"
 SUFFIX = os.environ.get("E2E_SUFFIX") or str(int(time.time()))[-6:]
-OUTBOX = os.path.join(ROOT, "tools", ".e2e-data", "outbox.json")
+OUTBOX = os.path.join(
+    os.path.abspath(
+        os.environ.get("E2E_DATA_DIR") or os.path.join(ROOT, "tools", ".e2e-data")
+    ),
+    "outbox.json",
+)
 SCREENSHOTS = os.path.join(ROOT, "tools", "ui_screenshots")
 os.makedirs(SCREENSHOTS, exist_ok=True)
 SAMPLE_BEFORE = os.path.join(ROOT, "frontend", "public", "samples", "street-before.webp")
@@ -238,6 +244,19 @@ def test_public_pages(browser):
         and "noopener" in (source_link.get_attribute("rel") or "")
         and "AGPL-3.0" in source_link.inner_text(),
         source_link.count(),
+    )
+    check(
+        "landing exposes the help guide from its header, hero and footer",
+        page.locator('header a[href="/help"]').count() >= 1
+        and page.locator('main a[href="/help"]').count() >= 1
+        and page.locator('footer a[href="/help"]').count() == 1
+        and page.locator("#how-it-works [data-testid='landing-pipeline']").count() == 1,
+        {
+            "header": page.locator('header a[href="/help"]').count(),
+            "main": page.locator('main a[href="/help"]').count(),
+            "footer": page.locator('footer a[href="/help"]').count(),
+            "how_it_works": page.locator("#how-it-works [data-testid='landing-pipeline']").count(),
+        },
     )
     landing_text = page.locator("body").inner_text().lower()
     check(
@@ -955,6 +974,540 @@ def test_public_pages(browser):
 
 
 @section
+def test_help_tutorial_page(browser):
+    """The public help hub: route/SEO, real desktop + phone demo media,
+    searchable control reference, FAQs, landing integration and mobile layout."""
+    DEMO_IDS = [
+        "enhance-desktop",
+        "editor-desktop",
+        "branding-logo-edge",
+        "download-history",
+        "gallery-desktop",
+        "mobile-editor",
+        "submit-gallery",
+    ]
+    HELP_TITLE = "Help & tutorials — How to use 8image"
+    HELP_DESCRIPTION = (
+        "Learn 8image step by step: upload a photo, enhance it to 8K, crop, adjust, "
+        "add branding, download and use the public gallery — with desktop and phone "
+        "demo videos, transcripts and a full control reference."
+    )
+    HELP_OG_DESCRIPTION = (
+        "Watch real desktop and phone demos, follow the written steps and look up "
+        "every button in the 8image editor, history and public gallery."
+    )
+
+    def read_meta(page_obj):
+        return page_obj.evaluate(
+            """() => {
+                const content = (sel) => document.querySelector(sel)?.getAttribute('content') || '';
+                const canonical = document.querySelector('link[rel="canonical"]');
+                return {
+                    title: document.title,
+                    description: content('meta[name="description"]'),
+                    canonical: canonical ? canonical.getAttribute('href') : '',
+                    ogTitle: content('meta[property="og:title"]'),
+                    ogDescription: content('meta[property="og:description"]'),
+                    ogUrl: content('meta[property="og:url"]'),
+                    twitterTitle: content('meta[name="twitter:title"]'),
+                    twitterDescription: content('meta[name="twitter:description"]'),
+                    robots: content('meta[name="robots"]'),
+                };
+            }"""
+        )
+
+    def check_help_meta(label, page_obj, origin):
+        meta = read_meta(page_obj)
+        check(
+            label,
+            meta["title"] == HELP_TITLE
+            and meta["description"] == HELP_DESCRIPTION
+            and meta["canonical"] == origin + "/help"
+            and meta["ogUrl"] == origin + "/help"
+            and meta["ogTitle"] == HELP_TITLE
+            and meta["ogDescription"] == HELP_OG_DESCRIPTION
+            and meta["twitterTitle"] == HELP_TITLE
+            and meta["twitterDescription"] == HELP_OG_DESCRIPTION,
+            meta,
+        )
+        return meta
+
+    ui = UI(browser)
+    page = ui.page
+    page.goto(BASE + "/help", wait_until="domcontentloaded")
+    page.locator("h1").first.wait_for(state="visible", timeout=25000)
+    page.wait_for_timeout(1300)
+    origin = page.evaluate("() => window.location.origin")
+    h1_text = page.locator("h1").first.inner_text()
+    check(
+        "help page renders the field-guide hero",
+        "field guide" in h1_text.lower() and page.locator("h1").count() == 1,
+        h1_text,
+    )
+    direct_meta = check_help_meta("direct /help has complete canonical, OG and Twitter metadata", page, origin)
+    check(
+        "direct /help is indexable with WebPage structured data",
+        direct_meta["robots"] == "index,follow"
+        and page.locator("script[type='application/ld+json']").count() == 1
+        and '"@type":"WebPage"' in (page.locator("script[type='application/ld+json']").first.text_content() or "")
+        and f'"url":"{origin}/help"' in (page.locator("script[type='application/ld+json']").first.text_content() or ""),
+        direct_meta["robots"],
+    )
+    sitemap = page.request.get(BASE + "/sitemap.xml").text()
+    check("sitemap.xml lists the help guide", f"<loc>{origin}/help</loc>" in sitemap)
+    guide = page.request.get(BASE + "/help/8image-help-guide.txt")
+    guide_text = guide.text().lower()
+    check(
+        "downloadable written guide is served and covers the editor",
+        guide.ok
+        and "text/plain" in (guide.headers.get("content-type") or "")
+        and len(guide_text) > 10000
+        and "double-tap" in guide_text
+        and "export size" in guide_text,
+        (guide.status, len(guide_text)),
+    )
+    check(
+        "help page keeps its header/footer shell and guide entry points",
+        page.locator('header a[href="/help"][aria-current="page"]').count() == 1
+        and page.locator('footer a[href="/help"]').count() == 1
+        and page.locator('footer a[href="/terms"]').count() == 1
+        and page.locator('a[href="/help/8image-help-guide.txt"]').count() >= 1
+        and page.locator('a[href="/contact"]').count() >= 1
+        and page.locator('a[href="/showcase"]').count() >= 1
+        and page.get_by_role("button", name=re.compile(r"^(Start free|Open the app)$")).count() >= 1,
+        {
+            "guide_links": page.locator('a[href="/help/8image-help-guide.txt"]').count(),
+            "contact": page.locator('a[href="/contact"]').count(),
+            "showcase": page.locator('a[href="/showcase"]').count(),
+        },
+    )
+
+    chapter_ids = [
+        "quick-start",
+        "demos",
+        "enhance",
+        "editor",
+        "branding",
+        "download",
+        "gallery",
+        "mobile",
+        "pricing",
+        "reference",
+        "troubleshooting",
+    ]
+    missing_chapters = [cid for cid in chapter_ids if page.locator(f"#{cid}").count() != 1]
+    check("help page covers every workflow chapter", not missing_chapters, missing_chapters)
+    check(
+        "help page keeps its table of contents and section headings",
+        page.locator("aside .help-toc-link").count() >= 11
+        and page.locator("#help-content h2").count() >= 11,
+        page.locator("#help-content h2").count(),
+    )
+    desktop_height = page.evaluate("() => document.documentElement.scrollHeight")
+    check(
+        "desktop help hub is compact enough to scan (collapsed reference and FAQ)",
+        5000 < desktop_height <= 14000,
+        desktop_height,
+    )
+
+    # Desktop TOC anchor navigation.
+    page.locator('aside a[href="#branding"]').click()
+    page.wait_for_function("() => window.location.hash === '#branding'", timeout=4000)
+    page.wait_for_function(
+        """() => {
+            const el = document.getElementById('branding');
+            if (!el) return false;
+            const top = el.getBoundingClientRect().top;
+            return top > -30 && top < 360;
+        }""",
+        timeout=6000,
+    )
+    check(
+        "desktop contents links jump to the matching chapter",
+        page.locator("#branding").get_by_role("heading", name=re.compile("Branding & exact edges")).count() >= 1
+        and "Logo-only branding" in page.locator("#branding").inner_text()
+        and "Drag to the exact image edge" in page.locator("#branding").inner_text(),
+    )
+
+    # ── Single-player real demo hub ───────────────────────────────────────
+    page.locator("#demos").scroll_into_view_if_needed()
+    page.wait_for_timeout(500)
+    article = page.locator("article[data-demo-id]")
+    filters = page.locator('[aria-label="Filter demos by device"]')
+    chapters = page.locator('[aria-label="Choose a demo chapter"] button')
+    check(
+        "demo hub shows one real player with desktop/phone filters and 6 desktop chapters",
+        article.count() == 1
+        and article.first.get_attribute("data-demo-id") == "enhance-desktop"
+        and filters.locator("button").count() == 2
+        and chapters.count() == 6,
+        (article.count(), article.first.get_attribute("data-demo-id"), chapters.count()),
+    )
+    filters.get_by_role("button", name=re.compile(r"^Phone\b")).click()
+    page.wait_for_timeout(500)
+    article = page.locator("article[data-demo-id]")
+    check(
+        "phone filter switches to the single touch-recorded mobile clip",
+        article.count() == 1
+        and article.first.get_attribute("data-demo-id") == "mobile-editor"
+        and chapters.count() == 1
+        and "phone editor" in article.first.locator("h3").inner_text().lower(),
+        (article.count(), article.first.get_attribute("data-demo-id"), chapters.count()),
+    )
+    filters.get_by_role("button", name=re.compile(r"^Desktop\b")).click()
+    page.wait_for_timeout(500)
+    page.locator('[aria-label="Choose a demo chapter"]').get_by_role(
+        "button", name=re.compile("Logo-only & exact edge")
+    ).click()
+    page.wait_for_timeout(500)
+    article = page.locator('article[data-demo-id="branding-logo-edge"]')
+    check(
+        "choosing a chapter replaces the player and updates the demo deep link",
+        article.count() == 1
+        and page.evaluate("() => window.location.hash") == "#demo-branding-logo-edge"
+        and "logo-only" in article.locator("h3").inner_text().lower(),
+        page.evaluate("() => window.location.hash"),
+    )
+    article.locator("details.help-demo-details > summary").click()
+    page.wait_for_timeout(350)
+    details_text = article.locator("details.help-demo-details").inner_text().lower()
+    check(
+        "demo card exposes steps and a full transcript for the selected clip",
+        "steps" in details_text
+        and "transcript" in details_text
+        and "logo-only" in details_text
+        and "exact" in details_text
+        and len(article.locator("details.help-demo-details ol li").all()) >= 4
+        and len(article.locator("details.help-demo-details ul li").all()) >= 4,
+        len(article.locator("details.help-demo-details").inner_text()),
+    )
+
+    # Play a real WebM in the browser, then switch to the GIF fallback.
+    page.locator('[aria-label="Choose a demo chapter"]').get_by_role(
+        "button", name=re.compile("Enhance end to end")
+    ).click()
+    page.wait_for_timeout(500)
+    article = page.locator('article[data-demo-id="enhance-desktop"]')
+    video = article.locator("video")
+    video_attrs = video.evaluate(
+        """v => ({preload: v.preload, muted: v.muted, loop: v.loop, playsInline: v.playsInline})"""
+    )
+    check(
+        "demo video loads lazily, muted, looping and inline (no autoplay)",
+        video_attrs["preload"] == "none"
+        and video_attrs["muted"] is True
+        and video_attrs["loop"] is True
+        and video_attrs["playsInline"] is True
+        and video.evaluate("v => v.paused") is True,
+        video_attrs,
+    )
+    article.get_by_role("button", name=re.compile(r"^Play demo:")).click()
+    state = {}
+    deadline = time.time() + 30
+    while time.time() < deadline:
+        state = video.evaluate(
+            """v => ({ready: v.readyState, w: v.videoWidth, h: v.videoHeight,
+                      t: v.currentTime, dur: v.duration, paused: v.paused,
+                      err: v.error ? v.error.code : 0})"""
+        )
+        if state["w"] > 0 and state["t"] > 0.2:
+            break
+        page.wait_for_timeout(180)
+    check(
+        "the enhance demo actually plays a real recorded WebM in Chromium",
+        state.get("w", 0) > 0
+        and state.get("h", 0) > 0
+        and state.get("dur", 0) > 5
+        and state.get("t", 0) > 0.2
+        and state.get("paused") is False
+        and state.get("err", 0) == 0,
+        state,
+    )
+    video.evaluate("v => v.pause()")
+    format_group = article.get_by_role("group", name=re.compile("Demo format for"))
+    format_group.get_by_role("button", name="GIF", exact=True).click()
+    gif_img = article.locator('img[alt^="Animated GIF demo"]')
+    gif_img.wait_for(state="visible", timeout=8000)
+    deadline = time.time() + 15
+    gif_width = 0
+    while time.time() < deadline:
+        gif_width = gif_img.evaluate("img => img.naturalWidth")
+        if gif_width > 0:
+            break
+        page.wait_for_timeout(150)
+    check(
+        "each demo also offers a working animated GIF fallback",
+        gif_width > 100 and (gif_img.get_attribute("src") or "").startswith("/help/"),
+        (gif_width, gif_img.get_attribute("src")),
+    )
+    format_group.get_by_role("button", name="Video", exact=True).click()
+    page.wait_for_timeout(300)
+    check("video/GIF switch returns to the video element", article.locator("video").count() == 1)
+
+    # Manifest + asset checks: every clip ships WebM + GIF + poster.
+    manifest_resp = page.request.get(BASE + "/help/media-manifest.json")
+    manifest = manifest_resp.json() if manifest_resp.ok else {}
+    entries = manifest.get("demos") if isinstance(manifest, dict) else {}
+    entries = entries if isinstance(entries, dict) else {}
+    asset_problems = []
+    total_media_bytes = 0
+    for demo_id in DEMO_IDS:
+        entry_data = entries.get(demo_id)
+        if not isinstance(entry_data, dict):
+            asset_problems.append(f"{demo_id}: missing manifest entry")
+            continue
+        if float(entry_data.get("durationSec") or 0) < 8:
+            asset_problems.append(f"{demo_id}: duration {entry_data.get('durationSec')}")
+        captions = entry_data.get("captions")
+        if not isinstance(captions, list) or len(captions) < 3:
+            asset_problems.append(f"{demo_id}: captions missing")
+        for suffix, expected_type in (
+            (".webm", "video/webm"),
+            (".gif", "image/gif"),
+            ("-poster.jpg", "image/jpeg"),
+        ):
+            path = f"/help/{demo_id}{suffix}"
+            resp = page.request.head(BASE + path)
+            content_type = (resp.headers.get("content-type") or "").lower()
+            size = int(resp.headers.get("content-length") or 0)
+            if not resp.ok or expected_type not in content_type or size < 10000:
+                asset_problems.append(f"{path}: status {resp.status}, {content_type}, {size} bytes")
+            else:
+                total_media_bytes += size
+        for key in ("webmBytes", "gifBytes"):
+            if int(entry_data.get(key) or 0) < 10000:
+                asset_problems.append(f"{demo_id}: {key}={entry_data.get(key)}")
+    check(
+        "all 7 help demos ship playable WebM, animated GIF and poster assets",
+        manifest_resp.ok and len(entries) == 7 and not asset_problems,
+        asset_problems[:8],
+    )
+    check(
+        "help demo media has a sensible total payload budget",
+        10 * 1024 * 1024 < total_media_bytes < 45 * 1024 * 1024,
+        round(total_media_bytes / (1024 * 1024), 1),
+    )
+
+    # ── Searchable, collapsible control reference ──────────────────────────
+    reference = page.locator("#reference")
+    reference.scroll_into_view_if_needed()
+    page.wait_for_timeout(450)
+    ref_groups = page.locator(".help-ref-group")
+    check(
+        "control reference starts as compact collapsed groups",
+        ref_groups.count() >= 6
+        and page.locator(".help-ref-group[open]").count() == 0
+        and page.locator("#help-control-search").count() == 1,
+        ref_groups.count(),
+    )
+    search = page.locator("#help-control-search")
+    search.fill("double-tap")
+    page.wait_for_timeout(500)
+    ref_text = reference.inner_text().lower()
+    check(
+        "control search expands matching groups and explains the double-tap slider lock",
+        page.locator(".help-ref-group[open]").count() >= 1
+        and "showing" in ref_text
+        and "slider lock hint" in ref_text
+        and "double-tap" in ref_text,
+        page.locator(".help-ref-group[open]").count(),
+    )
+    search.fill("logo-only")
+    page.wait_for_timeout(500)
+    ref_text = reference.inner_text().lower()
+    check(
+        "control reference documents logo-only branding and edge dragging",
+        "logo-only" in ref_text
+        and "show logo" in ref_text
+        and "edge" in ref_text
+        and "visible ink" in ref_text,
+        ref_text[:200],
+    )
+    search.fill("zzzz-no-such-control")
+    page.wait_for_timeout(450)
+    check(
+        "unmatched control search explains the empty state and offers a reset",
+        "no controls match" in reference.inner_text().lower()
+        and page.get_by_role("button", name="Clear search and filters").count() == 1,
+    )
+    page.get_by_role("button", name="Clear search and filters").click()
+    page.wait_for_timeout(400)
+    page.get_by_role("button", name="Expand all").click()
+    page.wait_for_timeout(450)
+    ref_text = reference.inner_text().lower()
+    required_controls = [
+        "reset (↺)",
+        "close editor (x)",
+        "save / save edit",
+        "download edited png",
+        "keep editing",
+        "add branding / remove branding",
+        "show logo",
+        "background box",
+        "quick position (3 × 3)",
+        "slider lock hint",
+        "controls sheet handle",
+        "branding block on the preview",
+        "upload svg logo / replace svg logo",
+        "download 8k unedited",
+        "submit to public gallery",
+        "compare",
+        "editing mode",
+    ]
+    missing_controls = [term for term in required_controls if term not in ref_text]
+    check(
+        "expanded control reference explains the key buttons across app, editor and gallery",
+        page.locator(".help-ref-group[open]").count() == ref_groups.count()
+        and not missing_controls,
+        missing_controls,
+    )
+    device_filter = page.locator('[aria-label="Filter controls by device"]')
+    device_filter.get_by_role("button", name=re.compile(r"^Phone\b")).click()
+    page.wait_for_timeout(450)
+    phone_ref_text = reference.inner_text().lower()
+    check(
+        "control reference can be filtered to phone-only controls",
+        "showing" in phone_ref_text
+        and "controls sheet handle" in phone_ref_text
+        and "expand / exit fullscreen" in phone_ref_text
+        and "slider lock hint" in phone_ref_text,
+        phone_ref_text[:160],
+    )
+    device_filter.get_by_role("button", name=re.compile(r"^All devices\b")).click()
+    page.wait_for_timeout(350)
+
+    # ── Troubleshooting FAQ ────────────────────────────────────────────────
+    page.locator("#troubleshooting").scroll_into_view_if_needed()
+    page.wait_for_timeout(400)
+    check(
+        "troubleshooting FAQ groups start collapsed on desktop",
+        not page.locator("#faq-fixes").evaluate("el => el.open")
+        and not page.locator("#faq-basics").evaluate("el => el.open"),
+    )
+    page.locator("#faq-fixes > summary").click()
+    page.wait_for_timeout(300)
+    page.locator("#faq-fixes").get_by_text("Why won't the sliders move on my phone?", exact=True).click()
+    page.wait_for_timeout(300)
+    slider_answer = page.locator("#faq-fixes").get_by_text(
+        "Adjust and Branding sliders are locked on touch", exact=False
+    )
+    check(
+        "troubleshooting FAQ explains the double-tap slider lock",
+        slider_answer.count() == 1
+        and slider_answer.is_visible()
+        and "double-tap" in slider_answer.inner_text().lower()
+        and "locks again" in slider_answer.inner_text().lower(),
+    )
+    page.locator("#faq-fixes").get_by_text(
+        "Why does my branding stop before the image edge?", exact=True
+    ).click()
+    page.wait_for_timeout(300)
+    edge_answer = page.locator("#faq-fixes").get_by_text(
+        "Check whether a Background box is on", exact=False
+    )
+    check(
+        "troubleshooting FAQ documents visible-ink edge placement and the 4% quick cells",
+        edge_answer.count() == 1
+        and edge_answer.is_visible()
+        and "visible ink" in edge_answer.inner_text().lower()
+        and "4%" in edge_answer.inner_text(),
+    )
+    page.locator("#faq-basics > summary").click()
+    page.wait_for_timeout(300)
+    page.locator("#faq-basics").get_by_text("What does 8image do?", exact=True).click()
+    page.wait_for_timeout(300)
+    basic_answer = page.locator("#faq-basics").get_by_text("8image enhances a photo", exact=False)
+    check(
+        "common-questions FAQ opens with a real answer",
+        basic_answer.count() == 1 and basic_answer.is_visible(),
+    )
+    ui.check_errors("help tutorials")
+    ui.close()
+
+    # ── Landing → Help and Help → gallery SPA navigation + metadata ────────
+    meta_ui = UI(browser)
+    meta_page = meta_ui.page
+    meta_page.goto(BASE + "/", wait_until="domcontentloaded")
+    meta_page.locator("h1").first.wait_for(state="visible", timeout=25000)
+    meta_page.locator('header a[href="/help"]').first.click()
+    meta_page.wait_for_function("() => window.location.pathname === '/help'", timeout=8000)
+    meta_page.locator("h1").first.wait_for(state="visible", timeout=20000)
+    meta_origin = meta_page.evaluate("() => window.location.origin")
+    check_help_meta("landing → Help SPA navigation refreshes canonical, OG and Twitter metadata", meta_page, meta_origin)
+    meta_page.locator('footer a[href="/showcase"]').click()
+    meta_page.wait_for_function("() => window.location.pathname === '/showcase'", timeout=8000)
+    gallery_meta = read_meta(meta_page)
+    check(
+        "help → public gallery SPA navigation restores gallery metadata",
+        gallery_meta["canonical"] == meta_origin + "/showcase"
+        and gallery_meta["title"] == "Public gallery — Real 8image before & after results",
+        gallery_meta,
+    )
+    meta_page.locator('footer a[href="/help"]').click()
+    meta_page.wait_for_function("() => window.location.pathname === '/help'", timeout=8000)
+    meta_page.locator("h1").first.wait_for(state="visible", timeout=20000)
+    check_help_meta("public gallery → Help SPA navigation restores help metadata", meta_page, meta_origin)
+    meta_ui.check_errors("help SPA metadata")
+    meta_ui.close()
+
+    # ── Phone: landing CTA above the fold, menu links, help layout ─────────
+    mobile_ui = UI(browser, mobile=True)
+    mobile_page = mobile_ui.page
+    mobile_page.goto(BASE + "/", wait_until="domcontentloaded")
+    mobile_page.locator("h1").first.wait_for(state="visible", timeout=25000)
+    mobile_page.wait_for_timeout(1100)
+    overflow = mobile_page.evaluate(
+        "() => ({ sw: document.documentElement.scrollWidth, iw: window.innerWidth })"
+    )
+    check(
+        "mobile landing has no horizontal overflow",
+        overflow["sw"] <= overflow["iw"] + 1,
+        overflow,
+    )
+    hero_cta = mobile_page.locator("main button").filter(
+        has_text=re.compile(r"Try \d+ free enhancement|Get started|Open the app")
+    ).first
+    hero_cta.wait_for(state="visible", timeout=8000)
+    cta_box = hero_cta.bounding_box()
+    check(
+        "landing primary CTA is visible in the first phone viewport",
+        bool(cta_box) and cta_box["y"] + cta_box["height"] <= 844 + 1,
+        cta_box,
+    )
+    mobile_page.get_by_role("button", name="Open navigation menu").click()
+    mobile_menu = mobile_page.locator("#public-mobile-menu")
+    mobile_menu.wait_for(state="visible", timeout=5000)
+    menu_text = mobile_menu.inner_text()
+    check(
+        "mobile public menu includes How it works and Help & tutorials",
+        "How it works" in menu_text and "Help & tutorials" in menu_text,
+        menu_text[:200],
+    )
+    mobile_menu.get_by_role("button", name=re.compile("Help & tutorials")).click()
+    mobile_page.wait_for_function("() => window.location.pathname === '/help'", timeout=8000)
+    mobile_page.locator("h1").first.wait_for(state="visible", timeout=20000)
+    mobile_page.wait_for_timeout(900)
+    mobile_overflow = mobile_page.evaluate(
+        "() => ({ sw: document.documentElement.scrollWidth, iw: window.innerWidth })"
+    )
+    mobile_height = mobile_page.evaluate("() => document.documentElement.scrollHeight")
+    check(
+        "mobile help guide has no horizontal overflow and a scannable height",
+        mobile_overflow["sw"] <= mobile_overflow["iw"] + 1
+        and 4000 < mobile_height <= 20000,
+        (mobile_overflow, mobile_height),
+    )
+    mobile_jump = mobile_page.locator('nav[aria-label="On this page"]').first
+    check(
+        "mobile help exposes a sticky section jump bar",
+        mobile_jump.is_visible() and mobile_jump.locator("a").count() >= 8,
+        mobile_jump.locator("a").count(),
+    )
+    mobile_ui.check_errors("mobile landing and help")
+    mobile_ui.close()
+
+
+@section
 def test_editor_preview_pipeline_and_branding(browser):
     import base64
     import io
@@ -1289,6 +1842,493 @@ def test_editor_preview_pipeline_and_branding(browser):
             )
     page.unroute("**/api/showcase/*/media/after/display*")
     ui.check_errors("editor preview pipeline and branding")
+    ui.close()
+
+
+@section
+def test_branding_edge_logo_only_and_touch_sliders(browser):
+    """Visible-ink edge placement, logo-only branding, desktop panel height and
+    the phone double-tap slider lock (reported by the owner after the editor
+    rebuild). Uses public Editing mode signed out so no user profile state leaks
+    into later tests, and a non-orange quadrant image so every orange pixel is
+    branding."""
+    import base64
+    import io
+
+    ui = UI(browser)
+    page = ui.page
+
+    test_img = Image.new("RGB", (2100, 2800), (20, 20, 20))
+    draw = ImageDraw.Draw(test_img)
+    draw.rectangle([0, 0, 2099, 349], fill=(255, 0, 255))
+    draw.rectangle([0, 350, 1049, 1399], fill=(30, 70, 210))
+    draw.rectangle([1050, 350, 2099, 1399], fill=(20, 175, 155))
+    draw.rectangle([0, 1400, 1049, 2449], fill=(135, 45, 195))
+    draw.rectangle([1050, 1400, 2099, 2449], fill=(235, 235, 235))
+    draw.rectangle([0, 2450, 2099, 2799], fill=(0, 255, 255))
+    test_png = io.BytesIO()
+    test_img.save(test_png, format="PNG")
+    test_png_bytes = test_png.getvalue()
+
+    def decode_preview(src):
+        return Image.open(
+            io.BytesIO(base64.b64decode(src.split(",", 1)[1]))
+        ).convert("RGB")
+
+    def orange_bbox(im):
+        minx, miny = im.width, im.height
+        maxx = maxy = -1
+        count = 0
+        for yy in range(0, im.height, 2):
+            for xx in range(0, im.width, 2):
+                r, g, b = im.getpixel((xx, yy))
+                if r > 180 and 55 < g < 175 and b < 85:
+                    count += 1
+                    minx = min(minx, xx)
+                    maxx = max(maxx, xx)
+                    miny = min(miny, yy)
+                    maxy = max(maxy, yy)
+        return minx, miny, maxx, maxy, count
+
+    def preview_src(editor, previous=None, timeout_ms=9000):
+        output = editor.get_by_role("img", name="Edited output preview")
+        deadline = time.time() + timeout_ms / 1000.0
+        src = ""
+        while time.time() < deadline:
+            src = output.get_attribute("src") or ""
+            if src.startswith("data:image") and (previous is None or src != previous):
+                return src
+            page.wait_for_timeout(70)
+        return src
+
+    def set_range(selector, value):
+        page.locator(selector).evaluate(
+            """(el, v) => {
+                const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+                setter.call(el, v);
+                el.dispatchEvent(new Event('input', { bubbles: true }));
+                el.dispatchEvent(new Event('change', { bubbles: true }));
+            }""",
+            str(value),
+        )
+
+    def editor_geometry():
+        return page.evaluate(
+            """() => {
+                const rect = (sel) => {
+                    const el = document.querySelector(sel);
+                    if (!el) return null;
+                    const r = el.getBoundingClientRect();
+                    return { x: r.x, y: r.y, w: r.width, h: r.height, right: r.right, bottom: r.bottom };
+                };
+                return {
+                    stage: rect('[data-testid="editor-stage"]'),
+                    overlay: rect('[data-testid="branding-overlay"]'),
+                    controls: rect('[data-testid="editor-controls"]'),
+                    viewportH: window.innerHeight,
+                };
+            }"""
+        )
+
+    def check_edge(label, tol=2.5):
+        geo = editor_geometry()
+        st, ov = geo["stage"], geo["overlay"]
+        check(f"{label}: overlay exists", bool(st and ov), geo)
+        within = (
+            ov["x"] >= st["x"] - tol
+            and ov["y"] >= st["y"] - tol
+            and ov["right"] <= st["right"] + tol
+            and ov["bottom"] <= st["bottom"] + tol
+        )
+        touches = (
+            abs(ov["right"] - st["right"]) <= tol
+            and abs(ov["bottom"] - st["bottom"]) <= tol
+        )
+        check(
+            f"{label}: tight overlay stays on-canvas and reaches the right + bottom edges",
+            within and touches,
+            (geo["stage"], geo["overlay"]),
+        )
+        return geo
+
+    page.route(
+        "**/api/showcase/*/media/after/display*",
+        lambda route: route.fulfill(
+            status=200, content_type="image/png", body=test_png_bytes
+        ),
+    )
+    page.goto(BASE + "/showcase", wait_until="domcontentloaded")
+    page.get_by_role("button", name="Editing mode", exact=True).first.wait_for(
+        timeout=15000
+    )
+    page.get_by_role("button", name="Editing mode", exact=True).nth(1).click()
+    dialog = page.get_by_role("dialog", name="Edit and crop image")
+    dialog.wait_for(state="visible", timeout=15000)
+    page.wait_for_timeout(700)
+
+    # ── Desktop: the controls column spans the full viewport under the tabs ──
+    dialog.get_by_test_id("editor-tab-branding").click()
+    page.wait_for_timeout(650)
+    desktop_geo = editor_geometry()
+    check(
+        "desktop controls column fills the height under the tabs instead of stopping at 34dvh",
+        desktop_geo["controls"]
+        and desktop_geo["controls"]["h"] >= desktop_geo["viewportH"] * 0.65
+        and desktop_geo["controls"]["bottom"] >= desktop_geo["viewportH"] - 100
+        and desktop_geo["controls"]["bottom"] >= desktop_geo["stage"]["bottom"] + 10,
+        desktop_geo,
+    )
+    check(
+        "desktop sliders are fine-pointer controls with no touch lock hint",
+        dialog.locator(".touch-slider[data-touch-ui='fine']").count() >= 1
+        and dialog.locator('[id$="-touch-hint"]').count() == 0,
+        dialog.locator(".touch-slider[data-touch-ui]").count(),
+    )
+
+    dialog.get_by_test_id("branding-add").click()
+    page.wait_for_timeout(800)
+    # Content starts open: type a short, wide word so the padded layout would
+    # previously have been the only thing clamped.
+    dialog.get_by_test_id("watermark-text").fill("HHH")
+    page.wait_for_timeout(700)
+    dialog.get_by_test_id("branding-position-section").locator("button").first.click()
+    page.wait_for_timeout(350)
+
+    # Drag far past the bottom-right corner with the mouse; the block must stop
+    # exactly at the visible edge, not at the padded box boundary.
+    set_range("#watermark-x", "0.5")
+    set_range("#watermark-y", "0.5")
+    page.wait_for_timeout(900)
+    mid_geo = editor_geometry()
+    page.mouse.move(
+        mid_geo["overlay"]["x"] + mid_geo["overlay"]["w"] / 2,
+        mid_geo["overlay"]["y"] + mid_geo["overlay"]["h"] / 2,
+    )
+    page.mouse.down()
+    page.mouse.move(
+        mid_geo["stage"]["right"] + 160,
+        mid_geo["stage"]["bottom"] + 180,
+        steps=12,
+    )
+    page.mouse.up()
+    page.wait_for_timeout(900)
+    drag_geo = check_edge("branding drag past the edge")
+    drag_src = preview_src(dialog)
+    drag_im = decode_preview(drag_src)
+    dminx, dminy, dmaxx, dmaxy, dcount = orange_bbox(drag_im)
+    check(
+        "dragged letters reach the exact picture edge without being clipped outside",
+        dcount > 100
+        and dminx >= 0
+        and dminy >= 0
+        and dmaxx <= drag_im.width - 1
+        and dmaxy <= drag_im.height - 1
+        and dmaxx >= drag_im.width - 4
+        and dmaxy >= drag_im.height - 5,
+        ((dminx, dminy, dmaxx, dmaxy), drag_im.size, dcount, drag_geo),
+    )
+    check(
+        "drag to the edge moves the position sliders to their edge-to-edge maximum",
+        float(page.locator("#watermark-x").input_value()) >= 0.78
+        and float(page.locator("#watermark-y").input_value()) >= 0.92,
+        (
+            page.locator("#watermark-x").input_value(),
+            page.locator("#watermark-y").input_value(),
+        ),
+    )
+
+    # Rotation must clamp the rotated visible AABB, not let corners spill out.
+    set_range("#watermark-rotation", "25")
+    page.wait_for_timeout(850)
+    set_range("#watermark-x", "1")
+    set_range("#watermark-y", "1")
+    page.wait_for_timeout(1000)
+    check_edge("rotated branding at the corner")
+    rotated_im = decode_preview(preview_src(dialog))
+    rminx, rminy, rmaxx, rmaxy, rcount = orange_bbox(rotated_im)
+    check(
+        "rotated branding stays fully inside the image",
+        rcount > 100
+        and rminx >= 0
+        and rminy >= 0
+        and rmaxx <= rotated_im.width - 1
+        and rmaxy <= rotated_im.height - 1,
+        ((rminx, rminy, rmaxx, rmaxy), rotated_im.size, rcount),
+    )
+    set_range("#watermark-rotation", "0")
+    page.wait_for_timeout(650)
+
+    # ── Logo-only branding ─────────────────────────────────────────────────
+    dialog.get_by_test_id("branding-logo-section").locator("button").first.click()
+    page.wait_for_timeout(350)
+    logo_switch = dialog.get_by_role("switch", name="Show logo with branding")
+    if logo_switch.get_attribute("aria-checked") != "true":
+        logo_switch.click()
+    page.wait_for_timeout(900)
+    dialog.get_by_test_id("branding-content-section").locator("button").first.click()
+    page.wait_for_timeout(350)
+    dialog.get_by_test_id("watermark-text").fill("")
+    page.wait_for_timeout(1100)
+    check(
+        "branding accepts no text when Show logo is on (logo-only), with a clear note",
+        dialog.get_by_test_id("watermark-text").input_value() == ""
+        and dialog.get_by_test_id("branding-logo-only-note").count() == 1
+        and "logo-only" in dialog.get_by_test_id("branding-logo-only-note").inner_text().lower(),
+        dialog.get_by_test_id("watermark-text").input_value(),
+    )
+    logo_only_src = preview_src(dialog)
+    logo_only_im = decode_preview(logo_only_src)
+    lminx, lminy, lmaxx, lmaxy, lcount = orange_bbox(logo_only_im)
+    check(
+        "logo-only preview draws the logo with no fallback domain text",
+        lcount > 100,
+        ((lminx, lminy, lmaxx, lmaxy), logo_only_im.size, lcount),
+    )
+    dialog.get_by_test_id("branding-position-section").locator("button").first.click()
+    page.wait_for_timeout(350)
+    set_range("#watermark-x", "1")
+    set_range("#watermark-y", "1")
+    page.wait_for_timeout(1000)
+    check_edge("logo-only branding at the corner")
+
+    with tempfile.TemporaryDirectory() as tmp:
+        out_path = os.path.join(tmp, "logo-only.png")
+        payloads = []
+
+        def capture_marketing(route):
+            try:
+                payloads.append(route.request.post_data_json)
+            except Exception:
+                payloads.append(None)
+            route.continue_()
+
+        page.route("**/api/showcase/*/marketing-copy", capture_marketing)
+        with page.expect_download(timeout=60000) as download:
+            dialog.get_by_test_id("editor-download").click()
+        download.value.save_as(out_path)
+        dialog.get_by_test_id("editor-success").wait_for(state="visible", timeout=15000)
+        page.unroute("**/api/showcase/*/marketing-copy", capture_marketing)
+        payload = payloads[-1] if payloads else {}
+        wm = (payload or {}).get("config") or {}
+        check(
+            "logo-only public download sends empty text + logo enabled",
+            wm.get("text") == "" and wm.get("logo") is True and wm.get("enabled") is True,
+            wm,
+        )
+        with Image.open(out_path) as rendered:
+            rendered_im = rendered.convert("RGB")
+            pminx, pminy, pmaxx, pmaxy, pcount = orange_bbox(rendered_im)
+            check(
+                "server bake renders logo-only branding at the exact edge without clipping",
+                pcount > 100
+                and pminx >= 0
+                and pminy >= 0
+                and pmaxx <= rendered_im.width - 1
+                and pmaxy <= rendered_im.height - 1
+                and pmaxx >= rendered_im.width - 5
+                and pmaxy >= rendered_im.height - 6,
+                (
+                    (pminx, pminy, pmaxx, pmaxy),
+                    rendered_im.size,
+                    pcount,
+                    wm.get("x"),
+                    wm.get("y"),
+                ),
+            )
+    page.unroute("**/api/showcase/*/media/after/display*")
+    ui.check_errors("branding edge and logo-only desktop")
+    ui.close()
+
+    # ── Phone: sliders stay locked until double-tapped, and scrolling over a
+    # slider scrolls the sheet without changing the value ────────────────────
+    ui = UI(browser, mobile=True)
+    page = ui.page
+    page.route(
+        "**/api/showcase/*/media/after/display*",
+        lambda route: route.fulfill(
+            status=200, content_type="image/png", body=test_png_bytes
+        ),
+    )
+    page.goto(BASE + "/showcase", wait_until="domcontentloaded")
+    page.locator('button[title^="Open editing mode"]').first.wait_for(timeout=15000)
+    page.locator('button[title^="Open editing mode"]').first.tap()
+    dialog = page.get_by_role("dialog", name="Edit and crop image")
+    dialog.wait_for(state="visible", timeout=15000)
+    page.wait_for_timeout(650)
+    dialog.get_by_test_id("editor-tab-adjust").tap()
+    page.wait_for_timeout(650)
+
+    rotation = page.locator("#editor-rotation")
+    rotation.scroll_into_view_if_needed()
+    page.wait_for_timeout(300)
+    rotation_box = rotation.bounding_box()
+    rotation_meta = rotation.evaluate(
+        """(el) => ({
+            state: el.parentElement?.dataset.touchState,
+            ui: el.parentElement?.dataset.touchUi,
+            height: el.getBoundingClientRect().height,
+        })"""
+    )
+    check(
+        "phone sliders have a 44px hit target and a locked touch state",
+        rotation_box["height"] >= 40
+        and rotation_meta["state"] == "locked"
+        and rotation_meta["ui"] == "coarse",
+        (rotation_box, rotation_meta),
+    )
+    hint = page.locator("#editor-rotation-touch-hint")
+    check(
+        "phone sliders explain the double-tap gesture",
+        hint.count() == 1 and "Double-tap to adjust" in hint.inner_text(),
+        hint.inner_text() if hint.count() else "missing",
+    )
+    controls = dialog.get_by_test_id("editor-controls")
+
+    def touch_drag(x1, y1, x2, y2, steps=10):
+        cdp = page.context.new_cdp_session(page)
+        try:
+            cdp.send(
+                "Input.dispatchTouchEvent",
+                {"type": "touchStart", "touchPoints": [{"x": x1, "y": y1, "id": 1}]},
+            )
+            for step in range(1, steps + 1):
+                cdp.send(
+                    "Input.dispatchTouchEvent",
+                    {
+                        "type": "touchMove",
+                        "touchPoints": [
+                            {
+                                "x": x1 + (x2 - x1) * step / steps,
+                                "y": y1 + (y2 - y1) * step / steps,
+                                "id": 1,
+                            }
+                        ],
+                    },
+                )
+                page.wait_for_timeout(20)
+            cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+        finally:
+            cdp.detach()
+
+    base_rotation = float(rotation.input_value())
+    y_mid = rotation_box["y"] + rotation_box["height"] / 2
+    x_mid = rotation_box["x"] + rotation_box["width"] * 0.55
+    page.touchscreen.tap(rotation_box["x"] + rotation_box["width"] * 0.85, y_mid)
+    page.wait_for_timeout(500)
+    check(
+        "single tap on a phone slider changes nothing",
+        float(rotation.input_value()) == base_rotation,
+        rotation.input_value(),
+    )
+
+    before_scroll = controls.evaluate("el => ({ top: el.scrollTop, sh: el.scrollHeight, ch: el.clientHeight })")
+    touch_drag(x_mid, y_mid, x_mid, y_mid - min(170, before_scroll["sh"] - before_scroll["ch"]))
+    page.wait_for_timeout(550)
+    after_scroll = controls.evaluate("el => ({ top: el.scrollTop, sh: el.scrollHeight, ch: el.clientHeight })")
+    check(
+        "vertical scroll starting on a locked slider scrolls the controls instead of changing the value",
+        float(rotation.input_value()) == base_rotation
+        and after_scroll["top"] > before_scroll["top"] + 30,
+        (rotation.input_value(), before_scroll, after_scroll),
+    )
+
+    # Bring the rotation slider back and verify a horizontal locked drag is ignored.
+    rotation.scroll_into_view_if_needed()
+    page.wait_for_timeout(300)
+    rotation_box = rotation.bounding_box()
+    y_mid = rotation_box["y"] + rotation_box["height"] / 2
+    touch_drag(
+        rotation_box["x"] + rotation_box["width"] * 0.72,
+        y_mid,
+        rotation_box["x"] + rotation_box["width"] * 0.22,
+        y_mid,
+    )
+    page.wait_for_timeout(500)
+    check(
+        "a locked horizontal swipe on a phone slider changes nothing",
+        float(rotation.input_value()) == base_rotation,
+        rotation.input_value(),
+    )
+
+    # Double-tap arms the slider; the hint changes and a drag now adjusts it.
+    tap_x = rotation_box["x"] + rotation_box["width"] * 0.38
+    page.touchscreen.tap(tap_x, y_mid)
+    page.wait_for_timeout(90)
+    page.touchscreen.tap(tap_x, y_mid)
+    page.wait_for_timeout(400)
+    check(
+        "double-tap arms the phone slider and updates its hint",
+        rotation.evaluate("el => el.parentElement?.dataset.touchState") == "armed"
+        and "Drag to adjust now" in page.locator("#editor-rotation-touch-hint").inner_text()
+        and float(rotation.input_value()) == base_rotation,
+        (
+            rotation.evaluate("el => el.parentElement?.dataset.touchState"),
+            page.locator("#editor-rotation-touch-hint").inner_text(),
+        ),
+    )
+    touch_drag(
+        tap_x,
+        y_mid,
+        rotation_box["x"] + rotation_box["width"] * 0.86,
+        y_mid,
+    )
+    page.wait_for_timeout(550)
+    armed_value = float(rotation.input_value())
+    check(
+        "dragging an armed phone slider changes its value and then re-locks",
+        abs(armed_value - base_rotation) >= 15
+        and rotation.evaluate("el => el.parentElement?.dataset.touchState") == "locked"
+        and "Double-tap to adjust" in page.locator("#editor-rotation-touch-hint").inner_text(),
+        (base_rotation, armed_value),
+    )
+    page.touchscreen.tap(
+        rotation_box["x"] + rotation_box["width"] * 0.08, y_mid
+    )
+    page.wait_for_timeout(500)
+    check(
+        "the slider re-locks after an adjustment, so the next single touch changes nothing",
+        float(rotation.input_value()) == armed_value,
+        (rotation.input_value(), armed_value),
+    )
+
+    # BrandingPanel ranges share the same lock component and 44px mobile target.
+    dialog.get_by_test_id("editor-tab-branding").tap()
+    page.wait_for_timeout(650)
+    if dialog.get_by_test_id("branding-add").count():
+        dialog.get_by_test_id("branding-add").tap()
+        page.wait_for_timeout(800)
+    dialog.get_by_test_id("branding-position-section").locator("button").first.tap()
+    page.wait_for_timeout(450)
+    scale = page.locator("#watermark-scale")
+    scale.scroll_into_view_if_needed()
+    page.wait_for_timeout(300)
+    scale_box = scale.bounding_box()
+    scale_meta = scale.evaluate(
+        """(el) => ({
+            state: el.parentElement?.dataset.touchState,
+            ui: el.parentElement?.dataset.touchUi,
+            height: el.getBoundingClientRect().height,
+        })"""
+    )
+    check(
+        "branding ranges use the same 44px double-tap lock on phones",
+        scale_box["height"] >= 40
+        and scale_meta["state"] == "locked"
+        and scale_meta["ui"] == "coarse"
+        and page.locator("#watermark-scale-touch-hint").count() == 1,
+        (scale_box, scale_meta),
+    )
+    base_scale = float(scale.input_value())
+    page.touchscreen.tap(scale_box["x"] + scale_box["width"] * 0.14, scale_box["y"] + scale_box["height"] / 2)
+    page.wait_for_timeout(450)
+    check(
+        "single tap on a branding slider changes nothing",
+        float(scale.input_value()) == base_scale,
+        scale.input_value(),
+    )
+
+    page.unroute("**/api/showcase/*/media/after/display*")
+    ui.check_errors("branding edge, logo-only and phone slider lock")
     ui.close()
 
 
@@ -2296,8 +3336,11 @@ def test_account_flow_and_pack_intent(browser):
     page.get_by_role("button", name="Sign out other devices", exact=True).click()
     page.get_by_text("Signed out of every other browser and device.", exact=False).first.wait_for(timeout=8000)
     check("sign out other devices shows confirmation", True)
-    other.page.goto(BASE + "/account", wait_until="networkidle")
-    other.page.get_by_role("heading", name="Welcome back").wait_for(timeout=10000)
+    # The revoked browser reloads the protected URL and must land on the
+    # inline login form. Give the cold auth round-trip a little more room than
+    # the normal page waits (the full suite runs many contexts/requests).
+    other.page.goto(BASE + "/account", wait_until="domcontentloaded")
+    other.page.get_by_role("heading", name="Welcome back").wait_for(timeout=20000)
     check("second session is revoked", other.page.request.get(BASE + "/api/auth/me").json()["user"] is None)
     other.check_errors("revoked second session")
     other.close()
@@ -3103,7 +4146,7 @@ def test_mobile_responsive(browser):
 def test_accessibility_basics(browser):
     ui = UI(browser)
     page = ui.page
-    for path in ("/", "/login", "/signup", "/contact", "/terms", "/showcase"):
+    for path in ("/", "/login", "/signup", "/contact", "/terms", "/showcase", "/help"):
         page.goto(BASE + path, wait_until="networkidle")
         imgs_missing_alt = page.evaluate(
             "() => Array.from(document.querySelectorAll('img')).filter(i => !i.hasAttribute('alt')).map(i => i.outerHTML.slice(0, 120))"
@@ -3136,7 +4179,9 @@ def main():
         browser = browser_type.launch(**launch_args)
         tests = [
             test_public_pages,
+            test_help_tutorial_page,
             test_editor_preview_pipeline_and_branding,
+            test_branding_edge_logo_only_and_touch_sliders,
             test_signup_verification_and_free_trial,
             test_password_reset_flow,
             test_paid_generator_editor_and_history,

@@ -13,6 +13,7 @@ import {
   Upload,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { TouchRange } from "@/components/ui/TouchRange";
 import { BusyProgress, InlineProgress } from "@/components/ProgressBar";
 import { cn } from "@/lib/utils";
 import {
@@ -26,12 +27,14 @@ import {
   fetchWatermarkFontMeta,
   infinityLogoDataUrl,
   isDynamicWatermarkFont,
-  nearestWatermarkGuide,
   nearestWatermarkWeight,
   normalizeHexColor,
   registerWatermarkFontMeta,
   round4,
+  snapWatermarkPosition,
   watermarkFontOption,
+  watermarkPositionLimits,
+  watermarkQuickPositions,
 } from "@/lib/watermark";
 
 const FONT_PAGE_SIZE = 24;
@@ -161,9 +164,8 @@ function RangeField({ id, label, value, min, max, step = 0.01, display, hint, di
         </label>
         <span className="font-display text-[11px] tabular-nums text-orange-300">{display}</span>
       </div>
-      <input
+      <TouchRange
         id={id}
-        type="range"
         min={min}
         max={max}
         step={step}
@@ -171,7 +173,7 @@ function RangeField({ id, label, value, min, max, step = 0.01, display, hint, di
         disabled={disabled}
         aria-valuetext={display != null ? String(display) : undefined}
         onChange={(event) => onChange(Number(event.target.value))}
-        className="mt-1 h-10 w-full touch-pan-y rounded accent-orange-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/40 disabled:opacity-40"
+        className="mt-1 h-11 w-full touch-pan-y rounded accent-orange-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/40 disabled:opacity-40 lg:h-10"
       />
       {hint && <p className="mt-0.5 text-[10px] leading-relaxed text-muted-foreground">{hint}</p>}
     </div>
@@ -521,8 +523,7 @@ export function BrandingPanel({
     ];
   }, [fontCategories]);
 
-  const snapThresholdX = 0.022;
-  const snapThresholdY = 0.022;
+  const snapThreshold = 0.022;
   const snappedGuideX = snapEnabled
     ? WATERMARK_GUIDES.find((guide) => Math.abs(cfg.x - round4(guide)) < 1e-9) ?? null
     : null;
@@ -530,41 +531,27 @@ export function BrandingPanel({
     ? WATERMARK_GUIDES.find((guide) => Math.abs(cfg.y - round4(guide)) < 1e-9) ?? null
     : null;
 
+  const positionLimits = useMemo(
+    () => watermarkPositionLimits(layoutPct, cfg.rotation),
+    [layoutPct, cfg.rotation]
+  );
+
   const setPosition = (x, y, allowSnap = snapEnabled) => {
-    let nx = clampValue(x, 0, 1);
-    let ny = clampValue(y, 0, 1);
-    if (layoutPct) {
-      const halfW = Math.min(0.5, (layoutPct.aabbW || layoutPct.boxW || 0) / 2);
-      const halfH = Math.min(0.5, (layoutPct.aabbH || layoutPct.boxH || 0) / 2);
-      if (halfW > 0) nx = clampValue(nx, halfW, 1 - halfW);
-      if (halfH > 0) ny = clampValue(ny, halfH, 1 - halfH);
-    }
-    if (allowSnap) {
-      const gx = nearestWatermarkGuide(nx, snapThresholdX);
-      const gy = nearestWatermarkGuide(ny, snapThresholdY);
-      if (gx !== null) nx = gx;
-      if (gy !== null) ny = gy;
-    }
-    patch({ x: round4(nx), y: round4(ny) });
+    const next = snapWatermarkPosition(layoutPct, x, y, cfg.rotation, {
+      snapX: allowSnap,
+      snapY: allowSnap,
+      threshold: snapThreshold,
+    });
+    patch({ x: next.x, y: next.y });
   };
 
   const quickPositions = useMemo(() => {
-    const boxW =
-      layoutPct?.aabbW ??
-      layoutPct?.boxW ??
-      Math.min(0.94, cfg.scale + 0.04);
-    const boxH = layoutPct?.aabbH ?? layoutPct?.boxH ?? 0.16;
-    const place = (index, size) => {
-      if (size >= 1 - QUICK_MARGIN * 2) return 0.5;
-      if (index === 0) return QUICK_MARGIN + size / 2;
-      if (index === 2) return 1 - QUICK_MARGIN - size / 2;
-      return 0.5;
+    const metrics = layoutPct || {
+      boxW: Math.min(0.94, cfg.scale + 0.04),
+      boxH: 0.16,
     };
-    return {
-      xs: [place(0, boxW), 0.5, place(2, boxW)],
-      ys: [place(0, boxH), 0.5, place(2, boxH)],
-    };
-  }, [layoutPct, cfg.scale]);
+    return watermarkQuickPositions(metrics, QUICK_MARGIN, cfg.rotation);
+  }, [layoutPct, cfg.scale, cfg.rotation]);
   const selectedFontLabel =
     fontOpt.label ||
     (isDynamicWatermarkFont(cfg.font)
@@ -635,7 +622,7 @@ export function BrandingPanel({
       <fieldset disabled={busy || !cfg.enabled} className={cn("space-y-3", !cfg.enabled && "opacity-60")}>
         <CollapsibleSection
           title="Content"
-          hint="Text appears exactly as typed"
+          hint="Text appears exactly as typed — leave it empty for logo-only branding"
           open={openSection === "content"}
           onToggle={() => toggleSection("content")}
           data-testid="branding-content-section"
@@ -651,20 +638,29 @@ export function BrandingPanel({
             maxLength={200}
             disabled={busy || !cfg.enabled}
             onChange={(event) => patch({ text: event.target.value })}
-            onBlur={(event) =>
-              patch({ text: event.target.value.trim() || WATERMARK_BASE_TEXT })
+            placeholder={
+              cfg.logo || cfg.mark ? "Logo only — type to add text" : WATERMARK_BASE_TEXT
             }
-            placeholder={WATERMARK_BASE_TEXT}
             className="w-full resize-y rounded-lg border border-border bg-black/50 px-3 py-2 text-sm text-white outline-none placeholder:text-muted-foreground/50 focus:border-orange-500/60 focus:ring-2 focus:ring-orange-500/20 disabled:opacity-50"
           />
+          {!text.trim() && (cfg.logo || cfg.mark) && (
+            <p
+              data-testid="branding-logo-only-note"
+              className="mt-1.5 inline-flex items-center gap-1 rounded-md border border-orange-500/30 bg-orange-500/10 px-2 py-1 text-[10px] font-medium text-orange-200"
+            >
+              Logo-only branding — no text will be drawn
+            </p>
+          )}
           <p className="mt-1.5 text-[10px] leading-relaxed text-muted-foreground">
-            Prefilled with your saved text, or {WATERMARK_BASE_TEXT} on your first use.
+            Prefilled with your saved text, or {WATERMARK_BASE_TEXT} on your first use. Clear
+            the text while Show logo is on for a logo-only mark; without text or logo the
+            default domain is used.
           </p>
         </CollapsibleSection>
 
         <CollapsibleSection
           title="Logo"
-          hint="Built-in infinity mark, or upload your own SVG logo"
+          hint="Built-in infinity mark or your own SVG logo — works with or without text"
           open={openSection === "logo"}
           onToggle={() => toggleSection("logo")}
           data-testid="branding-logo-section"
@@ -677,7 +673,7 @@ export function BrandingPanel({
                   ? signedIn
                     ? "Your SVG logo is saved to your profile and reused next time; replace it anytime."
                     : "Sign in to save your logo to your profile. You can still use it for this download."
-                  : "Without an upload, the built-in infinity mark is used — it takes your text color and scales with your text."}
+                  : "Without an upload, the built-in infinity mark is used — it takes your text color and scales with your text. Works with or without branding text."}
               </p>
             </div>
             <Toggle
@@ -743,7 +739,8 @@ export function BrandingPanel({
             <div className="mt-3">
               <p className="text-xs font-medium text-foreground">Logo position</p>
               <p className="mt-0.5 text-[10px] leading-relaxed text-muted-foreground">
-                Put the logo on either side of the text. It aligns and scales with the branding.
+                Put the logo on either side of the text. It aligns and scales with the branding;
+                with no text it sits centred on its own.
               </p>
               <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label="Logo position">
                 {[
@@ -1238,9 +1235,9 @@ export function BrandingPanel({
                     id="watermark-x"
                     label="Horizontal position"
                     value={cfg.x}
-                    min={0}
-                    max={1}
-                    step={0.005}
+                    min={positionLimits.minX}
+                    max={positionLimits.maxX}
+                    step="any"
                     display={`${Math.round(cfg.x * 100)}%`}
                     disabled={busy || !cfg.enabled}
                     onChange={(value) => setPosition(value, cfg.y)}
@@ -1249,9 +1246,9 @@ export function BrandingPanel({
                     id="watermark-y"
                     label="Vertical position"
                     value={cfg.y}
-                    min={0}
-                    max={1}
-                    step={0.005}
+                    min={positionLimits.minY}
+                    max={positionLimits.maxY}
+                    step="any"
                     display={`${Math.round(cfg.y * 100)}%`}
                     disabled={busy || !cfg.enabled}
                     onChange={(value) => setPosition(cfg.x, value)}
@@ -1262,8 +1259,10 @@ export function BrandingPanel({
             <div className="mt-2 flex items-center justify-between gap-2 text-[10px] text-muted-foreground">
               <span className="inline-flex items-center gap-1">
                 <Move className="h-3 w-3 text-orange-400" />
-                Quick cells align the whole block {Math.round(QUICK_MARGIN * 100)}% inside the
-                corner, including the logo · drag on the preview for free placement with guides magnet at center and thirds
+                Quick cells align the visible branding {Math.round(QUICK_MARGIN * 100)}% inside
+                the corner, including the logo · drag on the preview for free placement with
+                guides magnet at center and thirds · position sliders run edge to edge and
+                include rotation
               </span>
               <span className="shrink-0 font-display tabular-nums">
                 {snappedGuideX !== null || snappedGuideY !== null ? "snapped" : ""}

@@ -20,6 +20,7 @@ import {
   X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { TouchRange } from "@/components/ui/TouchRange";
 import { BrandingPanel } from "@/components/BrandingPanel";
 import { BusyProgress, InlineProgress, ProgressBar } from "@/components/ProgressBar";
 import { formatBytes } from "@/lib/api";
@@ -50,11 +51,12 @@ import {
   resizeCrop,
 } from "@/lib/editor";
 import {
+  clampWatermarkPosition,
   computeWatermarkLayout,
   ensureWatermarkFont,
-  nearestWatermarkGuide,
   normalizeWatermarkConfig,
-  round4,
+  snapWatermarkPosition,
+  watermarkLayoutPct,
 } from "@/lib/watermark";
 import { cn } from "@/lib/utils";
 
@@ -585,21 +587,12 @@ export function ImageEditor({
               logoImage: logoState.image,
             });
             if (layout) {
-              const rad = ((layout.cfg.rotation || 0) * Math.PI) / 180;
-              const cos = Math.abs(Math.cos(rad));
-              const sin = Math.abs(Math.sin(rad));
+              const layoutPct = watermarkLayoutPct(layout, canvas.width, canvas.height);
               setBrandingHitPct({
-                w: Math.max(4, (layout.boxW / canvas.width) * 100),
-                h: Math.max(3, (layout.boxH / canvas.height) * 100),
+                w: Math.max(1, (layoutPct?.inkRight - layoutPct?.inkLeft) * 100 || 30),
+                h: Math.max(1, (layoutPct?.inkBottom - layoutPct?.inkTop) * 100 || 12),
               });
-              setBrandingLayoutPct({
-                boxW: layout.boxW / canvas.width,
-                boxH: layout.boxH / canvas.height,
-                aabbW: (layout.boxW * cos + layout.boxH * sin) / canvas.width,
-                aabbH: (layout.boxW * sin + layout.boxH * cos) / canvas.height,
-                padX: layout.padX / canvas.width,
-                padY: layout.padY / canvas.height,
-              });
+              setBrandingLayoutPct(layoutPct);
             }
           } catch {
             // keep default hit box
@@ -620,16 +613,79 @@ export function ImageEditor({
     };
   }, [open, previewSource, showCropOverlay, fullEdit, wmActive, watermarkCfg, logoState.image]);
 
+  // Keep the branding centre valid after layout-affecting changes (rotation,
+  // scale, text, outline, background): the rotated *visible* bounds must never
+  // leave the image. Runs once the preview layout for the new settings arrives.
+  useEffect(() => {
+    if (!open || !wmActive || !brandingLayoutPct) return;
+    const next = clampWatermarkPosition(
+      brandingLayoutPct,
+      watermarkCfg.x,
+      watermarkCfg.y,
+      watermarkCfg.rotation
+    );
+    if (next.x !== watermarkCfg.x || next.y !== watermarkCfg.y) {
+      setWatermarkCfg((prev) => ({ ...prev, x: next.x, y: next.y }));
+    }
+  }, [
+    open,
+    wmActive,
+    brandingLayoutPct,
+    watermarkCfg.x,
+    watermarkCfg.y,
+    watermarkCfg.rotation,
+  ]);
+
   if (!open || !image) return null;
 
   const updateWatermark = (next) => {
-    setWatermarkCfg(
-      normalizeWatermarkConfig({
-        ...next,
-        case: "original",
-      })
+    const normalized = normalizeWatermarkConfig({
+      ...next,
+      case: "original",
+    });
+    // Clamp against the current visible bounds synchronously (rotation only
+    // changes the AABB, so the unrotated ink bounds stay valid); the effect
+    // above re-clamps after text/scale/style changes arrive from the preview.
+    const clamped = clampWatermarkPosition(
+      brandingLayoutPct,
+      normalized.x,
+      normalized.y,
+      normalized.rotation
     );
+    setWatermarkCfg({ ...normalized, x: clamped.x, y: clamped.y });
   };
+
+  // Tight overlay around the *visible* branding (glyphs + logo/mark + outline,
+  // or the visible background box): the dashed box and its drag hit area no
+  // longer include invisible padding, and they rotate with the branding.
+  const brandOverlayStyle = (() => {
+    const bounds = brandingLayoutPct;
+    if (
+      bounds &&
+      [bounds.inkLeft, bounds.inkRight, bounds.inkTop, bounds.inkBottom].every(Number.isFinite)
+    ) {
+      const rad = ((watermarkCfg.rotation || 0) * Math.PI) / 180;
+      const cos = Math.cos(rad);
+      const sin = Math.sin(rad);
+      const aspect = Number.isFinite(bounds.aspect) && bounds.aspect > 0 ? bounds.aspect : 1;
+      const offsetX = (bounds.inkLeft + bounds.inkRight) / 2;
+      const offsetY = (bounds.inkTop + bounds.inkBottom) / 2;
+      return {
+        left: `${(watermarkCfg.x + offsetX * cos - (offsetY / aspect) * sin) * 100}%`,
+        top: `${(watermarkCfg.y + offsetX * aspect * sin + offsetY * cos) * 100}%`,
+        width: `${Math.max(0.5, (bounds.inkRight - bounds.inkLeft) * 100)}%`,
+        height: `${Math.max(0.5, (bounds.inkBottom - bounds.inkTop) * 100)}%`,
+        transform: `translate(-50%, -50%) rotate(${watermarkCfg.rotation || 0}deg)`,
+      };
+    }
+    return {
+      left: `${watermarkCfg.x * 100}%`,
+      top: `${watermarkCfg.y * 100}%`,
+      width: `${brandingHitPct.w}%`,
+      height: `${brandingHitPct.h}%`,
+      transform: `translate(-50%, -50%) rotate(${watermarkCfg.rotation || 0}deg)`,
+    };
+  })();
 
   const applyPreset = (nextId) => {
     setPresetId(nextId);
@@ -793,13 +849,6 @@ export function ImageEditor({
     window.addEventListener("pointercancel", cleanup);
   };
 
-  const clampBrandAxis = (value, footprint) => {
-    if (!footprint || footprint <= 0) return clamp(value, 0, 1);
-    if (footprint >= 1) return 0.5;
-    const half = footprint / 2;
-    return clamp(value, half, 1 - half);
-  };
-
   const startBrandDrag = (e) => {
     if (!stageRef.current || !wmActive) return;
     e.preventDefault();
@@ -809,23 +858,22 @@ export function ImageEditor({
     const startY = e.clientY;
     const startCfg = watermarkCfg;
     let moved = false;
-    const footX = brandingLayoutPct?.aabbW || brandingLayoutPct?.boxW || 0;
-    const footY = brandingLayoutPct?.aabbH || brandingLayoutPct?.boxH || 0;
     const onMove = (ev) => {
       if (ev.cancelable) ev.preventDefault();
       if (!moved && Math.hypot(ev.clientX - startX, ev.clientY - startY) > 6) {
         moved = true;
       }
-      let nx = clampBrandAxis(startCfg.x + (ev.clientX - startX) / rect.width, footX);
-      let ny = clampBrandAxis(startCfg.y + (ev.clientY - startY) / rect.height, footY);
-      if (!ev.altKey) {
-        const gx = nearestWatermarkGuide(nx, 0.022);
-        const gy = nearestWatermarkGuide(ny, 0.022);
-        if (gx !== null) nx = gx;
-        if (gy !== null) ny = gy;
-      }
+      // Clamp against the rotated visible ink bounds; invisible padding never
+      // stops the branding at the image edge, and it can never leave the image.
+      const next = snapWatermarkPosition(
+        brandingLayoutPct,
+        startCfg.x + (ev.clientX - startX) / rect.width,
+        startCfg.y + (ev.clientY - startY) / rect.height,
+        startCfg.rotation || 0,
+        { snapX: !ev.altKey, snapY: !ev.altKey, threshold: 0.022 }
+      );
       setWatermarkCfg((prev) =>
-        normalizeWatermarkConfig({ ...prev, x: round4(nx), y: round4(ny) })
+        normalizeWatermarkConfig({ ...prev, x: next.x, y: next.y })
       );
     };
     const cleanup = (ev) => {
@@ -864,18 +912,15 @@ export function ImageEditor({
     else return;
     e.preventDefault();
     e.stopPropagation();
-    const footX = brandingLayoutPct?.aabbW || brandingLayoutPct?.boxW || 0;
-    const footY = brandingLayoutPct?.aabbH || brandingLayoutPct?.boxH || 0;
     setWatermarkCfg((prev) => {
-      let nx = clampBrandAxis(Number(prev.x || 0) + dx, footX);
-      let ny = clampBrandAxis(Number(prev.y || 0) + dy, footY);
-      if (!e.altKey) {
-        const gx = nearestWatermarkGuide(nx, 0.022);
-        const gy = nearestWatermarkGuide(ny, 0.022);
-        if (gx !== null) nx = gx;
-        if (gy !== null) ny = gy;
-      }
-      return normalizeWatermarkConfig({ ...prev, x: round4(nx), y: round4(ny) });
+      const next = snapWatermarkPosition(
+        brandingLayoutPct,
+        Number(prev.x || 0) + dx,
+        Number(prev.y || 0) + dy,
+        prev.rotation || 0,
+        { snapX: !e.altKey, snapY: !e.altKey, threshold: 0.022 }
+      );
+      return normalizeWatermarkConfig({ ...prev, x: next.x, y: next.y });
     });
   };
 
@@ -1556,13 +1601,7 @@ export function ImageEditor({
                                 "absolute z-20 cursor-grab touch-none rounded border border-dashed border-orange-400/80 bg-orange-500/[0.06] outline-none transition-colors after:absolute after:-inset-4 after:content-[''] focus-visible:ring-2 focus-visible:ring-orange-400",
                                 brandDragging && "cursor-grabbing bg-orange-500/15"
                               )}
-                              style={{
-                                left: `${watermarkCfg.x * 100}%`,
-                                top: `${watermarkCfg.y * 100}%`,
-                                width: `${brandingHitPct.w}%`,
-                                height: `${brandingHitPct.h}%`,
-                                transform: `translate(-50%, -50%) rotate(${watermarkCfg.rotation || 0}deg)`,
-                              }}
+                              style={brandOverlayStyle}
                             />
                           </>
                         )}
@@ -1577,8 +1616,10 @@ export function ImageEditor({
               <div
                 data-testid="editor-controls"
                 className={cn(
-                  "min-h-0 border-t border-border/70 lg:flex-1 lg:overflow-y-auto lg:border-l lg:border-t-0 lg:p-5",
-                  sheetCollapsed ? "shrink-0" : "max-h-[34dvh] overflow-y-auto",
+                  "min-h-0 border-t border-border/70 lg:min-h-0 lg:flex-1 lg:self-stretch lg:overflow-y-auto lg:border-l lg:border-t-0 lg:p-5",
+                  sheetCollapsed
+                    ? "shrink-0 lg:max-h-none"
+                    : "max-h-[34dvh] overflow-y-auto lg:max-h-none",
                   immersive && "hidden"
                 )}
               >
@@ -1812,17 +1853,16 @@ export function ImageEditor({
                           {Math.round(rotation)}°
                         </span>
                       </div>
-                      <input
+                      <TouchRange
                         id="editor-rotation"
                         data-testid="editor-rotation"
-                        type="range"
                         min="-180"
                         max="180"
                         step="1"
                         value={rotation}
                         onChange={(e) => setRotation(Number(e.target.value))}
                         disabled={busy}
-                        className="h-2 w-full cursor-pointer accent-orange-500"
+                        className="h-11 w-full cursor-pointer touch-pan-y accent-orange-500 lg:h-2"
                       />
                       <div className="mt-2 flex items-center gap-1.5">
                         <Button
@@ -1873,17 +1913,16 @@ export function ImageEditor({
                           {zoom <= 1.001 ? "Auto fill" : `${zoom.toFixed(2)}×`}
                         </span>
                       </div>
-                      <input
+                      <TouchRange
                         id="editor-zoom"
                         data-testid="editor-zoom"
-                        type="range"
                         min="1"
                         max="3"
                         step="0.01"
                         value={zoom}
                         onChange={(e) => setZoom(Math.max(1, Number(e.target.value)))}
                         disabled={busy}
-                        className="h-2 w-full cursor-pointer accent-orange-500"
+                        className="h-11 w-full cursor-pointer touch-pan-y accent-orange-500 lg:h-2"
                       />
                       <div className="mt-1 flex justify-between font-display text-[9px] text-muted-foreground/70">
                         <span>1×</span>
@@ -1905,17 +1944,16 @@ export function ImageEditor({
                           {tilt === 0 ? "0°" : `${tilt > 0 ? "+" : ""}${Math.round(tilt)}°`}
                         </span>
                       </div>
-                      <input
+                      <TouchRange
                         id="editor-tilt"
                         data-testid="editor-tilt"
-                        type="range"
                         min="-30"
                         max="30"
                         step="1"
                         value={tilt}
                         onChange={(e) => setTilt(Number(e.target.value))}
                         disabled={busy}
-                        className="h-2 w-full cursor-pointer accent-orange-500"
+                        className="h-11 w-full cursor-pointer touch-pan-y accent-orange-500 lg:h-2"
                       />
                       <div className="mt-1 flex justify-between font-display text-[9px] text-muted-foreground/70">
                         <span>Lean back</span>

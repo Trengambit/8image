@@ -1,0 +1,214 @@
+/* Scoped styles for the public /help tutorial hub. Tailwind handles layout;
+   this file owns only the decorative, motion and small custom pieces so the
+   shared index.css (owned by another workstream) stays untouched. */
+
+.help-page {
+  --help-line: rgba(255, 255, 255, 0.08);
+  --help-orange: #f97316;
+  position: relative;
+  isolation: isolate;
+}
+
+/* Smooth in-page jumps only while the help page is mounted, and never when
+   the visitor prefers reduced motion. */
+html:has(.help-page) {
+  scroll-behavior: smooth;
+}
+@media (prefers-reduced-motion: reduce) {
+  html:has(.help-page) {
+    scroll-behavior: auto;
+  }
+}
+
+.help-dot-grid {
+  background-image: radial-gradient(circle at 1px 1px, rgba(255, 255, 255, 0.075) 1px, transparent 0);
+  background-size: 22px 22px;
+  mask-image: linear-gradient(to bottom, black, transparent 78%);
+  -webkit-mask-image: linear-gradient(to bottom, black, transparent 78%);
+}
+
+.help-hero-glow {
+  background:
+    radial-gradient(58% 55% at 82% 8%, rgba(249, 115, 22, 0.24), transparent 68%),
+    radial-gradient(42% 46% at 8% 20%, rgba(249, 115, 22, 0.09), transparent 70%),
+    radial-gradient(60% 50% at 50% 105%, rgba(249, 115, 22, 0.08), transparent 70%);
+}
+
+.help-title-accent {
+  background-image: linear-gradient(96deg, #fb923c 5%, #fdba74 46%, #f97316 92%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.help-hairline {
+  background-image: linear-gradient(90deg, rgba(249, 115, 22, 0.65), rgba(255, 255, 255, 0.09) 42%, transparent);
+}
+
+.help-surface {
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.045), rgba(255, 255, 255, 0.012));
+  border: 1px solid rgba(255, 255, 255, 0.085);
+}
+
+.help-toc-link {
+  position: relative;
+  transition: color 160ms ease, background-color 160ms ease;
+}
+.help-toc-link::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 2px;
+  height: 0;
+  border-radius: 999px;
+  background: #f97316;
+  transform: translateY(-50%);
+  transition: height 180ms ease, opacity 180ms ease;
+  opacity: 0;
+}
+.help-toc-link[data-active="true"] {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.045);
+}
+.help-toc-link[data-active="true"]::before {
+  height: 16px;
+  opacity: 1;
+}
+
+.help-chip {
+  transition: color 160ms ease, border-color 160ms ease, background-color 160ms ease;
+}
+
+.help-play {
+  -webkit-tap-highlight-color: transparent;
+}
+.help-play::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 0;
+  box-shadow: inset 0 0 0 0 rgba(249, 115, 22, 0);
+  transition: box-shadow 220ms ease;
+  pointer-events: none;
+}
+.help-play:hover::after,
+.help-play:focus-visible::after {
+  box-shadow: inset 0 0 0 2px rgba(249, 115, 22, 0.5);
+}
+
+@keyframes help-rise {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes help-pulse-ring {
+  0% {
+    transform: scale(0.92);
+    opacity: 0.55;
+  }
+  70% {
+    transform: scale(1.28);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.28);
+    opacity: 0;
+  }
+}
+
+.help-rise {
+  animation: help-rise 560ms cubic-bezier(0.22, 0.8, 0.28, 1) both;
+}
+.help-rise-delay-1 {
+  animation-delay: 70ms;
+}
+.help-rise-delay-2 {
+  animation-delay: 140ms;
+}
+.help-rise-delay-3 {
+  animation-delay: 210ms;
+}
+
+.help-reel-main::before {
+  content: "";
+  position: absolute;
+  inset: -32px;
+  z-index: -1;
+  background: radial-gradient(closest-side, rgba(249, 115, 22, 0.32), transparent);
+  filter: blur(14px);
+  pointer-events: none;
+}
+
+/* A tiny "recording" dot on the demo library heading. */
+.help-rec-dot {
+  position: relative;
+  display: inline-flex;
+  height: 7px;
+  width: 7px;
+}
+.help-rec-dot::before,
+.help-rec-dot::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  background: #f97316;
+}
+.help-rec-dot::after {
+  animation: help-pulse-ring 2.2s ease-out infinite;
+}
+
+.help-page details > summary {
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Slim, quiet scrollbar for the sticky desktop contents rail. */
+.help-toc-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.14) transparent;
+}
+.help-toc-scroll::-webkit-scrollbar {
+  width: 5px;
+}
+.help-toc-scroll::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .help-page *,
+  .help-page *::before,
+  .help-page *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+  .help-rise {
+    animation: none;
+    opacity: 1;
+    transform: none;
+  }
+  .help-rec-dot::after {
+    animation: none;
+    opacity: 0;
+  }
+}
+
+/* Keep long reference tables readable when the page is printed / saved. */
+@media print {
+  .help-page .help-no-print {
+    display: none !important;
+  }
+  .help-page {
+    color: #000;
+    background: #fff;
+  }
+}
