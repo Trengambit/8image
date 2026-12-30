@@ -9,11 +9,11 @@ Only the latest commit on `main` is supported. The hosted instance at
 
 Please report security issues **privately**:
 
-1. Preferred: open a private
-   [GitHub Security Advisory](https://github.com/Trengambit/8image/security/advisories/new)
-   on this repository.
-2. Or email **support@8thfloorhq.com** with a clear subject such as
+1. Preferred: email **support@8thfloorhq.com** with a clear subject such as
    "8image security report".
+2. If this repository is public and GitHub private vulnerability reporting is
+   enabled, you can also open a private
+   [GitHub Security Advisory](https://github.com/Trengambit/8image/security/advisories/new).
 
 Please do not open a public issue, and do not include live secrets or other
 people's personal data in your report.
@@ -92,9 +92,11 @@ A few protections that are intentional and relevant to triage:
 - Security headers include HSTS on HTTPS responses, a Content Security Policy on
   HTML pages, and nosniff/frame-deny/referrer/permissions policies; private API
   responses are `Cache-Control: no-store`.
-- Production fails closed on placeholder or weak `SECRET_KEY` and
-  `ADMIN_PASSWORD` values; tests run against an isolated temporary `DATA_DIR`
-  and cannot be pointed at production data by `.env`.
+- Production fails closed on a missing, placeholder or short `SECRET_KEY`, and
+  while the seeded admin still uses a known placeholder `ADMIN_PASSWORD` (there
+  is no password-complexity check, so choose a strong unique password); tests
+  run against an isolated temporary `DATA_DIR` and cannot be pointed at
+  production data by `.env`.
 
 ## Operational requirements
 

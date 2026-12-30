@@ -25,9 +25,9 @@ Requirements: Python 3.10+ (tested on 3.12/3.13), Node.js 18+, npm, and a
 
 ```bash
 # 1. Backend
-python -m venv .venv
-# Windows: .venv\Scripts\activate
-source .venv/bin/activate
+python -m venv venv
+# Windows PowerShell: .\venv\Scripts\Activate.ps1
+source venv/bin/activate
 pip install -r requirements.txt
 
 # 2. Configure
@@ -58,10 +58,12 @@ tests against a production database or data directory; the backend suite sets
 `DATA_DIR` to a temporary directory before importing the app, and the
 `override=False` behavior keeps `.env` from overriding it.
 
-Production (`SAAS_MODE=1`) intentionally fails closed when `SECRET_KEY` or
-`ADMIN_PASSWORD` is a placeholder or too weak. Use a long random secret and a
-strong admin password in `.env`; keep `.env` restricted (`root:8image` /
-`0640` on the reference deployment).
+Production (`SAAS_MODE=1`) intentionally fails closed when `SECRET_KEY` is
+missing, a known placeholder or shorter than 32 characters, or when the seeded
+admin still uses a known placeholder `ADMIN_PASSWORD`; there is no password
+complexity check, so still use a long random secret and a strong, unique admin
+password in `.env`. Keep `.env` restricted (`root:8image` / `0640` on the
+reference deployment).
 
 Optional integrations are configured through `.env`:
 
@@ -81,13 +83,27 @@ Optional integrations are configured through `.env`:
 ## Tests
 
 ```bash
+# One-time browser-test setup (Playwright is a dev dependency, not runtime)
+python -m pip install -r requirements-dev.txt
+python -m playwright install chromium firefox
+
 # Backend integration tests (mocked Kie, Stripe, email and OAuth; isolated temp DATA_DIR)
 python tests/test_saas_backend.py
 
 # Automated browser E2E (mocked Kie/email/Stripe/OAuth, isolated server on :5566)
-python tests/e2e_server.py   # terminal 1
-python tests/ui_e2e.py       # terminal 2
+python tests/e2e_server.py   # terminal 1; start a fresh instance for every run
+python tests/ui_e2e.py       # terminal 2 (Chromium; E2E_BROWSER=firefox for Firefox)
 ```
+
+`tests/e2e_server.py` wipes `tools/.e2e-data` on startup, so stop the old
+instance and restart it before every full or targeted run. Use `E2E_ONLY` for
+comma-separated test sections (for example
+`test_public_pages,test_editor_preview_pipeline_and_branding`) and `E2E_BASE` to
+target another loopback server. The destructive suite refuses a non-loopback
+`E2E_BASE` unless `E2E_ALLOW_REMOTE=1` is explicitly set; only use that for a
+disposable, non-production target. `tests/desktop_walkthrough.py` is
+Windows-only. See the README Testing section for the full commands and the
+targeted Firefox set.
 
 The backend test suite makes **no real network calls** and needs no API keys. It
 covers auth/CSRF, admin guards, token accounting, Stripe checkout + webhooks,
@@ -116,13 +132,39 @@ when necessary.
 | `showcase.py` | Public gallery, permanent public-gallery media, admin moderation, edited-copy bake, reports |
 | `branding.py` | Per-user Branding profile (including `logo_side`) and sanitized SVG logo storage/serving |
 | `landing_demo.py`, `landing_details.py`, `landing_pipeline.py` | Curated landing hero demo, Detail spotlights and How it works images |
-| `watermark_fonts.py`, `font_api.py` | Branding font catalog (bundled + Fontsource), TTF cache/serving and weight snapping |
+| `watermark_fonts.py`, `font_api.py` | Branding font catalog (bundled + Fontsource), static font cache/serving (TTF preferred, WOFF2 fallback) and weight snapping |
 | `captcha.py`, `moderation.py`, `email_service.py`, `two_factor.py` | Abuse gates and integrations |
 | `config.py`, `db.py` | Environment config, pricing/margin math, SQLite schema + helpers |
 | `frontend/` | React 18 + Vite + Tailwind UI (landing, auth, generator/editor, history, billing, account, admin, legal) |
 | `deploy/` | Reference systemd unit, test-gated deploy script, backup script, monitor, logrotate config |
 | `tools/` | One-off asset generators (logo, OG image, landing samples, README GIFs) |
 | `tests/` | Backend integration tests and Playwright E2E checks |
+
+## Where to wire a new feature
+
+- **API route:** add it to the owning blueprint, or create a module-level
+  blueprint and register it in `app.py` (after the DB/admin/worker bootstrap).
+  Reuse `auth.get_current_user()` and the owner/admin checks; `/api/admin/*` is
+  guarded by `admin_bp.before_request`, while public-gallery admin aliases carry
+  their own guard. CSRF and security/cache headers are applied globally.
+- **SPA page:** add the lazy import and path sets in `frontend/src/App.jsx`, add
+  its title/description to `frontend/src/lib/routeMeta.js`, and mirror it in
+  `app.py` (`KNOWN_ROUTES`, `PUBLIC_INDEX_PATHS` and `ROUTE_META`). Public pages
+  also belong in `sitemap.xml`; app pages stay `noindex`.
+- **Database:** add the table/column to the initial schema in `db.py` and to the
+  additive `_migrate`/`_ensure_column` path so existing SQLite databases upgrade
+  in place. Add an old-database migration test.
+- **Media and cleanup:** keep full-resolution files under `MEDIA_DIR` (never in
+  SQLite), reuse the safe path/atomic-write helpers, and hook expiry/account
+  deletion into the existing cleanup paths.
+- **Editor and Branding:** keep the client/server math paired —
+  `frontend/src/lib/editor.js` with `showcase._edit_homography` /
+  `bake_edit_file`, and `frontend/src/lib/watermark.js` with
+  `showcase.normalize_watermark_config` / the Pillow baker. Verify preview and
+  exported output in both Chromium and the backend tests.
+- **Tests and docs:** add a backend test for backend behavior and a Playwright
+  check for user-visible flows; update README, `.env.example`, legal copy and
+  any affected docs in the same change.
 
 ## Design invariants to keep
 
@@ -155,8 +197,9 @@ A few behaviours are load-bearing for safety and margin; please preserve them:
   paid generations are never subject to free-trial limits.
 - **Secrets and internal economics never reach the public API.** `/api/auth/me`
   exposes only what the UI needs.
-- **Production fails closed on placeholder secrets** and sends HSTS/CSP and
-  other security headers. Keep tests isolated from production `DATA_DIR`.
+- **Production fails closed on a weak/placeholder `SECRET_KEY` or a known
+  placeholder admin password** and sends HSTS/CSP and other security headers.
+  Keep tests isolated from production `DATA_DIR`.
 
 If a change affects one of these, explain the reasoning in your PR and add or
 update tests. When behavior changes, update the matching legal pages in

@@ -304,8 +304,9 @@ Prices and token quantities never come from the browser or from Stripe metadata.
     copied cookie cannot come back after re-enable). A disabled user's live session stops working on
     the next request.
   - Forged/unsigned cookies are ignored; admin API responses are `Cache-Control: no-store`.
-  - Production (`SAAS_MODE=1`) refuses to start with a placeholder/weak `SECRET_KEY` or the example
-    `ADMIN_PASSWORD`. Responses send `HSTS` (when served over HTTPS), `Content-Security-Policy`,
+  - Production (`SAAS_MODE=1`) refuses to start with a missing, placeholder or short `SECRET_KEY`,
+    or while the seeded admin still uses a known placeholder `ADMIN_PASSWORD` (choose a strong
+    unique admin password regardless). Responses send `HSTS` (when served over HTTPS), `Content-Security-Policy`,
     `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy` and `Permissions-Policy`.
 - **Password management:** `/account` lets users change or set a password (OAuth-only accounts
   can add one), sign out all other browsers, and browse their token ledger.
@@ -718,6 +719,9 @@ Only `is_admin` accounts can load admin APIs; everyone else sees "Admins only".
   families) through the public JSON API; visible catalog fonts lazily preview in their own
   typeface, infinite scroll loads further pages, chosen font files are downloaded and cached
   server-side under `FONT_CACHE_DIR`, and they are served same-origin for preview/export parity.
+  Fontsource metadata commonly lists WOFF2 only: the server derives and tries the matching TTF
+  first (most families still publish it) and falls back to the advertised WOFF2 when no TTF exists.
+  All seven bundled fonts are SIL OFL 1.1; their license notices sit beside the font files.
 
 ---
 
@@ -771,7 +775,7 @@ flowchart LR
       ADM[admin.py<br/>stats, economics, users, ledger]
       SHOW[showcase.py<br/>public gallery, submissions, edited-copy bake]
       BRAND[branding.py<br/>per-user branding profile + SVG logo]
-      FONT[font_api.py + watermark_fonts.py<br/>public font catalog + cached TTF files]
+      FONT[font_api.py + watermark_fonts.py<br/>public font catalog + cached font files]
       MAIL[email_service.py<br/>SMTP verification, reset, receipts, lifecycle + contact]
       DB[(SQLite<br/>users, generations, purchases, ledgers, contact/reports)]
     end
@@ -839,8 +843,8 @@ preview thumbnail BLOBs).
 ├── landing_demo.py         # curated landing-page hero before/after gallery + public /api/landing/demo
 ├── landing_details.py      # curated landing-page zoomed detail spotlights + public /api/landing/details
 ├── landing_pipeline.py     # public-gallery-chosen or admin-uploaded How it works images + public /api/landing/how-it-works
-├── watermark_fonts.py      # bundled fonts + Fontsource catalog metadata/cached TTF files
-├── font_api.py             # public font catalog/metadata/TTF routes for Editing mode / Branding
+├── watermark_fonts.py      # bundled fonts + Fontsource catalog metadata/cached static font files (TTF, WOFF2 fallback)
+├── font_api.py             # public font catalog/metadata/font-file routes for Editing mode / Branding
 ├── tools/generate_logo.py  # Nano Banana 3 logo-candidate generator
 ├── tools/generate_landing_samples.py  # enhanced real landing samples via Kie (one-off)
 ├── tools/build_readme_assets.py  # rebuilds README hero GIF/WebP and stitches workflow GIF/WebP
@@ -848,11 +852,12 @@ preview thumbnail BLOBs).
 ├── make_icon.py            # derives .ico/.png/favicons from assets/logo.png
 ├── tests/test_saas_backend.py
 ├── tests/e2e_server.py + tests/ui_e2e.py  # mocked-server Playwright UI E2E
+├── tests/fixtures/         # small binary fixtures (WOFF2 fallback coverage)
 ├── deploy/                 # systemd unit, test-gated deploy script, backup script, monitor, logrotate
 ├── assets/                 # logo.png, bundled fonts + OFL, README media (assets/readme/)
 ├── instance/               # SQLite DB, app log, media/ (git-ignored; temporary + public-gallery media)
 ├── frontend/
-│   ├── public/             # logo/favicon assets, samples/*.webp (+ display/ and thumbs/ derivatives), fonts/*.ttf, og-image.png, site.webmanifest
+│   ├── public/             # logo/favicon assets, samples/*.webp (+ display/ and thumbs/ derivatives), fonts/*.ttf + OFL notices, og-image.png, site.webmanifest
 │   └── src/
 │       ├── App.jsx         # auth state, SPA routing, public landing/auth/legal/contact routes, analytics page views
 │       ├── lib/analytics.js      # fire-and-forget first-party event helper (respects Do Not Track)
@@ -867,6 +872,7 @@ preview thumbnail BLOBs).
 │       ├── components/     # ImageEditor, BeforeAfterViewer, RenderProgress, LoadingImage, DetailCrop, DetailSpotlightSection, DetailSpotlightAdminPanel, BrandingPanel, ProgressBar, DownloadSuccessModal, ShowcaseAdminPanel, ShowcaseSubmitModal, ShowcaseCreditBadge, LandingDemoAdminPanel, PositionSelect, CaptchaWidget, Shell, Modal, ui primitives
 │       └── pages/          # Landing, Auth, VerifyEmail, Contact, Generator, History, Billing, Account, Admin, Legal, ResetPassword, Testimonials (public gallery at /showcase)
 ├── .env.example
+├── requirements.txt / requirements-dev.txt  # runtime deps; runtime + Playwright for tests
 ├── start.bat / start.sh / start.command / launch.vbs / stop.bat
 └── README.md
 ```
@@ -891,6 +897,9 @@ preview thumbnail BLOBs).
 ```bash
 cp .env.example .env        # skip if .env already exists
 # edit .env: KIE_API_KEY, SECRET_KEY, ADMIN_EMAIL, ADMIN_PASSWORD, SAAS_MODE
+python -m venv venv
+# Windows PowerShell: .\venv\Scripts\Activate.ps1
+source venv/bin/activate    # macOS / Linux
 pip install -r requirements.txt
 cd frontend && npm install && npm run build && cd ..
 ```
@@ -980,7 +989,7 @@ cd frontend && npm run dev  # Vite on :5173, proxies /api, /heartbeat, /bye, /cl
 | `ENV_FILE` | `<app dir>/.env` | Optional dotenv file path (tests/deploy can point at an alternate env file without touching `.env`). |
 | `DATA_DIR` | `./instance` | SQLite DB, app log, default `media/` location (temporary paid/admin full-res media for 14 days plus permanent public-gallery media) and default `fonts/` cache. Use an absolute writable path in production and include it in backups. |
 | `MEDIA_DIR` | `DATA_DIR/media` | Override for stored original/8K media and permanent public-gallery files; must be writable. |
-| `FONT_CACHE_DIR` | `DATA_DIR/fonts` | Cache for the Fontsource branding font catalog/metadata and downloaded TTF files; must be writable. |
+| `FONT_CACHE_DIR` | `DATA_DIR/fonts` | Cache for the Fontsource branding font catalog/metadata and downloaded static font files (TTF preferred, WOFF2 fallback where no TTF exists); must be writable. |
 | `MEDIA_RETENTION_DAYS` | `14` | Lifetime of temporary paid/admin full-resolution media and pending public-gallery submissions before cleanup; keep at 14 to match Kie. History visibility itself stays fixed at 14 days. |
 | `LOG_FILE` | `DATA_DIR/8image-log.txt` | App log path (rotated at 5 MB, 3 backups). |
 | `THUMBNAIL_MAX_DIM` | `1280` | Long-edge limit for stored History preview thumbnails. |
@@ -1239,15 +1248,16 @@ Stripe-signed webhook is the exception). Protected requests without a valid sess
 | POST | `/api/admin/2fa/disable` | `{password, code}` → disables 2FA; replay-protected, rate-limited; revokes other sessions. |
 | POST | `/api/admin/2fa/recovery-codes` | `{code}` → replaces recovery codes (replay-protected, rate-limited) and returns the new set once. |
 
-The public-gallery admin helper routes (`media/clean`, `meta`, `reports/<report_id>/resolve`) are also
-reachable under `/api/showcase/admin/...` as compatibility aliases.
+The public-gallery admin helper routes (`GET media/clean`, `GET marketing`, `POST meta`,
+`POST reports/<report_id>/resolve`) are also reachable under `/api/showcase/admin/...` as
+compatibility aliases.
 
 ### Branding font catalog (public; `/api/watermark/fonts` path retained)
 | Method | Path | Purpose |
 | --- | --- | --- |
 | GET | `/api/watermark/fonts?q=&category=&limit=&offset=` | Public searchable/paginated Fontsource + bundled font catalog (`limit` ≤100, `offset` paging; returns `items` with `categories`, `total`, `offset`, `limit`, and the category list including the extra style categories) used by the shared Branding panel in Generator/History/public gallery and the admin edited-copy editor. |
 | GET | `/api/watermark/fonts/<font_id>` | Compact metadata for a bundled or Fontsource font (`family`, `category`, `weights`, `variable`, `builtin`). |
-| GET | `/api/watermark/fonts/<font_id>/<weight>.ttf` | Cached TTF for the resolved weight (downloaded from Fontsource on demand and stored under `FONT_CACHE_DIR`); used by the browser preview/export and identical to the file used for Pillow baking. |
+| GET | `/api/watermark/fonts/<font_id>/<weight>.ttf` | Cached static font file for the resolved weight (downloaded from Fontsource on demand and stored under `FONT_CACHE_DIR`). Fontsource metadata often advertises only WOFF2, so the server derives and tries the matching TTF first, then falls back to WOFF2; the legacy `.ttf` URL serves either with the matching `font/ttf` or `font/woff2` Content-Type. The one cached file is used by both browser preview/export and Pillow baking. |
 
 ### Utility
 | Method | Path | Purpose |
@@ -1326,7 +1336,7 @@ SQLite `instance/8image.db` (WAL, foreign keys on, `BEGIN IMMEDIATE` for writes)
 - `abuse_events` — persistent free-trial/sign-up counters (kind, scope, hashed key, amount, user
   and generation references, timestamp); retained across account deletion and pruned after
   `ABUSE_EVENT_RETENTION_DAYS`.
-- `admin_recovery_codes` — admin user, SHA-256 hash of each single-use code, used flag/time.
+- `admin_recovery_codes` — admin user, keyed HMAC-SHA256 hash of each single-use code, used flag/time.
 - `app_meta` — reserved key/value metadata (also stores the `landing_how_it_works_v1` pipeline
   source metadata: chosen public-gallery entry ids and/or upload dimensions; uploaded files live under
   `media/landing/how-it-works/`).
@@ -1345,20 +1355,37 @@ and permanent public-gallery media live under the media directory instead.
 ## Testing
 
 ```bash
+# One-time Playwright setup for the browser suites (not a runtime dependency)
+python -m pip install -r requirements-dev.txt
+python -m playwright install chromium firefox
+
 # Backend integration tests (mocked Kie/Stripe/email/OAuth; isolated temp DATA_DIR)
 python tests/test_saas_backend.py
 # Windows: .\venv\Scripts\python.exe tests\test_saas_backend.py
 
 # Automated browser E2E (mocked Kie/email/Stripe/OAuth, isolated server on :5566)
+# Start a FRESH e2e_server.py for every full or targeted run: it wipes tools/.e2e-data.
 python tests/e2e_server.py          # terminal 1, leave running
 python tests/ui_e2e.py              # terminal 2 (Chromium; E2E_BROWSER=firefox for Firefox)
 
-# Headed desktop walkthrough in the 2/3 browser + 1/3 panel layout (CURRENT STEP banner)
+# Targeted Firefox run used for the 127 checks (bash syntax; in PowerShell set the
+# same names with $env:E2E_BROWSER and $env:E2E_ONLY).
+E2E_BROWSER=firefox E2E_ONLY=test_public_pages,test_editor_preview_pipeline_and_branding,test_paid_generator_editor_and_history,test_paid_marketing_watermark python tests/ui_e2e.py
+
+# Headed desktop walkthrough in the 2/3 browser + 1/3 panel layout (CURRENT STEP banner; Windows-only)
 python tests/desktop_walkthrough.py # terminal 2, with e2e_server.py running
 
 # Opt-in real Kie smoke test (spends ~$0.09 on one real 8K generation)
 $env:LIVE_KIE_SMOKE = "1"; python tests/live_kie_smoke.py  # Windows PowerShell
 ```
+
+`tests/e2e_server.py` deletes `tools/.e2e-data` on startup, so stop any previous instance and
+start a fresh one before each full or targeted run (a second copy would wipe the running server's
+data and fail to bind). The destructive UI suite refuses a non-loopback `E2E_BASE` unless
+`E2E_ALLOW_REMOTE=1` is explicitly set; use that only for a disposable, non-production target.
+`E2E_ONLY` accepts comma-separated full or short test names (for example
+`test_public_pages`); `E2E_BASE` overrides the default `http://127.0.0.1:5566`.
+`tests/desktop_walkthrough.py` is Windows-only (Win32 window positioning + tkinter).
 
 **The backend test suite** covers: config/pack pricing, CSRF, registration/login/logout, public
 catalog without internal economics, admin spoofing (reserved admin email, `@oauth.local`,
@@ -1380,7 +1407,7 @@ landing SEO meta/JSON-LD/robots/sitemap/OG assets + inlined landing-demo bootstr
 nonce), landing demo + How it works public-gallery picker/upload/reset + detail spotlight admin controls
 and public `/api/landing/details` + `/api/landing/how-it-works`, spotlight tracking/free crop modes and blank
 copy drafts, multi-featured public-gallery entries, public Fontsource font catalog search/paging +
-public font metadata/TTF serving + dynamic font bake with weight snapping, full public-gallery flow (submission,
+public font metadata/file serving (TTF preferred, WOFF2 fallback) + dynamic font bake with weight snapping, full public-gallery flow (submission,
 approval, 0.25-credit rewards/`showcase_reward` ledger, metadata editing, reports, clean-master
 preview, separate edited copy bake/crop/enable-disable, public edited-copy PNG render/validation/
 recipe/logo, legacy clean restore, permanent
@@ -1465,7 +1492,7 @@ cost ~$0.09 per image.
   server-side versioning. Disabling an account, changing/resetting its password, enabling admin
   2FA, and admin password sync all rotate or revoke sessions. OAuth access tokens are never stored.
 - CSRF token required on state-changing API calls; Stripe webhook verified by signature.
-  Production refuses placeholder/weak `SECRET_KEY`/`ADMIN_PASSWORD`; responses send HSTS, CSP,
+  Production refuses a weak/placeholder `SECRET_KEY` or a known placeholder admin password; responses send HSTS, CSP,
   `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy` and `Permissions-Policy`.
 - Uploads are validated by magic bytes + size and converted safely when HEIC/HEIF; filenames are
   sanitized and only kept as metadata.
@@ -1571,7 +1598,7 @@ Implemented and deployed:
 - **Lifecycle & retention:** optional email readiness/expiry notifications when SMTP is
   configured; retention pruning for abuse/analytics events and expired tokens, plus anonymized
   purchase/token-ledger retention after account deletion.
-- **Security & deploy hardening:** production fails closed on placeholder/weak secrets; security
+- **Security & deploy hardening:** production fails closed on a weak/placeholder `SECRET_KEY` or a known placeholder admin password; security
   headers add HSTS and CSP; admin 2FA step-up actions reject replay and are rate-limited; account
   disable revokes sessions; tests run against an isolated temp `DATA_DIR`; contact/client-log
   endpoints are rate-limited; `deploy/deploy.sh` gates on tests and rolls back a failed restart.
@@ -1647,7 +1674,7 @@ host:
 | File | Purpose |
 | --- | --- |
 | `deploy/8image.service` | systemd unit: dedicated `8image` user, loopback-only port, sandbox (`ProtectSystem=strict`, `ProtectHome=yes`, write access only to the data dir, which holds the DB + log, `MemoryMax=6G`, `UMask=0077`) |
-| `deploy/deploy.sh` | refuse a dirty tree, pull fast-forward, install Python deps, run the backend test gate (`SKIP_TESTS=1` skips; not recommended), `npm ci && npm run build` with a backup of the previous `dist`, restart via `vsudo`/`sudo`, verify `/api/health`, and attempt an automatic rollback (previous commit + rebuilt/restored frontend + restart + health check) if the new version does not come up |
+| `deploy/deploy.sh` | refuse a dirty tree, pull fast-forward, install Python deps, run the backend test gate (`SKIP_TESTS=1` skips; not recommended), `npm ci && npm run build` with a backup of the previous `dist`, restart via `vsudo`/`sudo`, verify `/api/health`, and attempt an automatic rollback of the previous application commit + frontend build if the new version does not come up (code/frontend only — not DB/media; see operational notes) |
 | `deploy/8image-backup` | daily root-only SQLite online backup, `.env` copy and incremental hardlinked media snapshot (temporary masters + permanent public-gallery files); keeps the 14 newest of each |
 | `deploy/8image-monitor` + `.cron` | host-local cron monitor (every 5 minutes): service/health checks and error-log scan with SMTP alerts; state updates are retried/preserved so a temporary SMTP failure does not silently drop alerts |
 | `deploy/logrotate-8image` | daily app-log rotation, 14 compressed copies |
@@ -1657,6 +1684,14 @@ The reference layout is `/srv/8image/app` (checkout), `/srv/8image/venv`
 `/srv/8image/app/.env` (`root:8image` `0640`, never committed). On the live box
 the backup script runs from `/usr/local/sbin/8image-backup` via
 `/etc/cron.d/8image-backup` and writes to `/var/backups/8image/`.
+
+`deploy/deploy.sh` deploys application code and the frontend only; it does **not** install or refresh
+`/etc/systemd/system/8image.service`, `/etc/cron.d/8image-*`, `/etc/logrotate.d/8image`, or the
+scripts under `/usr/local/sbin/` (`8image-backup`, `8image-monitor`). After changing those host
+files, copy them into place (or rerun your provisioning step), preserve executable modes, compare
+`sha256sum` with the repository copy, and run `8image-monitor --dry-run`. A stale installed monitor
+can silently drop SMTP alerts. The live monitor was synced from this repository during the
+2026-12-30 readiness pass.
 
 Key production env values behind a single trusted proxy:
 
@@ -1689,8 +1724,9 @@ Operational notes:
 - The admin account is seeded from `.env` (`ADMIN_EMAIL` / `ADMIN_PASSWORD`);
   change the password, keep `.env` restricted, and enable TOTP 2FA in
   **Admin → Security** immediately after first login (production currently has
-  TOTP 2FA enabled). Production startup refuses placeholder/weak
-  `SECRET_KEY` / `ADMIN_PASSWORD` values in `SAAS_MODE=1`.
+  TOTP 2FA enabled). Production startup refuses a missing/placeholder/short
+  `SECRET_KEY` or a seeded admin still using a known placeholder `ADMIN_PASSWORD`
+  in `SAAS_MODE=1`; use a long random secret and a strong unique admin password.
 - **TikTok Login Kit is approved and live** for the production app **8image** (live since
   Dec 28, 2026). The production `TIKTOK_CLIENT_KEY` / `TIKTOK_CLIENT_SECRET` live only in
   `/srv/8image/app/.env` (never commit them). When rotating them, back up `.env`, update both
@@ -1729,9 +1765,18 @@ Operational notes:
 - `deploy/deploy.sh` uses `vsudo` when present and falls back to `sudo`;
   override with `SUDO_CMD` if your host needs something else. It refuses to run
   with a dirty working tree, runs the backend tests unless `SKIP_TESTS=1`, and
-  on a failed health check rolls back to the previous commit and frontend build.
-  If rollback also fails it prints the previous commit, preserved backup path
+  on a failed health check rolls back the previous application commit and
+  frontend build **only**. It does not revert database migrations/data or media,
+  and it does not take a production backup. The failed commit also remains on
+  `origin/main`, so push a revert or fix before running the script again;
+  otherwise the next `git pull --ff-only` re-applies it. Take a fresh backup
+  before risky schema/data changes and restore it if needed. If rollback also
+  fails, the script prints the previous commit, preserved frontend backup path
   and `journalctl` command.
+- `deploy.sh` does not install host provisioning files (systemd unit, cron jobs,
+  logrotate config, `/usr/local/sbin/8image-{backup,monitor}`); sync those
+  manually from `deploy/` and verify the installed monitor matches the repo.
+  Otherwise alert-state fixes in the repo never reach production.
 - The host-local `8image-monitor` cron cannot alert when the VPS or its network
   is down and email delivery shares the same host; configure an external
   synthetic monitor (for example UptimeRobot/Better Stack/Cloudflare
@@ -1751,8 +1796,9 @@ Operational notes:
   for server-side conversion; HEIC/HEIF photos are converted by `POST /api/convert-heic` on the
   server (works in Firefox, Chrome, Safari and mobile browsers; no client WASM decoder).
 - **Branding fonts fail to load or previews stay blank** — the server downloads Fontsource
-  metadata and TTF files on demand; ensure outbound HTTPS access and a writable `FONT_CACHE_DIR`,
-  then check `DATA_DIR/8image-log.txt` for `font_api` warnings.
+  metadata and static font files on demand (TTF when available, otherwise WOFF2); ensure outbound
+  HTTPS access and a writable `FONT_CACHE_DIR`, then check `DATA_DIR/8image-log.txt` for `font_api`
+  warnings.
 - **"This image has expired" (410)** — images are only available for 14 days (Kie retention).
   Download anything you want to keep before then.
 - **"Could not download this image from Kie.ai right now" (502)** — transient Kie CDN issue; retry.
@@ -1798,7 +1844,9 @@ Operational notes:
 - Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md) and
   [SECURITY.md](SECURITY.md).
 - Powered by [Kie.ai](https://kie.ai) and Google's **Nano Banana 3** model.
-- Space Grotesk font included under the SIL Open Font License (`assets/fonts/OFL.txt`).
+- Bundled Branding fonts — Space Grotesk, Inter, Oswald, Playfair Display, Montserrat, Caveat and
+  JetBrains Mono — are included under the SIL Open Font License 1.1. Their license notices
+  (`assets/fonts/OFL*.txt`) are copied into `frontend/public/fonts/` alongside the font files.
 - Logo artwork generated with Nano Banana 3 via `tools/generate_logo.py`.
 - Built-in landing sample source photos are from Unsplash and were enhanced with 8image; the
   README before/after media shows real approved public-gallery entries, and the screenshots and
