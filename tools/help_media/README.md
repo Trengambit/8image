@@ -35,7 +35,7 @@ view-and-download public gallery.
 
 Total incl. posters: **29.09 MiB**. Manifest: 14,238 bytes. Every clip ships all three
 assets (7 WebM + 7 GIF + 7 poster = 21 media files, plus `media-manifest.json` and the
-77,492-byte written guide). Full numbers, captions and per-file names live in
+77,505-byte written guide). Full numbers, captions and per-file names live in
 `frontend/public/help/media-manifest.json` (generated; do not hand-edit) and
 `capture_report.json`.
 

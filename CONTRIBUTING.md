@@ -120,7 +120,7 @@ endpoints, account deletion, refunds, edit output caps, render/HEIC/font
 throttling and concurrency, retention/cleanup safety and migration atomicity,
 logo-only branding + visible-ink edge bounds/bakes, and `/help` route
 metadata/guide/media-manifest coverage.
-Current local counts: **70 backend, 383 Chromium, 156 targeted Firefox** checks.
+Current local counts: **75 backend, 507 Chromium, 245 targeted Firefox** checks.
 
 GitHub Actions (`.github/workflows/ci.yml`) runs the backend suite, the frontend
 build, and both UI suites (full Chromium + targeted Firefox, each with a fresh
@@ -260,7 +260,7 @@ update tests. When behavior changes, update the matching legal pages in
    issue if there is one.
 2. Run `python tests/test_saas_backend.py` and `npm run build` inside
    `frontend/` before pushing; run the targeted Playwright checks for UI changes
-   (CI runs the full 383 Chromium / 156 Firefox matrix on every push and PR).
+   (CI runs the full 507 Chromium / 245 Firefox matrix on every push and PR).
    `deploy/deploy.sh` also enforces the UI gate before restarting production.
 3. If you add or rename an environment variable, document it in `.env.example`
    and the README configuration table.

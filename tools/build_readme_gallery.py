@@ -2,18 +2,21 @@
 
 Fetches the live curated landing data (read-only) and writes:
 
-* ``assets/readme/showcase-<slug>-{before,after}.webp`` — five 960x1280 pairs,
-  in the site's curated order: Arena, Night street signs, Storm cloud over the
-  park, Towers and storm clouds, Winter branches in falling snow.
+* ``assets/readme/showcase-<slug>-{before,after}.webp`` — eight 960x1280 pairs,
+  in the site's hero-carousel order: Towers and storm clouds, The hand, Shores
+  of Limassol, The domed church, Emerald river valley, Fountain spray, Yellow
+  4×4 and Stadium under glass.
 * ``assets/readme/detail-<NN>-<slug>.webp`` — all 12 landing **Detail spotlight**
   diptychs (Original | Enhanced), cropped with the same normalized coordinates
   and target aspect as ``DetailCropImage`` on the live landing page.
 
-The originals and results in the public gallery are permanent and licensed for
-reuse (see README acknowledgements). Only display-resolution derivatives are
-downloaded; the full 8K PNG stays download-only on the live site. Re-run
+The before images are the original photos and the after images are the
+creators' final edits (or the raw enhanced result where an older entry has no
+edit yet); both are permanent and licensed for reuse (see README
+acknowledgements). Only display-resolution derivatives are downloaded; the full
+8K files stay download-only on the live site. Re-run
 ``tools/build_readme_assets.py hero`` afterwards to rebuild the animated hero
-from the five pairs.
+from the eight pairs.
 
 Usage:
     python tools/build_readme_gallery.py
@@ -44,13 +47,17 @@ FONTS = ROOT / "assets" / "fonts"
 LOGO = ROOT / "frontend" / "public" / "logo.png"
 ORANGE = (249, 115, 22)
 
-# Order matters: it is the README table order and the hero-animation order.
+# Order matters: it is the README table order, the hero-animation order and the
+# exact live landing-carousel order (labels must match production verbatim).
 DEMO_LABELS = (
-    ("Arena, pulled out of the dark", "arena"),
-    ("Night street signs", "street-signs"),
-    ("Storm cloud over the park", "storm-cloud"),
     ("Towers and storm clouds", "towers"),
-    ("Winter branches in falling snow", "winter-branches"),
+    ("The hand, sharp down to the palm lines", "hand"),
+    ("Shores of Limassol", "shores"),
+    ("The domed church, clean in the summer sun", "church"),
+    ("Emerald river valley", "emerald"),
+    ("Fountain spray, crisp against the shade", "fountain"),
+    ("Yellow 4×4, pulled out of the shade", "jeep"),
+    ("Stadium under glass, from glare to detail", "stadium"),
 )
 
 # Production titles in curated order; used to fail loudly if landing copy or
@@ -242,6 +249,11 @@ def main() -> None:
     demo = json.loads(fetch(f"{base}/api/landing/demo"))
     details = json.loads(fetch(f"{base}/api/landing/details"))
 
+    if len(demo["items"]) != len(DEMO_LABELS):
+        raise SystemExit(
+            f"expected {len(DEMO_LABELS)} hero-demo items, found {len(demo['items'])}; "
+            "refresh DEMO_LABELS and README copy"
+        )
     chosen = []
     for label_name, slug in DEMO_LABELS:
         matches = [item for item in demo["items"] if item["label"] == label_name]

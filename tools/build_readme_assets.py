@@ -4,10 +4,10 @@ Usage:
     python tools/build_readme_assets.py hero
     python tools/build_readme_assets.py workflow <frames_dir> [--out assets/readme/workflow.gif]
 
-`hero` builds a looping before/after wipe animation from the five chosen
-public-gallery preview pairs in assets/readme/ (showcase-arena,
-showcase-street-signs, showcase-storm-cloud, showcase-towers,
-showcase-winter-branches) and writes two files:
+`hero` builds a looping before/after wipe animation from the eight chosen
+public-gallery preview pairs in assets/readme/ (showcase-towers, showcase-hand,
+showcase-shores, showcase-church, showcase-emerald, showcase-fountain,
+showcase-jeep, showcase-stadium) and writes two files:
 
     assets/readme/hero-before-after.webp  (420x560 animated WebP)
     assets/readme/hero-before-after.gif   (420x560 animated GIF fallback)
@@ -32,13 +32,13 @@ README_ASSETS = ROOT / "assets" / "readme"
 SHOWCASE_ASSETS = README_ASSETS
 FONT_PATH = ROOT / "assets" / "fonts" / "SpaceGrotesk-Variable.ttf"
 
-# Hero wipe GIF layout and timing. Short, brisk beats keep the five-pair loop
-# around seven seconds and the GIF fallback under 4 MB.
+# Hero wipe GIF layout and timing (eight pairs, in the landing-carousel order).
+# Short, brisk beats keep the loop near ten seconds and the GIF fallback ~4-5 MB.
 WEBP_SIZE = (420, 560)
 GIF_SIZE = (420, 560)
 FPS = 8
-PAIRS = ("arena", "street-signs", "storm-cloud", "towers", "winter-branches")
-TIMING = {"hold_before": 0.30, "wipe": 0.80, "hold_after": 0.50, "fade": 0.20}
+PAIRS = ("towers", "hand", "shores", "church", "emerald", "fountain", "jeep", "stadium")
+TIMING = {"hold_before": 0.25, "wipe": 0.625, "hold_after": 0.25, "fade": 0.125}
 ORANGE = (249, 115, 22)
 INK = (12, 12, 14)
 

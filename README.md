@@ -23,7 +23,7 @@
 <p align="center">
   <picture>
     <source type="image/webp" srcset="assets/readme/hero-before-after.webp" />
-    <img src="assets/readme/hero-before-after.gif" alt="Before and after: real public-gallery photos — Arena, Night street signs, Storm cloud over the park, Towers and storm clouds and Winter branches in falling snow — enhanced by 8image" width="420" />
+    <img src="assets/readme/hero-before-after.gif" alt="Before and after: real public-gallery photos — Towers and storm clouds, The hand, Shores of Limassol, The domed church, Emerald river valley, Fountain spray, Yellow 4×4 and Stadium under glass — original photos and creators' final edits, enhanced by 8image" width="420" />
   </picture>
 </p>
 
@@ -85,19 +85,22 @@ Key product rules:
   only to the owner) and fall back to the temporary local master; watermarked free-trial results
   stream through 8image's on-the-fly watermark proxy.
 - **Free trials are always watermarked; paid/admin results are always clean.** Free-trial results
-  carry a tiled/repeated watermark and cannot be cropped, rotated or edited in the app. Optional
-  Branding is added later inside Editing mode.
+  carry a tiled/repeated watermark and keep a direct watermarked download; they cannot be edited.
+  Optional Branding is added later inside Editing mode.
 - **Unified full-screen editor:** one non-destructive, always-re-editable recipe per paid/admin image
-  across four ordered steps: **Export size** (Max quality / Platform upload / Custom W × H),
-  **Crop & ratio** (Instagram, YouTube, Shorts/TikTok, Facebook, X, LinkedIn, Pinterest, wallpapers
-  and custom), **Adjust** (free rotation with automatic zoom so there are never black corners,
-  zoom, and forward/back perspective lean), and **Branding** (text, fonts, built-in infinity logo
-  placeholder or uploaded SVG logo on either side — or a logo with no text at all). Visible
-  branding can be dragged flush to the exact image edge (invisible padding no longer blocks it),
-  while a visible background box stays fully inside; phone sliders stay locked until double-tapped
-  so scrolling cannot change values. Each step stays applied in the preview and export as you
-  move forward (crop locks on Adjust; Branding shows the final cropped/adjusted frame). Exports
-  are rendered server-side at the exact target dimensions.
+  across five ordered steps: **Size** (target first — Original, a platform preset, or Custom
+  W × H), **Crop** (a crop frame fitted to that target aspect; there is no separate ratio select),
+  **Adjust** (four sliders: tilt forward/back, rotate, tilt side-to-side and zoom; 0.1° steps with
+  −1°/−0.1°/0°/+0.1°/+1° nudge rows; auto-zoom covers the frame so there are never black corners;
+  the preview shows only the cropped output), **Brand** (text, fonts, built-in infinity logo
+  placeholder or uploaded SVG logo on either side — or a logo with no text at all), and
+  **Finalize** (summary, final preview and the download/public-gallery gate). Visible branding can
+  be dragged flush to the exact image edge (invisible padding no longer blocks it), while a visible
+  background box stays fully inside. Drafts auto-save as you edit; nothing is downloadable or
+  submittable until **Finalize**, and any later edit locks those actions again until you finalize
+  again. Each step stays applied in the preview and export. Phone touch sliders are red/locked until
+  pressed twice (“Press one more time to unlock”), so scrolling cannot change values. Exports are
+  rendered server-side at the exact target dimensions.
 - **Accounts & security:** email/password, optional password reset by email, Google/GitHub/
   X/TikTok/Facebook/Instagram OAuth, change password, sign out other devices, CSRF protection, and an
   admin role that cannot be claimed by registration, request fields or OAuth email matching.
@@ -112,13 +115,14 @@ Key product rules:
   classification with automatic refunds complete the moderation stack.
 - **Marketing site & growth basics:** a public landing page at `/` for logged-out
   visitors, redesigned as an orange-on-black editorial issue with numbered chapters (01–07):
-  an admin-curated before/after hero demo of real user-generated results (the ordered demo is
-  inlined into the SPA shell so the hero paints the first curated result immediately instead of
-  flashing the built-in fallback), a full-bleed orange ticker ribbon, admin-curated **Detail
+  an eight-pick admin-curated before/after hero carousel of real user-generated results (the
+  ordered carousel is inlined into the SPA shell so the hero paints the first curated result
+  immediately instead of flashing the built-in fallback), a full-bleed orange ticker ribbon, admin-curated **Detail
   spotlights** as a diptych wall (zoomed original-vs-enhanced crops, Tracking or Free crop boxes,
   optional blank copy drafts), a visual three-step **How it works** pipeline using a public-gallery
   pair or admin-uploaded images, an orange proof band (8K / 14d / 0 subscriptions / ¼
-  public-gallery credit), a justified **public gallery** wall of up to 12 published results, a
+  public-gallery credit), a justified wall of the latest **12 published results**
+  (newest-published-first), a
   spacious six-row price list, a two-column sticky FAQ and a cinematic image-bleed final CTA. The
   same data, actions, anchors (`#samples`, `#details`, `#how-it-works`, `#showcase`, `#pricing`,
   `#faq`) and CTA tracking remain. Images use display-resolution previews with a conditional
@@ -136,32 +140,28 @@ Key product rules:
   muted/lazy WebM, an animated GIF fallback, poster, live captions, numbered steps and a full
   transcript), Enhance, Inside the editor, Branding & exact edges, Download & history, Public
   gallery & rewards, On your phone, Pricing & account, a searchable/device-filterable **control
-  reference** covering every button in collapsible groups, and Troubleshooting & common questions.
-  It also offers a sticky table of contents, support links and a downloadable plain-text guide at
-  `/help/8image-help-guide.txt`. Media is self-hosted under `frontend/public/help/`; regenerate it
+  reference** (98 controls in 10 groups), and Troubleshooting & FAQ (23 answers). It also offers a
+  sticky table of contents, support links and a downloadable plain-text guide at
+  `/help/8image-help-guide.txt` (77 KB). Media is self-hosted under `frontend/public/help/`
+  (21 WebM/GIF/poster assets, 29.1 MB); regenerate it
   with `tools/help_media/capture.py` (see [`tools/help_media/README.md`](tools/help_media/README.md)).
 - **Public gallery & credits:** `/showcase` (legacy `/testimonials` 301-redirects there) lists
-  approved entries in a larger two-column grid with display-resolution previews and free, no-login
-  downloads of the full-resolution
-  original and 8K PNG (public permanently, commercial use allowed, no attribution). Every card has
-  three primary actions — **Download Original**, **Download 8K**, and **Editing mode** — plus a
-  Report action. Editing mode opens the shared full-screen editor (export size, crop/ratio,
-  rotation/zoom/lean, branding) with fresh
-  edits and branding prefilled from the signed-in user's profile (or `image.8thfloorhq.com`
-  defaults), then downloads a PNG rendered server-side from the clean 8K master without changing the
-  public gallery. The editor uses the fast display preview for interactive edits while showing the
-  true full-resolution 8K dimensions, and the download shows a progress bar (estimated preparing
-  percentage/elapsed time while the server renders, then live percent and bytes while the PNG
-  streams). Eligible paid/admin results can be submitted from the Generator or History; free-trial
-  results are not
-  eligible. Each approved non-admin customer entry earns **0.25 public gallery credit** (four
-  credits add 1 token; ledgered as `showcase_reward`); admin-generated entries publish immediately
-  and earn no credit. Public-gallery entries always display the clean original → generated pair;
-  admins can still save a separate cropped/branded edited copy for any entry without changing the
-  public gallery. Admins moderate submissions, edit public display names/captions, feature multiple
-  entries (featured entries sort first), set position numbers to reorder them, resolve reports,
-  curate the landing hero demo, choose public-gallery images or upload custom **How it works** images,
-  and curate zoomed detail spotlights.
+  approved entries **newest-published-first** in a larger two-column grid, showing each creator's
+  **final edit** (their geometry edits, never their branding) over the original photo. Free,
+  no-login downloads cover three full-resolution files (public permanently, commercial use allowed,
+  no attribution): **Original**, **Raw 8K** and **Final edit**. Every card has those three download
+  actions plus a Report action; there is **no visitor Editing mode**. Eligible paid/admin results
+  are submitted or updated from the editor's **Finalize** step, never from a pre-edit download or
+  submit button; customer updates go back through review (pending) while admin updates publish
+  immediately, and an update never awards credit again. Each approved non-admin customer entry
+  earns **0.25 public gallery credit** (four credits add 1 token; ledgered as `showcase_reward`);
+  admin-generated entries publish immediately and earn no credit. Public entries keep the clean raw
+  8K master untouched while the final edit is rendered unbranded from it; admins can still save a
+  separate cropped/branded **Edited copy** for any entry without changing the public final edit.
+  Admins moderate submissions, edit public display names/captions, publish/unpublish, resolve
+  reports, curate the landing hero carousel, choose public-gallery images or upload custom **How it
+  works** images, and curate zoomed detail spotlights. Public order is automatic — there are no
+  feature/reorder controls in the admin UI.
 - **Admin panel:** tabs for **Overview** (live revenue/Kie cost/margin, per-tier margin table,
   capacity/scaling ceiling), **Users** (tokens, enable/disable, ledger), **Generations**
   (moderation filter), **Public gallery** moderation, **Landing demo**, **Detail spotlights**,
@@ -176,12 +176,15 @@ Key product rules:
   public-gallery submissions, while anonymized purchase/token-ledger records are retained for legal,
   accounting and refund reconciliation.
 - **Editor & History:** one non-destructive, always-re-editable recipe is stored per image
-  (crop/rotation/zoom/perspective lean/export size/branding, not extra image files). Editing in the
-  Generator, History, and public gallery uses the same full-screen tabbed editor; edits are never
-  baked on top of the clean master, and History shows the edited result while public-gallery
-  submissions always stay untouched. Per-user branding settings (text, style, font, logo, logo
-  side) are saved to the profile and prefilled next time, with a built-in infinity placeholder
-  logo or an uploaded SVG logo.
+  (crop/rotation/zoom/perspective lean/tilt side/export size/branding, not extra image files). The
+  same full-screen five-step editor is used from the Generator and History (and the admin
+  Edited-copy crop surface); edits are never baked on top of the raw 8K master. Paid/admin results
+  expose a single **Edit & finalize** action in Generator/History — there are no pre-edit download
+  or gallery-submit buttons — while free-trial results keep their direct watermarked download.
+  History previews the current recipe; a public-gallery submission adds the creator's unbranded
+  final edit as its own file while the original and raw 8K stay clean. Per-user branding settings
+  (text, style, font, logo, logo side) are saved to the profile and prefilled next time, with a
+  built-in infinity placeholder logo or an uploaded SVG logo.
   Thumbnails are generated in the browser after generation and stored in SQLite. Rendering shows
   a time-based progress bar (estimated from recent render durations, reaching ~78% at the average
   and 100% only after a long grace window) instead of a spinner; every asynchronous UI operation
@@ -202,7 +205,7 @@ Real public-gallery results and the live site flow:
 <p align="center">
   <picture>
     <source type="image/webp" srcset="assets/readme/workflow.webp" />
-    <img src="assets/readme/workflow.gif" alt="8image live flow: the landing page with a curated public gallery hero demo, public gallery cards, and the full-screen Editing mode editor on the Branding tab with the built-in infinity logo" width="820" />
+    <img src="assets/readme/workflow.gif" alt="8image live flow: the editorial landing page with its eight-pick hero carousel, public gallery cards showing creators' final edits, and the final-edit viewer with Original, Raw 8K and Final edit downloads" width="820" />
   </picture>
 </p>
 
@@ -210,28 +213,33 @@ Real public-gallery results and the live site flow:
 
 Real approved public-gallery entries from the
 [live public gallery](https://image.8thfloorhq.com/showcase), shown as downscaled previews; the
-full-resolution original and 8K PNG are free to download there with no login. The landing page's
-hero demo, **How it works** images and **Detail spotlights** are curated in the admin panel; the
-nine built-in enhanced Unsplash samples remain available to add back or replace at any time. At the
-time of this update, production has **19 published public-gallery entries**, curates **12 of them**
-for the hero demo, uses the **"Street sedan, rebuilt"** public-gallery pair for **How it works**,
-and shows **12 Detail spotlights** (all sourced from public-gallery entries).
+full-resolution original, raw 8K and final edit are free to download there with no login. The landing
+page's hero carousel, **How it works** images and **Detail spotlights** are curated in the admin
+panel; the nine built-in enhanced Unsplash samples remain available to add back or replace at any
+time. At the time of this update, production has **22 published public-gallery entries**, curates
+**8 of them** for the hero carousel, uses the street-sedan public-gallery pair for
+**How it works**, and shows **12 Detail spotlights** (all sourced from public-gallery entries). The
+landing page's public-gallery wall shows the latest **12** entries newest-published-first.
 
-The five rows below feature **Arena, pulled out of the dark**, **Night street signs**, **Storm cloud
-over the park**, **Towers and storm clouds**, and **Winter branches in falling snow**; all 12 zoomed
-**Detail spotlight** crops are [below](#detail-spotlights).
+The eight rows below are the landing carousel picks, in order, showing the original photo and the
+creator's **final edit** (their geometry edits, without branding); all 12 zoomed **Detail spotlight**
+crops are [below](#detail-spotlights). The raw enhanced 8K is also downloadable from the public
+gallery.
 
-| Before | After |
+| Before | After (final edit) |
 | --- | --- |
-| <img src="assets/readme/showcase-arena-before.webp" alt="Arena, pulled out of the dark — original before enhancement (public gallery entry)" width="260" /> | <img src="assets/readme/showcase-arena-after.webp" alt="Arena, pulled out of the dark — after 8image enhancement (public gallery entry)" width="260" /> |
-| <img src="assets/readme/showcase-street-signs-before.webp" alt="Night street signs — original before enhancement (public gallery entry)" width="260" /> | <img src="assets/readme/showcase-street-signs-after.webp" alt="Night street signs — after 8image enhancement (public gallery entry)" width="260" /> |
-| <img src="assets/readme/showcase-storm-cloud-before.webp" alt="Storm cloud over the park — original before enhancement (public gallery entry)" width="260" /> | <img src="assets/readme/showcase-storm-cloud-after.webp" alt="Storm cloud over the park — after 8image enhancement (public gallery entry)" width="260" /> |
-| <img src="assets/readme/showcase-towers-before.webp" alt="Towers and storm clouds — original before enhancement (public gallery entry)" width="260" /> | <img src="assets/readme/showcase-towers-after.webp" alt="Towers and storm clouds — after 8image enhancement (public gallery entry)" width="260" /> |
-| <img src="assets/readme/showcase-winter-branches-before.webp" alt="Winter branches in falling snow — original before enhancement (public gallery entry)" width="260" /> | <img src="assets/readme/showcase-winter-branches-after.webp" alt="Winter branches in falling snow — after 8image enhancement (public gallery entry)" width="260" /> |
+| <img src="assets/readme/showcase-towers-before.webp" alt="Towers and storm clouds — original photo before enhancement (public gallery entry)" width="260" /> | <img src="assets/readme/showcase-towers-after.webp" alt="Towers and storm clouds — creator's final edit after 8image enhancement (public gallery entry)" width="260" /> |
+| <img src="assets/readme/showcase-hand-before.webp" alt="The hand, sharp down to the palm lines — original photo before enhancement (public gallery entry)" width="260" /> | <img src="assets/readme/showcase-hand-after.webp" alt="The hand, sharp down to the palm lines — creator's final edit after 8image enhancement (public gallery entry)" width="260" /> |
+| <img src="assets/readme/showcase-shores-before.webp" alt="Shores of Limassol — original photo before enhancement (public gallery entry)" width="260" /> | <img src="assets/readme/showcase-shores-after.webp" alt="Shores of Limassol — creator's final edit after 8image enhancement (public gallery entry)" width="260" /> |
+| <img src="assets/readme/showcase-church-before.webp" alt="The domed church, clean in the summer sun — original photo before enhancement (public gallery entry)" width="260" /> | <img src="assets/readme/showcase-church-after.webp" alt="The domed church, clean in the summer sun — creator's final edit after 8image enhancement (public gallery entry)" width="260" /> |
+| <img src="assets/readme/showcase-emerald-before.webp" alt="Emerald river valley — original photo before enhancement (public gallery entry)" width="260" /> | <img src="assets/readme/showcase-emerald-after.webp" alt="Emerald river valley — creator's final edit after 8image enhancement (public gallery entry)" width="260" /> |
+| <img src="assets/readme/showcase-fountain-before.webp" alt="Fountain spray, crisp against the shade — original photo before enhancement (public gallery entry)" width="260" /> | <img src="assets/readme/showcase-fountain-after.webp" alt="Fountain spray, crisp against the shade — creator's final edit after 8image enhancement (public gallery entry)" width="260" /> |
+| <img src="assets/readme/showcase-jeep-before.webp" alt="Yellow 4×4, pulled out of the shade — original photo before enhancement (public gallery entry)" width="260" /> | <img src="assets/readme/showcase-jeep-after.webp" alt="Yellow 4×4, pulled out of the shade — creator's final edit after 8image enhancement (public gallery entry)" width="260" /> |
+| <img src="assets/readme/showcase-stadium-before.webp" alt="Stadium under glass, from glare to detail — original photo before enhancement (public gallery entry)" width="260" /> | <img src="assets/readme/showcase-stadium-after.webp" alt="Stadium under glass, from glare to detail — creator's final edit after 8image enhancement (public gallery entry)" width="260" /> |
 
 ### Detail spotlights
 
-All **12 Detail spotlights** from the landing page's [Detail spotlight section](https://image.8thfloorhq.com/#details), in curated order: the same shot and objects, zoomed in on the original and enhanced crops side by side. The crops use display previews; the full 8K result is download-only in the [public gallery](https://image.8thfloorhq.com/showcase). Titles, descriptions and source handles are the live production copy at the time of writing.
+All **12 Detail spotlights** from the landing page's [Detail spotlight section](https://image.8thfloorhq.com/#details), in curated order: the same shot and objects, zoomed in on the original and final-edit crops side by side. The crops use display previews; the full-resolution Original, Raw 8K and Final edit are download-only in the [public gallery](https://image.8thfloorhq.com/showcase). Titles, descriptions and source handles are the live production copy at the time of writing.
 
 <table>
 <tr>
@@ -322,9 +330,9 @@ All **12 Detail spotlights** from the landing page's [Detail spotlight section](
 
 ### Screenshots
 
-| Landing page (redesigned) | Help & tutorials hub | Public gallery before/after viewer |
+| Landing page (redesigned) | Help & tutorials hub | Public gallery final-edit viewer |
 | --- | --- | --- |
-| <img src="assets/readme/screenshot-landing.jpg" alt="Redesigned 8image landing page: editorial orange-on-black hero with the live before/after demo, chapter navigation, help links and CTAs" width="420" /> | <img src="assets/readme/screenshot-help.jpg" alt="8image Help & tutorials hub: the field-guide hero with desktop and phone demo collage, quick task cards and an on-this-page chapter list" width="420" /> | <img src="assets/readme/screenshot-showcase.jpg" alt="8image public gallery before/after viewer with slider controls, free Download Original and Download 8K buttons, and Editing mode" width="420" /> |
+| <img src="assets/readme/screenshot-landing.jpg" alt="Redesigned 8image landing page: editorial orange-on-black hero with the live before/after demo of the eight-pick carousel, chapter navigation, help links and CTAs" width="420" /> | <img src="assets/readme/screenshot-help.jpg" alt="8image Help & tutorials hub: the field-guide hero with desktop and phone demo collage, quick task cards and an on-this-page chapter list" width="420" /> | <img src="assets/readme/screenshot-showcase.jpg" alt="8image public gallery before/after viewer showing the creator's final edit with free Original, Raw 8K and Final edit downloads (no visitor editing)" width="420" /> |
 
 ---
 
@@ -532,25 +540,28 @@ Prices and token quantities never come from the browser or from Stripe metadata.
 - **Original & compare:** paid/admin generations also keep the EXIF-stripped source original; the
   owner (or an admin) can view/download it at `GET /api/generations/<id>/original` and History's
   **Compare** button opens the before/after viewer with the original and the enhanced result.
-- **Public gallery status & credits:** eligible paid/admin results show **Submit to public gallery**
-  (and a pending/published/unpublished status chip) in History and on the Generator result; History
-  also displays the owner's quarter-credit progress (`showcase_credit` / `showcase_approved_total`).
-- **Current edit recipe:** `POST /api/generations/<id>/edits` stores one non-destructive recipe per
-  paid/admin generation: `{label, preset_id, rotation, zoom, tilt, crop, export_mode, out_w, out_h}`
-  plus optional branding (`watermark` config with text, font, logo toggle, `logo_side`, etc.).
-  Saving again updates the single current recipe in place; no extra image bytes are stored.
-  `POST /api/generations/<id>/render` renders the edited PNG from the clean full-resolution master
-  server-side using an exact projective transform (crop, rotation, zoom, forward/back lean) and
-  Pillow watermark/logo baking (including the built-in infinity placeholder when `logo` is on
-  without an uploaded logo), so exports stay full-quality and never have black corners.
-  History previews render the current recipe over the thumbnail. Free-trial results cannot be
-  cropped, rotated or edited in the app and do not expose edit recipes.
+- **Public gallery status & credits:** paid/admin results show a pending/published/unpublished
+  status chip in History and on the Generator result; once an entry exists, Finalize's gallery
+  action becomes **Update public gallery** while temporary files remain. History also displays the
+  owner's quarter-credit progress (`showcase_credit` / `showcase_approved_total`).
+- **Current edit recipe:** `POST /api/generations/<id>/edits` auto-saves one non-destructive draft
+  recipe per paid/admin generation: `{label, preset_id, rotation, zoom, tilt, tilt_side, crop,
+  export_mode, out_w, out_h}` plus optional branding (`watermark` config with text, font, logo
+  toggle, `logo_side`, etc.). Saving again updates the single current recipe in place and clears any
+  previous finalization; no extra image bytes are stored. `POST /api/generations/<id>/finalize`
+  saves the same recipe and marks it finalized. `POST /api/generations/<id>/render` renders the
+  **final** PNG from the clean full-resolution master server-side using exact projective transforms
+  (crop, rotation, zoom, forward/back lean and side-to-side tilt) plus Pillow watermark/logo baking
+  (including the built-in infinity placeholder when `logo` is on without an uploaded logo); it
+  rejects unfinalized edits with `409 edit_not_finalized`, so exports stay full-quality and never
+  have black corners. History previews render the current recipe over the thumbnail. Free-trial
+  results cannot be cropped, rotated or edited and do not expose edit recipes.
 - `/history` lists the last 14 days newest-first with edited previews, status, mode, watermark
-  badge, duration, refunds, public-gallery status, lightbox, and actions in order: **Submit to
-  public gallery** (if not already submitted), **Download original**, **Download 8K** (uses the
-  current edit when present, otherwise the clean result), and **Editing mode** (restores the exact
-  saved recipe; free trials are read-only). Processing items auto-refresh with a compact progress
-  bar. Expired
+  badge, duration, refunds, public-gallery status and lightbox. Paid/admin cards and the lightbox
+  expose a single **Edit & finalize** action (draft auto-save, Finalize, then final download or
+  add/update the public gallery) — there are no pre-edit download or submit buttons. Free-trial
+  cards stay read-only with their direct **Download original** and watermarked **Download 8K**
+  actions. Processing items auto-refresh with a compact progress bar. Expired
   or unavailable images are excluded; a cleanup task marks old success rows `file_expired=1`,
   deletes their thumbnails, and keeps accounting metadata (`cost_usd`, credits) for admin
   reporting.
@@ -561,9 +572,11 @@ Prices and token quantities never come from the browser or from Stripe metadata.
   transient Kie CDN errors return `502` and do **not** permanently expire a fresh paid result.
 - Files are private: only the owner or an admin may fetch a generation. Image responses use
   `Cache-Control: private, max-age=600`; all other API responses are `no-store`.
-- Edited downloads are rendered server-side from the stored clean master (projective
-  rotation/zoom/lean + crop + branding/logo). Clean 8K downloads use the local master/Kie CDN;
-  watermarked free-trial downloads go through `/file` so the tiled watermark is applied.
+- Final downloads are rendered server-side from the stored clean master (projective
+  rotation/zoom/lean/tilt side + crop + branding/logo) and require a finalized edit. Raw 8K
+  downloads use the local master/Kie CDN; watermarked free-trial downloads go through `/file` so
+  the tiled watermark is applied. Public-gallery "Final edit" files are rendered from the same
+  recipe **without** branding.
 
 ### Stripe top-ups
 - Hosted **Stripe Checkout** (mode `payment`) with server-defined packs. Browser sends only a
@@ -622,15 +635,16 @@ Only `is_admin` accounts can load admin APIs; everyone else sees "Admins only".
 - **Security:** enable/disable TOTP 2FA, QR code + setup key, 8 copyable recovery codes, regenerate
   codes, status/remaining count; a warning banner appears while admin 2FA is off.
 - **Public gallery moderation:** approve (awarding 0.25 public gallery credit for non-admin
-  customer entries), reject, publish/unpublish, feature (multiple entries can be featured; featured
-  entries appear first in the public gallery and landing grid), set a position number to reorder,
-  and delete entries; edit an entry's public display name/caption; and review/resolve reports.
-  Pending submissions are badged on the tab. **Clean-entry integrity:** every public-gallery entry
-  always displays and downloads the clean original → generated pair — browser previews, public
-  downloads and landing/demo surfaces never use a cropped or branded variant. For any entry,
-  **Edited copy** opens the shared full-screen editor on the clean generated master (crop + Branding
-  panel) and saves a separate admin-only `marketing.png` that can be downloaded from the card; it
-  never replaces the public-gallery images. Disabling/clearing the edited copy removes that file.
+  customer entries), reject, publish/unpublish, and delete entries; edit an entry's public display
+  name/caption; and review/resolve reports. Public order is automatic
+  **newest-published-first** — the admin UI no longer exposes feature/pin or position/reorder
+  controls (the legacy API routes remain for compatibility). Pending submissions are badged on the
+  tab. **Final-edit integrity:** every entry displays the creator's unbranded final edit over the
+  original, while the clean raw 8K master stays untouched for Raw 8K downloads and admin tools
+  (legacy rows without edited files fall back to the raw after image). For any entry, **Edited
+  copy** opens the admin crop/branding editor on the clean generated master and saves a separate
+  admin-only cropped/watermarked marketing copy (`marketing.png`, downloadable from the card); it
+  never replaces the public final edit. Disabling/clearing the edited copy removes that file.
   Legacy entries whose public after image was previously baked can be restored with **Restore
   clean**. The Branding panel has collapsible Content / Logo / Font / Style / Size, weight & position
   sections, custom multiline text, a built-in vector infinity mark as the default placeholder logo
@@ -643,22 +657,24 @@ Only `is_admin` accounts can load admin APIs; everyone else sees "Admins only".
   edge when no background box is shown, while a visible background box stays fully inside;
   logo-only branding is allowed by turning Show logo on and clearing the text. Server-side baking
   uses matching Pillow layout and clamps the composed layer's alpha bounds inside the image.
-- **Landing demo:** curate the ordered landing-page hero demo: choose a position number to move
+- **Landing demo:** curate the ordered landing-page hero carousel: choose a position number to move
   items directly (items shift down instead of stepping with arrows), remove items (without deleting
   the source built-in sample or public-gallery entry), edit each item's label/note, and add removed
-  built-in samples back or add any published public-gallery entry. For the **How it works** (“Three
-  taps to 8K”) pipeline, pick any published public-gallery entry to use its original → enhanced
-  pair (or pick one side from the public gallery), apply immediately with no upload, or upload your own original + enhanced
-  image pair (optimized to 1600 px WebP); reset to the built-in default sample any time. Use your
-  own or client photos rather than stock images.
+  built-in samples back or add any published public-gallery entry. Production currently runs
+  **8 owner-picked carousel images** (listed in order in [Before & after](#before--after)); the
+  carousel's after side shows each entry's final edit. For the **How it works** (“Three taps to
+  8K”) pipeline, pick any published public-gallery entry to use its original → enhanced pair (or
+  pick one side from the public gallery), apply immediately with no upload, or upload your own
+  original + enhanced image pair (optimized to 1600 px WebP); reset to the built-in default sample
+  any time. Use your own or client photos rather than stock images.
   Unpublished public-gallery entries are hidden publicly until republished; deleting/rejecting an entry
   automatically removes its demo link. The panel shows demo / public gallery / built-in counts and the
   built-in/public-gallery catalogs.
 - **Detail spotlights:** curate zoomed side-by-side detail crops for the landing page. Pick a
   built-in sample or published public-gallery entry, drag/zoom crop boxes (square / 4:3 / 3:2 / 16:9) over
-  the original or enhanced image, see a live original-vs-enhanced crop preview, and add a title +
+  the original or final-edit image, see a live original-vs-final crop preview, and add a title +
   description of what changed. Two crop modes: **Tracking** uses one normalized box on both images
-  1:1; **Free** stores independent boxes for the original and enhanced images (useful when the
+  1:1; **Free** stores independent boxes for the original and final-edit images (useful when the
   regenerated framing differs, e.g. a wide-lens original vs a flatter result). Title and description
   can be left blank as a draft — blank-title spotlights stay hidden on the public landing page and
   are badged **Needs copy** in admin until copy is added. Spotlights move by position number and
@@ -675,27 +691,30 @@ Only `is_admin` accounts can load admin APIs; everyone else sees "Admins only".
   conversion dependency.
 - **No pre-generation watermark switch:** free-trial generations are always watermarked, while
   paid/admin generations are always clean. Branding is added later inside Editing mode.
-- After generation, the result actions are ordered: **Submit to public gallery** (or the review
-  status chip once submitted), **Download 8K unedited** (clean 8K; watermarked for free trials,
-  with a post-download success sheet offering Submit to public gallery / Editing mode / Done),
-  **Editing mode**, and **Compare** (opens the fullscreen original-vs-enhanced lightbox).
-- **Full-screen tabbed Editing mode** (one place, all viewports; full-screen on desktop and mobile):
- 1. **Export size** — Max quality (native crop resolution), Platform upload size (uses the chosen
-     crop preset), or Custom width × height (64–8192 px in the UI). The chosen mode stays selected
-     while you change crop ratio or adjust the image. Server-side renders accept outputs up to
-     **9,984 px per side and 67,108,864 total pixels** (enough for native 8K, 9984×6656, and a
-     custom 8192×8192); larger payloads are rejected with `400 invalid_edit` before any image is
-     decoded or transformed.
-  2. **Crop & ratio** — Original, Social/Video/Screens platform presets (Instagram Post/Portrait/
-     Landscape/Story, Facebook Post/Cover, X Post/Header, LinkedIn Post/Banner, Pinterest Pin,
-     YouTube Thumbnail/Banner/Shorts, TikTok, HD/4K/Phone wallpapers), Custom, draggable/resizable
-     crop frame with rule-of-thirds guides and keyboard nudging.
-  3. **Adjust** — free rotation −180°..180° (±90° buttons), zoom 1×–3×, and forward/back
-     perspective lean −30°..30°. Rotation/zoom/lean auto-zoom to cover the frame so there are
-     never black corners. The crop frame from Crop & ratio stays visible and locked here.
+- After generation: paid/admin results expose **Edit & finalize** plus **Compare** (the fullscreen
+  original-vs-result lightbox) and, once submitted, a public-gallery status chip — there are no
+  pre-edit **Download 8K**, **Submit to public gallery**, or raw download buttons. Free-trial
+  results keep their direct **Download watermarked 8K** plus **Compare**; free trials never open the
+  editor and are not eligible for public-gallery submission.
+- **Full-screen five-step Editing mode** (one place, all viewports; full-screen on desktop and mobile):
+  1. **Size** — choose the target first: Original (source aspect, native cropped resolution), a
+     Social/Video/Screens platform preset (Instagram Post/Portrait/Landscape/Story, Facebook
+     Post/Cover, X Post/Header, LinkedIn Post/Banner, Pinterest Pin, YouTube Thumbnail/Banner/
+     Shorts, TikTok, HD/4K/Phone wallpapers, using the preset's W×H), or Custom width × height
+     (64–8192 px in the UI). Choosing a target fits the crop to that aspect. Server-side renders
+     accept outputs up to **9,984 px per side and 67,108,864 total pixels** (enough for native 8K,
+     9984×6656, and a custom 8192×8192); larger payloads are rejected with `400 invalid_edit`
+     before any image is decoded or transformed.
+  2. **Crop** — drag/resize the crop frame for the target aspect chosen in Size, with rule-of-thirds
+     guides and keyboard nudging. The crop frame locks on the later steps.
+  3. **Adjust** — four sliders: **Tilt forward/back** (−30°..30°), **Rotate** (−180°..180°),
+     **Tilt side-to-side** (−30°..30°), and **Zoom** (1×–3×, 0.01× steps). The three angle sliders
+     use 0.1° steps and a five-button relative nudge row (−1°, −0.1°, 0° reset, +0.1°, +1°). The
+     preview shows only the final cropped output (no outside/dimmed source and no crop overlay);
+     rotation, zoom and both tilts auto-zoom to cover the frame so there are never black corners.
      Stored as editable settings (never baked over the master); full-resolution downloads are
      rendered server-side with an exact projective transform + Pillow bicubic resampling.
-  4. **Branding** (collapsible sections, scrollable): **Add branding** / **Remove branding**
+  4. **Brand** (collapsible sections, scrollable): **Add branding** / **Remove branding**
      instead of an on/off switch; text prefilled with the user's last branding text or
      `image.8thfloorhq.com`; text always renders as typed (no uppercase/lowercase toggles).
      **Logo-only branding** is supported: turn **Show logo** on and clear the text field (no
@@ -715,35 +734,42 @@ Only `is_admin` accounts can load admin APIs; everyone else sees "Admins only".
      single searchable, paged Fontsource catalog (3,000+ families, including the bundled fonts),
      with curated style categories (Headlines, Condensed, Elegant, Modern, Vintage, Tech, Minimal)
      sorted by popularity within each category.
-  - Cancel discards changes; **Save** (Generator and History) persists the edit recipe and closes;
-    **Download edited PNG** persists the recipe and branding profile, renders from the clean 8K
-    master, and shows a **Download complete** view with Done / Keep editing / Submit to public
-    gallery (when eligible). Free-trial results are read-only (no Editing mode).
+  5. **Finalize** — shows a summary and the final preview (branding included if enabled). Pressing
+     **Finalize** commits the current recipe and only then unlocks **Download final image**,
+     **Add to public gallery** (or **Update public gallery** when this result already has an
+     entry), and the **Original** / **Raw 8K** download links. Editing anything later clears the
+     finalized state and hides those actions until you press Finalize again.
+  - **Drafts and close:** changes auto-save a draft recipe (debounced) as you edit without closing;
+    closing flushes any pending draft. Because drafts are saved, closing no longer discards edits;
+    Reset restores the default edit. A final download shows the **Download complete** view with
+    Done / Keep editing / Add to public gallery (when eligible). Free-trial results are read-only
+    (no Editing mode).
 - **Phone editing layout:** on phones the editor switches to a phone-first shell: a compact top bar
-  (close, reset, save/download), a large flexible preview stage, four equal bottom tabs
-  (**Size**, **Crop**, **Adjust**, **Brand**) and a collapsible controls sheet (chevron handle;
-  collapse it to a slim strip for a near-full-screen view). Tapping the preview toggles an
-  immersive fullscreen preview (tap again or use the exit button to return); dragging the crop
-  frame or branding block edits without triggering fullscreen, and the expand button in the sheet
-  header works even when a full crop covers the image. Branding sections are a single-open
-  accordion, and the branding block can be dragged directly on the image with an enlarged touch
-  target, guide snapping and edge clamping (arrow keys nudge it for keyboard users). **Touch
-  sliders are double-tap locked:** every Adjust and Branding slider has a comfortable 44px touch
-  area and shows “Double-tap to adjust” on phones. A single tap or a swipe/scroll that starts on
-  a slider changes nothing (vertical drags scroll the controls sheet); double-tap arms it (“Drag
-  to adjust now”), dragging sets the value, and lifting the finger re-locks it. Mouse and keyboard
-  input remain immediate, with no double-tap needed. On desktop the controls column fills the
-  full height under the tabs and scrolls internally (it no longer stops at the mobile 34dvh cap),
-  beside the flexible preview stage.
-- **History:** cards render the current edit over the thumbnail and expose **Submit to public
-  gallery**, **Download original**, **Download 8K**, and **Editing mode** (restores the exact
-  recipe used in the Generator; always non-destructive and re-editable). Public gallery
-  submissions always use the clean original and clean 8K master, never an edited/branded copy.
+  (close, reset), a large flexible preview stage, five steps in a bottom rail (**Size**, **Crop**,
+  **Adjust**, **Brand**, **Finalize**) and a collapsible controls sheet (chevron handle; collapse
+  it to a slim strip for a near-full-screen view). On desktop the numbered step rail sits beside
+  the image and the controls column fills the height under the tabs, scrolling internally, beside
+  the flexible preview stage. Tapping the preview toggles an immersive fullscreen preview (tap
+  again or use the exit button to return); dragging the crop frame or branding block edits without
+  triggering fullscreen, and the expand button in the sheet header works even when a full crop
+  covers the image. Branding sections are a single-open accordion, and the branding block can be
+  dragged directly on the image with an enlarged touch target, guide snapping and edge clamping
+  (arrow keys nudge it for keyboard users). **Touch sliders are press-twice locked:** every Adjust
+  and Branding slider has a 44px touch area and starts red/locked on phones. The first tap shows
+  the corner toast “Press one more time to unlock” and changes nothing; a second press within ~4s
+  arms it (“Drag to adjust now”), dragging sets the value, and lifting the finger re-locks it. A
+  vertical swipe/scroll that starts on a locked slider keeps scrolling the controls sheet. Mouse
+  and keyboard input remain immediate and are never locked.
+- **History:** cards render the current edit over the thumbnail. Paid/admin cards and the lightbox
+  expose **Edit & finalize** (drafts auto-save; Finalize; then download the final image or
+  add/update the public gallery) plus **Compare**; free-trial cards keep their direct **Download
+  original** and watermarked **Download 8K** actions. Public-gallery submissions add the creator's
+  unbranded final edit alongside the clean original and raw 8K master.
 - **Progress bars everywhere:** every asynchronous operation uses a time-averaged progress bar
   instead of a rotating spinner. Bars aim to be slightly conservative (holding around 70–85% until
   the operation finishes, only reaching 100% when an operation runs longer than expected) instead
   of hitting 100% early. Render progress uses a rolling average of recent durations; HEIC
-  conversion, uploads, editor save/download, public-gallery renders, font loading, admin actions
+  conversion, uploads, editor finalize/download, admin Edited-copy renders, font loading, admin actions
   and auth actions all use progress bars.
 - **Wide desktop layout:** the app shell, Generator, History and public gallery use the full
   viewport width with larger images and bigger controls instead of narrow centered columns; the
@@ -764,9 +790,11 @@ deployment; counters reset on restart and are not shared across instances):
 - **Signed-in edit renders:** `POST /api/generations/<id>/render` allows **20 requests / 10 minutes
   per user**, and **1 concurrent render per user / 2 globally**; excess gets `429 rate_limited`
   with `Retry-After`.
-- **Public Editing mode:** `POST /api/showcase/<id>/marketing-copy` keeps the existing **40 / hour
-  / IP** request limit, adds **1 concurrent bake per IP / 2 globally**, and rejects over-cap edit
-  payloads with `400 invalid_edit`; throttled/busy requests get `429 rate_limited` + `Retry-After`.
+- **Legacy public `marketing-copy` route:** `POST /api/showcase/<id>/marketing-copy` is no longer
+  used by the public gallery UI (visitors no longer get an editor) but is retained for
+  compatibility; it keeps the **40 / hour / IP** request limit, **1 concurrent bake per IP / 2
+  globally**, and rejects over-cap edit payloads with `400 invalid_edit`; throttled/busy requests
+  get `429 rate_limited` + `Retry-After`.
 - **HEIC conversion:** `POST /api/convert-heic` allows **20 conversions / 10 minutes per user** and
   **1 per user / 2 globally**; excess gets `429 rate_limited`. The slot covers upload read +
   decode.
@@ -781,61 +809,62 @@ deployment; counters reset on restart and are not shared across instances):
   concurrency gate to a shared store/queue.
 
 ### Public gallery
-- `/showcase` (legacy `/testimonials` 301-redirects here) lists approved entries (featured first,
-  then admin order/publish time) in a two-column grid (`grid-cols-1 md:grid-cols-2
-  2xl:grid-cols-3`) with pagination (`limit`/`offset`, `has_more`), larger display-resolution WebP
-  previews with a conditional fade-in/progress loader, and public full-resolution original/8K
-  downloads. Every card has three primary actions — **Download Original**, **Download 8K**, and
-  **Editing mode** — plus a Report action; the fullscreen viewer exposes the same three primary
-  actions.
-- **Editing mode on the public gallery** is public and login-free and uses the same full-screen
-  tabbed editor as History/Generator (Export size, Crop & ratio, Adjust, Branding; large 8K display
-  previews are downscaled for interactive transforms). It always starts fresh for that image (the
-  image is not the visitor's history) while branding is prefilled from the signed-in user's saved
-  profile or `image.8thfloorhq.com` defaults; branding is only added when the visitor chooses Add
-  branding. The displayed public-gallery image is never modified: **Download edited PNG** sends the
-  recipe, branding config (including `logo_side` and the built-in infinity mark when no logo is
-  uploaded) and optional local logo PNG to `POST /api/showcase/<id>/marketing-copy`, which renders
-  it server-side from the clean 8K master (crop, rotation, zoom, perspective lean, watermark/logo
-  branding) and streams the PNG back with a progress bar (time-averaged preparing phase, then live
-  percent/bytes while streaming) and a success view.
-- **Public gallery entries** show the clean original → generated pair; media URLs include a version
-  (`?v=updated_ts`) so browser/CDN caches invalidate when metadata, publication state or an admin
-  edited copy changes; published media does not touch the session, so shared caches can store it
-  (30 days for versioned URLs, 1 hour unversioned). Downscaled previews are called out, and full
-  resolution is download-only. Deleting an entry removes its files and reports.
-- **Submissions:** a result is eligible when it is a successful `paid` or `admin` generation with
-  available temporary full-resolution files — no active-purchase gate (accounts granted tokens by
-  an admin are eligible); free-trial results are not eligible. Owners submit from the Generator
-  result (**Submit to public gallery**) or History (first card action) with an explicit consent
-  checkbox, optional display name (60 chars) and optional caption (240 chars). Customer
-  submissions enter `pending`; admin-generated submissions are published immediately. Pending
-  submissions older than the fixed 14-day retention window (or whose temp files expired) are
-  cleaned up automatically. Edited/branded recipes are never submitted — the clean original and clean 8K
-  master are copied.
+- `/showcase` (legacy `/testimonials` 301-redirects here) lists approved entries
+  **newest-published-first** (`published_ts DESC, created_ts DESC, id DESC`) in a two-column grid
+  (`grid-cols-1 md:grid-cols-2 2xl:grid-cols-3`) with pagination (`limit`/`offset`, `has_more`) and
+  larger display-resolution WebP previews of each creator's **final edit** (geometry only, no
+  branding) with a conditional fade-in/progress loader. Every card has three download actions —
+  **Original**, **Raw 8K**, and **Final edit** — plus a Report action; the fullscreen viewer
+  exposes the same three downloads. There is **no visitor Editing mode**, and no login is needed
+  for any download.
+- **Final-edit model:** the public "after" image is the creator's saved final edit, rendered
+  unbranded from the clean 8K master; the original photo and raw 8K are separate downloads. Legacy
+  entries without an edited file fall back to the raw after image at the media/download routes.
+  Viewing or downloading never changes the stored files, and the raw 8K master is never
+  overwritten. Admin **Edited copy** marketing files are separate and never public. The old
+  visitor Editing mode is gone; `POST /api/showcase/<id>/marketing-copy` remains only as a legacy
+  API.
+- **Public gallery entries** use versioned media URLs (`?v=updated_ts`) so browser/CDN caches
+  invalidate when metadata, publication state, an owner update or an admin edited copy changes;
+  published media does not touch the session, so shared caches can store it (30 days for versioned
+  URLs, 1 hour unversioned). Downscaled previews are called out, and full resolution is
+  download-only. Deleting an entry removes its files and reports.
+- **Submissions & owner updates:** a result is eligible for submission when it is a successful
+  `paid` or `admin` generation with available temporary full-resolution files **and a finalized
+  current edit** (otherwise `409 edit_not_finalized`); free-trial results are not eligible. Owners
+  submit from the editor's Finalize step with an explicit consent checkbox, optional display name
+  (60 chars) and optional caption (240 chars). The server renders the **unbranded final edit**
+  from the clean raw 8K master using the geometry-only recipe and stores it as new files alongside
+  the original and raw 8K; branding is never copied into public images. Customer submissions
+  enter `pending`; admin-generated submissions publish immediately. An owner can **update an
+  existing entry** from Finalize (`update: true` + `entry_id`; the generation must match) while the
+  temporary files remain: customer updates return to `pending` (hidden until re-approved), admin
+  updates publish immediately, existing credit is preserved (never awarded twice), and old edited
+  files are replaced only after the DB update succeeds. Pending submissions older than the fixed
+  14-day retention window (or whose temp files expired) are cleaned up automatically.
 - **Credits & moderation:** the first approval of a non-admin customer entry awards **0.25 public
   gallery credit** to its owner; four credits add 1 token to the balance (`showcase_reward` ledger
   entry). History shows the credit progress badge (`showcase_credit` / `showcase_approved_total`),
   and approved entries remain public if the account is later deleted. Admin-generated entries are
-  not eligible for credit. Admins approve, reject, publish/unpublish, feature, reorder, edit public
-  display name/caption, create separate cropped/branded edited copies for any entry (without
-  changing the public gallery), resolve reports and permanently delete entries from **Admin →
+  not eligible for credit. Admins approve, reject, publish/unpublish, edit public display
+  name/caption, create separate cropped/branded edited copies for any entry (without changing the
+  public gallery), resolve reports and permanently delete entries from **Admin →
   Public gallery**; each public card has a Report action (`copyright`/`privacy`/`other`,
   rate-limited). The admin **Edited copy** editor previews the clean generated master; saving bakes
   a separate admin-only file server-side from the clean master. Public gallery display/download
-  URLs always point to the clean generated master.
+  URLs serve the final-edit files (or the legacy raw fallback), never the admin marketing copy.
 - The landing page public-gallery grid requests `limit=12` from the public gallery API, so it shows
-  up to twelve published entries in a responsive justified gallery wall (three columns at
-  ≥1280px, two at ≥768px, one on phones) — featured entries first, then the admin order — rather
-  than only the featured ones. The hero demo is curated separately in
+  the **latest twelve** published entries in a responsive justified gallery wall (three columns at
+  ≥1280px, two at ≥768px, one on phones) in the same newest-first server order — feature flags no
+  longer affect ordering. The hero carousel is curated separately in
   **Admin → Landing demo** (see above) and is inlined into the SPA shell so the first curated image
   paints synchronously. Production's demo and landing public-gallery surfaces both use real
   published public-gallery results; the built-in enhanced samples remain available in the admin
   catalog.
 - **Detail spotlight** section on the landing page (`#details`, just after the hero ticker): admin-curated
-  zoomed crops of the original and enhanced image, shown side by side with title and description.
+  zoomed crops of the original and final-edit image, shown side by side with title and description.
   Tracking mode uses the same normalized crop on both; Free mode stores separate crops per side
-  (the display trims both panes to the enhanced crop’s aspect ratio so they align cleanly). Loaded
+  (the display trims both panes to the final-edit crop’s aspect ratio so they align cleanly). Loaded
   from `GET /api/landing/details` (hidden when no items are available; blank-title drafts are
   omitted; all active spotlights are rendered, with no six-item cap). The current 12 detail
   spotlight images are owner-curated; title/description copy is maintained by the admin.
@@ -847,8 +876,9 @@ deployment; counters reset on restart and are not shared across instances):
 - Public pages: `/terms`, `/privacy`, `/refunds`, `/acceptable-use`, plus `/contact` and
   `/report-abuse`, linked from the footer and landing page. They reflect the real product behavior:
   free-trial tiled watermarking and Kie-only full-resolution media, temporary 14-day
-  full-resolution storage for paid/admin generations, permanent public-gallery copies (with
-  submission consent, reporting, admin metadata editing and 0.25-credit rewards), lifecycle emails,
+  full-resolution storage for paid/admin generations, permanent public-gallery copies of the
+  original, raw 8K and unbranded final edit (with submission consent, reporting, admin metadata
+  editing and 0.25-credit rewards), lifecycle emails,
   small preview thumbnails and edit recipes in the DB, Kie.ai 14-day media retention, Stripe
   processing + tax + refunds, token packs,
   Cloudflare/Kie.ai/SMTP/OAuth/Turnstile processors, 2FA, email verification, first-party
@@ -948,7 +978,7 @@ flowchart LR
       GEN[generation.py<br/>quota, async tickets, poller, local masters, stream/watermark proxy]
       BILL[billing.py<br/>Stripe Checkout + webhook + ledger]
       ADM[admin.py<br/>stats, economics, users, ledger]
-      SHOW[showcase.py<br/>public gallery, submissions, edited-copy bake]
+      SHOW[showcase.py<br/>public gallery, final-edit render, submissions, admin marketing copy]
       BRAND[branding.py<br/>per-user branding profile + SVG logo]
       FONT[font_api.py + watermark_fonts.py<br/>public font catalog + cached font files]
       MAIL[email_service.py<br/>SMTP verification, reset, receipts, lifecycle + contact]
@@ -988,8 +1018,10 @@ flowchart LR
 preview thumbnail BLOBs, the rotating application log `8image-log.txt`, and a `media/` directory.
 `media/temp/<generation-id>/` holds temporary full-resolution originals and 8K results for
 paid/admin generations (14-day retention; free-trial uploads are deleted after Kie accepts them);
-`media/showcase/<entry-id>/` holds permanent public-gallery copies (original, clean 8K master, WebP
-display and thumbnail, plus an optional admin-only `marketing.png` edited copy);
+`media/showcase/<entry-id>/` holds permanent public-gallery copies: the original, the clean raw 8K
+master and its WebP display/thumbnail derivatives, the creator's final edit (unbranded full PNG +
+WebP display/thumbnail; legacy rows fall back to the raw after files), and an optional admin-only
+`marketing.png` edited copy;
 `media/landing/how-it-works/` holds the optional custom landing pipeline `before.webp`/`after.webp`
 pair. Full-resolution files are never stored in SQLite (only metadata, edit recipes and small
 preview thumbnail BLOBs).
@@ -1011,20 +1043,20 @@ preview thumbnail BLOBs).
 ├── account.py              # self-service data export + account deletion
 ├── email_service.py        # optional SMTP helper: verification, reset, receipts, lifecycle (8K ready/expiry) emails
 ├── kie_service.py          # Kie upload/createTask/recordInfo/stream; prompt
-├── generation.py           # quota/refunds, worker, on-demand stream/watermark, thumbnails, local masters, direct CDN, saved edits, render
+├── generation.py           # quota/refunds, worker, on-demand stream/watermark, thumbnails, local masters, direct CDN, draft/finalized edits, render
 ├── rate_limit.py           # bounded in-process rate limits, render/download concurrency gates and shared edit-output caps
 ├── billing.py              # Checkout, Customers, Tax, Portal, refunds, webhook, fulfilment, transactions
 ├── admin.py                # stats/economics/analytics/users/tokens/status/generations/purchases/refunds/2FA/ledger/showcase/landing-demo/landing-details/landing-pipeline/font-catalog/reports
-├── showcase.py             # public gallery, submissions, 0.25-credit rewards, permanent media, reports, admin meta edit, edited-copy/branding bake (incl. built-in infinity mark + logo_side, logo-only, visible-ink edge clamp) + clean restore
-├── landing_demo.py         # curated landing-page hero before/after gallery + public /api/landing/demo
-├── landing_details.py      # curated landing-page zoomed detail spotlights + public /api/landing/details
+├── showcase.py             # public gallery (newest-first, final-edit media + 3 downloads), submissions/owner updates, 0.25-credit rewards, permanent media, reports, admin meta edit, edited-copy/branding bake (incl. built-in infinity mark + logo_side, logo-only, visible-ink edge clamp) + clean restore
+├── landing_demo.py         # curated landing-page 8-pick hero carousel + public /api/landing/demo
+├── landing_details.py      # curated landing-page zoomed detail spotlights (final-edit after side) + public /api/landing/details
 ├── landing_pipeline.py     # public-gallery-chosen or admin-uploaded How it works images + public /api/landing/how-it-works
 ├── watermark_fonts.py      # bundled fonts + Fontsource catalog metadata/cached static font files (TTF, WOFF2 fallback)
 ├── font_api.py             # public font catalog/metadata/font-file routes for Editing mode / Branding
 ├── tools/generate_logo.py  # Nano Banana 3 logo-candidate generator
 ├── tools/generate_landing_samples.py  # enhanced real landing samples via Kie (one-off)
-├── tools/build_readme_gallery.py  # fetches the five chosen landing pairs + 12 Detail spotlights from production into assets/readme/
-├── tools/build_readme_assets.py  # rebuilds README hero GIF/WebP and stitches workflow GIF/WebP
+├── tools/build_readme_gallery.py  # fetches the eight landing-carousel pairs + 12 Detail spotlights from production into assets/readme/
+├── tools/build_readme_assets.py  # rebuilds the eight-pair README hero GIF/WebP and stitches workflow GIF/WebP
 ├── tools/help_media/       # re-runnable real-UI recorder/encoder + QA for the 7 /help demo clips (see its README)
 ├── tools/make_og_image.py  # builds frontend/public/og-image.png (1200×630 share image)
 ├── tools/make_repo_social_preview.py  # builds .github/social-preview.png (1280×640 GitHub repo link card)
@@ -1047,10 +1079,11 @@ preview thumbnail BLOBs).
 │       ├── lib/device.js   # first-party browser device fingerprint hash (sign-up + free-trial checks)
 │       ├── lib/api.js      # fetch wrapper, CSRF, routing, formatters, unauthorized event
 │       ├── lib/media.js    # direct-CDN/proxy fetch, image blob loading, downloads, edit mapping
-│       ├── lib/editor.js   # presets + crop/rotation/zoom/tilt math (auto-cover, affine/projective preview render)
+│       ├── lib/editor.js   # presets + crop/rotation/zoom/tilt/tilt-side math (auto-cover, affine/projective preview render)
 │       ├── lib/branding.js # branding profile defaults, prefill, logo upload + rasterization helpers
+│       ├── lib/showcase.js  # shared public-entry helpers: final-edit fallback, dimensions, download URLs
 │       ├── lib/watermark.js # shared branding/watermark config (incl. logo_side/logo-only), visible-ink bounds/position limits, canvas renderer + built-in infinity mark (preview/export parity)
-│       ├── components/     # ImageEditor, BeforeAfterViewer, BrandingPanel, TouchRange, landing/* (editorial landing sections), DetailSpotlightSection/Admin, Showcase*, ProgressBar, Shell, Modal, ui primitives, …
+│       ├── components/     # ImageEditor, components/editor/{AdjustControls,FinalizePanel}, BeforeAfterViewer, BrandingPanel, TouchRange, landing/* (editorial landing sections), DetailSpotlightSection/Admin, Showcase*, ProgressBar, Shell, Modal, ui primitives, …
 │       ├── components/landing/ # HeroSection, CompareFrame, Marquee, PipelineSection, ProofBand, GallerySection, PricingSection, FaqSection, FinalCta, primitives
 │       └── pages/          # Landing, Help, pages/help/* (content, media catalog, demo player, control reference, FAQ), Auth, VerifyEmail, Contact, Generator, History, Billing, Account, Admin, Legal, ResetPassword, Testimonials (public gallery at /showcase)
 ├── .env.example
@@ -1186,8 +1219,8 @@ cd frontend && npm run dev  # Vite on :5173, proxies /api, /heartbeat, /bye, /cl
 | `EDIT_MAX_OUTPUT_DIMENSION` / `EDIT_MAX_OUTPUT_PIXELS` | `9984` / `67108864` | Per-side and total-pixel caps for edit/render outputs (native 8K 9984×6656 and custom 8192² fit; do not lower below either). Oversized payloads get `400 invalid_edit`. |
 | `RENDER_RATE_LIMIT` / `RENDER_RATE_WINDOW_SECONDS` | `20` / `600` | Per-user request window for signed-in edit renders (`0` disables the window). |
 | `RENDER_MAX_CONCURRENT` / `RENDER_MAX_CONCURRENT_PER_USER` | `2` / `1` | Global / per-user concurrent edit-render slots; excess gets `429 rate_limited` + `Retry-After`. |
-| `MARKETING_RATE_LIMIT` / `MARKETING_RATE_WINDOW_SECONDS` | `40` / `3600` | Per-IP request window for public-gallery `marketing-copy` renders. |
-| `MARKETING_MAX_CONCURRENT` / `MARKETING_MAX_CONCURRENT_PER_IP` | `2` / `1` | Global / per-IP concurrent public-gallery bake slots. |
+| `MARKETING_RATE_LIMIT` / `MARKETING_RATE_WINDOW_SECONDS` | `40` / `3600` | Per-IP request window for legacy public-gallery `marketing-copy` renders (not used by the public UI). |
+| `MARKETING_MAX_CONCURRENT` / `MARKETING_MAX_CONCURRENT_PER_IP` | `2` / `1` | Global / per-IP concurrent legacy public-gallery bake slots. |
 | `HEIC_RATE_LIMIT` / `HEIC_RATE_WINDOW_SECONDS` | `20` / `600` | Per-user request window for server-side HEIC/HEIF conversions. |
 | `HEIC_MAX_CONCURRENT` / `HEIC_MAX_CONCURRENT_PER_USER` | `2` / `1` | Global / per-user concurrent HEIC conversion slots. |
 | `FONT_FILE_RATE_LIMIT` / `FONT_FILE_RATE_WINDOW_SECONDS` | `300` / `60` | Per-IP request window for public font-file requests (cached hits + cache misses). |
@@ -1356,14 +1389,15 @@ return `429 {"error": "...", "code": "rate_limited"}` with an integer `Retry-Aft
 | --- | --- | --- |
 | POST | `/api/convert-heic` | Authenticated raw/multipart HEIC/HEIF upload (max upload size) → `image/jpeg` (EXIF orientation applied, max edge 4096 px) for the Generator preview/upload; works identically in Firefox/Chrome/Safari/mobile. Rejects non-HEIC with `400 not_heic`. Throttled per user (20/10 min, 1 concurrent/user, 2 global; `429 rate_limited` + `Retry-After`). |
 | POST | `/api/enhance` | Accepts multipart `image`, a raw binary body, or JSON `{image_base64, filename?, ...}`, plus `device_token` (+ `captcha_token` for free trial when configured; the legacy `watermark` flag is ignored because mode determines it). Returns `202 {generation, user}`. Supports HEIC/HEIF up to 50 MB, max 20,000 px per side / 80 MP, and optional moderation pre-check. Free-trial results are always tiled-watermarked and cannot be edited; paid/admin results are always clean. Paid generations ignore free-trial gates. |
-| GET | `/api/generations/<id>` | Owner/admin status incl. `file_available`, `thumb_url`, `direct_available`, `original_url`, `original_download_url`, `compare_available`, `edits`, `expires_at`, refund, `moderation_status`, `showcase` eligibility/status. |
+| GET | `/api/generations/<id>` | Owner/admin status incl. `file_available`, `thumb_url`, `direct_available`, `original_url`, `original_download_url`, `compare_available`, `edits` (with `tilt_side`, `finalized`, `finalized_at`), `expires_at`, refund, `moderation_status`, `showcase` eligibility/status (existing entry: `status`, `entry_id`, `can_update`, owner `display_name`/`caption`). |
 | GET | `/api/generations/<id>/file` | Owner/admin image: serves the stored local master when present (applying the tiled watermark on the fly for free trials) or streams from Kie (`?download=1` attachment). `410 image_expired` after 14 days. |
 | GET | `/api/generations/<id>/original` | Owner/admin stored source original (paid/admin only; `?download=1` attachment). Free-trial originals return `404 original_unavailable`. |
 | GET | `/api/generations/<id>/source` | Owner/admin clean (unwatermarked) result: returns Kie CDN URL for direct download; `409 watermark_required` for watermarked results. |
 | GET | `/api/generations/<id>/thumb` | Owner/admin preview JPEG from SQLite; `?generate=1` builds and caches it from Kie if missing. |
 | POST | `/api/generations/<id>/thumb` | Owner/admin uploads a small JPEG/PNG/WebP preview (≤2 MB); server re-encodes to ≤1,280 px JPEG in SQLite. |
-| POST | `/api/generations/<id>/edits` | Save/update the single current non-destructive edit recipe `{label, preset_id, rotation, zoom, tilt, crop{x,y,w,h}, export_mode, out_w, out_h, watermark}` (paid/admin only; branding `watermark` config includes text/font/logo/`logo_side`/etc.). Output dimensions must fit the shared caps (≤9,984 px/side and ≤67,108,864 px total); oversized recipes get `400 invalid_edit`. Saves in place on repeat calls and deletes older legacy rows for that generation. Free-trial results return `403 free_trial_no_edit`. |
-| POST | `/api/generations/<id>/render` | Render the current recipe from the clean full-resolution master server-side (Pillow projective crop/rotation/zoom/lean + branding/logo; `format` png/jpg/webp) and return it as an attachment with `Cache-Control: no-store`. Uses the user's saved profile logo when `watermark.logo` is on, or the built-in infinity mark when no logo is uploaded, on `logo_side`. Same output caps (`400 invalid_edit`); throttled per user (20/10 min, 1 concurrent/user, 2 global; `429 rate_limited` + `Retry-After`). |
+| POST | `/api/generations/<id>/edits` | Save/update the single current non-destructive **draft** edit recipe `{label, preset_id, rotation, zoom, tilt, tilt_side, crop{x,y,w,h}, export_mode, out_w, out_h, watermark}` (paid/admin only; branding `watermark` config includes text/font/logo/`logo_side`/etc.). Output dimensions must fit the shared caps (≤9,984 px/side and ≤67,108,864 px total); oversized recipes get `400 invalid_edit`. Saves in place on repeat calls, deletes older legacy rows, and clears any previous finalization (a draft is not finalizable state). Free-trial results return `403 free_trial_no_edit`. |
+| POST | `/api/generations/<id>/finalize` | Save the same validated recipe and mark the current edit finalized (`200 {edit, finalized: true}`, with `finalized_at`). Final downloads and public-gallery submissions/updates require a finalized current edit; ownership, mode and validation guards match `/edits`. |
+| POST | `/api/generations/<id>/render` | Render the **finalized** current recipe from the clean full-resolution master server-side (Pillow projective crop/rotation/zoom/lean/side-to-side tilt + branding/logo; `format` png/jpg/webp) and return it as an attachment with `Cache-Control: no-store`. Rejects a missing/unfinalized edit with `409 edit_not_finalized`. Uses the user's saved profile logo when `watermark.logo` is on, or the built-in infinity mark when no logo is uploaded, on `logo_side`. Same output caps (`400 invalid_edit`); throttled per user (20/10 min, 1 concurrent/user, 2 global; `429 rate_limited` + `Retry-After`). |
 | DELETE | `/api/generations/<id>/edits/<edit_id>` | Delete a saved edit recipe (compatibility helper). |
 | GET | `/api/history?limit=24&offset=0` | Current user's last-14-days generations newest-first, including `edits`, original/compare URLs and public-gallery eligibility/status. |
 | GET | `/api/account/export` | Download a JSON export of the current user's profile, OAuth links, public-gallery entries (`showcase_entries`), generations, edits, purchases and token ledger. |
@@ -1372,21 +1406,21 @@ return `429 {"error": "...", "code": "rate_limited"}` with an integer `Retry-Aft
 ### Public gallery, branding, contact & reports
 | Method | Path | Purpose |
 | --- | --- | --- |
-| GET | `/api/landing/demo` | Public admin-curated landing hero demo: `{items, total, how_it_works}` with built-in and published public-gallery pairs, display/thumbnail URLs and the current pipeline image pair. `Cache-Control: no-store`; the same payload is inlined into the SPA HTML as `<script id="landing-demo-bootstrap">`. Production currently runs 12 published public-gallery pairs; the built-in catalog remains available to admins. |
+| GET | `/api/landing/demo` | Public admin-curated landing hero carousel: `{items, total, how_it_works}` with built-in and published public-gallery pairs, display/thumbnail URLs and the current pipeline image pair. The after image/thumbnail URLs point at each entry's final edit (raw fallback for legacy rows). `Cache-Control: no-store`; the same payload is inlined into the SPA HTML as `<script id="landing-demo-bootstrap">`. Production currently runs **8 owner-picked public-gallery pairs** in the order listed in [Before & after](#before--after); the built-in catalog remains available to admins. |
 | GET | `/api/landing/how-it-works` | Public current “How it works” pipeline image pair: `{before, after, custom}` with `src`, dimensions, `source` (`showcase`/`upload`/`default`) and URL versioning; public-gallery sources point at the published entry’s display media and fall back to the built-in sample if the entry is unpublished/deleted (`showcase_unavailable: true`). `Cache-Control: no-store`. |
 | GET | `/api/landing/how-it-works/media/<before\|after>` | Serves the uploaded optimized WebP pipeline image (public, long-lived cache with `?v=`, 404 when not custom). |
-| GET | `/api/landing/details` | Public admin-curated detail spotlights: `{items, total}` with title, description, `kind`, `source_label`, `crop_mode` (`tracking`/`free`), normalized `crop`/`before_crop` and `after_crop` rectangles `{x,y,w,h}`, source dimensions and display URLs for the original/enhanced pair. `Cache-Control: no-store`; items whose public-gallery source is unpublished/deleted or whose title is blank are omitted. |
-| GET | `/api/showcase?featured=&limit=&offset=` | Published entries paginated (default limit 100, max 200), featured first then admin order/publish time; returns `items`, `total`, `offset`, `limit`, `has_more` and `published_count`. Multiple entries may be featured. Media/download URLs are versioned with the entry's `updated_ts`. The landing page requests `limit=12` (featured entries still sort first). |
-| GET | `/api/showcase/<id>/media/<side>/<display\|thumb>` | Public derivative media; does not touch the session so shared caches/CDNs can cache it (30 days with `?v=`, 1 hour without; unpublished entries admin-only). |
-| GET | `/api/showcase/<id>/download/<side>` | Public full-resolution public-gallery original/8K download (clean, untouched). |
-| POST | `/api/showcase/<id>/marketing-copy` | Public Editing mode render (route name kept for compatibility): `{config:{...watermark/branding...}, edit?:{crop, rotation, zoom, tilt, out_w, out_h, preset_id, export_mode}, format?: png\|jpg\|webp, logo_png_base64?}`. Always starts from the published entry's clean 8K master, applies projective crop/rotation/zoom/lean + branding (uploaded/profile logo, or the built-in infinity mark with `logo:true` and no upload, on the configured `logo_side`), returns an `8image-edited-<id8>.<ext>` attachment with `Cache-Control: no-store`, and never changes stored files. Output dimensions must fit the shared edit/output caps (`400 invalid_edit`); rate-limited to 40/hour/IP with 1 concurrent bake/IP and 2 global (`429 rate_limited` + `Retry-After`). A legacy `{config:{...crop}}` body without `edit` still bakes a cropped/watermarked copy and returns `8image-marketing-*`. |
+| GET | `/api/landing/details` | Public admin-curated detail spotlights: `{items, total}` with title, description, `kind`, `source_label`, `crop_mode` (`tracking`/`free`), normalized `crop`/`before_crop` and `after_crop` rectangles `{x,y,w,h}`, source dimensions and display URLs for the original/final-edit pair (`after` points at the final-edit display, with legacy raw fallback). `Cache-Control: no-store`; items whose public-gallery source is unpublished/deleted or whose title is blank are omitted. |
+| GET | `/api/showcase?featured=&limit=&offset=` | Published entries paginated (default limit 100, max 200), **newest-published-first** (`published_ts DESC, created_ts DESC, id DESC`); returns `items`, `total`, `offset`, `limit`, `has_more` and `published_count`. `featured=1` is still accepted as a filter for compatibility, but featured flags no longer affect ordering. Each item keeps `before` (original), `after` (raw 8K) and `edited` (the creator's final edit: display/thumb/download URLs, dimensions, bytes, `has_edit`; legacy rows fall back to after). Media/download URLs are versioned with `updated_ts`. The landing page requests `limit=12` for the latest twelve entries. |
+| GET | `/api/showcase/<id>/media/<side>/<display\|thumb>` | Public derivative media for `side` = `before`, `after` (raw 8K) or `edited` (creator's final edit, falling back to after derivatives for legacy rows); does not touch the session so shared caches/CDNs can cache it (30 days with `?v=`, 1 hour without; unpublished entries admin-only). |
+| GET | `/api/showcase/<id>/download/<side>` | Public full-resolution download for `side` = `before` (Original), `after` (Raw 8K) or `edited` (Final edit; falls back to the raw after file for legacy rows). Filenames end `-original`, `-8k` or `-final-edit`; the admin marketing copy is never served here. |
+| POST | `/api/showcase/<id>/marketing-copy` | Legacy public Editing-mode render (no longer used by the public UI; retained for compatibility): `{config:{...watermark/branding...}, edit?:{crop, rotation, zoom, tilt, tilt_side, out_w, out_h, preset_id, export_mode}, format?: png\|jpg\|webp, logo_png_base64?}`. Always starts from the published entry's clean 8K master, applies projective crop/rotation/zoom/lean/both tilts + branding (uploaded/profile logo, or the built-in infinity mark with `logo:true` and no upload, on the configured `logo_side`), returns an `8image-edited-<id8>.<ext>` attachment with `Cache-Control: no-store`, and never changes stored files. Output dimensions must fit the shared edit/output caps (`400 invalid_edit`); rate-limited to 40/hour/IP with 1 concurrent bake/IP and 2 global (`429 rate_limited` + `Retry-After`). A legacy `{config:{...crop}}` body without `edit` still bakes a cropped/watermarked copy and returns `8image-marketing-*`. |
 | GET | `/api/branding` | Signed-in user's saved branding profile: `{branding: {config, has_logo, logo_version}}`. |
 | PUT | `/api/branding` | Save the normalized Branding config (text, style, font, logo toggle, `logo_side` `left`/`right`, etc.) as the user's profile; returns `{ok, branding, user}`. `POST /api/branding/config` is an alias. A `logo` toggle with no uploaded logo renders the built-in infinity mark on the configured side. |
 | POST | `/api/branding/logo` | `{svg, png_base64}` upload/replace the user's SVG logo (sanitized, max 512 KB; PNG rasterization stored for server-side baking) and save it to their profile. |
 | DELETE | `/api/branding/logo` | Remove the user's saved logo. |
 | GET | `/api/branding/logo` | Serve the signed-in user's saved SVG logo (`image/svg+xml`). |
 | POST | `/api/showcase/<id>/report` | Public `{reason: copyright\|privacy\|other, details?}` report; stored in `showcase_reports`, rate-limited (8/hour/IP). Admins resolve reports via the admin endpoint. |
-| POST | `/api/showcase/submissions` | Signed-in owner submits a successful `paid` (or admin-generated) result with available temporary files: `{generation_id, display_name?, caption?, consent:true}` (display name ≤60 chars, caption ≤240 chars). Eligibility is based on generation mode/files — no active-purchase gate (accounts granted tokens by an admin are eligible); free-trial results are not. Customer submissions are `pending`; admin submissions publish immediately. Returns `{entry, user, message}`. |
+| POST | `/api/showcase/submissions` | Signed-in owner submits a successful `paid` (or admin-generated) result with available temporary files and a **finalized** current edit: `{generation_id, display_name?, caption?, consent:true}` (display name ≤60 chars, caption ≤240 chars) → `201 {entry, user, message}`. Eligibility is based on generation mode/files, no active-purchase gate; free-trial results are not eligible. The server renders the unbranded geometry-only final edit into new files and keeps the original and raw 8K untouched. Customer submissions are `pending`; admin submissions publish immediately. **Owner update:** send `update: true` plus `entry_id` (or just `generation_id`) to replace an existing entry's final edit and metadata: customer updates go back to `pending`, admin updates publish immediately, no credit is awarded again; returns `200 {entry, user, message}`. Both paths require a finalized edit (`409 edit_not_finalized`) and the usual consent/temp-file checks. |
 | POST | `/api/contact` | Public contact / report-abuse form `{name, email, topic, message}`; validated, rate-limited (5/hour/IP), stored in `contact_messages` with IP/timestamp, and emailed to `CONTACT_EMAIL` when SMTP is configured. Returns `{ok, email_sent}` (the UI confirms receipt and shows a direct-email fallback). |
 
 ### Billing
@@ -1411,19 +1445,19 @@ return `429 {"error": "...", "code": "rate_limited"}` with an integer `Retry-Aft
 | GET | `/api/admin/generations?status=&mode=&moderation=&q=&page=&limit=` | All generations for review/download (moderation filter). |
 | GET | `/api/admin/purchases?page=&limit=` | Purchase audit trail incl. tax/refunds/token clawback state. |
 | POST | `/api/admin/purchases/<id>/refund` | `{reason?, revoke_tokens:bool}` → Stripe refund of remaining amount + local ledger update. |
-| GET | `/api/admin/showcase` | List public-gallery entries (incl. branding config and report summaries/counts) for moderation. |
-| GET | `/api/admin/showcase/<id>/media/clean` | Clean generated 8K master for the admin **Edited copy** editor preview. |
+| GET | `/api/admin/showcase` | List public-gallery entries (incl. final-edit `edited` media, clean-master fields, branding config and report summaries/counts) for moderation. |
+| GET | `/api/admin/showcase/<id>/media/clean` | Clean raw generated 8K master for the admin **Edited copy** editor preview. |
 | GET | `/api/admin/showcase/<id>/marketing` | Serve the admin-only edited copy (`marketing.png`; `?download=1` forces download; 404 when absent). |
 | POST | `/api/admin/showcase/<id>/meta` | Edit public `display_name` and/or `caption`. |
 | POST | `/api/admin/showcase/<id>/approve` | Approve a pending entry, publish it and award 0.25 public-gallery credit to the owner (non-admin customer entries only; four credits add 1 token as `showcase_reward`). |
 | POST | `/api/admin/showcase/<id>/reject` | Reject a submission and delete its files. |
 | POST | `/api/admin/showcase/<id>/publish` | `{published:bool}` publish/unpublish. |
-| POST | `/api/admin/showcase/<id>/feature` | `{featured:bool}` toggle the featured flag (only published entries; multiple entries can be featured and sort first in the public gallery and landing grid). |
-| POST | `/api/admin/showcase/reorder` | `{ids:[...]}` reorder public-gallery entries. |
+| POST | `/api/admin/showcase/<id>/feature` | `{featured:bool}` toggle the featured flag (API retained; the admin UI no longer exposes it and public ordering ignores it for compatibility). |
+| POST | `/api/admin/showcase/reorder` | `{ids:[...]}` set public-gallery sort order (API retained; the admin UI no longer exposes it; public order is newest-published-first). |
 | POST | `/api/admin/showcase/reports/<report_id>/resolve` | `{resolved:bool}` mark a public-gallery report resolved. |
 | DELETE | `/api/admin/showcase/<id>` | Delete an entry and its files permanently. |
-| POST | `/api/admin/showcase/<id>/marketing` | `{config:{...}}` bake a separate admin-only edited copy (branding watermark and/or normalized `crop:{x,y,w,h}`) from the clean master on any public-gallery entry (customer or admin-generated). Never changes the public gallery display/download; `enabled:false` with no crop deletes the edited-copy file. `/watermark` remains a compatibility alias. |
-| POST | `/api/admin/showcase/<id>/restore-clean` | Restore a legacy modified public-gallery entry to its clean generated master (preserves any old baked file as `marketing.png`; rebuilds public derivatives). |
+| POST | `/api/admin/showcase/<id>/marketing` | `{config:{...}}` bake a separate admin-only edited copy (branding watermark and/or normalized `crop:{x,y,w,h}`) from the clean master on any public-gallery entry (customer or admin-generated). Never changes the public final edit/raw media; `enabled:false` with no crop deletes the edited-copy file. `/watermark` remains a compatibility alias. |
+| POST | `/api/admin/showcase/<id>/restore-clean` | Restore a legacy modified public-gallery entry's raw after image to the clean generated master (preserves any old baked file as `marketing.png`; rebuilds raw derivatives). |
 | GET | `/api/admin/landing-demo` | Landing hero demo items, built-in catalog, published public-gallery catalog, counts, and current `how_it_works` pipeline images. |
 | POST | `/api/admin/landing-demo/reorder` | `{ids:[...]}` reorder landing demo items. |
 | POST | `/api/admin/landing-demo/from-showcase` | `{showcase_entry_id}` append a published public-gallery entry to the landing demo. |
@@ -1452,7 +1486,7 @@ compatibility aliases.
 ### Branding font catalog (public; `/api/watermark/fonts` path retained)
 | Method | Path | Purpose |
 | --- | --- | --- |
-| GET | `/api/watermark/fonts?q=&category=&limit=&offset=` | Public searchable/paginated Fontsource + bundled font catalog (`limit` ≤100, `offset` paging; returns `items` with `categories`, `total`, `offset`, `limit`, and the category list including the extra style categories) used by the shared Branding panel in Generator/History/public gallery and the admin edited-copy editor. |
+| GET | `/api/watermark/fonts?q=&category=&limit=&offset=` | Public searchable/paginated Fontsource + bundled font catalog (`limit` ≤100, `offset` paging; returns `items` with `categories`, `total`, `offset`, `limit`, and the category list including the extra style categories) used by the shared Branding panel in Generator/History and the admin Edited-copy editor. |
 | GET | `/api/watermark/fonts/<font_id>` | Compact metadata for a bundled or Fontsource font (`family`, `category`, `weights`, `variable`, `builtin`). |
 | GET | `/api/watermark/fonts/<font_id>/<weight>.ttf` | Cached static font file for the resolved weight (downloaded from Fontsource on demand and stored under `FONT_CACHE_DIR`). Fontsource metadata often advertises only WOFF2, so the server derives and tries the matching TTF first, then falls back to WOFF2; the legacy `.ttf` URL serves either with the matching `font/ttf` or `font/woff2` Content-Type. The one cached file is used by both browser preview/export and Pillow baking. Throttled per IP: 300 requests/minute overall, 90 cache misses/5 minutes, 3 concurrent upstream downloads (wait up to 8 s, then `429 rate_limited` + `Retry-After`); cached hits never consume the miss budget. |
 
@@ -1507,27 +1541,31 @@ SQLite `instance/8image.db` (WAL, foreign keys on, `BEGIN IMMEDIATE` for writes)
 - `generation_thumbnails` — generation id (PK, cascade), mime, JPEG bytes BLOB, timestamps.
   Deleted when the generation expires or the account is deleted.
 - `generation_edits` — one current non-destructive edit recipe per paid/admin generation: label,
-  preset, rotation, zoom, perspective `tilt`, normalized crop, export mode, output dimensions,
-  optional branding `watermark_config` (text/font/logo/etc.), generation/user ids, timestamps.
-  Saving again updates this row in place; cascade-deleted; free-trial generations do not expose
-  edits.
+  preset, rotation, zoom, perspective `tilt`, side-to-side `tilt_side`, normalized crop, export
+  mode, output dimensions, optional branding `watermark_config` (text/font/logo/etc.),
+  `finalized_at`/`finalized_ts` and generation/user ids, timestamps. Saving again updates this row
+  in place; a draft save clears finalization and `/finalize` sets it again. Cascade-deleted;
+  free-trial generations do not expose edits.
 - `showcase_entries` — public-gallery entry metadata: owner (detached on account deletion),
-  generation, status, optional display name/caption, `is_admin`, edited-copy config (branding/watermark
-  + optional normalized `crop`; never applied to public display/downloads), clean generated master
-  and public media paths, dimensions/bytes, `credit_awarded`, `approved_by_user_id`, featured/order
-  flags and timestamps.
+  generation, status, optional display name/caption, `is_admin`, admin edited-copy config
+  (branding/watermark + optional normalized `crop` for the admin-only marketing copy), clean raw
+  `after_*` master paths/dimensions/bytes, the creator's final-edit fields (`edited_full_path`,
+  `edited_display_path`, `edited_thumb_path`, `edited_width`, `edited_height`, `edited_bytes` and
+  geometry-only `edit_recipe`; legacy rows have no edited files and fall back to raw after),
+  `credit_awarded`, `approved_by_user_id`, legacy featured/order flags and timestamps.
 - `showcase_reports` — public-gallery reports: entry id, reason (`copyright`/`privacy`/`other`),
   details, reporter IP, resolved flag and timestamp; deleted when the entry is deleted.
 - `landing_demo_items` — curated landing hero demo: `kind` (`builtin`/`showcase`), `sample_id` or
   `showcase_entry_id`, label, note and sort order; seeded once with the nine built-in samples,
-  managed from **Admin → Landing demo**, and currently curated in production as 12 published
-  public-gallery entries.
+  managed from **Admin → Landing demo**, and currently curated in production as **8 hand-picked
+  published public-gallery entries** (the carousel order shown in [Before & after](#before--after)).
 - `landing_detail_items` — curated landing-page **Detail spotlights**: `kind` (`builtin`/`showcase`),
   `sample_id` or `showcase_entry_id`, title, description, `crop_mode` (`tracking`/`free`), normalized
   before crop (`crop_x`/`crop_y`/`crop_w`/`crop_h`), optional independent after crop
   (`after_crop_x`/`after_crop_y`/`after_crop_w`/`after_crop_h`, falling back to the before crop) and
   sort order; seeded once with two built-in examples, managed from **Admin → Detail spotlights**,
-  and currently curated in production as 12 public-gallery-backed spotlights.
+  and currently curated in production as 12 public-gallery-backed spotlights (the after side uses
+  the entry's final edit).
 - `contact_messages` — contact/report-abuse form submissions: name, email, topic, message, IP,
   `email_sent` flag and timestamps.
 - `abuse_events` — persistent free-trial/sign-up counters (kind, scope, hashed key, amount, user
@@ -1541,7 +1579,10 @@ SQLite `instance/8image.db` (WAL, foreign keys on, `BEGIN IMMEDIATE` for writes)
 
 Existing databases are migrated automatically (all new columns/tables added, legacy
 `DATA_DIR/generations` files purged, legacy rows without a task ID marked expired, and the
-`purchases`/`token_transactions` tables rebuilt with nullable `SET NULL` user foreign keys).
+`purchases`/`token_transactions` tables rebuilt with nullable `SET NULL` user foreign keys). Phase
+2 adds `tilt_side` + finalization columns to `generation_edits` and the `edited_*`/`edit_recipe`
+final-edit columns to `showcase_entries`; existing rows keep working via defaults and the raw-after
+fallback.
 The migration batch — DDL, financial-table rebuilds, `abuse_events` backfill and one-time landing
 seeds plus their `app_meta` markers — runs in one `BEGIN IMMEDIATE` transaction, so a failure rolls
 back cleanly and retries on the next startup; the backfill is also duplicate-safe for databases
@@ -1575,7 +1616,7 @@ python tests/test_saas_backend.py
 python tests/e2e_server.py          # terminal 1, leave running
 python tests/ui_e2e.py              # terminal 2 (Chromium; E2E_BROWSER=firefox for Firefox)
 
-# Targeted Firefox run used for the 156 checks (bash syntax; in PowerShell set the
+# Targeted Firefox run used for the 245 checks (bash syntax; in PowerShell set the
 # same names with $env:E2E_BROWSER and $env:E2E_ONLY).
 E2E_BROWSER=firefox E2E_ONLY=test_public_pages,test_editor_preview_pipeline_and_branding,test_paid_generator_editor_and_history,test_paid_marketing_watermark python tests/ui_e2e.py
 
@@ -1600,9 +1641,9 @@ and `tools/.e2e-data`.
 `tests/desktop_walkthrough.py` is Windows-only (Win32 window positioning + tkinter).
 
 **CI and the deploy UI gate:** [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on
-every push, pull request and manual dispatch: backend tests (Python 3.12, currently **70**),
-frontend build (Node 22, **1997** modules), and a UI matrix with a fresh mocked server per job —
-full Chromium (**383** checks) and the targeted Firefox set (**156** checks). UI jobs upload server
+every push, pull request and manual dispatch: backend tests (Python 3.12, currently **75**),
+frontend build (Node 22, **2001** modules), and a UI matrix with a fresh mocked server per job —
+full Chromium (**507** checks) and the targeted Firefox set (**245** checks). UI jobs upload server
 and browser logs plus screenshots even on failure. In addition, `deploy/deploy.sh` rebuilds the
 frontend, runs the backend suite against that fresh build (it now checks help assets/HTML), then
 runs the same two Playwright suites before restarting the service; it fails closed when
@@ -1625,13 +1666,19 @@ subnet abuse controls, failed free-trial counter release + OAuth verified-email 
 auth rate limits, security headers and API `Cache-Control: no-store`, Turnstile CAPTCHA on
 sign-up/free trial (not paid), admin 2FA setup/enable/login/replay rejection/recovery codes/
 regenerate/disable/non-admin denial, thumbnails (upload, ETag/304, Kie fallback), saved edit
-recipes + single-current-recipe upsert/ownership, HEIC `/api/convert-heic` conversion, per-user branding profile + sanitized SVG/PNG logo upload/serving + built-in infinity placeholder logo with left/right placement, server-side `/api/generations/<id>/render` (crop/rotation/zoom/lean + logo branding), public-gallery edited-copy render with recipe/logo while the entry stays clean, logo-only branding normalization/profile/edit-recipe/Pillow-bake coverage, visible-ink edge bounds (huge padding reaches the edge, rotation ±30/45 not clipped, visible background box stays inside), public brand/bake parity, help route metadata/JSON-LD/sitemap, the downloadable written guide, the 7-clip media manifest + all 21 WebM/GIF/poster assets, direct-CDN source URLs for clean images, account JSON export +
+recipes + single-current-recipe upsert/ownership, draft `/edits` clearing finalization and
+`/finalize` re-arming it, `tilt_side` validation + both-tilt geometry/render + `409
+edit_not_finalized` render gating, HEIC `/api/convert-heic` conversion, per-user branding profile + sanitized SVG/PNG logo upload/serving + built-in infinity placeholder logo with left/right placement, server-side `/api/generations/<id>/render` (crop/rotation/zoom/lean + both tilts + logo branding), public-gallery edited-copy render with recipe/logo while the entry stays clean, logo-only branding normalization/profile/edit-recipe/Pillow-bake coverage, visible-ink edge bounds (huge padding reaches the edge, rotation ±30/45 not clipped, visible background box stays inside), public brand/bake parity, help route metadata/JSON-LD/sitemap, the downloadable written guide, the 7-clip media manifest + all 21 WebM/GIF/poster assets, direct-CDN source URLs for clean images, account JSON export +
 self-delete guard, moderation pre-check + Kie policy failure classification/filter/stats,
 Stripe Customer/Tax/Portal/admin refund + token clawback + idempotent refund record, public
 landing SEO meta/JSON-LD/robots/sitemap/OG assets + inlined landing-demo bootstrap (JSON and CSP
 nonce), landing demo + How it works public-gallery picker/upload/reset + detail spotlight admin controls
 and public `/api/landing/details` + `/api/landing/how-it-works`, spotlight tracking/free crop modes and blank
-copy drafts, multi-featured public-gallery entries, public Fontsource font catalog search/paging +
+copy drafts, featured-flag API compatibility (multiple featured rows; public ordering ignores it),
+public-gallery final-edit files rendered unbranded from the creator's finalized recipe (raw after
+preserved, branding stripped, legacy raw fallback, `Original`/`Raw 8K`/`Final edit` downloads),
+newest-published-first ordering, owner update flow (`can_update`, customer update → `pending`,
+admin update → published, credit preserved, `update: true` submissions), public Fontsource font catalog search/paging +
 public font metadata/file serving (TTF preferred, WOFF2 fallback) + dynamic font bake with weight snapping, full public-gallery flow (submission,
 approval, 0.25-credit rewards/`showcase_reward` ledger, metadata editing, reports, clean-master
 preview, separate edited copy bake/crop/enable-disable, public edited-copy PNG render/validation/
@@ -1651,48 +1698,45 @@ stay isolated.
 isolated temp DB, mocked Kie responses, captured email (no real SMTP), fake Stripe checkout/portal
 redirects, and fake OAuth credentials. The full suite runs in Chromium covering:
 public/legal/contact/report-abuse pages, copy-email, the **Help & tutorials hub** (direct + SPA
-metadata/canonical/JSON-LD, TOC anchors, one-at-a-time Desktop/Phone demo playlist, real WebM
-playback + GIF fallback + posters, 7-clip manifest and all 21 assets, searchable/device-filterable
-collapsible control reference, troubleshooting FAQs, 390px jump nav/overflow/height budget),
-landing help links and the phone primary CTA above the fold, generic password-reset request messaging,
-invalid verification links, OAuth provider buttons and start redirect, Do Not Track analytics
-suppression, landing hero demo ordering/thumbnails and delayed-demo API no-flash behavior, landing
-detail spotlight section + admin crop editor (Tracking/Free modes, blank-copy drafts, position
-numbers), signed-in `/landing` logo navigation, 12-slot landing public-gallery grid (`limit=12`),
-three-step visual pipeline and 8K/proof stats band, How it works public-gallery
-picker/upload/reset, position-number reordering, public-gallery API/media/viewer downloads and
-credits, public Editing mode editor (export-size/crop/adjust/branding tabs, locked export/crop state across tabs, large-source preview transforms, `image.8thfloorhq.com`
-branding prefill, dynamic typeface previews + paged font catalog, preparing progress bar,
-built-in infinity default logo with left/right placement, quick-position corner alignment,
-single-open branding accordion, server-rendered edited PNG download), **branding exact-edge
-placement** (mouse drag past the corner, sliders, ±25° rotation and logo-only all stop flush at the
-visible edge without clipping; tight overlay; desktop controls column fills the viewport; 44px
-phone slider targets with single-tap/scroll-ignored, double-tap-drag, auto-relock behavior;
-logo-only preview/public download/payload/server bake), landing section order + raised spotlight cap (all
-returned spotlights rendered), sign-up validation, email verification banner + resend + single-use verify link +
-free-trial unlock and automatic watermark enforcement (no generator watermark toggle, unverified
-free-trial blocking, watermarked 8K download + success sheet), HEIC upload conversion to a JPEG
+metadata/canonical/JSON-LD, TOC anchors, one-at-a-time Desktop/Phone demo playlist, WebM playback +
+GIF fallback + posters, manifest/assets, searchable/device-filterable control reference,
+troubleshooting FAQs, mobile overflow), landing help links and phone CTA placement, generic
+password-reset messaging, invalid verification links, OAuth provider buttons and start redirect,
+Do Not Track analytics suppression, landing hero-carousel ordering/thumbnails and delayed-demo API
+no-flash behavior, landing **Detail spotlights** + admin crop editor (Tracking/Free modes,
+blank-copy drafts, position numbers), signed-in `/landing` logo navigation, latest-12 landing
+public-gallery grid in newest-published-first order, three-step visual pipeline and 8K/proof stats
+band, How it works public-gallery picker/upload/reset, landing-demo position reordering,
+public-gallery API/media/viewer behavior (**original + creator's final-edit display, newest-first
+cards, Original / Raw 8K / Final edit downloads with their different dimensions, no-login
+downloads, fullscreen viewer, Report**), admin approval putting the new entry at the top, admin
+**Edited copy**, and the removal of public **Feature/Move** controls, sign-up validation, email
+verification banner + resend + single-use verify link + free-trial unlock and automatic watermark
+enforcement (no generator watermark toggle, unverified free-trial blocking, free-trial direct
+watermarked 8K download, no editor/branding for free trials), HEIC upload conversion to a JPEG
 preview, full password reset (weak/mismatch/single-use/old-password-rejected/new-password-login),
-paid generation (forced clean, no toggle), result action order (Submit to public gallery / Download
-8K unedited / Editing mode / Compare) + success sheet, editor full-screen on desktop, rotation
-(37°), zoom + forward/back lean, crop presets, custom-size validation, 1080×1080 server-rendered
-export with no black corners, non-destructive recipe save/reopen, one-current-recipe persistence,
-History edited previews + submit/public gallery/download original/download 8K/editing mode order,
-thumbnail-only History loading, per-user branding profile + SVG logo upload/save/reuse, branding
-text/outline/position snapping persistence across Generator and History, non-admin `/admin` denial,
-Billing pack cards/checkout/portal redirects and cancel notice, landing pack-intent highlight on
-Billing, account export JSON, sign-out-other-devices session revocation, password change, account
-deletion (cancel/wrong-password/success), admin overview/users/add-tokens/ledger/generations
-filter/purchases/analytics/public-gallery approval + edited copy editor (incl. Branding controls)
-and clean-entry integrity/2FA enable, challenge, wrong-code rejection, recovery-code login and
-disable, mobile overflow checks across app pages, mobile editor shell checks (bottom tab rail,
-flexible preview stage, collapsible controls sheet, tap-to-fullscreen and exit, expand button,
-single-open branding accordion, direct touch branding drag), accessible dialog focus traps and
-restore (History/Admin/Generator lightboxes), editor/viewer tab keyboard navigation and
-aria-controls, Escape while editing text, post-download Keep editing state, `/showcase` SPA
-canonical/OG/Twitter metadata, the footer AGPL source link, and basic alt-text/accessible-name
-checks including `/help` (383 checks in Chromium). Targeted public-gallery, editor preview
-pipeline/branding, HEIC/editor, History and paid branding passes are also run in Firefox (156 checks).
+paid generation (forced clean, no toggle), paid result actions = **Edit & finalize + Compare** with
+no direct download/submit, the **five-step editor** (tab order Size → Crop → Adjust → Brand →
+Finalize, opens on Size, target-first Size with presets/custom validation, crop fitted to the
+target, cropped-only Adjust preview, four sliders with 0.1° steps and relative
+−1°/−0.1°/0°/+0.1°/+1° nudge rows, zoom/rotation/tilt/tilt-side live preview, auto-saved
+non-finalized drafts, branding prefill/font previews/logo-only/quick positions/exact-edge drag and
+rotation bounds, Finalize summary + gate with no pre-finalize download/submit, final 1080×1080
+server-rendered download with branding and no black corners, success view Done / Keep editing /
+Add to public gallery, re-lock after further edits, `tilt_side` payload and bake), phone editor
+(bottom step rail, large stage, collapsible sheet, fullscreen, single-open branding accordion,
+touch branding drag, 44px red press-twice locked sliders with “Press one more time to unlock”
+toast, armed drag and re-lock), History **Edit & finalize**-only paid cards/lightbox (no direct
+download/submit), recipe/finalized restore, thumbnail-only History loading, branding persistence
+across Generator and History, account flow, Billing pack cards/checkout/portal/cancel notice,
+landing pack-intent highlight, admin overview/users/add-tokens/ledger/generations/purchases/
+analytics/public-gallery moderation + Edited-copy editor + 2FA enable/challenge/recovery/disable,
+owner **Update public gallery** flow (admin update live, customer update pending), mobile overflow/
+app-shell checks, accessible dialog focus traps, editor/viewer tab keyboard navigation and
+`aria-controls`, Escape while editing text, `/showcase` SPA canonical/OG/Twitter metadata, the
+footer AGPL source link, and basic alt-text/accessible-name checks including `/help`. The full
+Chromium run covers **507 checks** across 15 sections; the targeted Firefox pass covers **245
+checks** across the four CI sections.
 `tests/desktop_walkthrough.py`
 additionally runs a headed Firefox walkthrough in the 2/3-screen layout with a `CURRENT STEP`
 banner in the 1/3 panel.
@@ -1716,10 +1760,12 @@ cost ~$0.09 per image.
   raw 8K PNG in `DATA_DIR/media/temp` for 14 days, then deletes them automatically; failed
   generations are deleted immediately and free-trial uploads are deleted once Kie accepts them.
   Free-trial results carry a tiled/repeated watermark and cannot be cropped or rotated in the app.
-  8image keeps Kie task IDs, metadata, saved crop/rotation recipes, and a small JPEG preview
-  thumbnail BLOB in SQLite. Public-gallery entries are submitted with an explicit consent
-  checkbox (both files become public permanently for reuse) and copied into permanent public-gallery
-  storage; approved non-admin entries earn 0.25 public-gallery credit. When SMTP is configured,
+  8image keeps Kie task IDs, metadata, saved edit recipes, and a small JPEG preview thumbnail BLOB
+  in SQLite. Public-gallery entries are submitted or updated with an explicit consent checkbox
+  (the original photo, raw 8K result and the creator's unbranded final edit become public
+  permanently for reuse) and copied into permanent public-gallery storage; branding is never
+  included in the public final edit. Approved non-admin entries earn 0.25 public-gallery credit.
+  When SMTP is configured,
   lifecycle emails can notify users when an image is ready and shortly before a paid/admin file
   expires.
 - **History ends after 14 days**, matching Kie. Users are told to download anything they want to
@@ -1794,22 +1840,23 @@ cost ~$0.09 per image.
 Implemented and deployed:
 
 - **Public landing page** at `/` for logged-out visitors, redesigned as an editorial orange/black
-  issue with numbered chapters: an admin-curated before/after hero demo (currently 12 curated
-  public-gallery entries out of 19 published; the nine built-in enhanced Unsplash samples remain
+  issue with numbered chapters: an admin-curated before/after hero carousel (currently **8** owner-picked
+  public-gallery entries out of 22 published; the nine built-in enhanced Unsplash samples remain
   available in the admin catalog), server-inlined into the SPA shell so refresh never flashes the
   built-in fallback; a full-bleed orange ticker; admin-curated **Detail spotlights** as a diptych
-  wall (currently 12); a visual three-step **How it works** pipeline using the **"Street sedan,
-  rebuilt"** public-gallery pair (or an uploaded custom pair); an orange 8K/proof band;
-  a justified public-gallery wall with before/after compare frames and fullscreen viewer; a
+  wall (currently 12); a visual three-step **How it works** pipeline using the original street-sedan
+  public-gallery pair (or an uploaded custom pair); an orange 8K/proof band;
+  a justified wall of the latest 12 public-gallery entries (newest-published-first) with
+  before/final-edit compare frames and fullscreen viewer; a
   six-row price list with pack CTAs that carry the chosen pack through sign-up to Billing; a
   two-column sticky FAQ; an image-bleed final CTA; and footer links to Public gallery / Help /
   Contact / Report abuse / legal pages.
 - **Help & tutorials hub** at `/help`: indexable, linked from the landing header/hero/How it works/
   FAQ/CTA and every footer; 11 chapters, a single-player 7-clip real-UI demo hub (WebM + animated
   GIF fallback + poster + live captions + steps + transcript), searchable/device-filterable control
-  reference (88 controls in 10 groups), troubleshooting/common-question FAQs and a downloadable
-  written guide. Designed mobile-first with a sticky jump bar, no horizontal overflow, and a
-  compact height budget (11,543 px desktop / 17,925 px phone).
+  reference (98 controls in 10 groups), 23 troubleshooting/common-question FAQs and a downloadable
+  written guide (77,563 B). Designed mobile-first with a sticky jump bar, no horizontal overflow, and a
+  compact height budget (12,589 px desktop / 20,166 px phone).
 - **SEO & social basics:** server-rendered per-route titles, descriptions, OG/Twitter metadata and
   JSON-LD (`WebSite`, `SoftwareApplication` + pack offers, `FAQPage`), 1200×630 share image
   (`/og-image.png`), route-aware canonical URLs, `noindex` for app/unknown routes with a real 404
@@ -1832,25 +1879,28 @@ Implemented and deployed:
   everywhere.
 - **Editing, branding & public gallery:** free-trial results carry a tiled/repeated watermark and
   cannot be cropped, rotated or edited in the app; paid/admin results are clean. One full-screen
-  tabbed editor (**Export size**, **Crop & ratio**, **Adjust**, **Branding**) is shared by Generator,
-  History, public-gallery **Editing mode** and the admin **Edited copy** surface, with a single
-  non-destructive recipe per generation, per-user branding profile + built-in infinity placeholder
-  logo or sanitized SVG logo (left/right placement, or logo-only with no text), visible-ink edge
-  placement (branding can touch but never leave the image; visible background boxes stay inside),
-  phone-first mobile shell (large preview stage,
-  bottom tab rail, collapsible controls sheet, tap-to-fullscreen, single-open branding accordion and
-  direct touch branding drag, 44px double-tap-locked sliders so scrolling cannot change values),
-  full-height desktop controls panel, server-side Pillow rendering, progress bars and a post-download
-  success view. The public gallery always shows
-  the clean original → generated pair (separate admin-only edited copies never replace public-gallery
-  media), has display previews, a responsive two-column grid, pagination, multiple featured entries,
-  three primary card/viewer actions (**Download Original**, **Download 8K**, **Editing mode**) plus
-  Report, and login-free Editing mode downloads. Eligible results can be submitted from Generator or
-  History with optional display name/caption and explicit consent; approved non-admin entries earn
-  0.25 public-gallery credit (four credits = 1 token, `showcase_reward` ledger), shown as progress in
-  History. Admins curate the landing hero demo (position-number reorder/remove/edit/add built-in or
-  published public-gallery items), **How it works** images and **Detail spotlights** (Tracking or
-  Free crop boxes, optional blank copy drafts) from **Admin → Landing demo** / **Detail spotlights**.
+  five-step editor (**Size → Crop → Adjust → Brand → Finalize**; target-first Size, cropped-only
+  Adjust preview with four sliders and 0.1° nudge rows, press-twice red phone sliders, auto-saved
+  drafts and a Finalize gate that unlocks downloads/gallery) is shared by Generator and History
+  (plus the admin **Edited copy** crop surface), with a single non-destructive recipe per
+  generation, per-user branding profile + built-in infinity placeholder logo or sanitized SVG logo
+  (left/right placement, or logo-only with no text), visible-ink edge placement (branding can touch
+  but never leave the image; visible background boxes stay inside), phone-first mobile shell (large
+  preview stage, five-step bottom rail, collapsible controls sheet, tap-to-fullscreen, single-open
+  branding accordion and direct touch branding drag), vertical desktop step rail + full-height
+  controls, server-side Pillow rendering, progress bars and a post-download success view. Paid/admin
+  Generator/History results expose only **Edit & finalize** (no pre-edit downloads or submits);
+  free-trial results keep their direct watermarked download. The public gallery is
+  newest-published-first, shows each creator's unbranded **final edit** over the original, has
+  display previews, a responsive two-column grid, pagination, three download actions (**Original**,
+  **Raw 8K**, **Final edit**) plus Report, and no visitor Editing mode. Owners can submit or update
+  their entry from Finalize (customer updates return to review; admin updates publish immediately)
+  with optional display name/caption and explicit consent; approved non-admin entries earn 0.25
+  public-gallery credit (four credits = 1 token, `showcase_reward` ledger), shown as progress in
+  History. Admins curate the landing hero carousel (8 picks; position-number reorder/remove/edit/add
+  built-in or published public-gallery items), **How it works** images and **Detail spotlights**
+  (Tracking or Free crop boxes, optional blank copy drafts) from **Admin → Landing demo** /
+  **Detail spotlights**; public-gallery feature/reorder controls are gone from the admin UI.
 - **Progress & responsive UI:** all asynchronous operations use time-averaged progress bars; desktop
   app layouts use the full viewport width (the landing uses a centred 1440px editorial shell) and
   the editor is full-screen on desktop and mobile.
@@ -1914,8 +1964,9 @@ Implemented and deployed:
    (`?utm_source=...&utm_medium=...&utm_campaign=...`) so Admin → Analytics shows which channel
    produces signups and payments.
 5. **First-customer conversion assets (should, cheap):** the landing page already supports a
-   curated hero demo and How it works pair from published public-gallery entries, and this README
-   features approved public-gallery pairs. Keep curating stronger real entries via
+   curated 8-pick hero carousel and How it works pair from published public-gallery entries, and
+   this README features the eight carousel pairs plus 12 Detail spotlight previews. Keep curating
+   stronger real entries via
    **Admin → Landing demo**; add short testimonials as genuine quotes become available and publish
    2–3 short before/after clips or a launch post; consider a simple share button on the landing
    page. Don't fabricate testimonials or usage counts.
@@ -1929,7 +1980,8 @@ Implemented and deployed:
    is planned until needed.
 8. **Deliberately deferred (only after revenue):** Postgres/Redis/queue/multi-instance,
    Kie `callBackUrl` webhooks, object storage/CDN for originals, saved edited-results as actual
-   image files (recipe-based edits are implemented), thumbnails beyond SQLite, full CRM,
+   image files for History (recipe-based edits remain; public-gallery final edits are stored),
+   thumbnails beyond SQLite, full CRM,
    subscriptions, localisation, advanced accessibility audit, admin demotion/multi-admin roles,
    full PWA/offline support.
 
@@ -1965,7 +2017,7 @@ files, copy them into place (or rerun your provisioning step), preserve executab
 can silently drop SMTP alerts. The live monitor was synced from this repository during the
 2026-12-30 readiness pass.
 
-The deploy UI gate uses `/srv/8image/venv` and runs **383 Chromium + 156 targeted Firefox** checks
+The deploy UI gate uses `/srv/8image/venv` and runs **507 Chromium + 245 targeted Firefox** checks
 after the build and before restarting `8image.service`; each suite gets a fresh
 `tests/e2e_server.py` on `127.0.0.1:5566` and a throwaway data dir. Provision the host once:
 `/srv/8image/venv/bin/pip install -r requirements-dev.txt`,
@@ -2140,10 +2192,10 @@ Operational notes:
   (`assets/fonts/OFL*.txt`) are copied into `frontend/public/fonts/` alongside the font files.
 - Logo artwork generated with Nano Banana 3 via `tools/generate_logo.py`.
 - Built-in landing sample source photos are from Unsplash and were enhanced with 8image; the
-  README before/after media and the 12 Detail spotlight previews show real approved public-gallery
-  entries (crops come from the public display previews; the full 8K is download-only), and the
+  README before/after pairs (the 8 carousel picks, original vs creator's final edit) and the 12
+  Detail spotlight previews show real approved public-gallery entries (crops come from the public
+  display previews; the full-resolution files are download-only), and the
   screenshots and workflow animation are captures of the live production site. The repository
-  social preview card (`.github/social-preview.png`) is built from a snapshot of the landing hero
-  pair, **"Street sedan, rebuilt"** (an approved public-gallery entry); its source snapshots live
-  in `assets/github/`.
+  social preview card (`.github/social-preview.png`) is built from a snapshot of the street-sedan
+  public-gallery pair; its source snapshots live in `assets/github/`.
 - Brand: [8thfloorhq.com](https://8thfloorhq.com).
