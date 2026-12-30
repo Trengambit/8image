@@ -4,11 +4,26 @@
 #
 # Pulls the current branch (fast-forward only), installs Python dependencies,
 # runs the backend test suite (skip with SKIP_TESTS=1), rebuilds the frontend
-# with a backup of the previous dist, restarts 8image.service and verifies
-# /api/health. If the restart fails, the script attempts to roll back the
-# previous application commit/build (not DB data, migrations or media) and
-# reports clear manual recovery instructions if that also fails. The failed
-# commit remains on origin/main: push a revert/fix before the next deploy.
+# with a backup of the previous dist, runs the Playwright UI deploy gate
+# against a fresh isolated tests/e2e_server.py on 127.0.0.1:5566, restarts
+# 8image.service and verifies /api/health. If the build, UI gate or restart
+# fails, the script aborts/rolls back and restores the previous frontend build;
+# it does not revert DB data, migrations or media.
+#
+# The UI gate runs the full Chromium suite and the targeted Firefox set. It
+# needs Playwright and both browsers installed once in the venv:
+#   /srv/8image/venv/bin/pip install -r requirements-dev.txt
+#   /srv/8image/venv/bin/python -m playwright install chromium firefox
+# If the browsers fail to start because system libraries are missing, install
+# them as root:
+#   /srv/8image/venv/bin/python -m playwright install-deps chromium firefox
+# (prefix with vsudo or sudo as required). The gate fails closed when this
+# tooling is missing. SKIP_UI_TESTS=1 is an explicit emergency override only.
+#
+# If the restart fails, the script attempts to roll back the previous
+# application commit/build (not DB data, migrations or media) and reports
+# clear manual recovery instructions if that also fails. The failed commit
+# remains on origin/main: push a revert/fix before the next deploy.
 # SUDO_CMD defaults to `vsudo` when present, otherwise `sudo`.
 set -euo pipefail
 
@@ -16,8 +31,27 @@ APP_DIR=/srv/8image/app
 VENV=/srv/8image/venv
 DIST_DIR="$APP_DIR/frontend/dist"
 HEALTH_URL="http://127.0.0.1:8230/api/health"
+E2E_PORT=5566
+E2E_BASE_URL="http://127.0.0.1:${E2E_PORT}"
+E2E_FIREFOX_ONLY="test_public_pages,test_editor_preview_pipeline_and_branding,test_paid_generator_editor_and_history,test_paid_marketing_watermark"
 SUDO_CMD="${SUDO_CMD:-}"
 BACKUP_DIR=""
+UI_LOG_DIR=""
+UI_SERVER_PID=""
+DIST_RESTORE_PENDING=0
+UI_GATE_OK=0
+
+# Test-only environment, identical to the CI workflow. The checkout user
+# cannot read the production .env, so both gates receive these values
+# explicitly; tests use their own DATA_DIR and mock all external providers.
+TEST_ENV=(
+  "SAAS_MODE=1"
+  "DISABLE_WORKER=1"
+  "KIE_API_KEY=test-kie-key"
+  "ADMIN_EMAIL=admin@8image.app"
+  "ADMIN_PASSWORD=DeployTestAdmin1!"
+  "ENV_FILE=/dev/null"
+)
 
 if [ -z "$SUDO_CMD" ]; then
   if command -v vsudo >/dev/null 2>&1; then
@@ -28,11 +62,176 @@ if [ -z "$SUDO_CMD" ]; then
 fi
 
 cleanup() {
+  if [ -n "$UI_SERVER_PID" ]; then
+    kill "$UI_SERVER_PID" 2>/dev/null || true
+    wait "$UI_SERVER_PID" 2>/dev/null || true
+    UI_SERVER_PID=""
+  fi
+  if [ "$DIST_RESTORE_PENDING" = "1" ] && [ -d "$BACKUP_DIR/dist" ]; then
+    echo "==> Restoring previous frontend build" >&2
+    rm -rf "$DIST_DIR" || true
+    cp -a "$BACKUP_DIR/dist" "$DIST_DIR" || true
+  fi
+  if [ -n "$UI_LOG_DIR" ] && [ -d "$UI_LOG_DIR" ] && [ "$UI_GATE_OK" = "1" ]; then
+    rm -rf "$UI_LOG_DIR" || true
+  fi
   if [ -n "$BACKUP_DIR" ] && [ -d "$BACKUP_DIR" ]; then
-    rm -rf "$BACKUP_DIR"
+    rm -rf "$BACKUP_DIR" || true
   fi
 }
 trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
+
+restore_previous_dist() {
+  if [ -n "$BACKUP_DIR" ] && [ -d "$BACKUP_DIR/dist" ]; then
+    echo "==> Restoring previous frontend build" >&2
+    rm -rf "$DIST_DIR"
+    cp -a "$BACKUP_DIR/dist" "$DIST_DIR"
+  fi
+  DIST_RESTORE_PENDING=0
+}
+
+e2e_port_free() {
+  "$VENV/bin/python" - "$E2E_PORT" <<'PY'
+import socket
+import sys
+
+sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+sock.settimeout(0.5)
+try:
+    sock.connect(("127.0.0.1", int(sys.argv[1])))
+except OSError:
+    sys.exit(0)
+finally:
+    sock.close()
+sys.exit(1)
+PY
+}
+
+ui_provisioning_hint() {
+  cat >&2 <<'EOF'
+
+Provision the Playwright UI gate once as the checkout user:
+  cd /srv/8image/app
+  /srv/8image/venv/bin/pip install -r requirements-dev.txt
+  /srv/8image/venv/bin/python -m playwright install chromium firefox
+If the browsers fail to start because system libraries are missing:
+  /srv/8image/venv/bin/python -m playwright install-deps chromium firefox
+  (prefix with vsudo or sudo as required).
+For an emergency deploy only, set SKIP_UI_TESTS=1 explicitly.
+EOF
+}
+
+ui_tooling_ready() {
+  if ! "$VENV/bin/python" -c 'import playwright' >/dev/null 2>&1; then
+    echo "ERROR: Playwright is not installed in $VENV." >&2
+    ui_provisioning_hint
+    return 1
+  fi
+  if ! "$VENV/bin/python" - <<'PY'
+import sys
+
+from playwright.sync_api import sync_playwright
+
+with sync_playwright() as playwright:
+    for name in ("chromium", "firefox"):
+        try:
+            browser = getattr(playwright, name).launch(headless=True)
+        except Exception as exc:
+            print(f"ERROR: Playwright {name} failed to launch: {exc}", file=sys.stderr)
+            sys.exit(1)
+        browser.close()
+PY
+  then
+    echo "ERROR: Playwright Chromium/Firefox are not usable for the UI deploy gate." >&2
+    ui_provisioning_hint
+    return 1
+  fi
+  return 0
+}
+
+stop_ui_server() {
+  if [ -n "$UI_SERVER_PID" ]; then
+    kill "$UI_SERVER_PID" 2>/dev/null || true
+    wait "$UI_SERVER_PID" 2>/dev/null || true
+    UI_SERVER_PID=""
+  fi
+}
+
+run_ui_suite() {
+  local browser="$1"
+  local only="$2"
+  local label="$3"
+  local server_log="$UI_LOG_DIR/e2e-server-$label.log"
+  local ui_log="$UI_LOG_DIR/ui-$label.log"
+  local ready=0
+  local status=0
+
+  if ! e2e_port_free; then
+    echo "ERROR: 127.0.0.1:$E2E_PORT is already in use; stop that process before deploying." >&2
+    return 1
+  fi
+
+  echo "==> [$label] starting fresh isolated e2e_server on 127.0.0.1:$E2E_PORT"
+  env "${TEST_ENV[@]}" \
+    E2E_PORT="$E2E_PORT" \
+    E2E_BASE="$E2E_BASE_URL" \
+    "$VENV/bin/python" tests/e2e_server.py >"$server_log" 2>&1 &
+  UI_SERVER_PID=$!
+
+  for _ in $(seq 1 120); do
+    if ! kill -0 "$UI_SERVER_PID" 2>/dev/null; then
+      break
+    fi
+    if curl -fsS --max-time 2 "$E2E_BASE_URL/api/health" >/dev/null 2>&1; then
+      ready=1
+      break
+    fi
+    sleep 1
+  done
+  if [ "$ready" != "1" ]; then
+    echo "ERROR: [$label] e2e_server did not become ready on $E2E_BASE_URL." >&2
+    tail -n 80 "$server_log" >&2 || true
+    stop_ui_server
+    return 1
+  fi
+
+  echo "==> [$label] running Playwright UI E2E"
+  if ! env "${TEST_ENV[@]}" \
+      E2E_BASE="$E2E_BASE_URL" \
+      E2E_BROWSER="$browser" \
+      E2E_ONLY="$only" \
+      E2E_HEADED=0 \
+      E2E_ALLOW_REMOTE=0 \
+      "$VENV/bin/python" tests/ui_e2e.py 2>&1 | tee "$ui_log"; then
+    status=1
+  fi
+  stop_ui_server
+
+  if [ "$status" -ne 0 ]; then
+    echo "ERROR: [$label] UI E2E failed; last lines of e2e_server log:" >&2
+    tail -n 80 "$server_log" >&2 || true
+    echo "UI logs kept at: $UI_LOG_DIR" >&2
+    return 1
+  fi
+  tail -n 4 "$ui_log"
+  return 0
+}
+
+run_ui_gate() {
+  UI_LOG_DIR="$(mktemp -d "${TMPDIR:-/tmp}/8image-ui-gate.XXXXXX")" || return 1
+  echo "==> UI gate logs: $UI_LOG_DIR"
+  cd "$APP_DIR" || return 1
+  if ! run_ui_suite chromium "" "chromium-full"; then
+    return 1
+  fi
+  if ! run_ui_suite firefox "$E2E_FIREFOX_ONLY" "firefox-targeted"; then
+    return 1
+  fi
+  return 0
+}
 
 health_ok() {
   local body
@@ -74,6 +273,16 @@ echo "==> Deploying commit $NEW_COMMIT"
 echo "==> Installing Python dependencies"
 "$VENV/bin/pip" install --quiet --disable-pip-version-check -r requirements.txt
 
+if [ "${SKIP_UI_TESTS:-0}" = "1" ]; then
+  echo "WARNING: SKIP_UI_TESTS=1 — skipping the Playwright UI deploy gate." >&2
+else
+  echo "==> Checking UI deploy gate tooling (Playwright + Chromium/Firefox)"
+  if ! ui_tooling_ready; then
+    echo "ERROR: UI deploy gate prerequisites are missing; deployment aborted before build/restart." >&2
+    exit 1
+  fi
+fi
+
 if [ "${SKIP_TESTS:-0}" = "1" ]; then
   echo "WARNING: SKIP_TESTS=1 — skipping the backend test gate." >&2
 else
@@ -81,17 +290,10 @@ else
   # tests/test_saas_backend.py sets DATA_DIR to its own tempfile before
   # importing the app, and config.py loads .env with override=False, so these
   # tests cannot touch the production data directory from this checkout. The
-  # test gate runs as the checkout owner, who may not be able to read the
-  # root:8image .env; supply test-only admin credentials explicitly so the
-  # suite never depends on the deployed secrets.
+  # gate runs as the checkout owner, who may not be able to read the
+  # root:8image .env, so TEST_ENV supplies test-only admin credentials.
   TEST_LOG="$(mktemp)"
-  if ! env \
-    SAAS_MODE=1 \
-    DISABLE_WORKER=1 \
-    KIE_API_KEY="test-kie-key" \
-    ADMIN_EMAIL="admin@8image.app" \
-    ADMIN_PASSWORD="DeployTestAdmin1!" \
-    "$VENV/bin/python" tests/test_saas_backend.py >"$TEST_LOG" 2>&1; then
+  if ! env "${TEST_ENV[@]}" "$VENV/bin/python" tests/test_saas_backend.py >"$TEST_LOG" 2>&1; then
     echo "ERROR: backend tests failed; deployment aborted before frontend build/restart." >&2
     echo "--- last 80 lines of test output ---" >&2
     tail -n 80 "$TEST_LOG" >&2 || true
@@ -113,17 +315,27 @@ if [ -d "$DIST_DIR" ]; then
 else
   echo "WARNING: no previous $DIST_DIR to back up." >&2
 fi
+DIST_RESTORE_PENDING=1
 
 echo "==> Building frontend"
 if ! npm run build; then
   echo "ERROR: frontend build failed; deployment aborted before restart." >&2
-  if [ -d "$BACKUP_DIR/dist" ]; then
-    echo "==> Restoring previous frontend build" >&2
-    rm -rf "$DIST_DIR"
-    cp -a "$BACKUP_DIR/dist" "$DIST_DIR"
-  fi
+  restore_previous_dist
   exit 1
 fi
+
+if [ "${SKIP_UI_TESTS:-0}" = "1" ]; then
+  echo "WARNING: SKIP_UI_TESTS=1 — skipping the Playwright UI deploy gate." >&2
+else
+  echo "==> Running UI deploy gate (full Chromium + targeted Firefox, fresh e2e_server per suite)"
+  if ! run_ui_gate; then
+    echo "ERROR: UI deploy gate failed; deployment aborted before restart." >&2
+    restore_previous_dist
+    exit 1
+  fi
+  UI_GATE_OK=1
+fi
+DIST_RESTORE_PENDING=0
 
 echo "==> Restarting 8image.service"
 if restart_service && health_ok; then
