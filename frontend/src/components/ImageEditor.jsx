@@ -132,10 +132,11 @@ export function ImageEditor({
   const [watermarkCfg, setWatermarkCfg] = useState(() =>
     defaultBrandingConfig()
   );
-  const [activeTab, setActiveTab] = useState("crop");
+  const [activeTab, setActiveTab] = useState(cropOnly ? "crop" : "size");
   const [stagePreviewUrl, setStagePreviewUrl] = useState("");
   const [outputPreviewUrl, setOutputPreviewUrl] = useState("");
   const [brandingHitPct, setBrandingHitPct] = useState({ w: 30, h: 12 });
+  const [brandingLayoutPct, setBrandingLayoutPct] = useState(null);
   const [previewSource, setPreviewSource] = useState(null);
   const [dragging, setDragging] = useState(false);
   const [brandDragging, setBrandDragging] = useState(false);
@@ -185,8 +186,8 @@ export function ImageEditor({
       ];
     }
     return [
-      { id: "crop", label: "Crop & ratio", icon: Crop },
       { id: "size", label: "Export size", icon: Scaling },
+      { id: "crop", label: "Crop & ratio", icon: Crop },
       { id: "adjust", label: "Adjust", icon: SlidersHorizontal },
       ...(showWatermarkTab ? [{ id: "branding", label: "Branding", icon: Stamp }] : []),
     ];
@@ -243,8 +244,9 @@ export function ImageEditor({
       normalizedWm.enabled = false;
     }
     setWatermarkCfg(normalizedWm);
-    setActiveTab("crop");
+    setActiveTab(cropOnly ? "crop" : "size");
     setOutputPreviewUrl("");
+    setBrandingLayoutPct(null);
     setStagePreviewUrl("");
     setSuccessInfo(null);
     setLocalError("");
@@ -391,6 +393,7 @@ export function ImageEditor({
   const normAspect = normalizedCropAspect(W, H, targetW / targetH);
   const outputAspect = targetW / targetH;
   const showCropOverlay = activeTab === "crop" || activeTab === "adjust";
+  const cropLocked = activeTab !== "crop";
   const currentStageAspect = showCropOverlay ? stageAspect : outputAspect;
   const wmActive = !!watermarkCfg?.enabled;
 
@@ -486,14 +489,27 @@ export function ImageEditor({
               logoImage: logoState.image,
             });
             if (layout) {
+              const rad = ((layout.cfg.rotation || 0) * Math.PI) / 180;
+              const cos = Math.abs(Math.cos(rad));
+              const sin = Math.abs(Math.sin(rad));
               setBrandingHitPct({
                 w: Math.max(4, (layout.boxW / canvas.width) * 100),
                 h: Math.max(3, (layout.boxH / canvas.height) * 100),
+              });
+              setBrandingLayoutPct({
+                boxW: layout.boxW / canvas.width,
+                boxH: layout.boxH / canvas.height,
+                aabbW: (layout.boxW * cos + layout.boxH * sin) / canvas.width,
+                aabbH: (layout.boxW * sin + layout.boxH * cos) / canvas.height,
+                padX: layout.padX / canvas.width,
+                padY: layout.padY / canvas.height,
               });
             }
           } catch {
             // keep default hit box
           }
+        } else {
+          setBrandingLayoutPct(null);
         }
         canvas.width = 0;
         canvas.height = 0;
@@ -521,8 +537,36 @@ export function ImageEditor({
 
   const applyPreset = (nextId) => {
     setPresetId(nextId);
+    const customDimsForAspect = (aspect) => {
+      const safeAspect = Math.max(0.05, Number(aspect) || 1);
+      const baseW = customValid ? customWidth : Math.min(W, MAX_CUSTOM_DIM);
+      const baseH = customValid ? customHeight : Math.min(H, MAX_CUSTOM_DIM);
+      const longSide = Math.max(baseW, baseH);
+      let nextW;
+      let nextH;
+      if (safeAspect >= 1) {
+        nextW = longSide;
+        nextH = Math.round(longSide / safeAspect);
+      } else {
+        nextH = longSide;
+        nextW = Math.round(longSide * safeAspect);
+      }
+      const capped = capCustomDimensions(
+        clamp(nextW, MIN_CUSTOM_DIM, MAX_CUSTOM_DIM),
+        clamp(nextH, MIN_CUSTOM_DIM, MAX_CUSTOM_DIM)
+      );
+      return capCustomDimensions(
+        clamp(Math.round(capped.w), MIN_CUSTOM_DIM, MAX_CUSTOM_DIM),
+        clamp(Math.round(capped.h), MIN_CUSTOM_DIM, MAX_CUSTOM_DIM)
+      );
+    };
     if (nextId === ORIGINAL_PRESET) {
-      setExportMode("max");
+      if (exportMode === "platform") setExportMode("max");
+      if (exportMode === "custom" && customValid) {
+        const next = customDimsForAspect(W / H);
+        setCustomW(String(next.w));
+        setCustomH(String(next.h));
+      }
       setCrop(fitCropToAspect(W, H, W / H));
       return;
     }
@@ -541,9 +585,20 @@ export function ImageEditor({
     }
     const nextPreset = presetById(nextId);
     if (!nextPreset) return;
-    setCustomW(String(nextPreset.w));
-    setCustomH(String(nextPreset.h));
-    setExportMode(cropOnly || exportMode !== "platform" ? "max" : "platform");
+    if (exportMode === "custom" && customValid) {
+      // Keep the user's custom export quality/size mode selected; adapt the
+      // custom dimensions to the new crop ratio instead of dropping back to
+      // Max quality.
+      const next = customDimsForAspect(nextPreset.w / nextPreset.h);
+      setCustomW(String(next.w));
+      setCustomH(String(next.h));
+    } else {
+      setCustomW(String(nextPreset.w));
+      setCustomH(String(nextPreset.h));
+      setExportMode(
+        cropOnly || exportMode !== "platform" ? "max" : "platform"
+      );
+    }
     setCrop(fitCropToAspect(W, H, nextPreset.w / nextPreset.h));
   };
 
@@ -636,10 +691,18 @@ export function ImageEditor({
     const startX = e.clientX;
     const startY = e.clientY;
     const startCfg = watermarkCfg;
+    const clampAxis = (value, footprint) => {
+      if (!footprint || footprint <= 0) return clamp(value, 0, 1);
+      if (footprint >= 1) return 0.5;
+      const half = footprint / 2;
+      return clamp(value, half, 1 - half);
+    };
+    const footX = brandingLayoutPct?.aabbW || brandingLayoutPct?.boxW || 0;
+    const footY = brandingLayoutPct?.aabbH || brandingLayoutPct?.boxH || 0;
     const onMove = (ev) => {
       if (ev.cancelable) ev.preventDefault();
-      let nx = clamp(startCfg.x + (ev.clientX - startX) / rect.width, 0, 1);
-      let ny = clamp(startCfg.y + (ev.clientY - startY) / rect.height, 0, 1);
+      let nx = clampAxis(startCfg.x + (ev.clientX - startX) / rect.width, footX);
+      let ny = clampAxis(startCfg.y + (ev.clientY - startY) / rect.height, footY);
       if (!ev.altKey) {
         const gx = nearestWatermarkGuide(nx, 0.022);
         const gy = nearestWatermarkGuide(ny, 0.022);
@@ -1098,12 +1161,20 @@ export function ImageEditor({
                         <div
                           data-testid="editor-crop"
                           role="group"
-                          tabIndex={0}
-                          aria-label="Crop frame — drag to move, arrow keys to move, Alt+arrow keys to resize"
-                          onKeyDown={handleCropKeyDown}
+                          tabIndex={cropLocked ? -1 : 0}
+                          aria-label={
+                            cropLocked
+                              ? "Crop frame locked while adjusting — change it in Crop & ratio"
+                              : "Crop frame — drag to move, arrow keys to move, Alt+arrow keys to resize"
+                          }
+                          onKeyDown={cropLocked ? undefined : handleCropKeyDown}
                           className={cn(
                             "absolute touch-none border-2 border-orange-500 shadow-[0_0_0_9999px_rgba(0,0,0,0.64)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-300",
-                            dragging ? "cursor-grabbing" : "cursor-move"
+                            cropLocked
+                              ? "pointer-events-none cursor-default"
+                              : dragging
+                              ? "cursor-grabbing"
+                              : "cursor-move"
                           )}
                           style={{
                             left: `${crop.x * 100}%`,
@@ -1111,31 +1182,34 @@ export function ImageEditor({
                             width: `${crop.w * 100}%`,
                             height: `${crop.h * 100}%`,
                           }}
-                          onPointerDown={(e) => startDrag(e, "move")}
+                          onPointerDown={
+                            cropLocked ? undefined : (e) => startDrag(e, "move")
+                          }
                         >
                           <span className="pointer-events-none absolute inset-y-0 left-1/3 w-px bg-white/20" />
                           <span className="pointer-events-none absolute inset-y-0 left-2/3 w-px bg-white/20" />
                           <span className="pointer-events-none absolute inset-x-0 top-1/3 h-px bg-white/20" />
                           <span className="pointer-events-none absolute inset-x-0 top-2/3 h-px bg-white/20" />
-                          {["nw", "ne", "sw", "se"].map((pos) => (
-                            <span
-                              key={pos}
-                              role="button"
-                              tabIndex={0}
-                              onPointerDown={(e) => startDrag(e, pos)}
-                              onKeyDown={(e) => handleCornerKeyDown(e, pos)}
-                              aria-label={`Resize crop from ${pos} corner — arrow keys resize`}
-                              className={cn(
-                                "absolute flex h-10 w-10 touch-none items-center justify-center rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-orange-300",
-                                pos === "nw" && "left-0 top-0 cursor-nwse-resize",
-                                pos === "ne" && "right-0 top-0 cursor-nesw-resize",
-                                pos === "sw" && "bottom-0 left-0 cursor-nesw-resize",
-                                pos === "se" && "bottom-0 right-0 cursor-nwse-resize"
-                              )}
-                            >
-                              <span className="h-4 w-4 rounded-full border-2 border-orange-500 bg-black shadow-[0_0_0_2px_rgba(0,0,0,0.45)]" />
-                            </span>
-                          ))}
+                          {!cropLocked &&
+                            ["nw", "ne", "sw", "se"].map((pos) => (
+                              <span
+                                key={pos}
+                                role="button"
+                                tabIndex={0}
+                                onPointerDown={(e) => startDrag(e, pos)}
+                                onKeyDown={(e) => handleCornerKeyDown(e, pos)}
+                                aria-label={`Resize crop from ${pos} corner — arrow keys resize`}
+                                className={cn(
+                                  "absolute flex h-10 w-10 touch-none items-center justify-center rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-orange-300",
+                                  pos === "nw" && "left-0 top-0 cursor-nwse-resize",
+                                  pos === "ne" && "right-0 top-0 cursor-nesw-resize",
+                                  pos === "sw" && "bottom-0 left-0 cursor-nesw-resize",
+                                  pos === "se" && "bottom-0 right-0 cursor-nwse-resize"
+                                )}
+                              >
+                                <span className="h-4 w-4 rounded-full border-2 border-orange-500 bg-black shadow-[0_0_0_2px_rgba(0,0,0,0.45)]" />
+                              </span>
+                            ))}
                         </div>
                       </>
                     ) : (
@@ -1531,6 +1605,10 @@ export function ImageEditor({
                         A natural perspective tilt. The image auto-zooms to fill the frame at every
                         angle, so no black corners are ever added.
                       </p>
+                      <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground/80">
+                        The crop from Crop &amp; ratio stays locked here; rotation, zoom and lean
+                        carry through to Branding and the export.
+                      </p>
                     </section>
 
                     <p className="flex items-start gap-1.5 rounded-xl border border-border/60 bg-black/30 p-3 text-[11px] leading-relaxed text-muted-foreground">
@@ -1553,6 +1631,7 @@ export function ImageEditor({
                     logoBusy={logoState.loading}
                     logoError={logoState.error}
                     onLogoFile={handleLogoFile}
+                    layoutPct={brandingLayoutPct}
                     signedIn={!!user || signedIn}
                   />
                 )}

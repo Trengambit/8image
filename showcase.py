@@ -80,6 +80,7 @@ WATERMARK_DEFAULTS = {
     "x": 0.5,
     "y": 0.86,
     "scale": 0.42,
+    "logo_side": "left",
     "letter_spacing": 0.0,
     "line_height": 1.15,
     "padding_x": 0.28,
@@ -90,12 +91,15 @@ WATERMARK_DEFAULTS = {
 }
 WATERMARK_CASES = ("original", "lower", "upper", "uppercase")
 WATERMARK_ALIGNS = ("left", "center", "right")
-MARK_WIDTH_EM = 0.90
-MARK_HEIGHT_EM = 0.34
-MARK_GAP_EM = 0.36
-MARK_STROKE_EM = 0.12
+# Keep in sync with frontend/src/lib/watermark.js. The infinity mark is the
+# built-in default logo placeholder (and legacy `mark` option).
+MARK_WIDTH_EM = 1.35
+MARK_HEIGHT_EM = 0.58
+MARK_GAP_EM = 0.34
+MARK_STROKE_EM = 0.13
 LOGO_HEIGHT_EM = 0.88
 LOGO_MAX_WIDTH_EM = 2.4
+LOGO_SIDES = ("left", "right")
 
 
 class ShowcaseError(Exception):
@@ -593,6 +597,9 @@ def normalize_watermark_config(raw: dict | None) -> dict:
     align = str(raw.get("align", default["align"])).strip().lower()
     if align not in WATERMARK_ALIGNS:
         align = default["align"]
+    logo_side = str(raw.get("logo_side", default.get("logo_side", "left"))).strip().lower()
+    if logo_side not in LOGO_SIDES:
+        logo_side = default.get("logo_side", "left")
     text_raw = raw.get("text", default["text"])
     if not isinstance(text_raw, str):
         text_raw = default["text"]
@@ -672,6 +679,7 @@ def normalize_watermark_config(raw: dict | None) -> dict:
         "x": round(clamp_float(raw.get("x"), default["x"], 0.0, 1.0), 4),
         "y": round(clamp_float(raw.get("y"), default["y"], 0.0, 1.0), 4),
         "scale": round(clamp_float(raw.get("scale"), default["scale"], 0.05, 0.95), 4),
+        "logo_side": logo_side,
         "letter_spacing": round(
             clamp_float(
                 raw.get("letter_spacing"),
@@ -714,7 +722,9 @@ def _measure_advances(font, line: str) -> tuple[list[str], list[float]]:
 def _infinity_points(cx: float, cy: float, width: float, height: float):
     steps = 72
     half_w = width / 2.0
-    y_scale = height / 0.41421356
+    # max |sin*cos / (1 + sin^2)| == sqrt(2)/4, so this makes the drawn
+    # height match `height` exactly (matching the frontend canvas renderer).
+    y_scale = height * math.sqrt(2.0)
     points = []
     for i in range(steps + 1):
         t = (i / steps) * math.pi * 2.0
@@ -799,14 +809,21 @@ def bake_watermark_file(
         cfg["weight"] = watermark_fonts.resolve_weight(cfg["font"], cfg["weight"])
 
         # The infinity mark is rendered as the same vector lemniscate as the
-        # frontend canvas; an uploaded SVG/PNG logo replaces it when enabled.
+        # frontend canvas; an uploaded SVG/PNG logo replaces it when enabled,
+        # and "Show logo" without an upload uses the built-in infinity mark.
         body_text = watermark_text_for(cfg["case"], False, cfg["text"])
         raw_lines = body_text.split("\n")[:6]
         target_width = max(4.0, width * float(cfg["scale"]))
 
-        use_mark = bool(cfg["mark"])
-        use_logo = bool(cfg.get("logo")) and logo_img is not None and not use_mark
-        has_icon = use_mark or use_logo
+        use_legacy_mark = bool(cfg["mark"])
+        use_custom_logo = (
+            bool(cfg.get("logo")) and logo_img is not None and not use_legacy_mark
+        )
+        use_builtin_mark = use_legacy_mark or (
+            bool(cfg.get("logo")) and logo_img is None and not use_legacy_mark
+        )
+        has_icon = use_builtin_mark or use_custom_logo
+        logo_side = "right" if cfg.get("logo_side") == "right" else "left"
 
         def _logo_size(font_size: float, img: Image.Image) -> tuple[float, float]:
             img_w = max(1.0, float(img.width))
@@ -822,9 +839,9 @@ def bake_watermark_file(
         for line in raw_lines:
             _, advances = _measure_advances(base_font, line)
             base_glyph_widths.append(sum(advances))
-        if use_mark:
+        if use_builtin_mark:
             icon_base_width = MARK_WIDTH_EM * 100.0
-        elif use_logo:
+        elif use_custom_logo:
             icon_base_width, _ = _logo_size(100.0, logo_img)
         else:
             icon_base_width = 0.0
@@ -837,16 +854,18 @@ def bake_watermark_file(
         font_size = max(1, int(round((target_width / max_base_glyph) * 100)))
         font = _load_font(font_size, cfg["font"], cfg["weight"])
         letter_spacing_px = font_size * float(cfg["letter_spacing"])
-        if use_mark:
+        if use_builtin_mark:
             mark_width = font_size * MARK_WIDTH_EM
             mark_height = font_size * MARK_HEIGHT_EM
-        elif use_logo:
+        elif use_custom_logo:
             mark_width, mark_height = _logo_size(float(font_size), logo_img)
         else:
             mark_width = mark_height = 0.0
         mark_gap = font_size * MARK_GAP_EM if has_icon else 0.0
         mark_stroke = (
-            max(1, int(round(font_size * MARK_STROKE_EM))) if use_mark else 0
+            max(1, int(round(font_size * MARK_STROKE_EM)))
+            if use_builtin_mark
+            else 0
         )
 
         # Text measurements relative to each line's baseline ("ls" anchor).
@@ -936,7 +955,9 @@ def bake_watermark_file(
             outline_layer = Image.new("RGBA", (layer_w, layer_h), (0, 0, 0, 0))
         fill_layer = Image.new("RGBA", (layer_w, layer_h), (0, 0, 0, 0))
         logo_layer = (
-            Image.new("RGBA", (layer_w, layer_h), (0, 0, 0, 0)) if use_logo else None
+            Image.new("RGBA", (layer_w, layer_h), (0, 0, 0, 0))
+            if use_custom_logo
+            else None
         )
         outline_draw = (
             ImageDraw.Draw(outline_layer, "RGBA") if outline_layer is not None else None
@@ -956,19 +977,27 @@ def bake_watermark_file(
                 start_x = cx0 - line_width / 2.0
             baseline_y = cy0 - block_height / 2.0 + max_ascent + index * line_step
             show_mark = index == 0 and has_icon
-            mark_cx = start_x + mark_width / 2.0 if show_mark else 0.0
+            text_width = glyph_width + letter_spacing_px * max(0, len(chars) - 1)
+            if show_mark and logo_side == "right":
+                mark_cx = start_x + text_width + mark_gap + mark_width / 2.0
+                text_start_x = start_x
+            elif show_mark:
+                mark_cx = start_x + mark_width / 2.0
+                text_start_x = start_x + mark_width + mark_gap
+            else:
+                mark_cx = 0.0
+                text_start_x = start_x
             mark_cy = baseline_y + (descent - ascent) / 2.0 if show_mark else 0.0
             mark_points = (
                 _infinity_points(mark_cx, mark_cy, mark_width, mark_height)
-                if show_mark and use_mark
+                if show_mark and use_builtin_mark
                 else None
             )
-            text_start_x = start_x + mark_width + mark_gap if show_mark else start_x
 
             # Pass 1: outline/silhouette for the mark and glyphs (matching the
             # canvas renderer, which strokes all glyphs before filling them).
             if outline_draw is not None:
-                if show_mark and use_mark:
+                if show_mark and use_builtin_mark:
                     outline_draw.line(
                         mark_points,
                         fill=(or_, og, ob, 255),
@@ -992,7 +1021,7 @@ def bake_watermark_file(
                     x += advance + letter_spacing_px
 
             # Pass 2: fill the mark and glyphs in the text color.
-            if show_mark and use_mark:
+            if show_mark and use_builtin_mark:
                 fill_draw.line(
                     mark_points,
                     fill=(tr, tg, tb, 255),
@@ -1010,7 +1039,7 @@ def bake_watermark_file(
                         fill=(tr, tg, tb, 255),
                     )
                 x += advance + letter_spacing_px
-            if show_mark and use_logo and logo_layer is not None:
+            if show_mark and use_custom_logo and logo_layer is not None:
                 lw = max(1, int(round(mark_width)))
                 lh = max(1, int(round(mark_height)))
                 resized_logo = logo_img.resize((lw, lh), Image.Resampling.LANCZOS)

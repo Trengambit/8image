@@ -7425,5 +7425,100 @@ class SaasBackendTest(unittest.TestCase):
             wf._get_catalog_raw = orig_catalog_raw
 
 
+    def test_branding_default_infinity_logo_and_side(self):
+        import showcase as showcase_mod
+
+        cfg = showcase_mod.normalize_watermark_config(
+            {"logo": True, "mark": False, "logo_side": "right"}
+        )
+        self.assertTrue(cfg["logo"])
+        self.assertEqual(cfg["logo_side"], "right")
+        cfg = showcase_mod.normalize_watermark_config({"logo_side": "diagonal"})
+        self.assertEqual(cfg["logo_side"], "left")
+
+        self.logout()
+        self.login_admin()
+        r = self.client.put(
+            "/api/branding",
+            json={
+                "config": {
+                    "text": "Infinity",
+                    "logo": True,
+                    "mark": False,
+                    "logo_side": "right",
+                    "enabled": True,
+                }
+            },
+            headers=self.headers(),
+        )
+        self.assertEqual(r.status_code, 200, r.get_json())
+        saved = r.get_json()["branding"]["config"]
+        self.assertEqual(saved["logo_side"], "right")
+        self.assertEqual(
+            self.client.get("/api/branding").get_json()["branding"]["config"][
+                "logo_side"
+            ],
+            "right",
+        )
+
+        # "Show logo" without an uploaded SVG renders the built-in infinity
+        # mark on the left or right of the text (scaled with the text).
+        stamp = time.time_ns()
+        master_path = os.path.join(TMP_DATA, f"infinity-master-{stamp}.png")
+        paths = {
+            "left": os.path.join(TMP_DATA, f"infinity-left-{stamp}.png"),
+            "right": os.path.join(TMP_DATA, f"infinity-right-{stamp}.png"),
+            "plain": os.path.join(TMP_DATA, f"infinity-plain-{stamp}.png"),
+        }
+        with open(master_path, "wb") as fh:
+            fh.write(make_png(color=(40, 40, 40), size=(480, 320)))
+        base_cfg = {
+            "enabled": True,
+            "text": "AB",
+            "font": "space-grotesk",
+            "weight": 700,
+            "color": "#f97316",
+            "scale": 0.6,
+            "x": 0.5,
+            "y": 0.5,
+            "logo": True,
+            "mark": False,
+        }
+        try:
+            showcase_mod.bake_watermark_file(
+                master_path, paths["left"], {**base_cfg, "logo_side": "left"}
+            )
+            showcase_mod.bake_watermark_file(
+                master_path, paths["right"], {**base_cfg, "logo_side": "right"}
+            )
+            showcase_mod.bake_watermark_file(
+                master_path, paths["plain"], {**base_cfg, "logo": False}
+            )
+            with open(paths["left"], "rb") as fh:
+                left_bytes = fh.read()
+            with open(paths["right"], "rb") as fh:
+                right_bytes = fh.read()
+            with open(paths["plain"], "rb") as fh:
+                plain_bytes = fh.read()
+            self.assertNotEqual(left_bytes, plain_bytes)
+            self.assertNotEqual(right_bytes, plain_bytes)
+            self.assertNotEqual(left_bytes, right_bytes)
+            for key in ("left", "right"):
+                with Image.open(paths[key]) as baked:
+                    rgb = baked.convert("RGB")
+                    orange = 0
+                    for r_px, g_px, b_px in rgb.getdata():
+                        if r_px > 170 and 60 < g_px < 190 and b_px < 100:
+                            orange += 1
+                    self.assertGreater(orange, 40, key)
+        finally:
+            for path in (master_path, *paths.values()):
+                try:
+                    os.remove(path)
+                except OSError:
+                    pass
+            self.logout()
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

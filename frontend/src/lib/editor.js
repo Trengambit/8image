@@ -194,6 +194,16 @@ function applyH(h, x, y) {
   };
 }
 
+/** Pixel dimensions for either an <img> or a downscaled preview <canvas>. */
+function imagePixelSize(image) {
+  const width = Number(image?.naturalWidth || image?.width || 0);
+  const height = Number(image?.naturalHeight || image?.height || 0);
+  return {
+    W: Number.isFinite(width) && width > 0 ? width : 1,
+    H: Number.isFinite(height) && height > 0 ? height : 1,
+  };
+}
+
 function editHomography(W, H, edit, outW, outH) {
   const crop = edit?.crop || FULL_CROP;
   const cw = Math.max(0.0001, crop.w);
@@ -345,8 +355,9 @@ export function renderEditedCanvas(
   watermark = null,
   options = {}
 ) {
-  const W = image.naturalWidth;
-  const H = image.naturalHeight;
+  // Previews use a downscaled <canvas> (which has no naturalWidth/naturalHeight)
+  // for large 8K sources, so read either dimension pair.
+  const { W, H } = imagePixelSize(image);
   const targetW = Math.max(1, Math.round(edit?.outW || W));
   const targetH = Math.max(1, Math.round(edit?.outH || H));
   const scale = maxDimension ? Math.min(1, maxDimension / Math.max(targetW, targetH)) : 1;

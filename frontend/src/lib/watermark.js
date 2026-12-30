@@ -187,6 +187,7 @@ export const WATERMARK_DEFAULTS = {
   x: 0.5,
   y: 0.86,
   scale: 0.42,
+  logo_side: "left",
   letter_spacing: 0,
   line_height: 1.15,
   padding_x: 0.28,
@@ -235,16 +236,19 @@ export const WATERMARK_BACKGROUND_PRESETS = [
 /** Vertical/horizontal alignment magnets shown in the editor preview. */
 export const WATERMARK_GUIDES = [1 / 3, 0.5, 2 / 3];
 
-// The infinity mark is drawn as a vector symbol instead of relying on a font
-// glyph: font fallbacks (and Pillow's glyph metrics) render U+221E very
+// The built-in infinity mark (used as the default placeholder logo and the
+// legacy `mark` option) is drawn as a vector symbol instead of relying on a
+// font glyph: font fallbacks (and Pillow's glyph metrics) render U+221E very
 // differently across families, which would make the preview, export and
-// showcase bake drift apart. All values are multiples of the font size.
-const MARK_WIDTH_EM = 0.90;
-const MARK_HEIGHT_EM = 0.34;
-const MARK_GAP_EM = 0.36;
-const MARK_STROKE_EM = 0.12;
+// showcase bake drift apart. All values are multiples of the font size, so
+// the mark inherits the text color and scales with the text.
+const MARK_WIDTH_EM = 1.35;
+const MARK_HEIGHT_EM = 0.58;
+const MARK_GAP_EM = 0.34;
+const MARK_STROKE_EM = 0.13;
 const LOGO_HEIGHT_EM = 0.88;
 const LOGO_MAX_WIDTH_EM = 2.4;
+const LOGO_SIDES = ["left", "right"];
 
 const LEGACY_COLOR_MAP = {
   black: WATERMARK_BLACK,
@@ -338,6 +342,7 @@ export function normalizeWatermarkConfig(raw) {
     ? nearestWatermarkWeight(font, rawWeight)
     : Math.round(rawWeight);
   const alignValue = String(src.align || "").toLowerCase();
+  const logoSideValue = String(src.logo_side || "").toLowerCase();
   return {
     enabled: typeof src.enabled === "boolean" ? src.enabled : WATERMARK_DEFAULTS.enabled,
     text: normalizeWatermarkText(src.text),
@@ -362,6 +367,9 @@ export function normalizeWatermarkConfig(raw) {
     x: round4(clampNumber(src.x, 0, 1, WATERMARK_DEFAULTS.x)),
     y: round4(clampNumber(src.y, 0, 1, WATERMARK_DEFAULTS.y)),
     scale: round4(clampNumber(src.scale, 0.05, 0.95, WATERMARK_DEFAULTS.scale)),
+    logo_side: LOGO_SIDES.includes(logoSideValue)
+      ? logoSideValue
+      : WATERMARK_DEFAULTS.logo_side,
     letter_spacing: round4(
       clampNumber(src.letter_spacing, -0.08, 0.5, WATERMARK_DEFAULTS.letter_spacing)
     ),
@@ -548,7 +556,7 @@ export function computeWatermarkLayout(ctx, width, height, rawConfig, options = 
   const effectiveWeight = nearestWatermarkWeight(cfg.font, cfg.weight);
   const text = watermarkTextFor(cfg);
   const rawLines = watermarkBodyTextFor(cfg).split("\n").slice(0, 6);
-  const useMark = !!cfg.mark;
+  const useLegacyMark = !!cfg.mark;
   const logoImage = options?.logoImage;
 
   function logoSizeFor(fontSize) {
@@ -560,15 +568,18 @@ export function computeWatermarkLayout(ctx, width, height, rawConfig, options = 
     );
     return { width: imgW * scale, height: imgH * scale };
   }
-  const useLogo = !!cfg.logo && !!logoImage && !useMark;
-  const hasIcon = useMark || useLogo;
+  const useCustomLogo = !!cfg.logo && !!logoImage && !useLegacyMark;
+  // "Show logo" without an uploaded SVG uses the built-in infinity mark.
+  const useBuiltinMark =
+    useLegacyMark || (!!cfg.logo && !logoImage && !useLegacyMark);
+  const hasIcon = useBuiltinMark || useCustomLogo;
 
   ctx.save();
   ctx.font = `${effectiveWeight} 100px ${fontOpt.stack}`;
   const baseLines = rawLines.map((line) => measureChars(ctx, line));
-  const iconBaseWidth = useMark
+  const iconBaseWidth = useBuiltinMark
     ? MARK_WIDTH_EM * 100
-    : useLogo
+    : useCustomLogo
     ? logoSizeFor(100).width
     : 0;
   const markBaseWidth = hasIcon ? iconBaseWidth + MARK_GAP_EM * 100 : 0;
@@ -579,15 +590,17 @@ export function computeWatermarkLayout(ctx, width, height, rawConfig, options = 
   const targetGlyphWidth = Math.max(4, width * cfg.scale);
   const fontSize = Math.max(1, (targetGlyphWidth / maxBaseGlyph) * 100);
   const letterSpacingPx = fontSize * cfg.letter_spacing;
-  const logoSize = useLogo ? logoSizeFor(fontSize) : null;
+  const logoSize = useCustomLogo ? logoSizeFor(fontSize) : null;
+  const logoSide = cfg.logo_side === "right" ? "right" : "left";
   const mark = hasIcon
-    ? useMark
+    ? useBuiltinMark
       ? {
         kind: "mark",
         width: fontSize * MARK_WIDTH_EM,
         height: fontSize * MARK_HEIGHT_EM,
         gap: fontSize * MARK_GAP_EM,
         strokeWidth: Math.max(0.25, fontSize * MARK_STROKE_EM),
+        side: logoSide,
       }
       : {
           kind: "logo",
@@ -596,6 +609,7 @@ export function computeWatermarkLayout(ctx, width, height, rawConfig, options = 
           gap: fontSize * MARK_GAP_EM,
           strokeWidth: 0,
           image: logoImage,
+          side: logoSide,
         }
     : null;
 
@@ -677,8 +691,9 @@ export function computeWatermarkLayout(ctx, width, height, rawConfig, options = 
 function traceInfinityPath(ctx, cx, cy, width, height) {
   const steps = 72;
   const halfW = width / 2;
-  // Lemniscate of Bernoulli: normalise y so its visual height matches `height`.
-  const yScale = height / 0.41421356;
+  // Lemniscate of Bernoulli: max |sin*cos / (1 + sin^2)| is sqrt(2)/4, so
+  // scaling by height * sqrt(2) makes the full drawn height equal `height`.
+  const yScale = height * Math.SQRT2;
   ctx.beginPath();
   for (let i = 0; i <= steps; i += 1) {
     const t = (i / steps) * Math.PI * 2;
@@ -691,6 +706,36 @@ function traceInfinityPath(ctx, cx, cy, width, height) {
     else ctx.lineTo(x, y);
   }
   ctx.closePath();
+}
+
+/** Inline SVG data URL preview of the built-in infinity logo mark. */
+export function infinityLogoDataUrl(color = WATERMARK_ORANGE) {
+  const hex = normalizeHexColor(color) || WATERMARK_ORANGE;
+  const viewW = 156;
+  const viewH = 74;
+  const markW = 132;
+  const markH = 56;
+  const cx = viewW / 2;
+  const cy = viewH / 2;
+  const halfW = markW / 2;
+  const yScale = markH * Math.SQRT2;
+  const steps = 96;
+  const points = [];
+  for (let i = 0; i <= steps; i += 1) {
+    const t = (i / steps) * Math.PI * 2;
+    const sin = Math.sin(t);
+    const cos = Math.cos(t);
+    const denom = 1 + sin * sin;
+    const x = cx + (halfW * cos) / denom;
+    const y = cy + (yScale * sin * cos) / denom;
+    points.push(`${x.toFixed(2)} ${y.toFixed(2)}`);
+  }
+  const svg =
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${viewW} ${viewH}">` +
+    `<path d="M ${points.join(" L ")} Z" fill="none" stroke="${hex}" ` +
+    `stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>` +
+    `</svg>`;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
 
 /**
@@ -744,8 +789,19 @@ export function drawPromoWatermark(ctx, width, height, rawConfig, options = {}) 
     else if (cfg.align === "right") startX = innerRight - line.lineWidth;
     const baselineY = -layout.blockHeight / 2 + layout.maxAscent + i * layout.lineStep;
     const showMark = i === 0 && layout.mark;
-    const textStartX = showMark ? startX + layout.mark.width + layout.mark.gap : startX;
-    const markCx = showMark ? startX + layout.mark.width / 2 : 0;
+    const textWidth =
+      line.widths.reduce((sum, w) => sum + w, 0) +
+      layout.letterSpacingPx * Math.max(0, line.chars.length - 1);
+    let textStartX = startX;
+    let markCx = 0;
+    if (showMark) {
+      if (layout.mark.side === "right") {
+        markCx = startX + textWidth + layout.mark.gap + layout.mark.width / 2;
+      } else {
+        textStartX = startX + layout.mark.width + layout.mark.gap;
+        markCx = startX + layout.mark.width / 2;
+      }
+    }
     const markCy = showMark
       ? baselineY + (line.descent - line.ascent) / 2
       : 0;

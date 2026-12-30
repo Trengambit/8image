@@ -86,11 +86,14 @@ Key product rules:
 - **Free trials are always watermarked; paid/admin results are always clean.** Free-trial results
   carry a tiled/repeated watermark and cannot be cropped, rotated or edited in the app. Optional
   Branding is added later inside Editing mode.
-- **Unified full-screen editor:** one non-destructive, always-re-editable recipe per paid/admin image with
-  crop presets (Instagram, YouTube, Shorts/TikTok, Facebook, X, LinkedIn, Pinterest, wallpapers
-  and custom W × H), Export size (Max quality / Platform upload / Custom W × H), free rotation
-  with automatic zoom so there are never black corners, forward/back perspective lean, and
-  Branding (text, fonts, logo). Exports are rendered server-side at the exact target dimensions.
+- **Unified full-screen editor:** one non-destructive, always-re-editable recipe per paid/admin image
+  across four ordered steps: **Export size** (Max quality / Platform upload / Custom W × H),
+  **Crop & ratio** (Instagram, YouTube, Shorts/TikTok, Facebook, X, LinkedIn, Pinterest, wallpapers
+  and custom), **Adjust** (free rotation with automatic zoom so there are never black corners,
+  zoom, and forward/back perspective lean), and **Branding** (text, fonts, built-in infinity logo
+  placeholder or uploaded SVG logo on either side). Each step stays applied in the preview and
+  export as you move forward (crop locks on Adjust; Branding shows the final cropped/adjusted
+  frame). Exports are rendered server-side at the exact target dimensions.
 - **Accounts & security:** email/password, optional password reset by email, Google/GitHub/
   X/TikTok/Facebook/Instagram OAuth, change password, sign out other devices, CSRF protection, and an
   admin role that cannot be claimed by registration, request fields or OAuth email matching.
@@ -125,7 +128,7 @@ Key product rules:
   downloads of the full-resolution
   original and 8K PNG (public permanently, commercial use allowed, no attribution). Every card has
   three primary actions — **Download Original**, **Download 8K**, and **Editing mode** — plus a
-  Report action. Editing mode opens the shared full-screen editor (crop/ratio, export size,
+  Report action. Editing mode opens the shared full-screen editor (export size, crop/ratio,
   rotation/zoom/lean, branding) with fresh
   edits and branding prefilled from the signed-in user's profile (or `image.8thfloorhq.com`
   defaults), then downloads a PNG rendered server-side from the clean 8K master without changing the
@@ -513,10 +516,13 @@ Only `is_admin` accounts can load admin APIs; everyone else sees "Admins only".
   never replaces the public-gallery images. Disabling/clearing the edited copy removes that file.
   Legacy entries whose public after image was previously baked can be restored with **Restore
   clean**. The Branding panel has collapsible Content / Logo / Font / Style / Size, weight & position
-  sections, custom multiline text, font selection from the bundled + Fontsource catalog with extra
+  sections, custom multiline text, a built-in vector infinity mark as the default placeholder logo
+  (inherits the text color and scales with the text; an uploaded SVG replaces it and can sit left
+  or right of the text), font selection from the bundled + Fontsource catalog with extra
   popularity-sorted categories (Headlines, Condensed, Elegant, Modern, Vintage, Tech, Minimal),
   weight/size/spacing/opacity/rotation/colors/outline/background box/alignment/guide snapping and
-  3×3 quick positions. Server-side baking uses matching Pillow layout.
+  3×3 quick positions that align the whole branding block (including the logo) a fixed 4% inside
+  the chosen corner. Server-side baking uses matching Pillow layout.
 - **Landing demo:** curate the ordered landing-page hero demo: choose a position number to move
   items directly (items shift down instead of stepping with arrows), remove items (without deleting
   the source built-in sample or public-gallery entry), edit each item's label/note, and add removed
@@ -554,27 +560,30 @@ Only `is_admin` accounts can load admin APIs; everyone else sees "Admins only".
   with a post-download success sheet offering Submit to public gallery / Editing mode / Done),
   **Editing mode**, and **Compare** (opens the fullscreen original-vs-enhanced lightbox).
 - **Full-screen tabbed Editing mode** (one place, all viewports; full-screen on desktop and mobile):
-  1. **Crop & ratio** — Original, Social/Video/Screens platform presets (Instagram Post/Portrait/
+  1. **Export size** — Max quality (native crop resolution), Platform upload size (uses the chosen
+     crop preset), or Custom width × height (64–8192 px). The chosen mode stays selected while you
+     change crop ratio or adjust the image.
+  2. **Crop & ratio** — Original, Social/Video/Screens platform presets (Instagram Post/Portrait/
      Landscape/Story, Facebook Post/Cover, X Post/Header, LinkedIn Post/Banner, Pinterest Pin,
      YouTube Thumbnail/Banner/Shorts, TikTok, HD/4K/Phone wallpapers), Custom, draggable/resizable
      crop frame with rule-of-thirds guides and keyboard nudging.
-  2. **Export size** — Max quality (native crop resolution), Platform upload size, or Custom width
-     × height (64–8192 px).
   3. **Adjust** — free rotation −180°..180° (±90° buttons), zoom 1×–3×, and forward/back
      perspective lean −30°..30°. Rotation/zoom/lean auto-zoom to cover the frame so there are
-     never black corners. Stored as editable settings (never baked over the master); full-resolution
-     downloads are rendered server-side with an exact projective transform + Pillow bicubic
-     resampling.
+     never black corners. The crop frame from Crop & ratio stays visible and locked here.
+     Stored as editable settings (never baked over the master); full-resolution downloads are
+     rendered server-side with an exact projective transform + Pillow bicubic resampling.
   4. **Branding** (collapsible sections, scrollable): **Add branding** / **Remove branding**
      instead of an on/off switch; text prefilled with the user's last branding text or
      `image.8thfloorhq.com`; text always renders as typed (no uppercase/lowercase toggles); the
-     **logo** toggle uses an SVG logo (max 512 KB, validated
-     and sanitized server-side) is saved to the user's profile on first upload, reused next time,
-     and replaceable at any time. Branding settings (text, style, colors, outline, background box,
-     position, size, font) are saved per user and prefilled next time. Fonts are chosen from the
-     single searchable, paged Fontsource catalog (3,000+ families, including the bundled fonts),
-     with curated style categories (Headlines, Condensed, Elegant, Modern, Vintage, Tech,
-     Minimal) sorted by popularity within each category.
+     **logo** toggle uses the built-in vector infinity mark by default (same color as the text
+     and scaled with the text) and can be placed left or right of the text; uploading an SVG
+     logo (max 512 KB, validated and sanitized server-side) replaces the placeholder, is saved to
+     the user's profile, and is reusable/replaceable at any time. The preview keeps the crop and
+     Adjust settings live into Branding. Branding settings (text, style, colors, outline,
+     background box, position, size, font, logo side) are saved per user and prefilled next time.
+     Fonts are chosen from the single searchable, paged Fontsource catalog (3,000+ families,
+     including the bundled fonts), with curated style categories (Headlines, Condensed, Elegant,
+     Modern, Vintage, Tech, Minimal) sorted by popularity within each category.
   - Cancel discards changes; **Save** (Generator and History) persists the edit recipe and closes;
     **Download edited PNG** persists the recipe and branding profile, renders from the clean 8K
     master, and shows a **Download complete** view with Done / Keep editing / Submit to public
@@ -1145,9 +1154,9 @@ Stripe-signed webhook is the exception). Protected requests without a valid sess
 | GET | `/api/showcase?featured=&limit=&offset=` | Published entries paginated (default limit 100, max 200), featured first then admin order/publish time; returns `items`, `total`, `offset`, `limit`, `has_more` and `published_count`. Multiple entries may be featured. Media/download URLs are versioned with the entry's `updated_ts`. The landing page requests `limit=12` (featured entries still sort first). |
 | GET | `/api/showcase/<id>/media/<side>/<display\|thumb>` | Public derivative media; does not touch the session so shared caches/CDNs can cache it (30 days with `?v=`, 1 hour without; unpublished entries admin-only). |
 | GET | `/api/showcase/<id>/download/<side>` | Public full-resolution public-gallery original/8K download (clean, untouched). |
-| POST | `/api/showcase/<id>/marketing-copy` | Public Editing mode render (route name kept for compatibility): `{config:{...watermark/branding...}, edit?:{crop, rotation, zoom, tilt, out_w, out_h, preset_id, export_mode}, format?: png\|jpg\|webp, logo_png_base64?}`. Always starts from the published entry's clean 8K master, applies projective crop/rotation/zoom/lean + branding (including uploaded/profile logo), returns an `8image-edited-<id8>.<ext>` attachment with `Cache-Control: no-store`, never changes stored files, and is rate-limited (40/hour/IP). A legacy `{config:{...crop}}` body without `edit` still bakes a cropped/watermarked copy and returns `8image-marketing-*`. |
+| POST | `/api/showcase/<id>/marketing-copy` | Public Editing mode render (route name kept for compatibility): `{config:{...watermark/branding...}, edit?:{crop, rotation, zoom, tilt, out_w, out_h, preset_id, export_mode}, format?: png\|jpg\|webp, logo_png_base64?}`. Always starts from the published entry's clean 8K master, applies projective crop/rotation/zoom/lean + branding (uploaded/profile logo, or the built-in infinity mark with `logo:true` and no upload, on the configured `logo_side`), returns an `8image-edited-<id8>.<ext>` attachment with `Cache-Control: no-store`, never changes stored files, and is rate-limited (40/hour/IP). A legacy `{config:{...crop}}` body without `edit` still bakes a cropped/watermarked copy and returns `8image-marketing-*`. |
 | GET | `/api/branding` | Signed-in user's saved branding profile: `{branding: {config, has_logo, logo_version}}`. |
-| PUT | `/api/branding` | Save the normalized Branding config (text, style, font, logo toggle, etc.) as the user's profile; returns `{ok, branding, user}`. `POST /api/branding/config` is an alias. |
+| PUT | `/api/branding` | Save the normalized Branding config (text, style, font, logo toggle, `logo_side` `left`/`right`, etc.) as the user's profile; returns `{ok, branding, user}`. `POST /api/branding/config` is an alias. A `logo` toggle with no uploaded logo renders the built-in infinity mark on the configured side. |
 | POST | `/api/branding/logo` | `{svg, png_base64}` upload/replace the user's SVG logo (sanitized, max 512 KB; PNG rasterization stored for server-side baking) and save it to their profile. |
 | DELETE | `/api/branding/logo` | Remove the user's saved logo. |
 | GET | `/api/branding/logo` | Serve the signed-in user's saved SVG logo (`image/svg+xml`). |
@@ -1345,7 +1354,7 @@ subnet abuse controls, failed free-trial counter release + OAuth verified-email 
 auth rate limits, security headers and API `Cache-Control: no-store`, Turnstile CAPTCHA on
 sign-up/free trial (not paid), admin 2FA setup/enable/login/replay rejection/recovery codes/
 regenerate/disable/non-admin denial, thumbnails (upload, ETag/304, Kie fallback), saved edit
-recipes + single-current-recipe upsert/ownership, HEIC `/api/convert-heic` conversion, per-user branding profile + sanitized SVG/PNG logo upload/serving, server-side `/api/generations/<id>/render` (crop/rotation/zoom/lean + logo branding), public-gallery edited-copy render with recipe/logo while the entry stays clean, direct-CDN source URLs for clean images, account JSON export +
+recipes + single-current-recipe upsert/ownership, HEIC `/api/convert-heic` conversion, per-user branding profile + sanitized SVG/PNG logo upload/serving + built-in infinity placeholder logo with left/right placement, server-side `/api/generations/<id>/render` (crop/rotation/zoom/lean + logo branding), public-gallery edited-copy render with recipe/logo while the entry stays clean, direct-CDN source URLs for clean images, account JSON export +
 self-delete guard, moderation pre-check + Kie policy failure classification/filter/stats,
 Stripe Customer/Tax/Portal/admin refund + token clawback + idempotent refund record, public
 landing SEO meta/JSON-LD/robots/sitemap/OG assets + inlined landing-demo bootstrap (JSON and CSP
@@ -1373,9 +1382,9 @@ detail spotlight section + admin crop editor (Tracking/Free modes, blank-copy dr
 numbers), signed-in `/landing` logo navigation, 12-slot landing public-gallery grid (`limit=12`),
 three-step visual pipeline and 8K/proof stats band, How it works public-gallery
 picker/upload/reset, position-number reordering, public-gallery API/media/viewer downloads and
-credits, public Editing mode editor (crop/size/adjust/branding tabs, `image.8thfloorhq.com`
+credits, public Editing mode editor (export-size/crop/adjust/branding tabs, locked export/crop state across tabs, large-source preview transforms, `image.8thfloorhq.com`
 branding prefill, dynamic typeface previews + paged font catalog, preparing progress bar,
-server-rendered edited PNG download), landing section order + raised spotlight cap (all
+built-in infinity default logo with left/right placement, quick-position corner alignment, server-rendered edited PNG download), landing section order + raised spotlight cap (all
 returned spotlights rendered), sign-up validation, email verification banner + resend + single-use verify link +
 free-trial unlock and automatic watermark enforcement (no generator watermark toggle, unverified
 free-trial blocking, watermarked 8K download + success sheet), HEIC upload conversion to a JPEG
@@ -1393,8 +1402,9 @@ deletion (cancel/wrong-password/success), admin overview/users/add-tokens/ledger
 filter/purchases/analytics/public-gallery approval + edited copy editor (incl. Branding controls)
 and clean-entry integrity/2FA enable, challenge, wrong-code rejection, recovery-code login and
 disable, mobile overflow checks across app pages, and basic alt-text/accessible-name checks
-(251 checks in Chromium). Targeted public-gallery, HEIC/editor, History and branding passes are
-also run in Firefox (95 checks). `tests/desktop_walkthrough.py` additionally runs a headed Firefox
+(271 checks in Chromium). Targeted public-gallery, editor preview pipeline/branding, HEIC/editor,
+History and branding passes are also run in Firefox (115 checks). `tests/desktop_walkthrough.py`
+additionally runs a headed Firefox
 walkthrough in the 2/3-screen layout with a `CURRENT STEP` banner in the 1/3 panel.
 
 **Real Kie smoke test** (`tests/live_kie_smoke.py`, opt-in): a live paid clean generation on an
@@ -1516,10 +1526,11 @@ Implemented and deployed:
   everywhere.
 - **Editing, branding & public gallery:** free-trial results carry a tiled/repeated watermark and
   cannot be cropped, rotated or edited in the app; paid/admin results are clean. One full-screen
-  tabbed editor (**Crop & ratio**, **Export size**, **Adjust**, **Branding**) is shared by Generator,
+  tabbed editor (**Export size**, **Crop & ratio**, **Adjust**, **Branding**) is shared by Generator,
   History, public-gallery **Editing mode** and the admin **Edited copy** surface, with a single
-  non-destructive recipe per generation, per-user branding profile + sanitized SVG logo, server-side
-  Pillow rendering, progress bars and a post-download success view. The public gallery always shows
+  non-destructive recipe per generation, per-user branding profile + built-in infinity placeholder
+  logo or sanitized SVG logo (left/right placement), server-side Pillow rendering, progress bars
+  and a post-download success view. The public gallery always shows
   the clean original → generated pair (separate admin-only edited copies never replace public-gallery
   media), has display previews, a responsive two-column grid, pagination, multiple featured entries,
   three primary card/viewer actions (**Download Original**, **Download 8K**, **Editing mode**) plus

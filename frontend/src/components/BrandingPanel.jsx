@@ -4,7 +4,6 @@ import {
   AlignLeft,
   AlignRight,
   ChevronDown,
-  ImageUp,
   Magnet,
   Move,
   RotateCcw,
@@ -25,6 +24,7 @@ import {
   WATERMARK_GUIDES,
   ensureWatermarkFont,
   fetchWatermarkFontMeta,
+  infinityLogoDataUrl,
   isDynamicWatermarkFont,
   nearestWatermarkGuide,
   nearestWatermarkWeight,
@@ -36,6 +36,9 @@ import {
 
 const FONT_PAGE_SIZE = 24;
 const FONT_PREVIEW_WEIGHT = 400;
+const QUICK_MARGIN = 0.04;
+const QUICK_COLUMNS = ["left", "center", "right"];
+const QUICK_ROWS = ["top", "middle", "bottom"];
 
 const CATEGORY_LABELS = {
   "": "All",
@@ -93,11 +96,12 @@ function Toggle({ checked, onChange, label, disabled = false }) {
   );
 }
 
-function ChoiceButton({ active, onClick, children, disabled = false, title, className }) {
+function ChoiceButton({ active, onClick, children, disabled = false, title, className, testId }) {
   return (
     <button
       type="button"
       title={title}
+      data-testid={testId}
       aria-pressed={active}
       onClick={onClick}
       disabled={disabled}
@@ -261,6 +265,7 @@ export function BrandingPanel({
   logoBusy = false,
   logoError = "",
   onLogoFile,
+  layoutPct = null,
   signedIn = false,
 }) {
   const [fontSearch, setFontSearch] = useState("");
@@ -285,6 +290,10 @@ export function BrandingPanel({
   const effectiveWeight = nearestWatermarkWeight(cfg.font, cfg.weight);
   const hasBackground = cfg.background !== "none";
   const text = cfg.text;
+  const defaultLogoPreview = useMemo(
+    () => infinityLogoDataUrl(cfg.color),
+    [cfg.color]
+  );
 
   const patch = (next) => onChange({ ...cfg, ...next });
 
@@ -522,6 +531,12 @@ export function BrandingPanel({
   const setPosition = (x, y, allowSnap = snapEnabled) => {
     let nx = clampValue(x, 0, 1);
     let ny = clampValue(y, 0, 1);
+    if (layoutPct) {
+      const halfW = Math.min(0.5, (layoutPct.aabbW || layoutPct.boxW || 0) / 2);
+      const halfH = Math.min(0.5, (layoutPct.aabbH || layoutPct.boxH || 0) / 2);
+      if (halfW > 0) nx = clampValue(nx, halfW, 1 - halfW);
+      if (halfH > 0) ny = clampValue(ny, halfH, 1 - halfH);
+    }
     if (allowSnap) {
       const gx = nearestWatermarkGuide(nx, snapThresholdX);
       const gy = nearestWatermarkGuide(ny, snapThresholdY);
@@ -531,8 +546,23 @@ export function BrandingPanel({
     patch({ x: round4(nx), y: round4(ny) });
   };
 
-  const quickColumns = [0.15, 0.5, 0.85];
-  const quickRows = [0.12, 0.5, 0.88];
+  const quickPositions = useMemo(() => {
+    const boxW =
+      layoutPct?.aabbW ??
+      layoutPct?.boxW ??
+      Math.min(0.94, cfg.scale + 0.04);
+    const boxH = layoutPct?.aabbH ?? layoutPct?.boxH ?? 0.16;
+    const place = (index, size) => {
+      if (size >= 1 - QUICK_MARGIN * 2) return 0.5;
+      if (index === 0) return QUICK_MARGIN + size / 2;
+      if (index === 2) return 1 - QUICK_MARGIN - size / 2;
+      return 0.5;
+    };
+    return {
+      xs: [place(0, boxW), 0.5, place(2, boxW)],
+      ys: [place(0, boxH), 0.5, place(2, boxH)],
+    };
+  }, [layoutPct, cfg.scale]);
   const selectedFontLabel =
     fontOpt.label ||
     (isDynamicWatermarkFont(cfg.font)
@@ -626,16 +656,18 @@ export function BrandingPanel({
 
         <CollapsibleSection
           title="Logo"
-          hint="Upload an SVG logo — saved to your profile"
+          hint="Built-in infinity mark, or upload your own SVG logo"
           defaultOpen
         >
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="min-w-0 flex-1">
               <p className="text-xs font-medium text-foreground">Show logo</p>
               <p className="mt-0.5 text-[10px] leading-relaxed text-muted-foreground">
-                {signedIn
-                  ? "Your SVG logo is saved to your profile and reused next time; replace it anytime."
-                  : "Sign in to save your logo to your profile. You can still use it for this download."}
+                {logoUrl
+                  ? signedIn
+                    ? "Your SVG logo is saved to your profile and reused next time; replace it anytime."
+                    : "Sign in to save your logo to your profile. You can still use it for this download."
+                  : "Without an upload, the built-in infinity mark is used — it takes your text color and scales with your text."}
               </p>
             </div>
             <Toggle
@@ -650,7 +682,15 @@ export function BrandingPanel({
               {logoUrl ? (
                 <img src={logoUrl} alt="Branding logo preview" className="max-h-full max-w-full object-contain" />
               ) : (
-                <ImageUp className="h-5 w-5 text-muted-foreground/50" />
+                <img
+                  src={defaultLogoPreview}
+                  alt="Branding logo preview"
+                  data-testid="branding-default-logo-preview"
+                  className={cn(
+                    "max-h-full max-w-full object-contain transition-opacity",
+                    !cfg.logo && "opacity-40"
+                  )}
+                />
               )}
             </div>
             <div className="min-w-0 flex-1 space-y-1.5">
@@ -689,6 +729,30 @@ export function BrandingPanel({
               </p>
             </div>
           </div>
+          {cfg.logo && (
+            <div className="mt-3">
+              <p className="text-xs font-medium text-foreground">Logo position</p>
+              <p className="mt-0.5 text-[10px] leading-relaxed text-muted-foreground">
+                Put the logo on either side of the text. It aligns and scales with the branding.
+              </p>
+              <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label="Logo position">
+                {[
+                  { value: "left", label: "Left of text" },
+                  { value: "right", label: "Right of text" },
+                ].map((option) => (
+                  <ChoiceButton
+                    key={option.value}
+                    active={cfg.logo_side === option.value}
+                    disabled={busy || !cfg.enabled}
+                    onClick={() => patch({ logo_side: option.value })}
+                    testId={`branding-logo-side-${option.value}`}
+                  >
+                    {option.label}
+                  </ChoiceButton>
+                ))}
+              </div>
+            </div>
+          )}
           {logoBusy && (
             <BusyProgress
               active
@@ -704,8 +768,8 @@ export function BrandingPanel({
             </p>
           )}
           {cfg.logo && !logoUrl && (
-            <p className="mt-2 text-[11px] leading-relaxed text-amber-300">
-              Upload an SVG logo to show it with your branding.
+            <p className="mt-2 text-[10px] leading-relaxed text-muted-foreground">
+              Using the built-in infinity mark. Upload an SVG to replace it with your own logo.
             </p>
           )}
         </CollapsibleSection>
@@ -1111,18 +1175,26 @@ export function BrandingPanel({
               <div>
                 <p className="mb-1.5 text-[11px] text-muted-foreground">Quick position</p>
                 <div className="grid w-fit grid-cols-3 gap-1" role="group" aria-label="Quick branding position">
-                  {quickRows.map((y, row) =>
-                    quickColumns.map((x, col) => {
-                      const active = Math.abs(cfg.x - x) < 0.015 && Math.abs(cfg.y - y) < 0.015;
+                  {QUICK_ROWS.map((_rowName, row) =>
+                    QUICK_COLUMNS.map((colName, col) => {
+                      const x = quickPositions.xs[col];
+                      const y = quickPositions.ys[row];
+                      const active =
+                        Math.abs(cfg.x - x) < 0.015 &&
+                        Math.abs(cfg.y - y) < 0.015 &&
+                        cfg.align === colName;
                       return (
                         <button
                           key={`${row}-${col}`}
                           type="button"
+                          data-testid={`quick-position-${row}-${col}`}
                           title={positionLabel(row, col)}
                           aria-label={`Move branding ${positionLabel(row, col)}`}
                           aria-pressed={active}
                           disabled={busy || !cfg.enabled}
-                          onClick={() => patch({ x, y })}
+                          onClick={() =>
+                            patch({ x: round4(x), y: round4(y), align: colName })
+                          }
                           className={cn(
                             "h-10 w-10 rounded-md border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/40 disabled:opacity-40",
                             active
@@ -1177,7 +1249,8 @@ export function BrandingPanel({
             <div className="mt-2 flex items-center justify-between gap-2 text-[10px] text-muted-foreground">
               <span className="inline-flex items-center gap-1">
                 <Move className="h-3 w-3 text-orange-400" />
-                Drag branding on the preview · guides magnet at center and thirds
+                Quick cells align the whole block {Math.round(QUICK_MARGIN * 100)}% inside the
+                corner, including the logo · drag on the preview for free placement with guides magnet at center and thirds
               </span>
               <span className="shrink-0 font-display tabular-nums">
                 {snappedGuideX !== null || snappedGuideY !== null ? "snapped" : ""}
@@ -1199,6 +1272,7 @@ export function BrandingPanel({
                   text: cfg.text,
                   mark: false,
                   logo: cfg.logo,
+                  logo_side: cfg.logo_side,
                   case: "original",
                 })
               }

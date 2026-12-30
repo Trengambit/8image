@@ -29,7 +29,7 @@ for _stream in (sys.stdout, sys.stderr):
     except Exception:
         pass
 
-from PIL import Image, ImageChops
+from PIL import Image, ImageChops, ImageDraw
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 from playwright.sync_api import sync_playwright
@@ -758,6 +758,343 @@ def test_public_pages(browser):
     normal.close()
 
     ui.check_errors("public pages")
+    ui.close()
+
+
+@section
+def test_editor_preview_pipeline_and_branding(browser):
+    import base64
+    import io
+
+    ui = UI(browser)
+    page = ui.page
+
+    # 2100x2800 (0.75 aspect) quadrant test image with distinct top/bottom
+    # bands. The middle 2100x2100 square is the exact 1:1 crop, so any crop
+    # transfer regression shows the magenta/cyan bands in the output preview.
+    # The palette avoids orange so the branding color is unambiguous.
+    test_img = Image.new("RGB", (2100, 2800), (20, 20, 20))
+    draw = ImageDraw.Draw(test_img)
+    draw.rectangle([0, 0, 2099, 349], fill=(255, 0, 255))
+    draw.rectangle([0, 350, 1049, 1399], fill=(30, 70, 210))
+    draw.rectangle([1050, 350, 2099, 1399], fill=(20, 175, 155))
+    draw.rectangle([0, 1400, 1049, 2449], fill=(135, 45, 195))
+    draw.rectangle([1050, 1400, 2099, 2449], fill=(235, 235, 235))
+    draw.rectangle([0, 2450, 2099, 2799], fill=(0, 255, 255))
+    test_png = io.BytesIO()
+    test_img.save(test_png, format="PNG")
+    test_png_bytes = test_png.getvalue()
+
+    def decode_preview(src):
+        return Image.open(
+            io.BytesIO(base64.b64decode(src.split(",", 1)[1]))
+        ).convert("RGB")
+
+    def preview_src(locator, previous=None, timeout_ms=8000):
+        deadline = time.time() + timeout_ms / 1000.0
+        src = ""
+        while time.time() < deadline:
+            src = locator.get_attribute("src") or ""
+            if src.startswith("data:image") and (previous is None or src != previous):
+                return src
+            page.wait_for_timeout(80)
+        return src
+
+    def classify(px):
+        r, g, b = px
+        if r > 180 and g < 90 and b > 180:
+            return "magenta"
+        if g > 180 and b > 180 and r < 90:
+            return "cyan"
+        if r > 190 and g > 190 and b > 190:
+            return "white"
+        if r > 90 and b > 140 and g < 110:
+            return "purple"
+        if b > 140 and r < 90 and g < 130:
+            return "blue"
+        if g > 120 and b > 110 and r < 100:
+            return "teal"
+        return "other"
+
+    def color_at(im, fx, fy):
+        return classify(im.getpixel((int(im.width * fx), int(im.height * fy))))
+
+    def orange_bbox(im, strict=False):
+        minx, miny = im.width, im.height
+        maxx = maxy = -1
+        count = 0
+        for yy in range(0, im.height, 2):
+            for xx in range(0, im.width, 2):
+                r, g, b = im.getpixel((xx, yy))
+                if strict:
+                    is_orange = r > 215 and 85 < g < 150 and b < 65
+                else:
+                    is_orange = r > 180 and 55 < g < 175 and b < 85
+                if is_orange:
+                    count += 1
+                    minx = min(minx, xx)
+                    maxx = max(maxx, xx)
+                    miny = min(miny, yy)
+                    maxy = max(maxy, yy)
+        return minx, miny, maxx, maxy, count
+
+    # Serve the large test image for every public display request so the
+    # editor's 1800px preview downscale produces a <canvas> previewSource
+    # (the production 2560px public display derivative path).
+    page.route(
+        "**/api/showcase/*/media/after/display*",
+        lambda route: route.fulfill(
+            status=200, content_type="image/png", body=test_png_bytes
+        ),
+    )
+    page.goto(BASE + "/showcase", wait_until="domcontentloaded")
+    page.get_by_role("button", name="Editing mode", exact=True).first.wait_for(
+        timeout=15000
+    )
+    page.get_by_role("button", name="Editing mode", exact=True).nth(1).click()
+    dialog = page.get_by_role("dialog", name="Edit and crop image")
+    dialog.wait_for(state="visible", timeout=15000)
+
+    tab_ids = dialog.locator('[role="tab"]').evaluate_all(
+        "els => els.map(e => e.dataset.testid)"
+    )
+    check(
+        "editor tabs are ordered Export size, Crop & ratio, Adjust, Branding",
+        tab_ids
+        == [
+            "editor-tab-size",
+            "editor-tab-crop",
+            "editor-tab-adjust",
+            "editor-tab-branding",
+        ],
+        tab_ids,
+    )
+    check(
+        "editor opens on Export size",
+        dialog.get_by_test_id("editor-tab-size").get_attribute("aria-selected")
+        == "true",
+    )
+
+    # Export size preview from the downscaled canvas source.
+    size_preview = dialog.get_by_role("img", name="Edited output preview")
+    size_src = preview_src(size_preview)
+    size_im = decode_preview(size_src)
+    check(
+        "large-image preview renders at the right aspect",
+        abs(size_im.width / size_im.height - 0.75) < 0.01,
+        size_im.size,
+    )
+    check(
+        "preview shows the full original before cropping",
+        color_at(size_im, 0.5, 0.03) == "magenta"
+        and color_at(size_im, 0.5, 0.97) == "cyan"
+        and color_at(size_im, 0.25, 0.3) == "blue"
+        and color_at(size_im, 0.75, 0.3) == "teal"
+        and color_at(size_im, 0.25, 0.7) == "purple"
+        and color_at(size_im, 0.75, 0.7) == "white",
+        [
+            color_at(size_im, fx, fy)
+            for fx, fy in (
+                (0.5, 0.03),
+                (0.5, 0.97),
+                (0.25, 0.3),
+                (0.75, 0.3),
+                (0.25, 0.7),
+                (0.75, 0.7),
+            )
+        ],
+    )
+
+    # Export quality chosen on tab 1 stays selected through the crop tab.
+    dialog.get_by_test_id("editor-export-custom").click()
+    dialog.get_by_test_id("editor-custom-w").fill("800")
+    dialog.get_by_test_id("editor-custom-h").fill("600")
+    dialog.get_by_test_id("editor-tab-crop").click()
+    dialog.get_by_test_id("editor-preset").select_option("instagram-portrait")
+    dialog.get_by_test_id("editor-tab-size").click()
+    page.wait_for_timeout(250)
+    custom_dims = dialog.get_by_test_id("editor-target-dims").inner_text().replace(",", "")
+    check(
+        "export quality chosen on tab 1 stays locked when changing crop ratio",
+        dialog.get_by_test_id("editor-export-custom").get_attribute("aria-pressed")
+        == "true"
+        and "640 × 800 px" in custom_dims,
+        (dialog.get_by_test_id("editor-export-custom").get_attribute("aria-pressed"), custom_dims),
+    )
+    dialog.get_by_test_id("editor-tab-crop").click()
+    dialog.get_by_test_id("editor-preset").select_option("instagram-post")
+    dialog.get_by_test_id("editor-tab-size").click()
+    dialog.get_by_test_id("editor-export-max").click()
+    page.wait_for_timeout(250)
+
+    # Crop tab: square crop, then confirm it carries into Export size.
+    dialog.get_by_test_id("editor-tab-crop").click()
+    check(
+        "crop tab exposes draggable corner handles",
+        dialog.get_by_test_id("editor-crop").locator('[role="button"]').count() == 4,
+    )
+    dialog.get_by_test_id("editor-preset").select_option("instagram-post")
+    page.wait_for_timeout(350)
+    dialog.get_by_test_id("editor-tab-size").click()
+    cropped_src = preview_src(size_preview, previous=size_src)
+    cropped_im = decode_preview(cropped_src)
+    check(
+        "square crop transfers to the Export size preview",
+        abs(cropped_im.width - cropped_im.height) <= 2
+        and color_at(cropped_im, 0.2, 0.05) == "blue"
+        and color_at(cropped_im, 0.8, 0.05) == "teal"
+        and color_at(cropped_im, 0.2, 0.95) == "purple"
+        and color_at(cropped_im, 0.8, 0.95) == "white",
+        (
+            cropped_im.size,
+            [
+                color_at(cropped_im, fx, fy)
+                for fx, fy in ((0.2, 0.05), (0.8, 0.05), (0.2, 0.95), (0.8, 0.95))
+            ],
+        ),
+    )
+
+    # Adjust tab: crop is locked, and zoom/rotation/lean each update the preview.
+    dialog.get_by_test_id("editor-tab-adjust").click()
+    check(
+        "crop is locked on the Adjust tab",
+        dialog.get_by_test_id("editor-crop").locator('[role="button"]').count() == 0
+        and "locked" in (dialog.get_by_test_id("editor-crop").get_attribute("aria-label") or "").lower(),
+    )
+    stage_img = dialog.get_by_role("img", name="Edited preview")
+    stage_base = preview_src(stage_img)
+
+    def set_range(selector, value):
+        page.locator(selector).evaluate(
+            """(el, v) => {
+                const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+                setter.call(el, v);
+                el.dispatchEvent(new Event('input', { bubbles: true }));
+                el.dispatchEvent(new Event('change', { bubbles: true }));
+            }""",
+            value,
+        )
+
+    set_range("#editor-zoom", "1.5")
+    zoom_src = preview_src(stage_img, previous=stage_base)
+    check(
+        "zoom changes the live preview",
+        zoom_src != stage_base and zoom_src.startswith("data:image"),
+    )
+    set_range("#editor-rotation", "37")
+    rot_src = preview_src(stage_img, previous=zoom_src)
+    check(
+        "rotation changes the live preview",
+        rot_src != zoom_src and rot_src.startswith("data:image"),
+    )
+    set_range("#editor-tilt", "12")
+    tilt_src = preview_src(stage_img, previous=rot_src)
+    check(
+        "lean changes the live preview",
+        tilt_src != rot_src and tilt_src.startswith("data:image"),
+    )
+    tilt_im = decode_preview(tilt_src)
+    avg_luma = sum(
+        sum(tilt_im.getpixel((x, y)))
+        for x in range(0, tilt_im.width, 40)
+        for y in range(0, tilt_im.height, 40)
+    ) / (len(range(0, tilt_im.width, 40)) * len(range(0, tilt_im.height, 40)) * 3)
+    corners = [
+        tilt_im.getpixel((int(tilt_im.width * fx), int(tilt_im.height * fy)))
+        for fx, fy in ((0.02, 0.02), (0.98, 0.02), (0.02, 0.98), (0.98, 0.98))
+    ]
+    check(
+        "rotated/zoomed/leaned preview is not black or corner-cropped",
+        avg_luma > 40 and all(sum(px) > 30 for px in corners),
+        (round(avg_luma, 1), corners),
+    )
+
+    # Branding tab: crop + adjustments carry over; default infinity logo,
+    # left/right side and quick-position corner alignment.
+    dialog.get_by_test_id("editor-tab-branding").click()
+    output_preview = dialog.get_by_role("img", name="Edited output preview")
+    brand_base = preview_src(output_preview)
+    brand_im = decode_preview(brand_base)
+    check(
+        "branding preview keeps the square crop and adjustments",
+        abs(brand_im.width - brand_im.height) <= 2,
+        brand_im.size,
+    )
+    dialog.get_by_test_id("branding-add").click()
+    default_logo = dialog.get_by_test_id("branding-default-logo-preview")
+    check(
+        "logo slot previews the built-in infinity mark",
+        default_logo.count() == 1
+        and (default_logo.get_attribute("src") or "").startswith("data:image/svg+xml"),
+    )
+    page.wait_for_timeout(350)
+    no_logo_src = preview_src(output_preview, previous=brand_base)
+    dialog.get_by_role("switch", name="Show logo with branding").click()
+    logo_left_src = preview_src(output_preview, previous=no_logo_src)
+    check(
+        "enabling the logo renders the built-in infinity mark",
+        logo_left_src != no_logo_src,
+    )
+    dialog.get_by_test_id("branding-logo-side-right").click()
+    logo_right_src = preview_src(output_preview, previous=logo_left_src)
+    check(
+        "logo can be placed on the right side of the text",
+        logo_right_src != logo_left_src
+        and dialog.get_by_test_id("branding-logo-side-right").get_attribute("aria-pressed")
+        == "true",
+    )
+    dialog.get_by_test_id("branding-position-section").locator("button").first.click()
+    page.wait_for_timeout(450)
+    dialog.get_by_test_id("quick-position-2-0").click()
+    quick_src = preview_src(output_preview, previous=logo_right_src)
+    page.wait_for_timeout(200)
+    x_val = float(page.locator("#watermark-x").input_value())
+    y_val = float(page.locator("#watermark-y").input_value())
+    quick_im = decode_preview(quick_src)
+    minx, miny, maxx, maxy, count = orange_bbox(quick_im)
+    check(
+        "quick bottom-left aligns text and logo with clean corner margins",
+        count > 100
+        and x_val > 0.12
+        and y_val > 0.75
+        and minx >= quick_im.width * 0.02
+        and maxx <= quick_im.width * 0.95
+        and miny >= quick_im.height * 0.5
+        and maxy <= quick_im.height * 0.98
+        and dialog.get_by_test_id("quick-position-2-0").get_attribute("aria-pressed")
+        == "true",
+        (x_val, y_val, (minx, miny, maxx, maxy), quick_im.size, count),
+    )
+
+    with tempfile.TemporaryDirectory() as tmp:
+        edited_path = os.path.join(tmp, "pipeline-branded.png")
+        with page.expect_download(timeout=60000) as download:
+            dialog.get_by_test_id("editor-download").click()
+        download.value.save_as(edited_path)
+        dialog.get_by_test_id("editor-success").wait_for(state="visible", timeout=15000)
+        with Image.open(edited_path) as rendered:
+            check(
+                "public download with default logo succeeds as square PNG",
+                rendered.format == "PNG" and rendered.width == rendered.height,
+                (rendered.format, rendered.size),
+            )
+            rendered_im = rendered.convert("RGB")
+            rminx, rminy, rmaxx, rmaxy, rcount = orange_bbox(rendered_im, strict=True)
+            check(
+                "server bake keeps the right-side logo branding inside the corner",
+                rcount > 100
+                and rminx >= rendered_im.width * 0.02
+                and rmaxx <= rendered_im.width * 0.95
+                and rminy >= rendered_im.height * 0.5
+                and rmaxy <= rendered_im.height * 0.98,
+                (
+                    (rminx, rminy, rmaxx, rmaxy),
+                    rendered_im.size,
+                    rcount,
+                ),
+            )
+    page.unroute("**/api/showcase/*/media/after/display*")
+    ui.check_errors("editor preview pipeline and branding")
     ui.close()
 
 
@@ -2141,6 +2478,7 @@ def main():
         browser = browser_type.launch(**launch_args)
         tests = [
             test_public_pages,
+            test_editor_preview_pipeline_and_branding,
             test_signup_verification_and_free_trial,
             test_password_reset_flow,
             test_paid_generator_editor_and_history,
