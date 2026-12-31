@@ -15,7 +15,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { InlineProgress } from "@/components/ProgressBar";
-import { PageHeading } from "@/components/Shell";
+import TokenHistoryCard from "@/components/account/TokenHistoryCard";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { api, setCsrfToken, formatDateTime, formatUsd } from "@/lib/api";
@@ -84,7 +84,7 @@ function statusBadge(status) {
   );
 }
 
-export default function BillingPage({ user, config, refreshUser }) {
+export default function TokensBillingPanel({ user, config, refreshUser }) {
   const [overview, setOverview] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -192,30 +192,30 @@ export default function BillingPage({ user, config, refreshUser }) {
 
   return (
     <div className="flex flex-col gap-5 sm:gap-6">
-      <PageHeading
-        eyebrow="Billing"
-        title="Add tokens"
-        description={`1 token = 1 8K enhancement. Prepaid packs from $${entryPack?.amount_usd ?? 1} — the bigger the pack, the cheaper each image (as low as ${bestPrice}). No subscription, and tokens never expire.`}
-        actions={
-          stripeEnabled && !isAdmin ? (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={openPortal}
-              disabled={portalBusy}
-              className="min-h-11 w-full sm:min-h-10 sm:w-auto"
-            >
-              {portalBusy ? (
-                <InlineProgress active estimateMs={1800} />
-              ) : (
-                <ReceiptText className="h-3.5 w-3.5" />
-              )}
-              {portalBusy ? "Opening Stripe…" : "Manage billing & invoices"}
-            </Button>
-          ) : null
-        }
-      />
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-6">
+        <p className="max-w-3xl text-sm leading-relaxed text-muted-foreground">
+          1 token = 1 8K enhancement. Prepaid packs from ${entryPack?.amount_usd ?? 1}
+          {" — "}the bigger the pack, the cheaper each image (as low as {bestPrice}). No
+          subscription, and tokens never expire.
+        </p>
+        {stripeEnabled && !isAdmin ? (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={openPortal}
+            disabled={portalBusy}
+            className="min-h-11 w-full shrink-0 sm:min-h-10 sm:w-auto"
+          >
+            {portalBusy ? (
+              <InlineProgress active estimateMs={1800} />
+            ) : (
+              <ReceiptText className="h-3.5 w-3.5" />
+            )}
+            {portalBusy ? "Opening Stripe…" : "Manage billing & invoices"}
+          </Button>
+        ) : null}
+      </div>
 
       {error && (
         <div
@@ -592,6 +592,8 @@ export default function BillingPage({ user, config, refreshUser }) {
               </>
             )}
           </section>
+
+          <TokenHistoryCard user={user} />
         </>
       )}
 

@@ -763,9 +763,12 @@ return {{status: x.status, data}};
             )
 
             # 4. Billing + real Stripe Checkout
-            self.panel.set_step("Opening Billing", "Loading the billing page and choosing the smallest top-up pack…")
-            self.goto("/billing")
-            self.wait_text("Choose a top-up", timeout=40, desc="billing page")
+            self.panel.set_step(
+                "Opening Account → Tokens & billing",
+                "Loading the Account hub's Tokens & billing tab and choosing the smallest top-up pack…",
+            )
+            self.goto("/account?tab=tokens")
+            self.wait_text("Choose a top-up", timeout=40, desc="Tokens & billing tab")
             status, data = self.api_get("/api/billing/overview")
             if status != 200 or not isinstance(data, dict):
                 raise RuntimeError(f"Could not load /api/billing/overview (status {status})")
@@ -844,9 +847,9 @@ return {{status: x.status, data}};
                 f"tokens={purchase.get('tokens')} balance={(p.get('me') or {}).get('token_balance')}",
                 critical=True,
             )
-            if p.get("path") != "/billing":
-                self.goto("/billing")
-                self.wait_text("Choose a top-up", timeout=35, desc="billing page after payment")
+            if p.get("path") != "/account":
+                self.goto("/account?tab=tokens")
+                self.wait_text("Choose a top-up", timeout=35, desc="Tokens & billing tab after payment")
             self.screenshot("billing-after-payment")
 
             webhook_seen = False
@@ -887,7 +890,7 @@ return {{status: x.status, data}};
             # 5. Stripe Customer Portal
             self.panel.set_step(
                 "Opening Stripe Customer Portal",
-                "Clicking 'Manage billing & invoices' on the Billing page…",
+                "Clicking 'Manage billing & invoices' on the Tokens & billing tab…",
             )
             self.rf.click_text("Manage billing & invoices", tags="button", exact=True)
             portal_opened = False
@@ -925,16 +928,16 @@ return {{status: x.status, data}};
                     bool(body) and "stripe.com" in (p.get("url") or "").lower(),
                     " | ".join(body.splitlines()[:3])[:200],
                 )
-                self.goto("/billing")
-                self.wait_text("Choose a top-up", timeout=40, desc="billing page after portal")
+                self.goto("/account?tab=tokens")
+                self.wait_text("Choose a top-up", timeout=40, desc="Tokens & billing tab after portal")
             else:
                 self.check(
                     "Stripe Customer Portal opens",
                     False,
                     portal_error or "no redirect to Stripe billing portal",
                 )
-                self.goto("/billing")
-                self.wait_text("Choose a top-up", timeout=40, desc="billing page after failed portal")
+                self.goto("/account?tab=tokens")
+                self.wait_text("Choose a top-up", timeout=40, desc="Tokens & billing tab after failed portal")
 
             # 6. Admin login + refund
             self.panel.set_step("Signing out of the test account", "Using the header Sign out button…")

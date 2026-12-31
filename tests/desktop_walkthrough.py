@@ -221,9 +221,9 @@ def main():
             page.wait_for_timeout(1600)
             page.screenshot(path=os.path.join(SHOTS, "desktop-03-history.png"))
 
-            step("7/8 Opening the Billing page")
-            page.goto(BASE + "/billing", wait_until="networkidle")
-            page.get_by_role("heading", name="Add tokens", exact=True).wait_for(timeout=8000)
+            step("7/8 Opening the Account hub's Tokens & billing tab")
+            page.goto(BASE + "/account?tab=tokens", wait_until="networkidle")
+            page.get_by_role("heading", name="Your account", exact=True).wait_for(timeout=8000)
             page.wait_for_timeout(1600)
             page.screenshot(path=os.path.join(SHOTS, "desktop-04-billing.png"))
 

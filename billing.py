@@ -303,7 +303,7 @@ def customer_portal():
         message = getattr(exc, "user_message", None) or "Could not open the billing portal. Please try again."
         return jsonify({"error": message, "code": "stripe_error"}), 502
     base = config.public_base_url(request)
-    kwargs = {"customer": customer_id, "return_url": f"{base}/billing"}
+    kwargs = {"customer": customer_id, "return_url": f"{base}/account?tab=tokens"}
     if config.STRIPE_PORTAL_CONFIGURATION_ID:
         kwargs["configuration"] = config.STRIPE_PORTAL_CONFIGURATION_ID
     try:

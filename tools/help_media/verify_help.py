@@ -227,6 +227,31 @@ def run_http(base: str) -> None:
             ]
         ),
     )
+    check(
+        "guide documents the Account hub instead of the old separate pages",
+        all(
+            k in guide.text
+            for k in [
+                "Account hub",
+                "Profile & security",
+                "Tokens & billing",
+                "Account → Tokens & billing",
+                "Account → Help",
+                "Sign out",
+            ]
+        )
+        and not any(
+            k in guide.text
+            for k in [
+                "Add tokens page",
+                "Billing page",
+                "billing page",
+                "Account & security",
+                "Account & data",
+                "Account, billing",
+            ]
+        ),
+    )
 
 
 def run_browsers(base: str) -> None:
@@ -270,6 +295,10 @@ def run_browsers(base: str) -> None:
                 "Pricing & account",
                 "Every button, explained",
                 "Troubleshooting & FAQ",
+                "Account hub",
+                "Tokens & billing",
+                "Profile & security",
+                "Sign out",
                 "Download final image",
                 "Raw 8K",
                 "Finalize is the gate",
@@ -283,6 +312,30 @@ def run_browsers(base: str) -> None:
             check(
                 f"{width}: old double-tap wording is gone from the reference",
                 "double-tap" not in page.locator(".help-reference").inner_text().lower(),
+            )
+            check(
+                f"{width}: old Add tokens / Billing page / Account & security wording is gone",
+                not any(
+                    term in body_lower
+                    for term in [
+                        "add tokens",
+                        "billing page",
+                        "account & security",
+                        "account & data",
+                        "account, billing",
+                    ]
+                ),
+                [
+                    term
+                    for term in [
+                        "add tokens",
+                        "billing page",
+                        "account & security",
+                        "account & data",
+                        "account, billing",
+                    ]
+                    if term in body_lower
+                ],
             )
             check(f"{width}: footer Help + AGPL source + legal links", page.locator('footer a[href="/help"]').count() == 1 and page.locator('footer a[href="https://github.com/Trengambit/8image"]').count() == 1 and page.locator('footer a[href="/terms"]').count() == 1)
             if width >= 1024:
@@ -512,6 +565,14 @@ def run_browsers(base: str) -> None:
         total_dt = ref.locator("dt").count()
         check("every control row is present (98 rows across 10 groups)", total_dt >= 90, total_dt)
         ref_expanded = ref.inner_text()
+        check(
+            "reference documents the Account hub, its tabs and Sign out",
+            "Account hub → Tokens & billing" in ref_expanded
+            and "Account → Profile & security" in ref_expanded
+            and "Account → Help" in ref_expanded
+            and "four items" in ref_expanded.lower()
+            and "Sign out" in ref_expanded,
+        )
         check(
             "reference covers the four Adjust sliders and their quick rows",
             "Tilt forward / back" in ref_expanded

@@ -415,11 +415,11 @@ export function pricingNotes(config = DEFAULT_CONFIG) {
     },
     {
       title: "Receipts, refunds & billing",
-      text: "Stripe handles checkout; tokens are added after payment confirms. Add tokens → Manage billing & invoices for receipts, invoices and payment methods. Refund rules are in the Refund Policy.",
+      text: "Stripe handles checkout; tokens are added after payment confirms. Go to Account → Tokens & billing → Manage billing & invoices for receipts, invoices and payment methods. Refund rules are in the Refund Policy.",
     },
     {
-      title: "Account & data",
-      text: "Change or set a password, review linked Google / GitHub / X / TikTok sign-ins, sign out other devices, download a JSON copy of your data, or delete your account. Approved gallery entries stay public — ask support to remove one from future listing.",
+      title: "Your Account hub",
+      text: "Account is one hub with four items: Profile & security (default), Tokens & billing, Help and Sign out. Profile & security holds your profile summary, change or set password, active sessions, Download my data and Delete account. Tokens & billing holds token balance, free trial, top-up packs, top-up history and the full token history. Help collects shortcuts to this guide, pricing help, contact and report abuse. Sign out logs you out and returns to the landing page. Approved gallery entries stay public — ask support to remove one from future listing.",
     },
   ];
 }
@@ -457,21 +457,21 @@ export function controlGroups(config = DEFAULT_CONFIG) {
           tags: ["desktop", "phone"],
         },
         {
-          control: "Add tokens",
-          where: "Header / bottom navigation",
-          what: "Opens Billing to buy prepaid token packs and manage billing.",
+          control: "Tokens & billing",
+          where: "Account hub → Tokens & billing",
+          what: "Opens the Account hub on its Tokens & billing tab: token balance, free-trial left, best price per image, top-up packs (“Top up $X”), info cards, Top-up history, the full Token history ledger and Manage billing & invoices. Old /billing links open this same tab.",
           tags: ["desktop", "phone"],
         },
         {
           control: "Token balance chip",
           where: "Header",
-          what: "Shows your token balance (and remaining free trials); tapping it opens Add tokens.",
+          what: "Shows your token balance (and remaining free trials); tapping it opens Account → Tokens & billing.",
           tags: ["desktop", "phone"],
         },
         {
           control: "Account",
-          where: "Header / bottom navigation",
-          what: "Password, linked sign-ins, sign out other devices, data export, delete account.",
+          where: "Header / bottom navigation / header avatar",
+          what: "Opens the Account hub (“Your account”) with four items: Profile & security (default) — profile summary, change or set password, active sessions with Sign out other devices, Download my data and Delete account; Tokens & billing — token balance, free trial, top-up packs, top-up history, token history and Manage billing & invoices; Help — shortcuts to /help, pricing help, /contact and /report-abuse; and Sign out — logs you out and returns to the landing page. The header avatar also opens Account, and the header's small sign-out icon still also signs out.",
           tags: ["desktop", "phone"],
         },
         {
@@ -1032,8 +1032,8 @@ export function controlGroups(config = DEFAULT_CONFIG) {
     },
     {
       id: "account-controls",
-      title: "Account, billing & support",
-      intro: "Signing in, tokens, receipts and getting help.",
+      title: "Account hub, billing & support",
+      intro: "The Account hub tabs, tokens, receipts, password, your data and getting help.",
       rows: [
         {
           control: "Sign in / Create account",
@@ -1049,43 +1049,43 @@ export function controlGroups(config = DEFAULT_CONFIG) {
         },
         {
           control: "Top up $X",
-          where: "Add tokens (Billing)",
+          where: "Account → Tokens & billing",
           what: "Starts a secure Stripe Checkout for that pack. Tokens are added after payment is confirmed; larger packs have a lower price per image.",
           tags: ["desktop", "phone"],
         },
         {
           control: "Manage billing & invoices",
-          where: "Add tokens",
-          what: "Opens the Stripe Customer Portal for receipts, invoices and payment methods.",
+          where: "Account → Tokens & billing",
+          what: "Opens the Stripe Customer Portal for receipts, invoices and payment methods. It sits at the top of the Tokens & billing tab.",
           tags: ["desktop", "phone"],
         },
         {
           control: "Change / Set password",
-          where: "Account",
-          what: "Change your password, or set one if you have only used a linked sign-in.",
+          where: "Account → Profile & security",
+          what: "Change your password, or set one if you have only used a linked sign-in. Changing it signs out every other browser.",
           tags: ["desktop", "phone"],
         },
         {
           control: "Sign out other devices",
-          where: "Account",
+          where: "Account → Profile & security",
           what: "Revokes every other signed-in browser session and keeps this one active.",
           tags: ["desktop", "phone"],
         },
         {
           control: "Download my data",
-          where: "Account",
+          where: "Account → Profile & security",
           what: "Downloads a JSON copy of your account details, linked sign-ins, generation metadata, saved edits, gallery entries, purchases and token history.",
           tags: ["desktop", "phone"],
         },
         {
           control: "Delete account",
-          where: "Account",
-          what: "Deletes your profile, linked sign-ins, generation history and saved edits. Approved public-gallery entries stay public unless support removes them.",
+          where: "Account → Profile & security",
+          what: "Deletes your profile, linked sign-ins, generation history, saved edits and remaining tokens. Approved public-gallery entries stay public unless support removes them.",
           tags: ["desktop", "phone"],
         },
         {
           control: "Contact / Report abuse",
-          where: "Footer, FAQ, /contact and /report-abuse",
+          where: "Footer, FAQ, Account → Help, /contact and /report-abuse",
           what: "Reach the team about enhancements, billing, accounts, privacy or gallery abuse. Include your account email and any relevant result details.",
           tags: ["desktop", "phone"],
         },
@@ -1127,7 +1127,7 @@ export function faqGroups(config = DEFAULT_CONFIG) {
         },
         {
           q: "Why can't I edit my free-trial result?",
-          a: "Free-trial results are watermarked and read-only. There is no editor, Finalize, crop, adjust, branding, Original / Raw 8K link or public-gallery submission on a free-trial result — you can download the watermarked 8K PNG and compare before/after. Paid and admin results get Edit & finalize. Top up from $1 on Add tokens when you're ready.",
+          a: "Free-trial results are watermarked and read-only. There is no editor, Finalize, crop, adjust, branding, Original / Raw 8K link or public-gallery submission on a free-trial result — you can download the watermarked 8K PNG and compare before/after. Paid and admin results get Edit & finalize. Top up from $1 in Account → Tokens & billing when you're ready.",
         },
         {
           q: "I can't submit to the public gallery.",
@@ -1169,7 +1169,7 @@ export function faqGroups(config = DEFAULT_CONFIG) {
         },
         {
           q: "How much does it cost?",
-          a: `Up to ${free} free watermarked enhancement${free === 1 ? "" : "s"} are available subject to per-account, device and network limits. After that, each successful image costs 1 token. Prepaid packs start at $1; larger packs are cheaper per image. There is no subscription and tokens never expire. Failed renders restore the token automatically.`,
+          a: `Up to ${free} free watermarked enhancement${free === 1 ? "" : "s"} are available subject to per-account, device and network limits. After that, each successful image costs 1 token. Prepaid packs start at $1; larger packs are cheaper per image. There is no subscription and tokens never expire. Failed renders restore the token automatically. Top up under Account → Tokens & billing.`,
         },
         {
           q: "What resolution and file format do I get?",
@@ -1197,11 +1197,11 @@ export function faqGroups(config = DEFAULT_CONFIG) {
         },
         {
           q: "How do I delete my account or export my data?",
-          a: "Open Account → Download my data for a JSON copy of your account, history, saved edits, gallery entries, purchases and token history. Account → Delete account removes your profile, linked sign-ins, generation history and saved edits. Approved public-gallery entries are permanent under the gallery terms; contact support if you want one removed from future listing.",
+          a: "Open Account → Profile & security → Download my data for a JSON copy of your account, history, saved edits, gallery entries, purchases and token history. Account → Profile & security → Delete account removes your profile, linked sign-ins, generation history and saved edits. Approved public-gallery entries are permanent under the gallery terms; contact support if you want one removed from future listing.",
         },
         {
           q: "How do I get help with billing or a bug?",
-          a: "Use Contact support and include your account email, the approximate time, what you expected and what happened. For billing, Add tokens → Manage billing & invoices handles receipts, invoices and payment methods. Refund rules are in the Refund Policy; report abusive or infringing gallery content at /report-abuse.",
+          a: "Use Contact support and include your account email, the approximate time, what you expected and what happened. For billing, Account → Tokens & billing → Manage billing & invoices handles receipts, invoices and payment methods. Account → Help collects shortcuts to this guide, Contact support and Report abuse. Refund rules are in the Refund Policy; report abusive or infringing gallery content at /report-abuse.",
         },
       ],
     },
@@ -1212,6 +1212,7 @@ export const SUPPORT_LINKS = [
   { href: "/contact", label: "Contact support", hint: "Billing, accounts, bugs, privacy" },
   { href: "/report-abuse", label: "Report abuse", hint: "Infringing or unsafe content" },
   { href: "/showcase", label: "Public gallery", hint: "Browse real results" },
+  { href: "/account", label: "Your account", hint: "Profile & security, tokens & billing, help" },
   { href: "/terms", label: "Terms of Service", hint: "The rules of the service" },
   { href: "/privacy", label: "Privacy Policy", hint: "Data, images and processors" },
   { href: "/refunds", label: "Refund Policy", hint: "Token packs and trial credits" },
@@ -1268,12 +1269,12 @@ export const LETTERS = {
   pricing: {
     title: "Pricing & account",
     intro:
-      "A token is one image. Packs are prepaid and never expire. Free trials are limited, watermarked and read-only. That is the whole model — the rest is account housekeeping.",
+      "A token is one image. Packs are prepaid and never expire. Free trials are limited, watermarked and read-only. That is the whole model — the rest is account housekeeping: Account → Tokens & billing for top-ups, receipts and token history, and Account → Profile & security for password, sessions and data.",
   },
   reference: {
     title: "Every button, explained",
     intro:
-      "The complete control reference for the app, the five-step editor, History and the public gallery. Search by name or filter by device — for example “Finalize”, “tilt side-to-side”, “press one more time”, “Final edit” or “original”.",
+      "The complete control reference for the app shell, the Account hub, the five-step editor, History and the public gallery. Search by name or filter by device — for example “Finalize”, “tilt side-to-side”, “press one more time”, “Final edit” or “original”.",
   },
   troubleshooting: {
     title: "Troubleshooting & FAQ",

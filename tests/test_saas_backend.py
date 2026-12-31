@@ -3599,7 +3599,10 @@ class SaasBackendTest(unittest.TestCase):
             self.assertEqual(r.status_code, 200, r.get_json())
             self.assertEqual(r.get_json()["url"], "https://billing.stripe.test/portal")
             self.assertEqual(portal_calls[0]["customer"], "cus_tax_1")
-            self.assertTrue(portal_calls[0]["return_url"].endswith("/billing"))
+            self.assertTrue(
+                portal_calls[0]["return_url"].endswith("/account?tab=tokens"),
+                portal_calls[0]["return_url"],
+            )
 
             # A tax-inclusive total with the wrong pre-tax subtotal is rejected.
             bad = FakeSession(
@@ -4663,6 +4666,12 @@ class SaasBackendTest(unittest.TestCase):
             self.assertIn("$1.60 USD", html)
             self.assertIn("Total paid", html)
             self.assertIn("logo-email.png", html)
+            # Receipt links now open the Account hub's Tokens & billing tab.
+            base = f"http://127.0.0.1:{config.PORT}"
+            self.assertIn(f"{base}/account?tab=tokens", text)
+            self.assertIn(f"{base}/account?tab=tokens", html)
+            self.assertNotIn(f"{base}/billing", text)
+            self.assertNotIn(f"{base}/billing", html)
 
             captured.clear()
             auth.email_service.send_purchase_receipt(
@@ -4798,6 +4807,8 @@ class SaasBackendTest(unittest.TestCase):
         self.assertIn("Choose a new password", captured[1][3])
         self.assertIn("View your balance", captured[2][3])
         self.assertIn("1 token = 1 8K photo enhancement", captured[2][2])
+        self.assertIn("/account?tab=tokens", captured[2][2])
+        self.assertIn("/account?tab=tokens", captured[2][3])
 
     # ── async enhance, idempotency, EXIF/GPS stripping ─────────────────
     def test_enhance_async_idempotency_and_exif_stripped(self):
@@ -6839,6 +6850,24 @@ class SaasBackendTest(unittest.TestCase):
             self.assertNotIn("fonts.gstatic.com", html)
             self.assertNotIn("{{", html)
             home_title = re.search(r"<title>(.*?)</title>", html).group(1)
+
+            # /account now carries the Account hub metadata; legacy /billing
+            # still serves the SPA shell (the client redirects it to /account).
+            account_resp = self.client.get("/account")
+            self.assertEqual(account_resp.status_code, 200)
+            account_html = account_resp.get_data(as_text=True)
+            self.assertIn("<title>Your account — 8image</title>", account_html)
+            self.assertIn(
+                'name="description" content="Manage your 8image profile and security, '
+                'tokens and billing, help and sign out."',
+                account_html,
+            )
+            billing_resp = self.client.get("/billing")
+            self.assertEqual(billing_resp.status_code, 200)
+            self.assertIn(
+                "<title>Billing &amp; tokens — 8image</title>",
+                billing_resp.get_data(as_text=True),
+            )
 
             titles = {home_title}
             for path in ("/login", "/signup", "/showcase", "/privacy"):

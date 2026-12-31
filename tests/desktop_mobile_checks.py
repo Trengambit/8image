@@ -937,8 +937,8 @@ return {
             f"header={state['headerTop']} nav={state['nav']}",
         )
         self.check(
-            f"{name} generator: bottom nav exposes all 5 customer tabs",
-            state["navTexts"] == ["Enhance", "History", "Showcase", "Add tokens", "Account"],
+            f"{name} generator: bottom nav exposes all 4 customer tabs (no Add tokens)",
+            state["navTexts"] == ["Enhance", "History", "Public gallery", "Account"],
             f"{state['navTexts']}",
         )
         self.check(
@@ -1441,7 +1441,7 @@ return {
 
         # Billing
         self.set_step(f"Auditing Billing — {name}", "Checking summary cards, 2-column pack grid and enabled checkout buttons.")
-        self.go("/billing", wait_text="Choose a top-up")
+        self.go("/account?tab=tokens", wait_text="Choose a top-up")
         time.sleep(0.9)
         self.assert_layout(f"{name} billing", expect_bottom_nav=True)
         bill = self.eval(
@@ -1482,15 +1482,15 @@ return {count: packs.length, buttons, cols, cards: cards.slice(0,4)};
                 host = urllib.parse.urlparse(self.info()["url"]).hostname or ""
                 self.check("billing: Top up $1 opens Stripe-hosted Checkout", "stripe.com" in host, host)
                 self.screenshot(f"{device['key']}-stripe-checkout")
-                self.go("/billing", wait_text="Choose a top-up", timeout=35)
-                self.check("billing: returning from Stripe restores the billing page", self.info()["path"] == "/billing" and self.info()["signedIn"], self.info()["url"])
+                self.go("/account?tab=tokens", wait_text="Choose a top-up", timeout=35)
+                self.check("billing: returning from Stripe restores the Tokens & billing tab", self.info()["path"] == "/account" and self.info()["signedIn"], self.info()["url"])
             except Exception as exc:  # noqa: BLE001
                 self.check("billing: Top up $1 opens Stripe-hosted Checkout", False, str(exc)[:200])
-                self.go("/billing", wait_text="Choose a top-up", timeout=35)
+                self.go("/account?tab=tokens", wait_text="Choose a top-up", timeout=35)
 
         # Account
         self.set_step(f"Auditing Account — {name}", "Checking profile card, password field ergonomics, export and delete-account modal.")
-        self.go("/account", wait_text="Account & security")
+        self.go("/account", wait_text="Your account")
         self.assert_layout(f"{name} account", expect_bottom_nav=True)
         self.assert_inputs_readable(f"{name} account")
         self.screenshot(f"{device['key']}-account")
@@ -1557,7 +1557,7 @@ return {box: r ? {x:r.x,y:r.y,w:r.width,h:r.height} : null, vw: innerWidth, vh: 
         self.check("legal page (signed in): Back returns to Enhance", self.info()["path"] == "/", self.info()["url"])
 
         # Footer clear of bottom navigation at the end of a page.
-        self.go("/account", wait_text="Account & security")
+        self.go("/account", wait_text="Your account")
         self.rc.scroll_to_bottom()
         time.sleep(0.4)
         clearance = self.eval(

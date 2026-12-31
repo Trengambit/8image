@@ -628,7 +628,11 @@ export default function LandingPage({ auth }) {
       // Ignore storage errors.
     }
     if (signedIn) {
-      navigate(pack?.id ? `/billing?pack=${encodeURIComponent(pack.id)}` : "/billing");
+      navigate(
+        pack?.id
+          ? `/account?tab=tokens&pack=${encodeURIComponent(pack.id)}`
+          : "/account?tab=tokens"
+      );
       return;
     }
     navigate(pack?.id ? `/signup?pack=${encodeURIComponent(pack.id)}` : "/signup");

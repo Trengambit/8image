@@ -1997,7 +1997,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
                 : "outline"
             }
             size="sm"
-            onClick={() => navigate("/billing")}
+            onClick={() => navigate("/account?tab=tokens")}
             className="w-full shrink-0 sm:w-auto"
           >
             {quotaMode === "none"
@@ -2123,7 +2123,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
                   type="button"
                   size="sm"
                   variant="outline"
-                  onClick={() => navigate("/billing")}
+                  onClick={() => navigate("/account?tab=tokens")}
                   className="shrink-0 border-red-500/30 bg-transparent text-red-300 hover:border-red-400/60 hover:bg-red-500/10 hover:text-red-200"
                 >
                   Top up tokens
@@ -2444,7 +2444,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
                 <Button
                   type="button"
                   size="sm"
-                  onClick={() => navigate("/billing")}
+                  onClick={() => navigate("/account?tab=tokens")}
                   disabled={isExporting}
                   className="w-full shrink-0 sm:w-auto"
                 >

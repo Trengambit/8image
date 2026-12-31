@@ -132,8 +132,8 @@ Key product rules:
   Do Not Track respected); and public `/contact` + `/report-abuse` pages backed by a stored contact
   form that notifies support by email when configured and confirms receipt in the UI (plus report
   actions on public-gallery entries). Signed-in users can open the same landing page at `/landing`
-  by clicking the header logo; its CTAs switch to **Open app** / **History** / Billing pack links
-  instead of sign-up.
+  by clicking the header logo; its CTAs switch to **Open app** / **History** / **Tokens & billing**
+  pack links instead of sign-up.
 - **Help & tutorials hub (`/help`):** a public, indexable field guide linked from the landing
   header, hero, How it works, FAQ, final CTA and every footer. Eleven chapters cover Quick start,
   a single-player **real-UI demo hub** (7 clips: 6 desktop + 1 touch-recorded phone; each with
@@ -142,7 +142,7 @@ Key product rules:
   gallery & rewards, On your phone, Pricing & account, a searchable/device-filterable **control
   reference** (98 controls in 10 groups), and Troubleshooting & FAQ (23 answers). It also offers a
   sticky table of contents, support links and a downloadable plain-text guide at
-  `/help/8image-help-guide.txt` (77 KB). Media is self-hosted under `frontend/public/help/`
+  `/help/8image-help-guide.txt` (~80 KB). Media is self-hosted under `frontend/public/help/`
   (21 WebM/GIF/poster assets, 29.1 MB); regenerate it
   with `tools/help_media/capture.py` (see [`tools/help_media/README.md`](tools/help_media/README.md)).
 - **Public gallery & credits:** `/showcase` (legacy `/testimonials` 301-redirects there) lists
@@ -167,14 +167,25 @@ Key product rules:
   (moderation filter), **Public gallery** moderation, **Landing demo**, **Detail spotlights**,
   **Purchases** (Stripe refunds), **Analytics** (visitor → signup → generated → paid funnel,
   sources and daily activity), and **Security** (TOTP 2FA with recovery codes).
+- **Account hub (`/account`):** one page with four items: **Profile & security** (default —
+  profile summary with token balance and free trial, change/set password, active sessions with
+  "Sign out other devices", and Your data: Download my data / Delete account), **Tokens & billing**
+  (token balance, free trial, best price, top-up packs, top-up history and the full token history
+  ledger), **Help** (shortcut cards to `/help`, `/help#pricing`, `/contact` and `/report-abuse`,
+  plus `support@8thfloorhq.com`) and **Sign out** (logs out and returns to the landing page).
+  `/account?tab=tokens` and `/account?tab=help` deep-link the tabs; legacy `/billing` links
+  normalise to `/account?tab=tokens` (preserving `?pack=`), and sign-up with a pack intent lands
+  on `/account?tab=tokens&pack=…`. The separate billing page and its top-level Add tokens nav
+  item are gone; the header token balance chip opens Account → Tokens & billing and the header
+  avatar opens Account.
+- **Account security & data:** self-service JSON data export and permanent account deletion,
+  password management, session revocation. Deletion is blocked while a recent pending Stripe
+  Checkout exists so a payment cannot land after the account is gone. Invalidating an account's
+  sessions is immediate on disable/password change; deletion removes account data, temporary media
+  and pending public-gallery submissions, while anonymized purchase/token-ledger records are
+  retained for legal, accounting and refund reconciliation.
 - **Billing:** Stripe Checkout, Customer Portal ("Manage billing & invoices"), optional Stripe Tax,
   admin-initiated full refunds with optional unused-token clawback, and refund webhook sync.
-- **Account:** self-service JSON data export and permanent account deletion, password management,
-  session revocation, token ledger. Deletion is blocked while a recent pending Stripe Checkout
-  exists so a payment cannot land after the account is gone. Invalidating an account's sessions is
-  immediate on disable/password change; deletion removes account data, temporary media and pending
-  public-gallery submissions, while anonymized purchase/token-ledger records are retained for legal,
-  accounting and refund reconciliation.
 - **Editor & History:** one non-destructive, always-re-editable recipe is stored per image
   (crop/rotation/zoom/perspective lean/tilt side/export size/branding, not extra image files). The
   same full-screen five-step editor is used from the Generator and History (and the admin
@@ -430,8 +441,9 @@ Prices and token quantities never come from the browser or from Stripe metadata.
     or while the seeded admin still uses a known placeholder `ADMIN_PASSWORD` (choose a strong
     unique admin password regardless). Responses send `HSTS` (when served over HTTPS), `Content-Security-Policy`,
     `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy` and `Permissions-Policy`.
-- **Password management:** `/account` lets users change or set a password (OAuth-only accounts
-  can add one), sign out all other browsers, and browse their token ledger.
+- **Password management:** `/account` → Profile & security lets users change or set a password
+  (OAuth-only accounts can add one) and sign out all other browsers; their token ledger is in
+  Account → Tokens & billing.
 - **Email verification:** when SMTP is configured, new email/password accounts get a one-time
   verification link (`email_verifications`, hashed token, 48h TTL) and a persistent in-app banner
   with resend/refresh actions. With the default `EMAIL_VERIFICATION_REQUIRED_FOR_FREE_TRIAL=1`,
@@ -594,8 +606,8 @@ Prices and token quantities never come from the browser or from Stripe metadata.
   (idempotent refund sync + token clawback).
 - **Stripe Customer:** a Customer is created lazily and stored in `users.stripe_customer_id`;
   Checkout uses it. `POST /api/billing/portal` opens the hosted **Stripe Customer Portal**
-  ("Manage billing & invoices" on the Billing page) for invoices/payment methods; activate the
-  portal in the Stripe dashboard first. Optional `STRIPE_PORTAL_CONFIGURATION_ID`.
+  ("Manage billing & invoices" in Account → Tokens & billing) for invoices/payment methods;
+  activate the portal in the Stripe dashboard first. Optional `STRIPE_PORTAL_CONFIGURATION_ID`.
 - **Stripe Tax:** `STRIPE_TAX_ENABLED=1` adds `automatic_tax`, address collection and customer
   address updates to Checkout. Activate Stripe Tax in the dashboard first.
 - **Refunds:** **Admin → Purchases → Refund** calls `stripe.Refund.create` for the remaining
@@ -607,8 +619,9 @@ Prices and token quantities never come from the browser or from Stripe metadata.
 - Optional receipt email is sent once after fulfilment when SMTP is enabled; with Stripe Tax it
   shows subtotal, tax and total paid.
 - **To go live:** add `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET`, set `PUBLIC_BASE_URL`,
-  register the webhook (see [Stripe setup](#stripe-setup)). Until then the billing page shows
-  "Payments are temporarily unavailable" and top-up buttons are disabled. Admins cannot top up.
+  register the webhook (see [Stripe setup](#stripe-setup)). Until then Account → Tokens & billing
+  shows "Payments are temporarily unavailable" and top-up buttons are disabled. Admins cannot top
+  up.
 
 ### Admin panel (`/admin`)
 Only `is_admin` accounts can load admin APIs; everyone else sees "Admins only".
@@ -888,7 +901,7 @@ deployment; counters reset on restart and are not shared across instances):
   admin-curated detail spotlights, a visual three-step pipeline and 8K/proof stats band, large
   public-gallery grid, live pricing from the server pack catalog, FAQ, final CTA); logged-in users see the Generator at
   `/` and can open the landing page at `/landing` via the header logo (the landing CTAs then point
-  to the app, History and Billing instead of sign-up). `/showcase` is the public gallery
+  to the app, History and Account → Tokens & billing instead of sign-up). `/showcase` is the public gallery
   (`/testimonials` redirects there); `/login` and `/signup`
   host the auth screens. `/contact` and `/report-abuse` submit through the server-side contact form
   (stored in SQLite and forwarded/notified to support when email is configured, with UI
@@ -971,7 +984,7 @@ is the first ceiling; Kie's 20/10s submission limit is the second.
 ```mermaid
 flowchart LR
     subgraph Browser["React + Vite SPA"]
-      UI[Auth / Generator + Editor / History / Billing / Account / Admin / Public gallery / Legal]
+      UI[Auth / Generator + Editor / History / Account hub / Admin / Public gallery / Legal]
     end
     subgraph Flask["Flask + Waitress"]
       AUTH[auth.py<br/>sessions, CSRF, OAuth, passwords, email hooks]
@@ -1083,9 +1096,9 @@ preview thumbnail BLOBs).
 │       ├── lib/branding.js # branding profile defaults, prefill, logo upload + rasterization helpers
 │       ├── lib/showcase.js  # shared public-entry helpers: final-edit fallback, dimensions, download URLs
 │       ├── lib/watermark.js # shared branding/watermark config (incl. logo_side/logo-only), visible-ink bounds/position limits, canvas renderer + built-in infinity mark (preview/export parity)
-│       ├── components/     # ImageEditor, components/editor/{AdjustControls,FinalizePanel}, BeforeAfterViewer, BrandingPanel, TouchRange, landing/* (editorial landing sections), DetailSpotlightSection/Admin, Showcase*, ProgressBar, Shell, Modal, ui primitives, …
+│       ├── components/     # ImageEditor, components/editor/{AdjustControls,FinalizePanel}, components/account/{ProfileSecurityPanel,TokensBillingPanel,TokenHistoryCard,AccountHelpPanel}, BeforeAfterViewer, BrandingPanel, TouchRange, landing/* (editorial landing sections), DetailSpotlightSection/Admin, Showcase*, ProgressBar, Shell, Modal, ui primitives, …
 │       ├── components/landing/ # HeroSection, CompareFrame, Marquee, PipelineSection, ProofBand, GallerySection, PricingSection, FaqSection, FinalCta, primitives
-│       └── pages/          # Landing, Help, pages/help/* (content, media catalog, demo player, control reference, FAQ), Auth, VerifyEmail, Contact, Generator, History, Billing, Account, Admin, Legal, ResetPassword, Testimonials (public gallery at /showcase)
+│       └── pages/          # Landing, Help, pages/help/* (content, media catalog, demo player, control reference, FAQ), Auth, VerifyEmail, Contact, Generator, History, Account (hub: Profile & security, Tokens & billing, Help; legacy /billing alias), Admin, Legal, ResetPassword, Testimonials (public gallery at /showcase)
 ├── .env.example
 ├── requirements.txt / requirements-dev.txt  # runtime deps; runtime + Playwright for tests
 ├── start.bat / start.sh / start.command / launch.vbs / stop.bat
@@ -1332,7 +1345,8 @@ Notes:
 
 4. Test with card `4242 4242 4242 4242`, any future expiry/CVC. After payment Stripe redirects to
    `/?checkout=success&session_id=...`; the app confirms, credits once, shows a notice and moves
-   to the billing page. The webhook uses the same idempotent path.
+   to Account → Tokens & billing (`/account?tab=tokens`). The webhook uses the same idempotent
+   path.
 5. **Customer Portal:** in Stripe Dashboard → Settings → Billing → Customer portal, activate the
    portal and choose what customers can manage (invoices, payment methods, billing history). Optional
    custom configuration id via `STRIPE_PORTAL_CONFIGURATION_ID`.
@@ -1642,8 +1656,8 @@ and `tools/.e2e-data`.
 
 **CI and the deploy UI gate:** [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on
 every push, pull request and manual dispatch: backend tests (Python 3.12, currently **75**),
-frontend build (Node 22, **2001** modules), and a UI matrix with a fresh mocked server per job —
-full Chromium (**507** checks) and the targeted Firefox set (**245** checks). UI jobs upload server
+ frontend build (Node 22, **2004** modules), and a UI matrix with a fresh mocked server per job —
+ full Chromium (**553** checks) and the targeted Firefox set (**245** checks). UI jobs upload server
 and browser logs plus screenshots even on failure. In addition, `deploy/deploy.sh` rebuilds the
 frontend, runs the backend suite against that fresh build (it now checks help assets/HTML), then
 runs the same two Playwright suites before restarting the service; it fails closed when
@@ -1728,14 +1742,16 @@ Add to public gallery, re-lock after further edits, `tilt_side` payload and bake
 touch branding drag, 44px red press-twice locked sliders with “Press one more time to unlock”
 toast, armed drag and re-lock), History **Edit & finalize**-only paid cards/lightbox (no direct
 download/submit), recipe/finalized restore, thumbnail-only History loading, branding persistence
-across Generator and History, account flow, Billing pack cards/checkout/portal/cancel notice,
+across Generator and History, the Account hub (Profile & security, Tokens & billing, Help and
+Sign out, deep links and the legacy `/billing` redirect), Tokens & billing pack
+cards/checkout/portal/cancel notice/top-up + token history,
 landing pack-intent highlight, admin overview/users/add-tokens/ledger/generations/purchases/
 analytics/public-gallery moderation + Edited-copy editor + 2FA enable/challenge/recovery/disable,
 owner **Update public gallery** flow (admin update live, customer update pending), mobile overflow/
 app-shell checks, accessible dialog focus traps, editor/viewer tab keyboard navigation and
 `aria-controls`, Escape while editing text, `/showcase` SPA canonical/OG/Twitter metadata, the
 footer AGPL source link, and basic alt-text/accessible-name checks including `/help`. The full
-Chromium run covers **507 checks** across 15 sections; the targeted Firefox pass covers **245
+ Chromium run covers **553 checks** across 15 sections; the targeted Firefox pass covers **245
 checks** across the four CI sections.
 `tests/desktop_walkthrough.py`
 additionally runs a headed Firefox walkthrough in the 2/3-screen layout with a `CURRENT STEP`
@@ -1848,15 +1864,21 @@ Implemented and deployed:
   public-gallery pair (or an uploaded custom pair); an orange 8K/proof band;
   a justified wall of the latest 12 public-gallery entries (newest-published-first) with
   before/final-edit compare frames and fullscreen viewer; a
-  six-row price list with pack CTAs that carry the chosen pack through sign-up to Billing; a
+  six-row price list with pack CTAs that carry the chosen pack through sign-up to Account →
+  Tokens & billing; a
   two-column sticky FAQ; an image-bleed final CTA; and footer links to Public gallery / Help /
   Contact / Report abuse / legal pages.
 - **Help & tutorials hub** at `/help`: indexable, linked from the landing header/hero/How it works/
   FAQ/CTA and every footer; 11 chapters, a single-player 7-clip real-UI demo hub (WebM + animated
   GIF fallback + poster + live captions + steps + transcript), searchable/device-filterable control
   reference (98 controls in 10 groups), 23 troubleshooting/common-question FAQs and a downloadable
-  written guide (77,563 B). Designed mobile-first with a sticky jump bar, no horizontal overflow, and a
-  compact height budget (12,589 px desktop / 20,166 px phone).
+  written guide (79,548 B). Designed mobile-first with a sticky jump bar, no horizontal overflow, and a
+ compact height budget (12,731 px desktop / 20,386 px phone).
+- **Account hub** at `/account`: one page with four items — Profile & security (default),
+  Tokens & billing, Help and Sign out. Tokens & billing merges the former billing page with
+  top-up packs, top-up history and the full token history; legacy `/billing` links open
+  `/account?tab=tokens`. The header/bottom navigation no longer has an Add tokens tab: the token
+  balance chip opens Tokens & billing (`/account?tab=tokens`) and the header avatar opens Account.
 - **SEO & social basics:** server-rendered per-route titles, descriptions, OG/Twitter metadata and
   JSON-LD (`WebSite`, `SoftwareApplication` + pack offers, `FAQPage`), 1200×630 share image
   (`/og-image.png`), route-aware canonical URLs, `noindex` for app/unknown routes with a real 404
@@ -2017,7 +2039,7 @@ files, copy them into place (or rerun your provisioning step), preserve executab
 can silently drop SMTP alerts. The live monitor was synced from this repository during the
 2026-12-30 readiness pass.
 
-The deploy UI gate uses `/srv/8image/venv` and runs **507 Chromium + 245 targeted Firefox** checks
+The deploy UI gate uses `/srv/8image/venv` and runs **553 Chromium + 245 targeted Firefox** checks
 after the build and before restarting `8image.service`; each suite gets a fresh
 `tests/e2e_server.py` on `127.0.0.1:5566` and a throwaway data dir. Provision the host once:
 `/srv/8image/venv/bin/pip install -r requirements-dev.txt`,
@@ -2079,7 +2101,7 @@ Operational notes:
   local master) and bypass the watermark proxy.
 - Configure SMTP, Turnstile and Stripe keys to activate email verification,
   CAPTCHA, payments and lifecycle/contact emails; until Stripe is configured the
-  Billing page shows "Payments are temporarily unavailable". Back up the SQLite DB, `.env`
+  Account → Tokens & billing shows "Payments are temporarily unavailable". Back up the SQLite DB, `.env`
   and the media directory (the backup script snapshots all three; permanent
   public-gallery media lives in `instance/media/showcase`). The daily backup usually
   runs at 03:30 server time; run `$SUDO_CMD /usr/local/sbin/8image-backup`

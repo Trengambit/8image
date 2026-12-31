@@ -22,6 +22,13 @@ Captured against the five-step editor (Size → Crop → Adjust → Brand → Fi
 the two-action paid result (`Edit & finalize` + `Compare`), the Finalize gate and the
 view-and-download public gallery.
 
+> **Account hub note (2026-12-31):** these clips pre-date the merge of the separate billing page
+> into the Account hub. Their recorded header still shows the former top-level **Add tokens** nav
+> item, while the written help copy, control reference, FAQ and guide now describe **Account**
+> with **Profile & security**, **Tokens & billing**, **Help** and **Sign out**. Re-record the
+> affected clips with `capture.py` when the on-screen header needs to match the current UI; the
+> media assets are not hand-edited.
+
 | Clip | Platform | Duration | WebM | GIF fallback | Poster |
 | --- | --- | --- | --- | --- | --- |
 | `enhance-desktop` | desktop | 14.2s | 0.72 MiB | 1.80 MiB | 48 KiB |
@@ -35,7 +42,7 @@ view-and-download public gallery.
 
 Total incl. posters: **29.09 MiB**. Manifest: 14,238 bytes. Every clip ships all three
 assets (7 WebM + 7 GIF + 7 poster = 21 media files, plus `media-manifest.json` and the
-77,505-byte written guide). Full numbers, captions and per-file names live in
+79,548-byte written guide). Full numbers, captions and per-file names live in
 `frontend/public/help/media-manifest.json` (generated; do not hand-edit) and
 `capture_report.json`.
 
@@ -196,9 +203,9 @@ also resets the seeded data).
    `steps`, `transcript`) — captions must match `rec.beat(...)` text — and re-run
    `node tools/help_media/export_guide.mjs` so the written guide matches.
 5. Start the built UI (or an isolated E2E server on :5573) and run `verify_help.py`; it checks
-   the current flow copy, the reference count (98 controls / 10 groups), 23 FAQ answers,
-   transcript↔manifest equality, all 7 clips, real playback, deep links, SPA meta, signed-in,
-   390 overflow and Firefox playback. Also run `screenshots.py`.
+   the current flow copy and Account hub copy, the reference count (98 controls / 10 groups),
+   23 FAQ answers, transcript↔manifest equality, all 7 clips, real playback, deep links, SPA meta,
+   signed-in, 390 overflow and Firefox playback. Also run `screenshots.py`.
 6. For a final built-SPA check: `npm run build` in `frontend/`, then serve with
    `E2E_PORT=5573 E2E_DATA_DIR=<temp> .\\venv\\Scripts\\python.exe tests\\e2e_server.py` and
    confirm `/help` direct load, SPA nav, `/help/media-manifest.json`, `/help/*.webm|gif|jpg`

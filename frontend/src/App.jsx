@@ -16,7 +16,6 @@ import { applyRouteMeta } from "@/lib/routeMeta";
 const AuthPage = lazy(() => import("@/pages/AuthPage"));
 const GeneratorPage = lazy(() => import("@/pages/GeneratorPage"));
 const HistoryPage = lazy(() => import("@/pages/HistoryPage"));
-const BillingPage = lazy(() => import("@/pages/BillingPage"));
 const AdminPage = lazy(() => import("@/pages/AdminPage"));
 const AccountPage = lazy(() => import("@/pages/AccountPage"));
 const ContactPage = lazy(() => import("@/pages/ContactPage"));
@@ -55,6 +54,20 @@ const resolvePath = (value) => {
   const normalized = normalizePath(value);
   return KNOWN_PATHS.has(normalized) ? normalized : "/";
 };
+
+// Legacy /billing links (old bookmarks, OAuth `next` targets and emails) open
+// the Account hub's Tokens & billing tab. Rewrite the URL before routing so
+// the canonical location is /account?tab=tokens; keep ?pack= and other params.
+function resolveAppPath() {
+  if (window.location.pathname === "/billing") {
+    const url = new URL(window.location.href);
+    url.pathname = "/account";
+    url.searchParams.set("tab", "tokens");
+    window.history.replaceState({}, "", url.pathname + url.search + url.hash);
+    return resolvePath("/account");
+  }
+  return resolvePath(window.location.pathname);
+}
 
 const INITIAL_AUTH = {
   loading: true,
@@ -143,7 +156,7 @@ function InlineLoading({ label = "Loading…" }) {
 
 export default function App() {
   const [auth, setAuth] = useState(INITIAL_AUTH);
-  const [path, setPath] = useState(() => resolvePath(window.location.pathname));
+  const [path, setPath] = useState(() => resolveAppPath());
   const [notice, setNotice] = useState(null);
   const checkoutHandledRef = useRef(false);
   const lastPageViewRef = useRef("");
@@ -382,7 +395,7 @@ export default function App() {
 
   useEffect(() => {
     const onPop = () => {
-      const next = resolvePath(window.location.pathname);
+      const next = resolveAppPath();
       setPath(next);
       window.scrollTo(0, 0);
     };
@@ -451,7 +464,7 @@ export default function App() {
           });
         } finally {
           cleanQuery(["checkout", "session_id"]);
-          navigate("/billing", { replace: true });
+          navigate("/account?tab=tokens", { replace: true });
         }
       })();
     }
@@ -480,12 +493,17 @@ export default function App() {
     const chosenPack = [packParam, intentPack].find(
       (id) => id && packOptions.some((pack) => pack.id === id)
     );
-    let target = data.user?.is_admin ? path : path === "/admin" ? "/" : path;
+    // Keep the query string of the page the visitor was trying to reach, so
+    // protected deep links such as /account?tab=tokens (and legacy /billing)
+    // survive the sign-in round-trip.
+    let target = window.location.pathname + window.location.search;
+    let targetPath = window.location.pathname;
     if (AUTH_PATHS.has(path)) {
       target =
         path === "/signup" && chosenPack && !data.user?.is_admin
-          ? `/billing?pack=${encodeURIComponent(chosenPack)}`
+          ? `/account?tab=tokens&pack=${encodeURIComponent(chosenPack)}`
           : "/";
+      targetPath = target.split("?")[0];
       if (path === "/signup") {
         const hasTrial = (data.user?.free_generations_remaining ?? 0) > 0;
         const hasTokens = (data.user?.token_balance ?? 0) > 0;
@@ -499,7 +517,7 @@ export default function App() {
                 ? `Account created! We sent a verification link to ${email} — verify it to unlock your free trial enhancements.`
                 : `Account created! We sent a verification link to ${email}.${
                     noTrial
-                      ? " The free trial isn't available for this network or device, but you can top up from $1 on the Billing page."
+                      ? " The free trial isn't available for this network or device, but you can top up from $1 in Account → Tokens & billing."
                       : ""
                   }`,
           });
@@ -507,11 +525,15 @@ export default function App() {
           setNotice({
             type: "info",
             message:
-              "Account created — the free trial isn't available for this network or device. You can top up from $1 on the Billing page.",
+              "Account created — the free trial isn't available for this network or device. You can top up from $1 in Account → Tokens & billing.",
           });
         }
       }
-    } else if (!KNOWN_PATHS.has(target) || (target === "/admin" && !data.user?.is_admin)) {
+    } else if (path === "/admin" && !data.user?.is_admin) {
+      target = "/";
+      targetPath = "/";
+    }
+    if (!KNOWN_PATHS.has(targetPath) || (targetPath === "/admin" && !data.user?.is_admin)) {
       target = "/";
     }
     navigate(target, { replace: true });
@@ -673,7 +695,10 @@ export default function App() {
     if (AUTH_PATHS.has(path)) {
       const mode = path === "/signup" ? "register" : "login";
       const pack = new URLSearchParams(window.location.search).get("pack");
-      const nextPath = mode === "register" && pack ? "/billing" : "/";
+      const nextPath =
+        mode === "register" && pack
+          ? `/account?tab=tokens&pack=${encodeURIComponent(pack)}`
+          : "/";
       return (
         <>
           <Notice notice={notice} onDismiss={() => setNotice(null)} />
@@ -698,7 +723,7 @@ export default function App() {
               key={path}
               auth={auth}
               initialMode="login"
-              nextPath={path}
+              nextPath={path + window.location.search}
               onAuthed={handleAuthed}
             />
           </Suspense>
@@ -773,11 +798,13 @@ export default function App() {
               refreshUser={refreshUser}
             />
           )}
-          {path === "/billing" && (
-            <BillingPage user={auth.user} config={config} refreshUser={refreshUser} />
-          )}
-          {path === "/account" && (
-            <AccountPage user={auth.user} config={config} refreshUser={refreshUser} />
+          {(path === "/account" || path === "/billing") && (
+            <AccountPage
+              user={auth.user}
+              config={config}
+              refreshUser={refreshUser}
+              onLogout={handleLogout}
+            />
           )}
           {SHOWCASE_PATHS.has(path) && (
             <TestimonialsPage user={auth.user} auth={auth} refreshUser={refreshUser} />

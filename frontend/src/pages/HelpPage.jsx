@@ -704,7 +704,8 @@ function QuickStartSection({ config, signedIn, number }) {
               You&apos;re signed in
             </p>
             <p className="mt-1 text-[12px] leading-relaxed text-muted-foreground">
-              Head to Enhance to upload a photo, or jump to your saved results and token balance.
+              Head to Enhance to upload a photo, or jump to your saved results, tokens and billing
+              in your account hub.
             </p>
             <div className="mt-2.5 flex flex-wrap gap-2">
               <Button type="button" size="sm" className="min-h-10" onClick={() => navigate("/")}>
@@ -728,6 +729,15 @@ function QuickStartSection({ config, signedIn, number }) {
                 onClick={() => navigate("/account")}
               >
                 Account
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="min-h-10"
+                onClick={() => navigate("/account?tab=tokens")}
+              >
+                Tokens &amp; billing
               </Button>
             </div>
           </div>
@@ -814,13 +824,13 @@ function QuickStartSection({ config, signedIn, number }) {
         </InlineLink>{" "}
         ·{" "}
         <InlineLink
-          href="/billing"
+          href="/account?tab=tokens"
           onClick={(event) => {
             event.preventDefault();
-            navigate("/billing");
+            navigate("/account?tab=tokens");
           }}
         >
-          Add tokens
+          Tokens &amp; billing
         </InlineLink>{" "}
         · <a href="#pricing" className="text-orange-300 underline decoration-orange-500/40 underline-offset-4 hover:text-orange-200">Pricing &amp; account chapter</a>
       </p>
@@ -1616,10 +1626,10 @@ function PricingSection({ number, config, signedIn }) {
             type="button"
             size="sm"
             className="min-h-10 rounded-full px-4"
-            onClick={() => navigate("/billing")}
+            onClick={() => navigate("/account?tab=tokens")}
           >
             <CreditCard className="h-3.5 w-3.5" aria-hidden="true" />
-            Add tokens
+            Tokens &amp; billing
           </Button>
           <Button
             type="button"
@@ -1642,7 +1652,8 @@ function PricingSection({ number, config, signedIn }) {
             >
               Pricing section
             </InlineLink>{" "}
-            and Add tokens page are authoritative; this table shows the current packs.
+            and in Account → Tokens &amp; billing are authoritative; this table shows the current
+            packs.
           </span>
         </div>
       </div>
@@ -1653,8 +1664,8 @@ function PricingSection({ number, config, signedIn }) {
         </span>
         {[
           ["/history", "History"],
-          ["/billing", "Add tokens"],
           ["/account", "Account"],
+          ["/account?tab=tokens", "Tokens & billing"],
         ].map(([href, label]) => (
           <InlineLink
             key={href}
@@ -1670,7 +1681,7 @@ function PricingSection({ number, config, signedIn }) {
       </div>
 
       <p className="mt-3 text-[11.5px] leading-relaxed text-muted-foreground">
-        Billing question or a charge that looks wrong? Use{" "}
+        A question about tokens, billing or a charge that looks wrong? Use{" "}
         <InlineLink
           href="/contact"
           onClick={(event) => {

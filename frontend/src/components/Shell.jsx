@@ -2,7 +2,6 @@ import { useState } from "react";
 import {
   Sparkles,
   History,
-  CreditCard,
   ShieldCheck,
   Coins,
   LogOut,
@@ -27,7 +26,6 @@ const NAV_ITEMS = [
   { href: "/", label: "Enhance", icon: Sparkles },
   { href: "/history", label: "History", icon: History },
   { href: "/showcase", label: "Public gallery", icon: ImageIcon },
-  { href: "/billing", label: "Add tokens", icon: CreditCard },
   { href: "/account", label: "Account", icon: UserRound },
 ];
 
@@ -93,7 +91,16 @@ export function Header({ user, path, onLogout }) {
         <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
           <button
             type="button"
-            onClick={() => navigate("/billing")}
+            onClick={() => navigate("/account?tab=tokens")}
+            aria-label={
+              user?.is_admin
+                ? "Admin account — unlimited tokens — open Tokens & billing"
+                : `Token balance: ${user?.token_balance ?? 0} tokens${
+                    (user?.free_generations_remaining ?? 0) > 0
+                      ? `, ${user.free_generations_remaining} free trial left`
+                      : ""
+                  } — open Tokens & billing`
+            }
             title={
               user?.is_admin
                 ? "Admin account · unlimited tokens"
@@ -122,12 +129,15 @@ export function Header({ user, path, onLogout }) {
             )}
           </button>
 
-          <span
-            title={`${user?.name || "Account"} · ${user?.email || ""}`}
-            className="hidden h-9 w-9 items-center justify-center rounded-full border border-orange-500/30 bg-orange-500/10 font-display text-[11px] font-semibold text-orange-300 sm:inline-flex"
+          <button
+            type="button"
+            onClick={() => navigate("/account")}
+            aria-label="Account settings"
+            title={`${user?.name || "Account"} · ${user?.email || ""} — account settings`}
+            className="hidden h-9 w-9 items-center justify-center rounded-full border border-orange-500/30 bg-orange-500/10 font-display text-[11px] font-semibold text-orange-300 transition-colors hover:border-orange-400/60 hover:bg-orange-500/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60 sm:inline-flex"
           >
             {initials(user?.name, user?.email)}
-          </span>
+          </button>
           <button
             type="button"
             onClick={onLogout}

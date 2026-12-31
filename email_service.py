@@ -341,7 +341,7 @@ def send_purchase_receipt(
         "1 token = 1 8K photo enhancement. Tokens never expire, and failed generations "
         "are refunded automatically.\n\n"
         f"Purchase reference: #{purchase_id}\n"
-        f"See your balance and purchase history: {_base_url()}/billing\n"
+        f"See your balance and purchase history: {_base_url()}/account?tab=tokens\n"
     )
     details = _details_table(rows, total_label="Total paid")
     html_body = branded_html(
@@ -354,7 +354,7 @@ def send_purchase_receipt(
         ],
         details_html=details,
         cta_label="View your balance",
-        cta_url=f"{_base_url()}/billing",
+        cta_url=f"{_base_url()}/account?tab=tokens",
         footer_note=(
             "1 token = 1 8K photo enhancement. Tokens never expire, and failed "
             "generations are refunded automatically."

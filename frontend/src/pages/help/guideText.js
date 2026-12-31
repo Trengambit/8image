@@ -340,7 +340,7 @@ export function buildGuideText(config = DEFAULT_CONFIG) {
   out.push("");
   out.push(
     wrap(
-      "The live prices on the landing page Pricing section and the Add tokens page are authoritative. Payments are handled by Stripe. Tokens never expire and are only consumed when an image is delivered."
+      "The live prices on the landing page Pricing section and in Account → Tokens & billing are authoritative. Payments are handled by Stripe. Tokens never expire and are only consumed when an image is delivered."
     )
   );
   out.push("");
@@ -378,7 +378,7 @@ export function buildGuideText(config = DEFAULT_CONFIG) {
   out.push(heading("Getting help"));
   out.push(
     wrap(
-      "If a button is not doing what this guide says, or you need a hand with billing, a submission or your data, send a message and include your account email and the approximate time. Reports about gallery content go through Report abuse."
+      "If a button is not doing what this guide says, or you need a hand with billing, a submission or your data, send a message and include your account email and the approximate time. Account → Help in the Account hub also collects shortcuts to this guide, pricing help, Contact support and Report abuse. Reports about gallery content go through Report abuse."
     )
   );
   out.push("");

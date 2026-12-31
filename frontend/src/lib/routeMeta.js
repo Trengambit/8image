@@ -123,8 +123,9 @@ const ROUTE_META = {
     description: "Manage your 8image token balance and purchases.",
   },
   "/account": {
-    title: "Account settings — 8image",
-    description: "Manage your 8image account and data.",
+    title: "Your account — 8image",
+    description:
+      "Manage your 8image profile and security, tokens and billing, help and sign out.",
   },
   "/admin": {
     title: "Admin — 8image",

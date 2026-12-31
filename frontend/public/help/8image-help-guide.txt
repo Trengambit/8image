@@ -710,7 +710,9 @@ JPEG from Photos and retry.
 ==============================================================================
 A token is one image. Packs are prepaid and never expire. Free trials are
 limited, watermarked and read-only. That is the whole model — the rest is
-account housekeeping.
+account housekeeping: Account → Tokens & billing for top-ups, receipts and
+token history, and Account → Profile & security for password, sessions and
+data.
 
 Tokens are simple
 ------------------------------------------------------------------------------
@@ -734,16 +736,20 @@ credit.
 
 Receipts, refunds & billing
 ------------------------------------------------------------------------------
-Stripe handles checkout; tokens are added after payment confirms. Add tokens →
-Manage billing & invoices for receipts, invoices and payment methods. Refund
-rules are in the Refund Policy.
+Stripe handles checkout; tokens are added after payment confirms. Go to
+Account → Tokens & billing → Manage billing & invoices for receipts, invoices
+and payment methods. Refund rules are in the Refund Policy.
 
-Account & data
+Your Account hub
 ------------------------------------------------------------------------------
-Change or set a password, review linked Google / GitHub / X / TikTok sign-ins,
-sign out other devices, download a JSON copy of your data, or delete your
-account. Approved gallery entries stay public — ask support to remove one from
-future listing.
+Account is one hub with four items: Profile & security (default), Tokens &
+billing, Help and Sign out. Profile & security holds your profile summary,
+change or set password, active sessions, Download my data and Delete account.
+Tokens & billing holds token balance, free trial, top-up packs, top-up history
+and the full token history. Help collects shortcuts to this guide, pricing
+help, contact and report abuse. Sign out logs you out and returns to the
+landing page. Approved gallery entries stay public — ask support to remove one
+from future listing.
 
 Prepaid token packs (current defaults)
 ------------------------------------------------------------------------------
@@ -755,16 +761,16 @@ Prepaid token packs (current defaults)
   Pro       $50     250 tokens $0.20         Most popular
   Studio    $200    1,200 tokens $0.17         Lowest per image
 
-The live prices on the landing page Pricing section and the Add tokens page
-are authoritative. Payments are handled by Stripe. Tokens never expire and are
-only consumed when an image is delivered.
+The live prices on the landing page Pricing section and in Account → Tokens &
+billing are authoritative. Payments are handled by Stripe. Tokens never expire
+and are only consumed when an image is delivered.
 
 10  EVERY BUTTON, EXPLAINED
 ==============================================================================
-The complete control reference for the app, the five-step editor, History and
-the public gallery. Search by name or filter by device — for example
-“Finalize”, “tilt side-to-side”, “press one more time”, “Final edit” or
-“original”.
+The complete control reference for the app shell, the Account hub, the
+five-step editor, History and the public gallery. Search by name or filter by
+device — for example “Finalize”, “tilt side-to-side”, “press one more time”,
+“Final edit” or “original”.
 
 Navigation & upload
 ------------------------------------------------------------------------------
@@ -778,14 +784,23 @@ live.
 - Public gallery [Header / bottom navigation / footer] (desktop + phone)
     Browse approved results newest first and download Original, Raw 8K or the
     Final edit — no login and no visitor editor.
-- Add tokens [Header / bottom navigation] (desktop + phone)
-    Opens Billing to buy prepaid token packs and manage billing.
+- Tokens & billing [Account hub → Tokens & billing] (desktop + phone)
+    Opens the Account hub on its Tokens & billing tab: token balance,
+    free-trial left, best price per image, top-up packs (“Top up $X”), info
+    cards, Top-up history, the full Token history ledger and Manage billing &
+    invoices. Old /billing links open this same tab.
 - Token balance chip [Header] (desktop + phone)
-    Shows your token balance (and remaining free trials); tapping it opens Add
-    tokens.
-- Account [Header / bottom navigation] (desktop + phone)
-    Password, linked sign-ins, sign out other devices, data export, delete
-    account.
+    Shows your token balance (and remaining free trials); tapping it opens
+    Account → Tokens & billing.
+- Account [Header / bottom navigation / header avatar] (desktop + phone)
+    Opens the Account hub (“Your account”) with four items: Profile & security
+    (default) — profile summary, change or set password, active sessions with
+    Sign out other devices, Download my data and Delete account; Tokens &
+    billing — token balance, free trial, top-up packs, top-up history, token
+    history and Manage billing & invoices; Help — shortcuts to /help, pricing
+    help, /contact and /report-abuse; and Sign out — logs you out and returns
+    to the landing page. The header avatar also opens Account, and the
+    header's small sign-out icon still also signs out.
 - Upload a photo / Change photo [Enhance a photo — upload panel] (desktop + phone)
     Click or tap to choose a photo, or drag & drop one onto the panel. Accepts
     JPEG, PNG, WebP, HEIC/HEIF up to 50 MB. Change photo swaps the file before
@@ -1130,9 +1145,9 @@ Newest-first results, three downloads — and no visitor editor.
     Esc closes · ← / → browse · 1 Before · 2 After · 3 Both · S toggles slider
     / side-by-side.
 
-Account, billing & support
+Account hub, billing & support
 ------------------------------------------------------------------------------
-Signing in, tokens, receipts and getting help.
+The Account hub tabs, tokens, receipts, password, your data and getting help.
 - Sign in / Create account [Public header / login / signup] (desktop + phone)
     Email + password, or continue with Google, GitHub, X or TikTok where
     enabled. Creating an account may send a verification email; verifying
@@ -1140,23 +1155,25 @@ Signing in, tokens, receipts and getting help.
 - Forgot password / Reset password [Sign in] (desktop + phone)
     Sends a reset link to your email address if it is registered. Reset links
     expire; you can request a new one.
-- Top up $X [Add tokens (Billing)] (desktop + phone)
+- Top up $X [Account → Tokens & billing] (desktop + phone)
     Starts a secure Stripe Checkout for that pack. Tokens are added after
     payment is confirmed; larger packs have a lower price per image.
-- Manage billing & invoices [Add tokens] (desktop + phone)
+- Manage billing & invoices [Account → Tokens & billing] (desktop + phone)
     Opens the Stripe Customer Portal for receipts, invoices and payment
-    methods.
-- Change / Set password [Account] (desktop + phone)
+    methods. It sits at the top of the Tokens & billing tab.
+- Change / Set password [Account → Profile & security] (desktop + phone)
     Change your password, or set one if you have only used a linked sign-in.
-- Sign out other devices [Account] (desktop + phone)
+    Changing it signs out every other browser.
+- Sign out other devices [Account → Profile & security] (desktop + phone)
     Revokes every other signed-in browser session and keeps this one active.
-- Download my data [Account] (desktop + phone)
+- Download my data [Account → Profile & security] (desktop + phone)
     Downloads a JSON copy of your account details, linked sign-ins, generation
     metadata, saved edits, gallery entries, purchases and token history.
-- Delete account [Account] (desktop + phone)
-    Deletes your profile, linked sign-ins, generation history and saved edits.
-    Approved public-gallery entries stay public unless support removes them.
-- Contact / Report abuse [Footer, FAQ, /contact and /report-abuse] (desktop + phone)
+- Delete account [Account → Profile & security] (desktop + phone)
+    Deletes your profile, linked sign-ins, generation history, saved edits and
+    remaining tokens. Approved public-gallery entries stay public unless
+    support removes them.
+- Contact / Report abuse [Footer, FAQ, Account → Help, /contact and /report-abuse] (desktop + phone)
     Reach the team about enhancements, billing, accounts, privacy or gallery
     abuse. Include your account email and any relevant result details.
 
@@ -1213,7 +1230,7 @@ A: Free-trial results are watermarked and read-only. There is no editor,
    Finalize, crop, adjust, branding, Original / Raw 8K link or public-gallery
    submission on a free-trial result — you can download the watermarked 8K PNG
    and compare before/after. Paid and admin results get Edit & finalize. Top
-   up from $1 on Add tokens when you're ready.
+   up from $1 in Account → Tokens & billing when you're ready.
 
 Q: I can't submit to the public gallery.
 A: Submitting happens in the editor's Finalize step, not on the result or
@@ -1286,7 +1303,7 @@ A: Up to 2 free watermarked enhancements are available subject to per-account,
    device and network limits. After that, each successful image costs 1 token.
    Prepaid packs start at $1; larger packs are cheaper per image. There is no
    subscription and tokens never expire. Failed renders restore the token
-   automatically.
+   automatically. Top up under Account → Tokens & billing.
 
 Q: What resolution and file format do I get?
 A: Paid generations are delivered as 8K PNG files (a full 8K master is 9984 ×
@@ -1339,25 +1356,28 @@ A: Your images stay private unless you choose to submit them to the public
    Policy.
 
 Q: How do I delete my account or export my data?
-A: Open Account → Download my data for a JSON copy of your account, history,
-   saved edits, gallery entries, purchases and token history. Account → Delete
-   account removes your profile, linked sign-ins, generation history and saved
-   edits. Approved public-gallery entries are permanent under the gallery
-   terms; contact support if you want one removed from future listing.
+A: Open Account → Profile & security → Download my data for a JSON copy of
+   your account, history, saved edits, gallery entries, purchases and token
+   history. Account → Profile & security → Delete account removes your
+   profile, linked sign-ins, generation history and saved edits. Approved
+   public-gallery entries are permanent under the gallery terms; contact
+   support if you want one removed from future listing.
 
 Q: How do I get help with billing or a bug?
 A: Use Contact support and include your account email, the approximate time,
-   what you expected and what happened. For billing, Add tokens → Manage
-   billing & invoices handles receipts, invoices and payment methods. Refund
-   rules are in the Refund Policy; report abusive or infringing gallery
-   content at /report-abuse.
+   what you expected and what happened. For billing, Account → Tokens &
+   billing → Manage billing & invoices handles receipts, invoices and payment
+   methods. Account → Help collects shortcuts to this guide, Contact support
+   and Report abuse. Refund rules are in the Refund Policy; report abusive or
+   infringing gallery content at /report-abuse.
 
 GETTING HELP
 ==============================================================================
 If a button is not doing what this guide says, or you need a hand with
 billing, a submission or your data, send a message and include your account
-email and the approximate time. Reports about gallery content go through
-Report abuse.
+email and the approximate time. Account → Help in the Account hub also
+collects shortcuts to this guide, pricing help, Contact support and Report
+abuse. Reports about gallery content go through Report abuse.
 
 Contact support:   /contact
 Report abuse:      /report-abuse
@@ -1365,6 +1385,7 @@ Report abuse:      /report-abuse
 Contact support    /contact  — Billing, accounts, bugs, privacy
 Report abuse       /report-abuse  — Infringing or unsafe content
 Public gallery     /showcase  — Browse real results
+Your account       /account  — Profile & security, tokens & billing, help
 Terms of Service   /terms  — The rules of the service
 Privacy Policy     /privacy  — Data, images and processors
 Refund Policy      /refunds  — Token packs and trial credits

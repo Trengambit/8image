@@ -115,6 +115,12 @@ def token_from_url(url):
     return parse_qs(urlparse(url).query).get("token", [""])[0]
 
 
+def page_location(page):
+    """Return (pathname, query dict) for the page's current SPA URL."""
+    parsed = urlparse(page.url)
+    return parsed.path, {key: values[-1] for key, values in parse_qs(parsed.query).items()}
+
+
 class UI:
     def __init__(self, browser, *, viewport=None, mobile=False, dnt=False, allow_clipboard=False):
         self.browser = browser
@@ -168,7 +174,10 @@ class UI:
 
     def logout(self):
         page = self.page
-        page.get_by_role("button", name="Sign out", exact=True).click()
+        # The Account hub also has a "Sign out" button (data-testid
+        # account-signout); target the header's sign-out icon so the helper is
+        # unambiguous when the current page is /account.
+        page.locator("header").get_by_role("button", name="Sign out", exact=True).click()
         page.locator("header").get_by_role("button", name="Sign in", exact=True).wait_for(timeout=10000)
         return page
 
@@ -4303,8 +4312,9 @@ def test_paid_generator_editor_and_history(browser):
     page.get_by_role("heading", name="Admins only").wait_for(timeout=8000)
     check("non-admin sees Admins only on /admin", True)
 
-    # Account page exposes token history.
-    page.goto(BASE + "/account", wait_until="networkidle")
+    # Token history moved from /account to the Account hub's Tokens & billing tab.
+    page.goto(BASE + "/account?tab=tokens", wait_until="networkidle")
+    page.get_by_test_id("account-panel-tokens").wait_for(timeout=8000)
     page.get_by_role("heading", name="Token history").wait_for(timeout=8000)
     page.get_by_text("UI test tokens", exact=False).first.wait_for(timeout=8000)
     check("account token history shows admin credit", True)
@@ -4495,8 +4505,65 @@ def test_billing_ui(browser):
     ui = UI(browser)
     page = ui.page
     ui.login("pwuser@example.com", "TestPass1!")
+
+    # Header: the separate "Add tokens" tab is gone; Account now hosts the hub.
+    primary_nav = page.locator('nav[aria-label="Primary navigation"]')
+    nav_labels = [label.strip() for label in primary_nav.locator("button").all_inner_texts()]
+    check(
+        "header nav removes Add tokens and keeps Enhance, History, Public gallery, Account",
+        nav_labels == ["Enhance", "History", "Public gallery", "Account"],
+        nav_labels,
+    )
+    check(
+        "header has no Add tokens control",
+        page.locator("header").get_by_text("Add tokens", exact=True).count() == 0
+        and page.locator("header")
+        .get_by_role("button", name=re.compile("Add tokens", re.I))
+        .count()
+        == 0,
+    )
+    balance_chip = page.locator('header button[aria-label^="Token balance:"]')
+    check(
+        "header balance chip is labelled as opening Tokens & billing",
+        balance_chip.count() == 1
+        and "open Tokens & billing" in (balance_chip.get_attribute("aria-label") or ""),
+        balance_chip.count(),
+    )
+    avatar = page.locator('header button[aria-label="Account settings"]')
+    check(
+        "header avatar is an Account settings button",
+        avatar.count() == 1 and avatar.is_visible(),
+        avatar.count(),
+    )
+
+    # Balance chip -> Account hub, Tokens & billing tab.
+    balance_chip.click()
+    page.wait_for_function(
+        "() => location.pathname === '/account'"
+        " && new URLSearchParams(location.search).get('tab') === 'tokens'",
+        timeout=10000,
+    )
+    page.get_by_test_id("account-panel-tokens").wait_for(timeout=8000)
+    page.get_by_test_id("pack-card").first.wait_for(timeout=8000)
+    path, query = page_location(page)
+    check(
+        "header balance chip opens the Account Tokens & billing tab",
+        path == "/account"
+        and query.get("tab") == "tokens"
+        and page.get_by_test_id("account-tab-tokens").get_attribute("aria-selected") == "true",
+        page.url,
+    )
+
+    # Legacy /billing URL normalizes to the hub's Tokens & billing tab.
     page.goto(BASE + "/billing", wait_until="networkidle")
-    page.get_by_role("heading", name=re.compile("Add tokens|Billing")).first.wait_for(timeout=8000)
+    page.get_by_role("heading", name="Your account", exact=True).wait_for(timeout=8000)
+    page.get_by_test_id("account-panel-tokens").wait_for(timeout=8000)
+    path, query = page_location(page)
+    check(
+        "legacy /billing normalizes to /account?tab=tokens",
+        path == "/account" and query == {"tab": "tokens"},
+        page.url,
+    )
     check("billing shows 6 pack cards", page.get_by_test_id("pack-card").count() == 6)
     check(
         "billing does not show payments-unavailable banner",
@@ -4522,7 +4589,8 @@ def test_billing_ui(browser):
     check("checkout endpoint returned a redirect URL", "/fake-checkout" in page.url, page.url)
     page.unroute("**/fake-checkout*", fake_checkout)
 
-    page.goto(BASE + "/billing", wait_until="networkidle")
+    page.goto(BASE + "/account?tab=tokens", wait_until="networkidle")
+    page.get_by_test_id("account-panel-tokens").wait_for(timeout=8000)
     portal_seen = []
 
     def fake_portal(route):
@@ -4543,6 +4611,312 @@ def test_billing_ui(browser):
     page.goto(BASE + "/?checkout=cancel", wait_until="networkidle")
     page.get_by_text("Checkout cancelled", exact=False).wait_for(timeout=8000)
     check("checkout cancel notice appears", True)
+
+    # Legacy /billing and old /account?pack= links keep pack intent and highlight it.
+    page.goto(BASE + "/billing?pack=pack_10", wait_until="networkidle")
+    page.get_by_role("heading", name="Your account", exact=True).wait_for(timeout=8000)
+    page.get_by_test_id("account-panel-tokens").wait_for(timeout=8000)
+    pack10 = page.locator("#pack-pack_10")
+    pack10.wait_for(timeout=8000)
+    path, query = page_location(page)
+    check(
+        "/billing?pack=pack_10 alias redirects to the Tokens tab with pack intent",
+        path == "/account" and query.get("tab") == "tokens" and query.get("pack") == "pack_10",
+        page.url,
+    )
+    check(
+        "/billing?pack=pack_10 highlights the intent pack",
+        "ring-orange-500/60" in (pack10.get_attribute("class") or ""),
+        pack10.get_attribute("class"),
+    )
+
+    page.goto(BASE + "/account?pack=pack_10", wait_until="networkidle")
+    page.get_by_test_id("account-panel-tokens").wait_for(timeout=8000)
+    pack10 = page.locator("#pack-pack_10")
+    pack10.wait_for(timeout=8000)
+    path, query = page_location(page)
+    check(
+        "old /account?pack=pack_10 link opens Tokens & billing with the pack highlighted",
+        path == "/account"
+        and query.get("pack") == "pack_10"
+        and page.get_by_test_id("account-tab-tokens").get_attribute("aria-selected") == "true"
+        and "ring-orange-500/60" in (pack10.get_attribute("class") or ""),
+        (page.url, pack10.get_attribute("class")),
+    )
+
+    # Hub: heading, tabs, default Profile & security, token history relocated.
+    page.goto(BASE + "/account", wait_until="networkidle")
+    page.get_by_role("heading", name="Your account", exact=True).wait_for(timeout=8000)
+    page.get_by_test_id("account-panel-profile").wait_for(timeout=8000)
+    check(
+        "Account hub shows the Account eyebrow and one-place description",
+        page.locator("main p").filter(has_text=re.compile(r"^Account$")).count() == 1
+        and page.get_by_text(
+            "Your profile and security, tokens and billing, and help — all in one place.",
+            exact=True,
+        ).count()
+        == 1,
+    )
+    tabs = page.locator('[role="tablist"][aria-label="Account sections"] [role="tab"]')
+    tab_labels = [label.strip() for label in tabs.all_inner_texts()]
+    check(
+        "Account hub exposes Profile & security, Tokens & billing and Help tabs",
+        tab_labels == ["Profile & security", "Tokens & billing", "Help"],
+        tab_labels,
+    )
+    check(
+        "Account hub defaults to Profile & security",
+        tabs.count() == 3
+        and page.get_by_test_id("account-tab-profile").get_attribute("aria-selected") == "true"
+        and page.get_by_test_id("account-tab-tokens").get_attribute("aria-selected") == "false"
+        and page.get_by_test_id("account-tab-help").get_attribute("aria-selected") == "false"
+        and page.get_by_test_id("account-panel-profile").is_visible()
+        and page.get_by_test_id("account-panel-tokens").count() == 0
+        and page.get_by_test_id("account-panel-help").count() == 0,
+    )
+    page.get_by_test_id("profile-security").wait_for(timeout=8000)
+    check(
+        "Profile & security has the profile summary, password, sessions and data controls",
+        page.get_by_test_id("profile-security").count() == 1
+        and page.get_by_text("Token balance", exact=True).count() >= 1
+        and page.get_by_text("Free trial", exact=True).count() >= 1
+        and page.get_by_role("button", name="Change password", exact=True).count() == 1
+        and page.get_by_role("button", name="Sign out other devices", exact=True).count() == 1
+        and page.get_by_role("button", name="Download my data", exact=True).count() == 1
+        and page.get_by_role("button", name="Delete account", exact=True).count() == 1,
+    )
+    check(
+        "Token history is absent from Profile & security",
+        page.get_by_test_id("token-history").count() == 0
+        and page.get_by_role("heading", name="Token history").count() == 0,
+    )
+
+    history_before_tabs = page.evaluate("() => history.length")
+    page.get_by_test_id("account-tab-tokens").click()
+    page.get_by_test_id("account-panel-tokens").wait_for(timeout=8000)
+    page.get_by_test_id("token-history").wait_for(timeout=8000)
+    path, query = page_location(page)
+    check(
+        "Tokens & billing tab writes /account?tab=tokens",
+        path == "/account" and query == {"tab": "tokens"},
+        page.url,
+    )
+    check(
+        "tab switching uses replaceState (no new history entry)",
+        page.evaluate("() => history.length") == history_before_tabs,
+        (history_before_tabs, page.evaluate("() => history.length")),
+    )
+    check(
+        "Tokens & billing shows token history, top-up history and 6 packs",
+        page.get_by_role("heading", name="Token history").is_visible()
+        and page.get_by_role("heading", name="Top-up history").is_visible()
+        and page.get_by_test_id("pack-card").count() == 6
+        and page.get_by_text("UI test tokens", exact=False).count() >= 1,
+    )
+
+    page.reload(wait_until="networkidle")
+    page.get_by_role("heading", name="Your account", exact=True).wait_for(timeout=8000)
+    page.get_by_test_id("account-panel-tokens").wait_for(timeout=8000)
+    page.get_by_test_id("token-history").wait_for(timeout=8000)
+    path, query = page_location(page)
+    check(
+        "Tokens & billing tab survives a reload",
+        path == "/account"
+        and query == {"tab": "tokens"}
+        and page.get_by_test_id("account-tab-tokens").get_attribute("aria-selected") == "true",
+        page.url,
+    )
+
+    # Roving-tab keyboard model: arrows wrap, Home/End jump, URL follows.
+    page.get_by_test_id("account-tab-tokens").focus()
+    page.keyboard.press("ArrowRight")
+    page.get_by_test_id("account-panel-help").wait_for(timeout=5000)
+    path, query = page_location(page)
+    check(
+        "ArrowRight selects Help and moves focus to its tab",
+        page.get_by_test_id("account-tab-help").get_attribute("aria-selected") == "true"
+        and path == "/account"
+        and query == {"tab": "help"}
+        and page.evaluate("() => document.activeElement?.getAttribute('data-testid')")
+        == "account-tab-help",
+        page.url,
+    )
+    page.keyboard.press("Home")
+    page.get_by_test_id("account-panel-profile").wait_for(timeout=5000)
+    path, query = page_location(page)
+    check(
+        "Home selects Profile & security and clears the tab query",
+        page.get_by_test_id("account-tab-profile").get_attribute("aria-selected") == "true"
+        and path == "/account"
+        and query == {}
+        and page.evaluate("() => document.activeElement?.getAttribute('data-testid')")
+        == "account-tab-profile",
+        page.url,
+    )
+    page.keyboard.press("End")
+    page.get_by_test_id("account-panel-help").wait_for(timeout=5000)
+    check(
+        "End selects Help",
+        page.get_by_test_id("account-tab-help").get_attribute("aria-selected") == "true"
+        and page_location(page)[1] == {"tab": "help"},
+        page.url,
+    )
+    page.keyboard.press("ArrowLeft")
+    page.get_by_test_id("account-panel-tokens").wait_for(timeout=5000)
+    check(
+        "ArrowLeft moves from Help to Tokens & billing",
+        page.get_by_test_id("account-tab-tokens").get_attribute("aria-selected") == "true"
+        and page_location(page)[1] == {"tab": "tokens"},
+        page.url,
+    )
+    page.keyboard.press("ArrowLeft")
+    page.get_by_test_id("account-panel-profile").wait_for(timeout=5000)
+    page.keyboard.press("ArrowLeft")
+    page.get_by_test_id("account-panel-help").wait_for(timeout=5000)
+    check(
+        "ArrowLeft from the first tab wraps to Help",
+        page.get_by_test_id("account-tab-help").get_attribute("aria-selected") == "true"
+        and page_location(page)[1] == {"tab": "help"},
+        page.url,
+    )
+
+    # Help tab: shortcut cards and the Help & tutorials round trip.
+    help_panel = page.get_by_test_id("account-help")
+    help_panel.wait_for(timeout=8000)
+    check(
+        "Help tab links to the guide, pricing help, contact and report abuse",
+        help_panel.count() == 1
+        and help_panel.locator('a[href="/help"]').count() == 1
+        and help_panel.locator('a[href="/help#pricing"]').count() == 1
+        and help_panel.locator('a[href="/contact"]').count() == 1
+        and help_panel.locator('a[href="/report-abuse"]').count() == 1
+        and help_panel.get_by_role("heading", name="Help & tutorials", exact=True).count() == 1,
+    )
+    help_panel.locator('a[href="/help"]').click()
+    page.wait_for_function("() => location.pathname === '/help'", timeout=10000)
+    page.locator("h1").first.wait_for(state="visible", timeout=15000)
+    check(
+        "Help & tutorials card opens the Help page",
+        "field guide" in page.locator("h1").first.inner_text().lower(),
+        page.locator("h1").first.inner_text(),
+    )
+    page.evaluate("() => history.back()")
+    page.wait_for_function(
+        "() => location.pathname === '/account'"
+        " && new URLSearchParams(location.search).get('tab') === 'help'",
+        timeout=10000,
+    )
+    page.get_by_test_id("account-panel-help").wait_for(timeout=8000)
+    check(
+        "back from Help restores the Account Help tab",
+        page.get_by_test_id("account-tab-help").get_attribute("aria-selected") == "true",
+        page.url,
+    )
+
+    # Avatar -> Account hub (default Profile & security); Account nav from a
+    # non-default tab also returns to Profile & security.
+    page.locator('header button[aria-label="Account settings"]').click()
+    page.get_by_test_id("account-panel-profile").wait_for(timeout=8000)
+    path, query = page_location(page)
+    check(
+        "header avatar opens the Account hub Profile & security tab",
+        path == "/account"
+        and query == {}
+        and page.get_by_test_id("account-tab-profile").get_attribute("aria-selected") == "true",
+        page.url,
+    )
+    page.get_by_test_id("account-tab-help").click()
+    page.get_by_test_id("account-panel-help").wait_for(timeout=8000)
+    primary_nav.get_by_role("button", name="Account", exact=True).click()
+    page.get_by_test_id("account-panel-profile").wait_for(timeout=8000)
+    path, query = page_location(page)
+    check(
+        "clicking Account nav while on Help returns to Profile & security",
+        path == "/account"
+        and query == {}
+        and page.get_by_test_id("account-tab-profile").get_attribute("aria-selected") == "true",
+        page.url,
+    )
+
+    # Signed-in landing pricing CTAs carry their pack into the Tokens tab.
+    page.goto(BASE + "/landing", wait_until="domcontentloaded")
+    page.locator("#pricing").wait_for(state="visible", timeout=15000)
+    page.get_by_role("button", name="Choose Creator", exact=True).click()
+    page.wait_for_function(
+        "() => location.pathname === '/account'"
+        " && new URLSearchParams(location.search).get('tab') === 'tokens'"
+        " && new URLSearchParams(location.search).get('pack') === 'pack_10'",
+        timeout=10000,
+    )
+    page.get_by_test_id("account-panel-tokens").wait_for(timeout=8000)
+    pack10 = page.locator("#pack-pack_10")
+    pack10.wait_for(timeout=8000)
+    check(
+        "signed-in landing pack CTA opens Tokens & billing with the intent pack",
+        "ring-orange-500/60" in (pack10.get_attribute("class") or ""),
+        (page.url, pack10.get_attribute("class")),
+    )
+
+    # Account hub Sign out button logs out and returns to the landing page.
+    page.goto(BASE + "/account", wait_until="networkidle")
+    page.get_by_test_id("account-signout").wait_for(timeout=8000)
+    page.get_by_test_id("account-signout").click()
+    page.wait_for_function("() => location.pathname === '/'", timeout=10000)
+    page.locator("header").get_by_role("button", name="Sign in", exact=True).wait_for(timeout=10000)
+    check(
+        "Account hub Sign out logs out and returns to the landing page",
+        page.request.get(BASE + "/api/auth/me").json()["user"] is None
+        and page.get_by_test_id("account-hub").count() == 0
+        and page.url.rstrip("/") == BASE,
+        page.url,
+    )
+
+    # Signed-out deep links survive the inline sign-in round trip with query.
+    page.goto(BASE + "/billing", wait_until="networkidle")
+    page.wait_for_function(
+        "() => location.pathname === '/account'"
+        " && new URLSearchParams(location.search).get('tab') === 'tokens'",
+        timeout=10000,
+    )
+    page.get_by_role("heading", name="Welcome back").wait_for(timeout=10000)
+    page.locator("#auth-email").fill("pwuser@example.com")
+    page.locator("#auth-password").fill("TestPass1!")
+    page.locator("form").get_by_role("button", name="Sign in", exact=True).click()
+    page.wait_for_function(
+        "() => location.pathname === '/account'"
+        " && new URLSearchParams(location.search).get('tab') === 'tokens'",
+        timeout=15000,
+    )
+    page.get_by_test_id("account-panel-tokens").wait_for(timeout=8000)
+    path, query = page_location(page)
+    check(
+        "signed-out /billing sign-in returns to the Tokens & billing deep link",
+        path == "/account"
+        and query.get("tab") == "tokens"
+        and page.get_by_test_id("account-tab-tokens").get_attribute("aria-selected") == "true",
+        page.url,
+    )
+
+    ui.logout()
+    page.goto(BASE + "/account?tab=help", wait_until="networkidle")
+    page.get_by_role("heading", name="Welcome back").wait_for(timeout=10000)
+    page.locator("#auth-email").fill("pwuser@example.com")
+    page.locator("#auth-password").fill("TestPass1!")
+    page.locator("form").get_by_role("button", name="Sign in", exact=True).click()
+    page.wait_for_function(
+        "() => location.pathname === '/account'"
+        " && new URLSearchParams(location.search).get('tab') === 'help'",
+        timeout=15000,
+    )
+    page.get_by_test_id("account-panel-help").wait_for(timeout=8000)
+    path, query = page_location(page)
+    check(
+        "signed-out /account?tab=help sign-in returns to the Help tab",
+        path == "/account"
+        and query.get("tab") == "help"
+        and page.get_by_test_id("account-tab-help").get_attribute("aria-selected") == "true",
+        page.url,
+    )
     ui.check_errors("billing")
     ui.close()
 
@@ -4555,23 +4929,39 @@ def test_account_flow_and_pack_intent(browser):
     password = "AccountPass1!"
     new_password = "FreshPass2!"
 
-    # Pack CTA on landing carries intent into signup and Billing highlight.
+    # Pack CTA on landing carries intent into signup and the Account Tokens tab.
     page.goto(BASE + "/", wait_until="networkidle")
     page.get_by_role("button", name="Choose Creator", exact=True).click()
     page.wait_for_url("**/signup?pack=pack_10", timeout=10000)
     check("landing pack CTA opens signup with pack intent", page.url.endswith("/signup?pack=pack_10"), page.url)
-    ui.register(email, password, name="Account Tester", path="/signup?pack=pack_10", expect_path="/billing")
+    ui.register(email, password, name="Account Tester", path="/signup?pack=pack_10", expect_path="/account")
+    page.get_by_role("heading", name="Your account", exact=True).wait_for(timeout=8000)
+    page.get_by_test_id("account-panel-tokens").wait_for(timeout=8000)
     page.get_by_test_id("pack-card").first.wait_for(timeout=8000)
     pack10 = page.locator("#pack-pack_10")
-    check("Billing highlights intent pack", "ring-orange-500/60" in (pack10.get_attribute("class") or ""), pack10.get_attribute("class"))
-    check("Billing preserved URL pack parameter", "pack=pack_10" in page.url, page.url)
+    path, query = page_location(page)
+    check(
+        "signup with pack intent lands on the Account Tokens & billing tab",
+        path == "/account" and query.get("tab") == "tokens" and query.get("pack") == "pack_10",
+        page.url,
+    )
+    check(
+        "Account hub highlights the intent pack after signup",
+        "ring-orange-500/60" in (pack10.get_attribute("class") or ""),
+        pack10.get_attribute("class"),
+    )
+    check(
+        "signup pack landing selects the Tokens & billing tab",
+        page.get_by_test_id("account-tab-tokens").get_attribute("aria-selected") == "true",
+        page.get_by_test_id("account-tab-tokens").get_attribute("aria-selected"),
+    )
 
     # Verify the new account from captured email.
     email_entry = latest_email("verification", email)
     page.goto(email_entry["url"], wait_until="domcontentloaded")
     page.get_by_role("heading", name="Email verified").wait_for(timeout=10000)
     page.goto(BASE + "/account", wait_until="networkidle")
-    page.get_by_role("heading", name="Account & security", exact=True).wait_for(timeout=8000)
+    page.get_by_role("heading", name="Your account", exact=True).wait_for(timeout=8000)
     check("account page loads for signed-in user", True)
     check("account page displays token balance", page.get_by_text("Token balance", exact=True).count() >= 1)
 
@@ -4591,7 +4981,7 @@ def test_account_flow_and_pack_intent(browser):
     other = UI(browser)
     other.login(email, password)
     other.page.goto(BASE + "/account", wait_until="networkidle")
-    other.page.get_by_role("heading", name="Account & security", exact=True).wait_for(timeout=8000)
+    other.page.get_by_role("heading", name="Your account", exact=True).wait_for(timeout=8000)
     check("second browser session is signed in", other.page.request.get(BASE + "/api/auth/me").json()["user"]["email"] == email)
     page.get_by_role("button", name="Sign out other devices", exact=True).click()
     page.get_by_text("Signed out of every other browser and device.", exact=False).first.wait_for(timeout=8000)
@@ -5539,11 +5929,27 @@ def test_mobile_responsive(browser):
     ui = UI(browser, mobile=True)
     page = ui.page
     ui.login("pwuser@example.com", "TestPass1!")
+    bottom_nav = page.locator('nav[aria-label="Main navigation"]')
+    bottom_nav.wait_for(state="visible", timeout=8000)
+    nav_labels = [label.strip() for label in bottom_nav.locator("button").all_inner_texts()]
+    check(
+        "mobile bottom nav removes Add tokens and keeps the four customer tabs",
+        nav_labels == ["Enhance", "History", "Public gallery", "Account"],
+        nav_labels,
+    )
+    account_tabs = {
+        "/billing": "tokens",
+        "/account": "profile",
+        "/account?tab=tokens": "tokens",
+        "/account?tab=help": "help",
+    }
     pages = [
         ("/", "Enhance a photo"),
         ("/history", "Your history"),
-        ("/billing", "Add tokens"),
-        ("/account", "Account & security"),
+        ("/billing", "Your account"),
+        ("/account", "Your account"),
+        ("/account?tab=tokens", "Your account"),
+        ("/account?tab=help", "Your account"),
         ("/contact", "Contact 8image"),
         ("/showcase", None),
         ("/terms", "Terms of Service"),
@@ -5561,6 +5967,40 @@ def test_mobile_responsive(browser):
             overflow["sw"] <= overflow["iw"] + 1,
             overflow,
         )
+        if path in account_tabs:
+            expected_tab = account_tabs[path]
+            check(
+                f"mobile {path} opens the {expected_tab} Account tab",
+                page.get_by_test_id(f"account-tab-{expected_tab}").get_attribute("aria-selected")
+                == "true",
+            )
+            hub_layout = page.evaluate(
+                """() => {
+                    const tablist = document.querySelector(
+                        '[role="tablist"][aria-label="Account sections"]'
+                    );
+                    const hub = document.querySelector('[data-testid="account-hub"]');
+                    const box = (el) => {
+                        if (!el) return null;
+                        const r = el.getBoundingClientRect();
+                        return { left: r.left, right: r.right, sw: el.scrollWidth, cw: el.clientWidth };
+                    };
+                    return { tablist: box(tablist), hub: box(hub), iw: window.innerWidth };
+                }"""
+            )
+            check(
+                f"mobile {path} Account hub tabs fit inside the viewport",
+                bool(
+                    hub_layout["hub"]
+                    and hub_layout["tablist"]
+                    and hub_layout["hub"]["left"] >= -1
+                    and hub_layout["hub"]["right"] <= hub_layout["iw"] + 1
+                    and hub_layout["tablist"]["left"] >= -1
+                    and hub_layout["tablist"]["right"] <= hub_layout["iw"] + 1
+                    and hub_layout["tablist"]["sw"] <= hub_layout["tablist"]["cw"] + 1
+                ),
+                hub_layout,
+            )
         check(f"mobile {path} no page errors", not ui.page_errors, ui.page_errors)
     ui.screenshot("05-mobile-account")
 

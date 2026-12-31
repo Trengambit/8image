@@ -101,12 +101,12 @@ class ContinueRun(RealLiveRun):
             bounds = self.rf.bounds()
             log_line(f"REAL_FIREFOX hwnd={self.rf.hwnd} bounds={bounds}")
             self.rf.activate_tab([TAB_MARK, "8image \u2014 Turn phone photos"])
-            self.goto("/billing")
-            self.wait_text("Choose a top-up", timeout=45, desc="billing page")
+            self.goto("/account?tab=tokens")
+            self.wait_text("Choose a top-up", timeout=45, desc="Tokens & billing tab")
             p = self.probe()
             me = p.get("me") or {}
             if (me.get("email") or "").lower() != test_email:
-                raise RuntimeError(f"Billing page is signed in as {me.get('email')!r}, expected {test_email!r}")
+                raise RuntimeError(f"Tokens & billing tab is signed in as {me.get('email')!r}, expected {test_email!r}")
             if int(me.get("token_balance") or 0) < pack["tokens"]:
                 raise RuntimeError(
                     f"Test account balance is {me.get('token_balance')}, expected >= {pack['tokens']}"
@@ -125,7 +125,7 @@ class ContinueRun(RealLiveRun):
             # 5. Stripe Customer Portal
             self.panel.set_step(
                 "Opening Stripe Customer Portal",
-                "Clicking 'Manage billing & invoices' on the Billing page…",
+                "Clicking 'Manage billing & invoices' on the Tokens & billing tab…",
             )
             self.rf.click_text("Manage billing & invoices", tags="button", exact=True)
             portal_opened = False
@@ -164,8 +164,8 @@ class ContinueRun(RealLiveRun):
                     " | ".join(body.splitlines()[:3])[:200],
                 )
                 self.rf.activate_tab([TAB_MARK, "8image \u2014 Turn phone photos"], required=False)
-                self.goto("/billing")
-                self.wait_text("Choose a top-up", timeout=40, desc="billing page after portal")
+                self.goto("/account?tab=tokens")
+                self.wait_text("Choose a top-up", timeout=40, desc="Tokens & billing tab after portal")
             else:
                 self.check(
                     "Stripe Customer Portal opens",
@@ -173,8 +173,8 @@ class ContinueRun(RealLiveRun):
                     portal_error or "no redirect to Stripe billing portal",
                 )
                 self.rf.activate_tab([TAB_MARK, "8image \u2014 Turn phone photos"], required=False)
-                self.goto("/billing")
-                self.wait_text("Choose a top-up", timeout=40, desc="billing page after failed portal")
+                self.goto("/account?tab=tokens")
+                self.wait_text("Choose a top-up", timeout=40, desc="Tokens & billing tab after failed portal")
 
             # 6. Admin login + refund
             self.panel.set_step("Signing out of the test account", "Using the header Sign out button…")
