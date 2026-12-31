@@ -26,39 +26,39 @@ const ROUTE_META = {
   "/": {
     title: "8image — Turn phone photos into DSLR-quality 8K images",
     description:
-      "Turn phone photos into DSLR-quality 8K PNGs with 8image. 2 free watermarked enhancements (limited per account, device and network), no credit card, no subscription — then prepaid packs from $1. Browse the public before/after gallery and download full-resolution results.",
+      "Turn phone photos into DSLR-quality 8K PNGs with 8image. 2 free watermarked enhancements (limited per account, device and network), no credit card, no subscription — then prepaid packs from $1. Browse real before/after photos in the Community and download full-resolution results.",
     ogTitle: "8image — Your phone photos, rebuilt at 8K.",
     ogDescription:
-      "Upload a phone photo and get a DSLR-quality 8K PNG in minutes. 2 free watermarked enhancements, no credit card, no subscription — prepaid packs from $1. See real customer results in the public gallery.",
+      "Upload a phone photo and get a DSLR-quality 8K PNG in minutes. 2 free watermarked enhancements, no credit card, no subscription — prepaid packs from $1. See real customer results in the Community.",
   },
   "/landing": {
     title: "8image — Turn phone photos into DSLR-quality 8K images",
     description:
-      "Turn phone photos into DSLR-quality 8K PNGs with 8image. 2 free watermarked enhancements (limited per account, device and network), no credit card, no subscription — then prepaid packs from $1. Browse the public before/after gallery and download full-resolution results.",
+      "Turn phone photos into DSLR-quality 8K PNGs with 8image. 2 free watermarked enhancements (limited per account, device and network), no credit card, no subscription — then prepaid packs from $1. Browse real before/after photos in the Community and download full-resolution results.",
     ogTitle: "8image — Your phone photos, rebuilt at 8K.",
     ogDescription:
-      "Upload a phone photo and get a DSLR-quality 8K PNG in minutes. 2 free watermarked enhancements, no credit card, no subscription — prepaid packs from $1. See real customer results in the public gallery.",
+      "Upload a phone photo and get a DSLR-quality 8K PNG in minutes. 2 free watermarked enhancements, no credit card, no subscription — prepaid packs from $1. See real customer results in the Community.",
   },
   "/showcase": {
-    title: "Public gallery — Real 8image before & after results",
+    title: "Community — Real 8image before & after results",
     description:
-      "Browse real 8image before/after results from approved public gallery entries. View and download the full-resolution results.",
-    ogTitle: "Public gallery — 8image before & after results",
+      "Browse real 8image before/after results shared in the Community. Free to use, no attribution required — download the full-resolution original, raw 8K or final edit.",
+    ogTitle: "Community — 8image before & after results",
     ogDescription:
-      "See real before/after results enhanced with 8image and view the public gallery.",
+      "See real before/after results enhanced with 8image and explore the Community.",
   },
   "/help": {
     title: "Help & tutorials — How to use 8image",
     description:
-      "Learn 8image step by step: upload a photo, enhance it to 8K, crop, adjust, add branding, download and use the public gallery — with desktop and phone demo videos, transcripts and a full control reference.",
+      "Learn 8image step by step: upload a photo, enhance it to 8K, crop, adjust, add branding, download and share with the Community — with desktop and phone demo videos, transcripts and a full control reference.",
     ogTitle: "Help & tutorials — How to use 8image",
     ogDescription:
-      "Watch real desktop and phone demos, follow the written steps and look up every button in the 8image editor, history and public gallery.",
+      "Watch real desktop and phone demos, follow the written steps and look up every button in the 8image editor, My photos and the Community.",
   },
   "/login": {
     title: "Sign in — 8image",
     description:
-      "Sign in to your 8image account to enhance photos to 8K, view your history and manage your tokens.",
+      "Sign in to your 8image account to enhance photos to 8K, view your photos and manage your tokens.",
     ogTitle: "Sign in — 8image",
     ogDescription: "Sign in to your 8image account.",
   },
@@ -79,7 +79,7 @@ const ROUTE_META = {
   "/report-abuse": {
     title: "Report abuse — 8image",
     description:
-      "Report abuse, infringing content or safety concerns about 8image or its public gallery.",
+      "Report abuse, infringing content or safety concerns about 8image or its Community.",
     ogTitle: "Report abuse — 8image",
     ogDescription: "Report abuse or safety concerns about 8image.",
   },
@@ -106,7 +106,7 @@ const ROUTE_META = {
   "/acceptable-use": {
     title: "Acceptable Use Policy — 8image",
     description:
-      "Acceptable Use Policy for 8image photo enhancement and the public gallery.",
+      "Acceptable Use Policy for 8image photo enhancement and the Community.",
     ogTitle: "Acceptable Use Policy — 8image",
     ogDescription: "Acceptable Use Policy for 8image.",
   },
@@ -115,7 +115,7 @@ const ROUTE_META = {
     description: "Verify your 8image email address.",
   },
   "/history": {
-    title: "History — 8image",
+    title: "My photos — 8image",
     description: "View and download your recent 8image enhancements.",
   },
   "/billing": {
@@ -136,11 +136,11 @@ const ROUTE_META = {
     description: "Reset your 8image account password.",
   },
   "/testimonials": {
-    title: "Public gallery — Real 8image before & after results",
+    title: "Community — Real 8image before & after results",
     description:
-      "Browse real 8image before/after results from approved public gallery entries.",
-    ogTitle: "Public gallery — 8image before & after results",
-    ogDescription: "See real before/after results enhanced with 8image.",
+      "Browse real 8image before/after results shared in the Community.",
+    ogTitle: "Community — 8image before & after results",
+    ogDescription: "See real before/after results enhanced with 8image in the Community.",
   },
   "__not_found__": {
     title: "Page not found — 8image",

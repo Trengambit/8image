@@ -64,7 +64,7 @@ const TOPICS = [
     subject: "8image support request",
     body: "Hi 8image team,\n\nI need help with:\n\n(Describe the issue)\n\nAccount email: \n",
     description:
-      "Questions about an enhancement, your history, downloads, the editor or how tokens work.",
+      "Questions about an enhancement, your photos, downloads, the editor or how tokens work.",
   },
   {
     id: "abuse",
@@ -72,9 +72,9 @@ const TOPICS = [
     icon: Flag,
     title: "Report abuse or illegal content",
     subject: "8image abuse report",
-    body: "Hi 8image trust & safety team,\n\nI am reporting:\n\n(Describe the content or account)\n\nGeneration ID or link (if available): \nAccount email (if known): \n",
+    body: "Hi 8image trust & safety team,\n\nI am reporting:\n\n(Describe the content or account)\n\nCommunity post or generation link (if available): \nAccount email (if known): \n",
     description:
-      "Report content that violates our Acceptable Use Policy, impersonation, or non-consensual imagery.",
+      "Report Community posts or other content that violates our Acceptable Use Policy, impersonation, or non-consensual imagery.",
     tone: "danger",
   },
   {
@@ -348,7 +348,7 @@ export default function ContactPage({ forcedTopic = "general" }) {
             </p>
             <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
               {topicId === "abuse"
-                ? "Include the generation ID or link, the account involved if known, and a short description. For CSAM or immediate threats, contact local emergency services first."
+                ? "Include the Community post or generation link, the account involved if known, and a short description. For CSAM or immediate threats, contact local emergency services first."
                 : "Tell us which email you signed up with and what happened. Screenshots or the generation ID help us fix things faster."}
             </p>
           </div>
@@ -550,7 +550,7 @@ export default function ContactPage({ forcedTopic = "general" }) {
               }}
               placeholder={
                 topicId === "abuse"
-                  ? "Describe the content or account, and include the public gallery link or generation ID if available…"
+                  ? "Describe the content or account, and include the Community post link or generation ID if available…"
                   : topicId === "billing"
                   ? "Tell us what happened, including your account email and approximate charge date…"
                   : topicId === "privacy"

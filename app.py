@@ -631,13 +631,13 @@ KNOWN_ROUTES = {
 _LANDING_DESCRIPTION = (
     "Turn phone photos into DSLR-quality 8K PNGs with 8image. 2 free watermarked "
     "enhancements (limited per account, device and network), no credit card, no "
-    "subscription — then prepaid packs from $1. Browse the public before/after "
-    "gallery and download full-resolution results."
+    "subscription — then prepaid packs from $1. Browse real before/after "
+    "photos in the Community and download full-resolution results."
 )
 _LANDING_OG_DESCRIPTION = (
     "Upload a phone photo and get a DSLR-quality 8K PNG in minutes. 2 free "
     "watermarked enhancements, no credit card, no subscription — prepaid packs "
-    "from $1. See real customer results in the public gallery."
+    "from $1. See real customer results in the Community."
 )
 
 ROUTE_META = {
@@ -654,27 +654,27 @@ ROUTE_META = {
         "og_description": _LANDING_OG_DESCRIPTION,
     },
     "/showcase": {
-        "title": "Public gallery — Real 8image before & after results",
-        "description": "Browse real 8image before/after results from approved public gallery entries. View and download the full-resolution results.",
-        "og_title": "Public gallery — 8image before & after results",
-        "og_description": "See real before/after results enhanced with 8image and view the public gallery.",
+        "title": "Community — Real 8image before & after results",
+        "description": "Browse real 8image before/after results shared in the Community. Free to use, no attribution required — download the full-resolution original, raw 8K or final edit.",
+        "og_title": "Community — 8image before & after results",
+        "og_description": "See real before/after results enhanced with 8image and explore the Community.",
     },
     "/help": {
         "title": "Help & tutorials — How to use 8image",
         "description": (
             "Learn 8image step by step: upload a photo, enhance it to 8K, crop, adjust, "
-            "add branding, download and use the public gallery — with desktop and phone "
+            "add branding, download and share with the Community — with desktop and phone "
             "demo videos, transcripts and a full control reference."
         ),
         "og_title": "Help & tutorials — How to use 8image",
         "og_description": (
             "Watch real desktop and phone demos, follow the written steps and look up "
-            "every button in the 8image editor, history and public gallery."
+            "every button in the 8image editor, My photos and the Community."
         ),
     },
     "/login": {
         "title": "Sign in — 8image",
-        "description": "Sign in to your 8image account to enhance photos to 8K, view your history and manage your tokens.",
+        "description": "Sign in to your 8image account to enhance photos to 8K, view your photos and manage your tokens.",
         "og_title": "Sign in — 8image",
         "og_description": "Sign in to your 8image account.",
     },
@@ -692,7 +692,7 @@ ROUTE_META = {
     },
     "/report-abuse": {
         "title": "Report abuse — 8image",
-        "description": "Report abuse, infringing content or safety concerns about 8image or its public gallery.",
+        "description": "Report abuse, infringing content or safety concerns about 8image or its Community.",
         "og_title": "Report abuse — 8image",
         "og_description": "Report abuse or safety concerns about 8image.",
     },
@@ -716,7 +716,7 @@ ROUTE_META = {
     },
     "/acceptable-use": {
         "title": "Acceptable Use Policy — 8image",
-        "description": "Acceptable Use Policy for 8image photo enhancement and the public gallery.",
+        "description": "Acceptable Use Policy for 8image photo enhancement and the Community.",
         "og_title": "Acceptable Use Policy — 8image",
         "og_description": "Acceptable Use Policy for 8image.",
     },
@@ -725,7 +725,7 @@ ROUTE_META = {
         "description": "Verify your 8image email address.",
     },
     "/history": {
-        "title": "History — 8image",
+        "title": "My photos — 8image",
         "description": "View and download your recent 8image enhancements.",
     },
     "/billing": {
@@ -745,10 +745,10 @@ ROUTE_META = {
         "description": "Reset your 8image account password.",
     },
     "/testimonials": {
-        "title": "Public gallery — Real 8image before & after results",
-        "description": "Browse real 8image before/after results from approved public gallery entries.",
-        "og_title": "Public gallery — 8image before & after results",
-        "og_description": "See real before/after results enhanced with 8image.",
+        "title": "Community — Real 8image before & after results",
+        "description": "Browse real 8image before/after results shared in the Community.",
+        "og_title": "Community — 8image before & after results",
+        "og_description": "See real before/after results enhanced with 8image in the Community.",
     },
     "__not_found__": {
         "title": "Page not found — 8image",
@@ -825,7 +825,7 @@ def _faq_items() -> list[tuple[str, str]]:
             f"{trial_start} After that, each successful image costs 1 token. Prepaid "
             f"packs start at {entry_price} for {entry_tokens} {entry_tokens_word}, with "
             f"lower per-image prices in larger packs (down to {best_price} per image). "
-            "There is no subscription. Approved customer public gallery entries also earn a "
+            "There is no subscription. Approved customer Community entries also earn a "
             "quarter credit each, and 4 credits add 1 token to your account."
         )
     else:
@@ -887,20 +887,22 @@ def _faq_items() -> list[tuple[str, str]]:
         (
             "What resolution and file format do I get?",
             f"Paid generations are delivered as 8K PNG files, and paid/admin full-resolution "
-            f"files stay downloadable from your History for {retention} days. Images shown "
-            "on the website (demo images and public gallery previews) are downscaled compressed "
+            f"files stay downloadable from My photos for {retention} days. Images shown "
+            "on the website (demo images and Community previews) are downscaled compressed "
             "previews so pages load quickly; full 8K resolution is available through Download "
             "only. You can crop and rotate downloads for Instagram, YouTube, Shorts, stories "
             "and other formats.",
         ),
         (
             "Are the images displayed on the website full resolution?",
-            "No. Demo images and public gallery previews are downscaled so the site loads quickly "
-            "— displaying full 8K files directly would be too heavy for normal browsing. "
-            "Full 8K resolution is download-only: use the Download buttons in the public gallery "
-            "viewer or in your History to get the original and the 8K PNG. Built-in demo "
-            "images are illustrative previews; download real 8K results from the public "
-            "gallery or your own History.",
+            "No. Demo images and Community previews are downscaled so the site loads quickly "
+            "— displaying full-resolution files directly would be too heavy for normal browsing. "
+            "Full resolution is download-only: the Community viewer offers the original, the raw "
+            "8K and the creator's final edit for any entry. For your own paid or admin results, "
+            "open Edit & finalize and press Finalize to download the Original, Raw 8K or final "
+            "image; free-trial results keep their direct watermarked download. Built-in demo "
+            "images are illustrative previews; download real results from the Community or from "
+            "your own finalized results.",
         ),
         (
             "Will 8image change my face or the scene?",
@@ -909,36 +911,39 @@ def _faq_items() -> list[tuple[str, str]]:
             "can still be imperfect, so always check your result before using it.",
         ),
         (
-            "What is the public gallery?",
-            "It's a gallery of real 8image results that customers chose to submit and our "
-            "team approved. Successful paid or admin results can be submitted while their "
+            "What is the Community?",
+            "It's a community of real 8image results that customers chose to share and our "
+            "team approved. Successful paid or admin results can be shared while their "
             "full-resolution files are still available; free trial results aren't eligible. "
-            "Approved customer entries earn a quarter credit, and 4 credits add 1 token to "
-            "your account. You can ask support to remove an entry: that stops future listing "
-            "on 8image, but copies already downloaded can't be recalled.",
+            "Approved customer entries earn a quarter Community credit, and 4 credits add 1 "
+            "token to your account. Photographers can also see downloads and optional use "
+            "notes on their posts under Community → Your Community posts. You can ask support "
+            "to remove an entry: that stops future listing on 8image, but copies already "
+            "downloaded can't be recalled.",
         ),
         (
-            "Can I use images from the public gallery?",
-            "Yes. Approved public gallery entries are public and permanent: anyone can view, "
-            "download the full-resolution original and 8K result, share, modify and use them "
-            "for any purpose including commercially, with no attribution. Only submit photos "
-            "you own or have the rights to use.",
+            "Can I use images from the Community?",
+            "Yes. Approved Community photos are public and permanent: anyone can view, "
+            "download the full-resolution original, raw 8K and final edit, share, modify and "
+            "use them for any purpose including commercially, with no attribution. No credit "
+            "is required — but you can copy a credit line from any post if you'd like to thank "
+            "the photographer. Only submit photos you own or have the rights to use.",
         ),
         (
             "How long are my images kept?",
             f"Paid and admin results keep the full-resolution original and 8K PNG on 8image "
             f"for {retention} days, so you can re-crop and download them in that window (free "
             "trial results are not stored at full resolution). After that, those files are "
-            "deleted and can no longer be downloaded. Approved public gallery entries are "
-            "kept permanently under the public gallery terms.",
+            "deleted and can no longer be downloaded. Approved Community posts are "
+            "kept permanently under the Community terms.",
         ),
         (
             "Is 8image private?",
             "Your images stay private unless you choose to share them. Images are sent to "
             "Kie.ai for processing. Paid and admin full-resolution files are stored temporarily "
             f"on 8image for {retention} days and deleted automatically; free trial results are "
-            "not stored at full resolution. Files only become public if you submit an eligible "
-            "result and it is approved for the public gallery. Approved entries stay public permanently "
+            "not stored at full resolution. Files only become public if you share an eligible "
+            "result with the Community and it is approved. Approved posts stay public permanently "
             "— removal via support stops future listing on 8image, but copies already downloaded "
             "can't be recalled. We use first-party, cookie-less analytics. Read the Privacy "
             "Policy for details.",

@@ -3418,6 +3418,195 @@ class SaasBackendTest(unittest.TestCase):
         )
         self.assertEqual(r.status_code, 401)
 
+    def test_account_delete_removes_owned_community_use_reports(self):
+        """Self-delete clears the departing owner's notes, not other owners'."""
+        self.logout()
+        owner = self.app.test_client()
+        owner.environ_base["REMOTE_ADDR"] = "203.0.113.230"
+        other = self.app.test_client()
+        other.environ_base["REMOTE_ADDR"] = "203.0.113.231"
+        anon = self.app.test_client()
+        anon.environ_base["REMOTE_ADDR"] = "203.0.113.232"
+
+        stamp = str(time.time_ns())
+        owner_id = self.register(
+            f"delete-notes-{stamp}@example.com",
+            password="DeleteMe1!",
+            device_token="d01d" * 8,
+            client=owner,
+        )["user"]["id"]
+        other_id = self.register(
+            f"keep-notes-{stamp}@example.com",
+            device_token="d02d" * 8,
+            client=other,
+        )["user"]["id"]
+
+        base = f"delcomm{int(time.time() * 1000)}"
+        pub_owner = f"{base}-pub-owner"
+        pending_owner = f"{base}-pending-owner"
+        pub_other = f"{base}-pub-other"
+        entry_ids = [pub_owner, pending_owner, pub_other]
+        now = time.time()
+
+        def add_entry(entry_id, user_id, status):
+            # The existing helper creates the row+files under the shared test
+            # media root; attach the owner afterwards.
+            with db.db_connection() as conn:
+                self.insert_showcase_entry(conn, entry_id, status=status)
+                with db.transaction(conn):
+                    conn.execute(
+                        "UPDATE showcase_entries SET user_id = ? WHERE id = ?",
+                        (user_id, entry_id),
+                    )
+
+        def notes_for(entry_id):
+            with db.db_connection() as conn:
+                return [
+                    dict(row)
+                    for row in conn.execute(
+                        "SELECT * FROM showcase_use_reports WHERE entry_id = ? "
+                        "ORDER BY id",
+                        (entry_id,),
+                    ).fetchall()
+                ]
+
+        def add_note(entry_id, use_type, text, ts):
+            with db.db_connection() as conn:
+                with db.transaction(conn):
+                    conn.execute(
+                        "INSERT INTO showcase_use_reports "
+                        "(entry_id, use_type, note, created_at, created_ts) "
+                        "VALUES (?, ?, ?, ?, ?)",
+                        (entry_id, use_type, text, db.now_iso(ts), ts),
+                    )
+
+        try:
+            add_entry(pub_owner, owner_id, "published")
+            add_entry(pending_owner, owner_id, "pending")
+            add_entry(pub_other, other_id, "published")
+            add_note(pub_owner, "personal", "Owner receipt one", now - 30)
+            add_note(pub_owner, "social", "Owner receipt two", now - 20)
+            add_note(pending_owner, "other", "Stray receipt on pending", now - 10)
+            add_note(pub_other, "blog", "Other owner's receipt", now - 5)
+
+            # Pre-delete sanity: both owners have notes and the public entry
+            # can be downloaded (count 1).
+            self.assertEqual(len(notes_for(pub_owner)), 2)
+            self.assertEqual(len(notes_for(pending_owner)), 1)
+            self.assertEqual(len(notes_for(pub_other)), 1)
+            self.assertEqual(owner.get("/api/showcase/mine").get_json()["total"], 1)
+            r = anon.get(f"/api/showcase/{pub_owner}/download/after")
+            self.assertEqual(r.status_code, 200)
+            r.close()
+
+            r = owner.post(
+                "/api/account/delete",
+                json={"password": "DeleteMe1!"},
+                headers=self.headers(owner),
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+            self.assertTrue(r.get_json()["ok"])
+            self.assertIsNone(owner.get("/api/auth/me").get_json()["user"])
+
+            with db.db_connection() as conn:
+                self.assertIsNone(
+                    conn.execute(
+                        "SELECT 1 FROM users WHERE id = ?", (owner_id,)
+                    ).fetchone()
+                )
+                # Pending row is deleted; the published post survives ownerless.
+                self.assertIsNone(
+                    conn.execute(
+                        "SELECT 1 FROM showcase_entries WHERE id = ?",
+                        (pending_owner,),
+                    ).fetchone()
+                )
+                survived = conn.execute(
+                    "SELECT * FROM showcase_entries WHERE id = ?", (pub_owner,)
+                ).fetchone()
+                self.assertIsNotNone(survived)
+                self.assertIsNone(survived["user_id"])
+                self.assertEqual(survived["status"], "published")
+                self.assertEqual(int(survived["download_count"]), 1)
+                # The departing owner's notes are gone (published + pending).
+                self.assertEqual(
+                    conn.execute(
+                        "SELECT COUNT(*) AS c FROM showcase_use_reports "
+                        "WHERE entry_id IN (?, ?)",
+                        (pub_owner, pending_owner),
+                    ).fetchone()["c"],
+                    0,
+                )
+                # The other owner's post and note are untouched.
+                other_row = conn.execute(
+                    "SELECT * FROM showcase_entries WHERE id = ?", (pub_other,)
+                ).fetchone()
+                self.assertIsNotNone(other_row)
+                self.assertEqual(other_row["user_id"], other_id)
+                other_notes = notes_for(pub_other)
+                self.assertEqual(len(other_notes), 1)
+                self.assertEqual(other_notes[0]["note"], "Other owner's receipt")
+                # Only the other owner's note remains in the shared test DB.
+                self.assertEqual(
+                    conn.execute(
+                        "SELECT COUNT(*) AS c FROM showcase_use_reports"
+                    ).fetchone()["c"],
+                    1,
+                )
+
+            # Entry behaviour is unchanged: pending files removed, published
+            # files stay and the post remains public/downloadable.
+            self.assertFalse(
+                os.path.isdir(
+                    os.path.join(config.MEDIA_DIR, "showcase", pending_owner)
+                )
+            )
+            self.assertTrue(
+                os.path.isdir(os.path.join(config.MEDIA_DIR, "showcase", pub_owner))
+            )
+            pub = anon.get("/api/showcase?limit=200").get_json()["items"]
+            pub_item = next(item for item in pub if item["id"] == pub_owner)
+            self.assertEqual(pub_item["download_count"], 1)
+            r = anon.get(pub_item["after"]["download_url"])
+            self.assertEqual(r.status_code, 200)
+            r.close()
+            pub = anon.get("/api/showcase?limit=200").get_json()["items"]
+            self.assertEqual(
+                next(item for item in pub if item["id"] == pub_owner)[
+                    "download_count"
+                ],
+                2,
+            )
+            # The other owner's /mine still returns their receipt (and only
+            # their own post).
+            mine = other.get("/api/showcase/mine").get_json()
+            self.assertEqual(mine["total"], 1)
+            self.assertEqual(mine["items"][0]["id"], pub_other)
+            self.assertEqual(mine["items"][0]["use_report_count"], 1)
+            self.assertEqual(
+                mine["items"][0]["use_reports"][0]["note"], "Other owner's receipt"
+            )
+        finally:
+            for entry_id in entry_ids:
+                shutil.rmtree(
+                    os.path.join(config.MEDIA_DIR, "showcase", entry_id),
+                    ignore_errors=True,
+                )
+            with db.db_connection() as conn:
+                with db.transaction(conn):
+                    placeholders = ",".join("?" for _ in entry_ids)
+                    conn.execute(
+                        f"DELETE FROM showcase_use_reports WHERE entry_id IN ({placeholders})",
+                        tuple(entry_ids),
+                    )
+                    conn.execute(
+                        f"DELETE FROM showcase_entries WHERE id IN ({placeholders})",
+                        tuple(entry_ids),
+                    )
+                    conn.execute(
+                        "DELETE FROM users WHERE id IN (?, ?)", (owner_id, other_id)
+                    )
+
     # ── moderation ────────────────────────────────────────────────────
     def test_moderation_precheck_and_kie_policy_failures(self):
         self.logout()
@@ -3714,7 +3903,7 @@ class SaasBackendTest(unittest.TestCase):
             self.assertIn('name="twitter:card" content="summary_large_image"', html)
             self.assertIn('name="robots" content="index,follow"', html)
             self.assertIn(
-                "Browse the public before/after gallery and download full-resolution results.",
+                "Browse real before/after photos in the Community and download full-resolution results.",
                 html,
             )
             self.assertNotIn("before/after public gallery", html)
@@ -4564,8 +4753,23 @@ class SaasBackendTest(unittest.TestCase):
                     "edited_height",
                     "edited_bytes",
                     "edit_recipe",
+                    "download_count",
                 ):
                     self.assertIn(col, showcase_cols)
+                use_cols = {
+                    row["name"]
+                    for row in conn.execute("PRAGMA table_info(showcase_use_reports)")
+                }
+                self.assertEqual(
+                    use_cols,
+                    {"id", "entry_id", "use_type", "note", "created_at", "created_ts"},
+                )
+                use_indexes = {
+                    row["name"]
+                    for row in conn.execute("PRAGMA index_list(showcase_use_reports)")
+                }
+                self.assertIn("idx_showcase_use_reports_entry", use_indexes)
+                self.assertIn("idx_showcase_use_reports_ts", use_indexes)
 
                 # Migrated legacy rows stay valid: defaults + legacy fallback.
                 legacy_edit = conn.execute(
@@ -4582,8 +4786,10 @@ class SaasBackendTest(unittest.TestCase):
                 legacy_entry = conn.execute(
                     "SELECT * FROM showcase_entries WHERE id = 'legacy-entry'"
                 ).fetchone()
+                self.assertEqual(int(legacy_entry["download_count"]), 0)
                 self.assertIsNone(legacy_entry["edited_full_path"])
                 pub_entry = showcase_mod.serialize_public_entry(legacy_entry)
+                self.assertEqual(pub_entry["download_count"], 0)
                 self.assertFalse(pub_entry["edited"]["has_edit"])
                 self.assertEqual(pub_entry["edited"]["width"], 32)
                 self.assertEqual(pub_entry["edited"]["height"], 24)
@@ -4593,6 +4799,102 @@ class SaasBackendTest(unittest.TestCase):
                 )
                 self.assertIn(
                     "/download/edited", pub_entry["edited"]["download_url"]
+                )
+            finally:
+                conn.close()
+        finally:
+            shutil.rmtree(tmpdir, ignore_errors=True)
+
+    def test_prior_release_database_gains_community_download_count_and_use_reports(self):
+        """_migrate alone adds the Community column/table on a prior-release DB."""
+        import showcase as showcase_mod
+
+        tmpdir = tempfile.mkdtemp(prefix="8image-community-migrate-")
+        path = os.path.join(tmpdir, "prior.db")
+        try:
+            db.init_db(path)
+            ts = time.time()
+            raw = sqlite3.connect(path)
+            try:
+                # Roll the fresh schema back to the release before the Community
+                # loop: no download_count column and no use-report table. The
+                # pre-existing row stands in for a deployed database's data.
+                raw.execute("DROP TABLE showcase_use_reports")
+                raw.execute("ALTER TABLE showcase_entries DROP COLUMN download_count")
+                raw.execute(
+                    """
+                    INSERT INTO showcase_entries
+                        (id, generation_id, status, before_full_path,
+                         after_full_path, after_master_path, created_at, created_ts)
+                    VALUES ('prior-entry', 'prior-gen', 'published',
+                            'showcase/prior-entry/before.png',
+                            'showcase/prior-entry/after.png',
+                            'showcase/prior-entry/after.png', ?, ?)
+                    """,
+                    (db.now_iso(ts), ts),
+                )
+                raw.commit()
+            finally:
+                raw.close()
+
+            conn = db.connect(path)
+            try:
+                db._migrate(conn)
+                cols = {
+                    row["name"]: row
+                    for row in conn.execute("PRAGMA table_info(showcase_entries)")
+                }
+                self.assertIn("download_count", cols)
+                self.assertEqual(int(cols["download_count"]["notnull"]), 1)
+                self.assertEqual(int(cols["download_count"]["dflt_value"]), 0)
+                use_cols = {
+                    row["name"]
+                    for row in conn.execute("PRAGMA table_info(showcase_use_reports)")
+                }
+                self.assertEqual(
+                    use_cols,
+                    {"id", "entry_id", "use_type", "note", "created_at", "created_ts"},
+                )
+                use_indexes = {
+                    row["name"]
+                    for row in conn.execute("PRAGMA index_list(showcase_use_reports)")
+                }
+                self.assertIn("idx_showcase_use_reports_entry", use_indexes)
+                self.assertIn("idx_showcase_use_reports_ts", use_indexes)
+                entry = conn.execute(
+                    "SELECT * FROM showcase_entries WHERE id = 'prior-entry'"
+                ).fetchone()
+                self.assertEqual(int(entry["download_count"]), 0)
+                self.assertEqual(
+                    showcase_mod.serialize_public_entry(entry)["download_count"], 0
+                )
+                # The migrated table accepts notes and the row can be counted.
+                with db.transaction(conn):
+                    conn.execute(
+                        "INSERT INTO showcase_use_reports "
+                        "(entry_id, use_type, note, created_at, created_ts) "
+                        "VALUES ('prior-entry', 'personal', 'test', ?, ?)",
+                        (db.now_iso(ts), ts),
+                    )
+                    conn.execute(
+                        "UPDATE showcase_entries SET download_count = download_count + 1 "
+                        "WHERE id = 'prior-entry'"
+                    )
+                self.assertEqual(
+                    conn.execute(
+                        "SELECT COUNT(*) AS c FROM showcase_use_reports "
+                        "WHERE entry_id = 'prior-entry'"
+                    ).fetchone()["c"],
+                    1,
+                )
+                self.assertEqual(
+                    int(
+                        conn.execute(
+                            "SELECT download_count FROM showcase_entries "
+                            "WHERE id = 'prior-entry'"
+                        ).fetchone()["download_count"]
+                    ),
+                    1,
                 )
             finally:
                 conn.close()
@@ -4930,6 +5232,157 @@ class SaasBackendTest(unittest.TestCase):
             self.assertEqual(o.status_code, 200)
             self.assertIn("attachment", o.headers.get("Content-Disposition", ""))
             o.close()
+
+    # ── Community copy fallbacks on landing payloads ─────────────────────
+    def test_landing_community_fallback_labels(self):
+        """Unnamed showcase entries use Community wording on landing surfaces."""
+        self.logout()
+        anon = self.app.test_client()
+        anon.environ_base["REMOTE_ADDR"] = "203.0.113.216"
+        entry_id = f"commfallback{int(time.time() * 1000)}"
+        entry_dir = os.path.join(config.MEDIA_DIR, "showcase", entry_id)
+        os.makedirs(entry_dir, exist_ok=True)
+        for name, color in (
+            ("before.png", (10, 20, 30)),
+            ("after.png", (90, 120, 150)),
+        ):
+            with open(os.path.join(entry_dir, name), "wb") as fh:
+                fh.write(make_png(color=color, size=(64, 48)))
+        ts = time.time()
+        rel_before = f"showcase/{entry_id}/before.png"
+        rel_after = f"showcase/{entry_id}/after.png"
+        with db.db_connection() as conn:
+            with db.transaction(conn):
+                conn.execute(
+                    """
+                    INSERT INTO showcase_entries
+                        (id, user_id, generation_id, status, display_name, caption,
+                         featured, sort_order, is_admin,
+                         before_full_path, after_full_path, after_master_path,
+                         before_width, before_height, after_width, after_height,
+                         created_at, created_ts, published_at, published_ts,
+                         updated_at, updated_ts)
+                    VALUES (?, NULL, ?, 'published', NULL, '', 0, 0, 1, ?, ?, ?,
+                            64, 48, 64, 48, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        entry_id,
+                        f"gen-{entry_id}",
+                        rel_before,
+                        rel_after,
+                        rel_after,
+                        db.now_iso(ts),
+                        ts,
+                        db.now_iso(ts),
+                        ts,
+                        db.now_iso(ts),
+                        ts,
+                    ),
+                )
+        demo_item_id = None
+        detail_item_id = None
+        try:
+            self.login_admin()
+
+            # 1) Landing demo: admin item label + source, and public item label.
+            r = self.client.post(
+                "/api/admin/landing-demo/from-showcase",
+                json={"showcase_entry_id": entry_id},
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+            added = next(
+                item
+                for item in r.get_json()["items"]
+                if item.get("showcase_entry_id") == entry_id
+            )
+            demo_item_id = added["id"]
+            self.assertEqual(added["label"], "Community photo")
+            self.assertEqual(added["source"], "Community")
+            pub_demo = anon.get("/api/landing/demo").get_json()["items"]
+            pub_demo_item = next(
+                item for item in pub_demo if item["id"] == demo_item_id
+            )
+            self.assertEqual(pub_demo_item["label"], "Community photo")
+
+            # 2) Detail spotlight: admin source + public source_label fallback.
+            r = self.client.post(
+                "/api/admin/landing-details",
+                json={
+                    "kind": "showcase",
+                    "showcase_entry_id": entry_id,
+                    "title": "Community detail",
+                    "description": "Fallback label check",
+                    "crop": {"x": 0.1, "y": 0.1, "w": 0.3, "h": 0.3},
+                },
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+            detail_item = next(
+                item
+                for item in r.get_json()["items"]
+                if item.get("showcase_entry_id") == entry_id
+            )
+            detail_item_id = detail_item["id"]
+            admin_details = self.client.get("/api/admin/landing-details").get_json()
+            detail_source = next(
+                source
+                for source in admin_details["sources"]
+                if source.get("showcase_entry_id") == entry_id
+            )
+            self.assertEqual(detail_source["label"], "Community photo")
+            pub_details = anon.get("/api/landing/details").get_json()["items"]
+            pub_detail = next(
+                item for item in pub_details if item["id"] == detail_item_id
+            )
+            self.assertEqual(pub_detail["source_label"], "Community photo")
+
+            # 3) How-it-works pipeline: admin and public side labels.
+            r = self.client.post(
+                "/api/admin/landing-pipeline",
+                json={"showcase_entry_id": entry_id},
+                headers=self.headers(),
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+            pipeline = r.get_json()
+            self.assertEqual(pipeline["before"]["source"], "showcase")
+            self.assertEqual(pipeline["before"]["label"], "Community photo")
+            self.assertEqual(pipeline["after"]["label"], "Community photo")
+            public_pipeline = anon.get("/api/landing/how-it-works").get_json()
+            self.assertEqual(public_pipeline["before"]["label"], "Community photo")
+            self.assertEqual(public_pipeline["after"]["label"], "Community photo")
+        finally:
+            try:
+                self.client.delete(
+                    "/api/admin/landing-pipeline", headers=self.headers()
+                )
+            except Exception:
+                pass
+            with db.db_connection() as conn:
+                with db.transaction(conn):
+                    if demo_item_id:
+                        conn.execute(
+                            "DELETE FROM landing_demo_items WHERE id = ?",
+                            (demo_item_id,),
+                        )
+                    if detail_item_id:
+                        conn.execute(
+                            "DELETE FROM landing_detail_items WHERE id = ?",
+                            (detail_item_id,),
+                        )
+                    conn.execute(
+                        "DELETE FROM landing_detail_items WHERE showcase_entry_id = ?",
+                        (entry_id,),
+                    )
+                    conn.execute(
+                        "DELETE FROM landing_demo_items WHERE showcase_entry_id = ?",
+                        (entry_id,),
+                    )
+                    conn.execute(
+                        "DELETE FROM showcase_entries WHERE id = ?", (entry_id,)
+                    )
+            shutil.rmtree(entry_dir, ignore_errors=True)
+            self.logout()
 
     # ── landing demo curation: seed defaults, reorder/remove, showcase add ──
     def test_landing_demo_admin_controls(self):
@@ -5749,7 +6202,7 @@ class SaasBackendTest(unittest.TestCase):
             self.assertFalse(body["award"]["token_awarded"])
             self.assertEqual(body["award"]["quarters"], 1)
             self.assertEqual(body["entry"]["status"], "published")
-            self.assertEqual(body["entry"]["label"], "Customer result")
+            self.assertEqual(body["entry"]["label"], "Community photo")
 
             me = user_client.get("/api/auth/me").get_json()["user"]
             self.assertEqual(me["showcase_quarters"], 1)
@@ -5761,7 +6214,7 @@ class SaasBackendTest(unittest.TestCase):
             self.assertEqual(pub.status_code, 200)
             items = pub.get_json()["items"]
             pub_entry = next(x for x in items if x["id"] == entry1_id)
-            self.assertEqual(pub_entry["label"], "Customer result")
+            self.assertEqual(pub_entry["label"], "Community photo")
             self.assertEqual(pub_entry["display_name"], "Alex")
             self.assertEqual(pub_entry["caption"], "Golden hour")
             self.assertNotIn("is_admin", pub_entry)
@@ -5990,7 +6443,7 @@ class SaasBackendTest(unittest.TestCase):
             admin_entry_id = admin_entry["id"]
             self.assertEqual(admin_entry["status"], "published")
             self.assertTrue(admin_entry["is_admin_generated"])
-            self.assertEqual(admin_entry["label"], "Customer result")
+            self.assertEqual(admin_entry["label"], "Community photo")
             before_resp = anon.get(
                 f"/api/showcase/{admin_entry_id}/download/after"
             )
@@ -6554,6 +7007,547 @@ class SaasBackendTest(unittest.TestCase):
                 except Exception:
                     pass
             self.logout()
+
+    # ── Community recognition loop: download counts, use notes, owner receipts ──
+    def test_showcase_community_downloads_use_reports_and_mine(self):
+        import showcase as showcase_mod
+
+        self.logout()
+        anon = self.app.test_client()
+        anon.environ_base["REMOTE_ADDR"] = "203.0.113.240"
+        owner = self.app.test_client()
+        owner.environ_base["REMOTE_ADDR"] = "203.0.113.241"
+        other = self.app.test_client()
+        other.environ_base["REMOTE_ADDR"] = "203.0.113.242"
+        admin = self.app.test_client()
+        admin.environ_base["REMOTE_ADDR"] = "203.0.113.243"
+
+        stamp = str(time.time_ns())
+        owner_id = self.register(
+            f"community-owner-{stamp}@example.com", client=owner
+        )["user"]["id"]
+        other_id = self.register(
+            f"community-other-{stamp}@example.com", client=other
+        )["user"]["id"]
+        self.login_admin(admin)
+
+        base = f"comm{int(time.time() * 1000)}"
+        pub_new = f"{base}-new"
+        pub_old = f"{base}-old"
+        pending = f"{base}-pending"
+        unpublished = f"{base}-unpublished"
+        other_pub = f"{base}-otherpub"
+        other_missing = f"{base}-othermissing"
+        all_ids = [pub_new, pub_old, pending, unpublished, other_pub, other_missing]
+        all_dirs = [
+            os.path.join(config.MEDIA_DIR, "showcase", entry_id) for entry_id in all_ids
+        ]
+
+        now = time.time()
+        # id -> (user_id, status, created_ts, published_ts, files_on_disk)
+        specs = {
+            pub_new: (owner_id, "published", now - 40, now - 10, True),
+            pub_old: (owner_id, "published", now - 50, now - 20, True),
+            pending: (owner_id, "pending", now - 5, None, True),
+            unpublished: (owner_id, "unpublished", now - 60, now - 30, True),
+            other_pub: (other_id, "published", now - 30, now - 15, True),
+            other_missing: (other_id, "published", now - 20, now - 5, False),
+        }
+
+        def insert_entry(entry_id):
+            uid, status, created_ts, published_ts, files = specs[entry_id]
+            dir_path = os.path.join(config.MEDIA_DIR, "showcase", entry_id)
+            before_rel = f"showcase/{entry_id}/before.png"
+            after_rel = f"showcase/{entry_id}/after.png"
+            if files:
+                os.makedirs(dir_path, exist_ok=True)
+                for name, color in (
+                    ("before.png", (10, 20, 30)),
+                    ("after.png", (90, 120, 150)),
+                ):
+                    with open(os.path.join(dir_path, name), "wb") as fh:
+                        fh.write(make_png(color=color, size=(32, 24)))
+            with db.db_connection() as conn:
+                with db.transaction(conn):
+                    conn.execute(
+                        """
+                        INSERT INTO showcase_entries
+                            (id, user_id, generation_id, status, display_name, caption,
+                             featured, sort_order, is_admin,
+                             before_full_path, after_full_path, after_master_path,
+                             before_width, before_height, after_width, after_height,
+                             created_at, created_ts, published_at, published_ts,
+                             updated_at, updated_ts)
+                        VALUES (?, ?, ?, ?, ?, '', 0, 0, 0, ?, ?, ?, 32, 24, 32, 24,
+                                ?, ?, ?, ?, ?, ?)
+                        """,
+                        (
+                            entry_id,
+                            uid,
+                            f"gen-{entry_id}",
+                            status,
+                            f"Entry {entry_id}",
+                            before_rel,
+                            after_rel,
+                            after_rel,
+                            db.now_iso(created_ts),
+                            created_ts,
+                            db.now_iso(published_ts)
+                            if published_ts is not None
+                            else None,
+                            published_ts,
+                            db.now_iso(created_ts),
+                            created_ts,
+                        ),
+                    )
+
+        def count_for(entry_id):
+            with db.db_connection() as conn:
+                row = conn.execute(
+                    "SELECT download_count FROM showcase_entries WHERE id = ?",
+                    (entry_id,),
+                ).fetchone()
+                return int(row["download_count"]) if row is not None else None
+
+        def use_rows(entry_id):
+            with db.db_connection() as conn:
+                return [
+                    dict(row)
+                    for row in conn.execute(
+                        "SELECT * FROM showcase_use_reports WHERE entry_id = ? "
+                        "ORDER BY id",
+                        (entry_id,),
+                    ).fetchall()
+                ]
+
+        def csrf_headers(client):
+            return {"X-CSRF-Token": self.csrf(client)}
+
+        try:
+            for entry_id in all_ids:
+                insert_entry(entry_id)
+
+            # /mine requires authentication.
+            r = anon.get("/api/showcase/mine")
+            self.assertEqual(r.status_code, 401)
+            self.assertEqual(
+                r.get_json(),
+                {"error": "Please sign in to continue.", "code": "auth_required"},
+            )
+
+            # Public list exposes download_count from the start (and the
+            # Community label).
+            pub = anon.get("/api/showcase?limit=200")
+            self.assertEqual(pub.status_code, 200)
+            pub_by_id = {item["id"]: item for item in pub.get_json()["items"]}
+            for entry_id in (pub_new, pub_old, other_pub, other_missing):
+                self.assertIn(entry_id, pub_by_id)
+                self.assertEqual(pub_by_id[entry_id]["download_count"], 0)
+            self.assertNotIn(pending, pub_by_id)
+            self.assertNotIn(unpublished, pub_by_id)
+            self.assertEqual(pub_by_id[pub_new]["label"], "Community photo")
+
+            # Original / Raw 8K / Final edit downloads each count once, only
+            # for a published entry whose full file was actually served.
+            for side in ("before", "after", "edited"):
+                r = anon.get(f"/api/showcase/{pub_new}/download/{side}")
+                self.assertEqual(r.status_code, 200, (side, r.get_json()))
+                self.assertIn("attachment", r.headers.get("Content-Disposition", ""))
+                r.close()
+            self.assertEqual(count_for(pub_new), 3)
+
+            # HEAD is not a download (no body served).
+            r = anon.head(f"/api/showcase/{pub_old}/download/before")
+            self.assertEqual(r.status_code, 200)
+            self.assertEqual(count_for(pub_old), 0)
+
+            # Missing full files, invalid sides and unknown entries are 404s
+            # and never increment the counter.
+            r = anon.get(f"/api/showcase/{other_missing}/download/before")
+            self.assertEqual(r.status_code, 404)
+            r.close()
+            self.assertEqual(count_for(other_missing), 0)
+            self.assertEqual(
+                anon.get(f"/api/showcase/{pub_old}/download/nope").status_code, 404
+            )
+            self.assertEqual(
+                anon.get(f"/api/showcase/{base}-nope/download/before").status_code, 404
+            )
+            self.assertEqual(count_for(pub_old), 0)
+
+            # Pending/unpublished entries are hidden from anonymous downloads;
+            # the admin preview path serves them but must not count.
+            for entry_id in (pending, unpublished):
+                self.assertEqual(
+                    anon.get(f"/api/showcase/{entry_id}/download/after").status_code,
+                    404,
+                )
+                r = admin.get(f"/api/showcase/{entry_id}/download/after")
+                self.assertEqual(r.status_code, 200, entry_id)
+                r.close()
+                self.assertEqual(count_for(entry_id), 0)
+
+            pub_by_id = {
+                item["id"]: item
+                for item in anon.get("/api/showcase?limit=200").get_json()["items"]
+            }
+            self.assertEqual(pub_by_id[pub_new]["download_count"], 3)
+            self.assertEqual(pub_by_id[pub_old]["download_count"], 0)
+
+            # ── POST /api/showcase/<id>/use-report ──
+            report_url = f"/api/showcase/{pub_new}/use-report"
+            anon_headers = csrf_headers(anon)
+            for bad_body in (
+                {},
+                {"note": "No type"},
+                {"use_type": "advertising"},
+                {"use_type": ["personal"]},
+            ):
+                r = anon.post(report_url, json=bad_body, headers=anon_headers)
+                self.assertEqual(r.status_code, 400, bad_body)
+                self.assertEqual(r.get_json()["code"], "invalid_use_type")
+                self.assertIn("error", r.get_json())
+            # Malformed / missing JSON bodies are rejected as invalid_body.
+            r = anon.post(
+                report_url,
+                data="not json",
+                content_type="application/json",
+                headers=anon_headers,
+            )
+            self.assertEqual(r.status_code, 400)
+            self.assertEqual(r.get_json()["code"], "invalid_body")
+            r = anon.post(report_url, headers=anon_headers)
+            self.assertEqual(r.status_code, 400)
+            self.assertEqual(r.get_json()["code"], "invalid_body")
+            # A JSON array is caught by the existing global JSON body guard.
+            r = anon.post(report_url, json=["personal"], headers=anon_headers)
+            self.assertEqual(r.status_code, 400)
+            self.assertEqual(use_rows(pub_new), [])
+
+            # Unknown, pending and unpublished entries are not reportable.
+            for entry_id in (pending, unpublished, f"{base}-nope"):
+                r = anon.post(
+                    f"/api/showcase/{entry_id}/use-report",
+                    json={"use_type": "personal", "note": "not allowed"},
+                    headers=anon_headers,
+                )
+                self.assertEqual(r.status_code, 404, entry_id)
+                self.assertEqual(r.get_json()["code"], "not_found")
+                self.assertIn("Community", r.get_json()["error"])
+            self.assertEqual(use_rows(pending), [])
+            self.assertEqual(use_rows(unpublished), [])
+
+            # Valid notes: use_type is normalized, note whitespace is
+            # collapsed and long notes are capped at 240 chars.
+            r = anon.post(
+                report_url,
+                json={"use_type": " personal ", "note": "  Family   album\nprint  "},
+                headers=anon_headers,
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+            self.assertEqual(
+                r.get_json(),
+                {
+                    "ok": True,
+                    "message": "Thanks — the photographer will see how you're using it.",
+                },
+            )
+            r = anon.post(
+                report_url,
+                json={"use_type": "social", "note": "   "},
+                headers=anon_headers,
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+            r = anon.post(
+                report_url,
+                json={"use_type": "commercial", "note": "L" * 300},
+                headers=anon_headers,
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+            rows = use_rows(pub_new)
+            self.assertEqual(
+                [row["use_type"] for row in rows],
+                ["personal", "social", "commercial"],
+            )
+            self.assertEqual(rows[0]["note"], "Family album print")
+            self.assertIsNone(rows[1]["note"])
+            self.assertEqual(rows[2]["note"], "L" * 240)
+            self.assertEqual(len(rows[2]["note"]), 240)
+            # No IP, account or email data is stored with the note.
+            self.assertNotIn("ip", rows[0])
+            self.assertNotIn("user_id", rows[0])
+
+            # A note on another user's entry is stored but never shown to the
+            # owner.
+            r = anon.post(
+                f"/api/showcase/{other_pub}/use-report",
+                json={"use_type": "blog", "note": "Other user's note"},
+                headers=anon_headers,
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+
+            # 101 direct notes on the older owner entry exercise the 100-item
+            # response cap while use_report_count stays the full total.
+            with db.db_connection() as conn:
+                with db.transaction(conn):
+                    for index in range(101):
+                        ts = now + index * 0.001
+                        conn.execute(
+                            "INSERT INTO showcase_use_reports "
+                            "(entry_id, use_type, note, created_at, created_ts) "
+                            "VALUES (?, 'other', ?, ?, ?)",
+                            (pub_old, f"direct-{index}", db.now_iso(ts), ts),
+                        )
+
+            # ── GET /api/showcase/mine ──
+            r = owner.get("/api/showcase/mine")
+            self.assertEqual(r.status_code, 200, r.get_json())
+            self.assertEqual(r.headers.get("Cache-Control"), "no-store")
+            mine = r.get_json()
+            self.assertEqual(set(mine), {"items", "total"})
+            self.assertEqual(mine["total"], 2)
+            self.assertEqual(
+                [item["id"] for item in mine["items"]], [pub_new, pub_old]
+            )
+            mine_new, mine_old = mine["items"]
+            # Every public entry field is included unchanged.
+            for key, value in pub_by_id[pub_new].items():
+                self.assertEqual(mine_new[key], value, key)
+            self.assertEqual(mine_new["status"], "published")
+            self.assertEqual(mine_new["download_count"], 3)
+            self.assertEqual(mine_new["use_report_count"], 3)
+            self.assertEqual(
+                [note["use_type"] for note in mine_new["use_reports"]],
+                ["commercial", "social", "personal"],
+            )
+            self.assertEqual(
+                [note["note"] for note in mine_new["use_reports"]],
+                ["L" * 240, "", "Family album print"],
+            )
+            self.assertTrue(
+                all(
+                    isinstance(note["created_at"], str)
+                    and note["created_at"].endswith("Z")
+                    for note in mine_new["use_reports"]
+                )
+            )
+            self.assertEqual(mine_old["download_count"], 0)
+            self.assertEqual(mine_old["use_report_count"], 101)
+            self.assertEqual(len(mine_old["use_reports"]), 100)
+            self.assertEqual(mine_old["use_reports"][0]["note"], "direct-100")
+            self.assertEqual(mine_old["use_reports"][-1]["note"], "direct-1")
+            # Pending/unpublished/other users' entries and account data are
+            # not exposed.
+            self.assertNotIn(other_pub, [item["id"] for item in mine["items"]])
+            self.assertNotIn(other_missing, [item["id"] for item in mine["items"]])
+            for item in mine["items"]:
+                self.assertNotIn("email", item)
+                self.assertNotIn("user_id", item)
+                self.assertNotIn("owner_email", item)
+            # Notes are owner-only: the public list and admin serializer carry
+            # download_count but not use reports.
+            for key in ("use_reports", "use_report_count"):
+                self.assertNotIn(key, pub_by_id[pub_new])
+            admin_entry = next(
+                entry
+                for entry in admin.get(
+                    "/api/admin/showcase?status=published"
+                ).get_json()["entries"]
+                if entry["id"] == pub_new
+            )
+            self.assertEqual(admin_entry["download_count"], 3)
+            self.assertNotIn("use_reports", admin_entry)
+            self.assertNotIn("use_report_count", admin_entry)
+
+            # ── Per-IP rate limit (30/hour, its own bucket) ──
+            self.assertEqual(showcase_mod._USE_RATE_LIMIT, 30)
+            self.assertEqual(showcase_mod._USE_RATE_WINDOW_SECONDS, 3600)
+            self.assertEqual(
+                set(showcase_mod._USE_REPORT_TYPES),
+                {"personal", "social", "blog", "education", "commercial", "other"},
+            )
+            self.assertIsNot(
+                showcase_mod._use_attempts, showcase_mod._report_attempts
+            )
+            burst = self.app.test_client()
+            burst.environ_base["REMOTE_ADDR"] = "203.0.113.244"
+            burst_headers = csrf_headers(burst)
+            burst_url = f"/api/showcase/{other_missing}/use-report"
+            for index in range(showcase_mod._USE_RATE_LIMIT):
+                r = burst.post(
+                    burst_url, json={"use_type": "other"}, headers=burst_headers
+                )
+                self.assertEqual(r.status_code, 200, (index, r.get_json()))
+            r = burst.post(burst_url, json={"use_type": "other"}, headers=burst_headers)
+            self.assertEqual(r.status_code, 429, r.get_json())
+            self.assertEqual(r.get_json()["code"], "rate_limited")
+            self.assertIn("error", r.get_json())
+            self.assertEqual(
+                len(use_rows(other_missing)), showcase_mod._USE_RATE_LIMIT
+            )
+            # The abuse-report bucket is untouched.
+            self.assertNotIn("203.0.113.244", showcase_mod._report_attempts)
+
+            # A different client IP is not affected by that bucket.
+            visitor = self.app.test_client()
+            visitor.environ_base["REMOTE_ADDR"] = "203.0.113.245"
+            r = visitor.post(
+                burst_url,
+                json={"use_type": "other", "note": "fresh ip"},
+                headers=csrf_headers(visitor),
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+            self.assertEqual(
+                len(use_rows(other_missing)), showcase_mod._USE_RATE_LIMIT + 1
+            )
+
+            # The other user's /mine sees only their own two published posts.
+            r = other.get("/api/showcase/mine")
+            self.assertEqual(r.status_code, 200, r.get_json())
+            other_mine = r.get_json()
+            self.assertEqual(other_mine["total"], 2)
+            self.assertEqual(
+                [item["id"] for item in other_mine["items"]],
+                [other_missing, other_pub],
+            )
+            other_items = {item["id"]: item for item in other_mine["items"]}
+            self.assertEqual(
+                other_items[other_missing]["use_report_count"],
+                showcase_mod._USE_RATE_LIMIT + 1,
+            )
+            self.assertEqual(other_items[other_missing]["download_count"], 0)
+            self.assertEqual(other_items[other_pub]["use_report_count"], 1)
+            self.assertEqual(
+                [note["note"] for note in other_items[other_pub]["use_reports"]],
+                ["Other user's note"],
+            )
+            self.assertNotIn(pub_new, other_items)
+            self.assertNotIn(pub_old, other_items)
+
+            # ── Admin delete removes the entry and its use notes ──
+            r = admin.delete(
+                f"/api/admin/showcase/{pub_new}", headers=self.headers(admin)
+            )
+            self.assertEqual(r.status_code, 200, r.get_json())
+            self.assertEqual(use_rows(pub_new), [])
+            self.assertIsNone(count_for(pub_new))
+            self.assertEqual(
+                [
+                    item["id"]
+                    for item in owner.get("/api/showcase/mine").get_json()["items"]
+                ],
+                [pub_old],
+            )
+            self.assertNotIn(
+                pub_new,
+                {
+                    item["id"]
+                    for item in anon.get("/api/showcase?limit=200").get_json()["items"]
+                },
+            )
+        finally:
+            for dir_path in all_dirs:
+                shutil.rmtree(dir_path, ignore_errors=True)
+            with db.db_connection() as conn:
+                with db.transaction(conn):
+                    placeholders = ",".join("?" for _ in all_ids)
+                    conn.execute(
+                        f"DELETE FROM showcase_use_reports WHERE entry_id IN ({placeholders})",
+                        tuple(all_ids),
+                    )
+                    conn.execute(
+                        f"DELETE FROM showcase_entries WHERE id IN ({placeholders})",
+                        tuple(all_ids),
+                    )
+            with showcase_mod._use_attempts_lock:
+                showcase_mod._use_attempts.clear()
+
+    def test_showcase_use_reports_cleanup_and_missing_table_tolerance(self):
+        import showcase as showcase_mod
+
+        # _delete_entry_reports_in_tx tolerates either table being absent and
+        # deletes from both when present.
+        mem = sqlite3.connect(":memory:")
+        try:
+            showcase_mod._delete_entry_reports_in_tx(mem, "missing-both")
+            mem.execute("CREATE TABLE showcase_reports (entry_id TEXT)")
+            mem.execute("INSERT INTO showcase_reports (entry_id) VALUES ('e1')")
+            showcase_mod._delete_entry_reports_in_tx(mem, "e1")
+            self.assertEqual(
+                mem.execute("SELECT COUNT(*) FROM showcase_reports").fetchone()[0], 0
+            )
+            mem.execute(
+                "CREATE TABLE showcase_use_reports "
+                "(entry_id TEXT, use_type TEXT, note TEXT)"
+            )
+            mem.execute("INSERT INTO showcase_reports (entry_id) VALUES ('e2')")
+            mem.execute(
+                "INSERT INTO showcase_use_reports (entry_id, use_type, note) "
+                "VALUES ('e2', 'personal', 'hi')"
+            )
+            showcase_mod._delete_entry_reports_in_tx(mem, "e2")
+            self.assertEqual(
+                mem.execute("SELECT COUNT(*) FROM showcase_reports").fetchone()[0], 0
+            )
+            self.assertEqual(
+                mem.execute(
+                    "SELECT COUNT(*) FROM showcase_use_reports"
+                ).fetchone()[0],
+                0,
+            )
+            mem.commit()
+        finally:
+            mem.close()
+
+        # The owner-view helper tolerates an un-migrated DB without the table.
+        mem = sqlite3.connect(":memory:")
+        mem.row_factory = sqlite3.Row
+        try:
+            self.assertEqual(
+                showcase_mod._entry_use_reports(mem, ["entry-without-table"]),
+                ({}, {}),
+            )
+            self.assertEqual(showcase_mod._entry_use_reports(mem, []), ({}, {}))
+        finally:
+            mem.close()
+
+        # Expired-pending cleanup removes the entry's use notes with its row.
+        now = time.time()
+        with self.isolated_media_env(prefix="8image-community-cleanup-") as (
+            conn,
+            _tmpdir,
+        ):
+            self.insert_showcase_entry(
+                conn,
+                "old-pending-community",
+                status="pending",
+                created_ts=now - 30 * 86400,
+            )
+            self.insert_showcase_entry(
+                conn, "anchor-community", status="published", created_ts=now - 60
+            )
+            with db.transaction(conn):
+                conn.execute(
+                    "INSERT INTO showcase_use_reports "
+                    "(entry_id, use_type, note, created_at, created_ts) "
+                    "VALUES ('old-pending-community', 'other', 'stray', ?, ?)",
+                    (db.now_iso(now), now),
+                )
+            self.assertEqual(
+                showcase_mod.cleanup_expired_pending_entries(conn, now=now), 1
+            )
+            self.assertIsNone(
+                conn.execute(
+                    "SELECT 1 FROM showcase_entries WHERE id = 'old-pending-community'"
+                ).fetchone()
+            )
+            self.assertEqual(
+                conn.execute(
+                    "SELECT COUNT(*) AS c FROM showcase_use_reports "
+                    "WHERE entry_id = 'old-pending-community'"
+                ).fetchone()["c"],
+                0,
+            )
 
     def test_tiled_free_watermark_and_free_edit_guards(self):
         from PIL import Image as PILImage

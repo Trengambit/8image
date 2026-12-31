@@ -177,7 +177,7 @@ class ContinueRun(RealLiveRun):
                 self.wait_text("Choose a top-up", timeout=40, desc="Tokens & billing tab after failed portal")
 
             # 6. Admin login + refund
-            self.panel.set_step("Signing out of the test account", "Using the header Sign out button…")
+            self.panel.set_step("Signing out of the test account", "Using the avatar menu → Sign out…")
             self.logout()
             self.panel.set_step(
                 "Signing in as production admin",
@@ -345,7 +345,7 @@ return [...row.querySelectorAll('button')].find(b => (b.innerText || '').trim() 
             )
 
             # 7. Live OAuth provider logins
-            self.panel.set_step("Signing out of admin before OAuth tests", "Using the header Sign out button…")
+            self.panel.set_step("Signing out of admin before OAuth tests", "Using the avatar menu → Sign out…")
             self.logout()
             for provider, label in (("google", "Google"), ("github", "GitHub"), ("x", "X")):
                 label_ok = False

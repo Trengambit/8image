@@ -69,7 +69,7 @@ const TABS = [
   { id: "overview", label: "Overview", icon: BarChart3 },
   { id: "users", label: "Users", icon: Users },
   { id: "generations", label: "Generations", icon: ImageIcon },
-  { id: "showcase", label: "Public gallery", icon: Images },
+  { id: "showcase", label: "Community", icon: Images },
   { id: "landing-demo", label: "Landing demo", icon: GalleryHorizontal },
   { id: "landing-details", label: "Detail spotlights", icon: ZoomIn },
   { id: "purchases", label: "Purchases", icon: ReceiptText },
@@ -441,7 +441,7 @@ const TX_LABELS = {
   admin_credit: "Admin credit",
   admin_debit: "Admin debit",
   purchase: "Token top-up",
-  showcase_reward: "Public gallery reward",
+  showcase_reward: "Community credit",
 };
 
 function UserLedgerModal({ target, onClose }) {
@@ -2119,10 +2119,10 @@ export default function AdminPage({ user }) {
                 <span>
                   Image storage on 8image:{" "}
                   <strong className="font-medium text-emerald-300">
-                    temporary full-res + public gallery
+                    temporary full-res + Community posts
                   </strong>{" "}
                   — paid/admin originals and 8K masters are deleted after{" "}
-                  {stats.revenue.image_retention_days} days; approved public gallery entries are kept
+                  {stats.revenue.image_retention_days} days; approved Community posts are kept
                   permanently. Task IDs and preview thumbnails expire after{" "}
                   {stats.revenue.image_retention_days} days.
                 </span>

@@ -172,12 +172,24 @@ class UI:
         )
         return page
 
+    def open_account_menu(self):
+        """Open the app-header avatar menu and return the menu locator."""
+        page = self.page
+        button = page.locator("header [data-testid='account-menu-button']")
+        button.wait_for(state="visible", timeout=10000)
+        if button.get_attribute("aria-expanded") != "true":
+            button.click()
+        menu = page.get_by_test_id("account-menu")
+        menu.wait_for(state="visible", timeout=5000)
+        return menu
+
     def logout(self):
         page = self.page
-        # The Account hub also has a "Sign out" button (data-testid
-        # account-signout); target the header's sign-out icon so the helper is
-        # unambiguous when the current page is /account.
-        page.locator("header").get_by_role("button", name="Sign out", exact=True).click()
+        # There is no standalone header sign-out button any more: Sign out is
+        # the last item in the avatar menu. (The Account hub keeps its own
+        # account-signout button, which is tested separately.)
+        self.open_account_menu()
+        page.get_by_test_id("account-menu-signout").click()
         page.locator("header").get_by_role("button", name="Sign in", exact=True).wait_for(timeout=10000)
         return page
 
@@ -228,6 +240,51 @@ def test_public_pages(browser):
     page = ui.page
     page.goto(BASE + "/", wait_until="networkidle")
     check("landing hero heading present", page.locator("h1").count() >= 1)
+    header = page.locator("header")
+    public_nav = header.locator('nav[aria-label="Public navigation"]')
+    public_nav_labels = [label.strip() for label in public_nav.locator("a").all_inner_texts()]
+    check(
+        "logged-out public header shows How it works, Community, Pricing and Help",
+        public_nav_labels == ["How it works", "Community", "Pricing", "Help"],
+        public_nav_labels,
+    )
+    public_nav_hrefs = public_nav.locator("a").evaluate_all(
+        "els => els.map(e => e.getAttribute('href'))"
+    )
+    check(
+        "public header nav links sections (Community scrolls on landing) and /help",
+        public_nav_hrefs == ["#how-it-works", "#showcase", "#pricing", "/help"],
+        public_nav_hrefs,
+    )
+    public_nav.get_by_role("link", name="Community", exact=True).click()
+    page.wait_for_function("() => window.location.hash === '#showcase'", timeout=5000)
+    check(
+        "public header Community link scrolls the landing page to #showcase",
+        page.evaluate("() => window.location.hash") == "#showcase"
+        and page.evaluate("() => window.location.pathname") == "/",
+        (page.evaluate("() => window.location.hash"), page.evaluate("() => window.location.pathname")),
+    )
+    check(
+        "logged-out public header drops the old Before / after, Details, FAQ and Public gallery anchors",
+        all(
+            public_nav.get_by_text(label, exact=True).count() == 0
+            for label in ("Before / after", "Details", "FAQ", "Public gallery")
+        ),
+        public_nav.inner_text(),
+    )
+    check(
+        "logged-out public header offers Sign in and Try it free (no old Start free / Open app)",
+        header.get_by_role("button", name="Sign in", exact=True).count() == 1
+        and header.get_by_role("button", name="Try it free", exact=True).count() == 1
+        and header.get_by_role("button", name="Start free", exact=True).count() == 0
+        and header.get_by_role("button", name="Open app", exact=True).count() == 0,
+        header.locator("button").all_inner_texts(),
+    )
+    check(
+        "public footer renames the gallery link to Community",
+        page.locator('footer a[href="/showcase"]').inner_text().strip() == "Community",
+        page.locator('footer a[href="/showcase"]').inner_text(),
+    )
     check("landing shows pricing section", page.locator("#pricing").count() == 1)
     pack_cards = page.locator("#pricing button", has_text=re.compile(r"^Choose "))
     check("landing shows 6 pricing packs", pack_cards.count() == 6, pack_cards.count())
@@ -323,24 +380,24 @@ def test_public_pages(browser):
     meta_page.goto(BASE + "/contact", wait_until="networkidle")
     meta_page.locator('footer a[href="/showcase"]').click()
     meta_page.wait_for_function("() => window.location.pathname === '/showcase'")
-    meta_page.locator("h1").filter(has_text="Public gallery").wait_for(timeout=15000)
+    meta_page.locator("h1").filter(has_text="Community").wait_for(timeout=15000)
     gallery_meta = read_route_meta(meta_page)
     check(
         "showcase SPA navigation refreshes canonical, OG and Twitter metadata",
         gallery_meta["canonical"] == origin + "/showcase"
         and gallery_meta["ogUrl"] == origin + "/showcase"
-        and gallery_meta["title"] == "Public gallery — Real 8image before & after results"
+        and gallery_meta["title"] == "Community — Real 8image before & after results"
         and gallery_meta["description"]
-        == "Browse real 8image before/after results from approved public gallery entries. View and download the full-resolution results."
-        and gallery_meta["ogTitle"] == "Public gallery — 8image before & after results"
+        == "Browse real 8image before/after results shared in the Community. Free to use, no attribution required — download the full-resolution original, raw 8K or final edit."
+        and gallery_meta["ogTitle"] == "Community — 8image before & after results"
         and gallery_meta["ogDescription"]
-        == "See real before/after results enhanced with 8image and view the public gallery."
+        == "See real before/after results enhanced with 8image and explore the Community."
         and gallery_meta["twitterTitle"] == gallery_meta["ogTitle"]
         and gallery_meta["twitterDescription"] == gallery_meta["ogDescription"],
         gallery_meta,
     )
     check(
-        "public gallery footer keeps the AGPL source link",
+        "Community footer keeps the AGPL source link",
         meta_page.locator('footer a[href="https://github.com/Trengambit/8image"]').count() == 1,
     )
     meta_page.locator('footer a[href="/terms"]').click()
@@ -350,7 +407,7 @@ def test_public_pages(browser):
     )
     terms_meta = read_route_meta(meta_page)
     check(
-        "SPA navigation away from the public gallery refreshes canonical and social metadata",
+        "SPA navigation away from the Community page refreshes canonical and social metadata",
         terms_meta["canonical"] == origin + "/terms"
         and terms_meta["ogUrl"] == origin + "/terms"
         and terms_meta["title"] == "Terms of Service — 8image"
@@ -518,6 +575,14 @@ def test_public_pages(browser):
         and landing_final_srcs[0] == mock_landing_results[0]["edited"]["display_url"],
         landing_final_srcs[:2],
     )
+    landing_tile_texts = page.locator("#showcase article").all_inner_texts()
+    check(
+        "landing Community tiles use the Community photo badge (no Customer result label)",
+        len(landing_tile_texts) == 12
+        and all("community photo" in text.lower() for text in landing_tile_texts)
+        and all("customer result" not in text.lower() for text in landing_tile_texts),
+        landing_tile_texts[:2],
+    )
     page.unroute("**/api/showcase?limit=12*", fake_landing_showcase)
 
     # Landing section order and raised spotlight cap (all items render).
@@ -593,7 +658,7 @@ def test_public_pages(browser):
     page.get_by_role("heading", name="Report abuse").wait_for(timeout=8000)
     check("report-abuse page has abuse mailto links", page.locator('a[href^="mailto:"]').count() >= 1)
 
-    # Public gallery: newest-published-first, cards show the creator's final
+    # Community: newest-published-first, cards show the creator's final
     # edit (without branding) and offer three distinct downloads. The visitor
     # Editing mode from the previous phase is gone.
     public_entries = (
@@ -644,21 +709,66 @@ def test_public_pages(browser):
     )
 
     page.goto(BASE + "/showcase", wait_until="networkidle")
-    check("testimonials page has h1", page.locator("h1").count() == 1)
-    check("testimonials lists public entries", "customer result" in page.locator("body").inner_text().lower())
+    check("Community page has h1", page.locator("h1").count() == 1)
+    off_landing_nav_hrefs = page.locator(
+        'header nav[aria-label="Public navigation"] a'
+    ).evaluate_all("els => els.map(e => e.getAttribute('href'))")
+    check(
+        "off-landing public header links back to landing anchors, /showcase and /help",
+        off_landing_nav_hrefs
+        == ["/#how-it-works", "/showcase", "/#pricing", "/help"],
+        off_landing_nav_hrefs,
+    )
+    def trigger_download(locator, timeout=30000):
+        # Firefox can stall Playwright's click while it waits for a download
+        # navigation signal to settle, or miss Playwright's download event
+        # after the page's earlier downloads — even though the server serves
+        # the file. Fall back to a DOM click there (which still fires the real
+        # anchor download and the React onClick prompt handler) and verify the
+        # download through download_count instead.
+        if BROWSER == "firefox":
+            locator.evaluate("el => el.click()")
+            return None
+        with page.expect_download(timeout=timeout) as dl_info:
+            locator.click()
+        return dl_info.value
+
     showcase_text = page.locator("body").inner_text().lower()
+    community_h1 = page.locator("h1").inner_text().strip()
+    check(
+        "Community page h1 and eyebrow use the Community label",
+        community_h1 == "Community — real before & after results"
+        and page.locator("main p").filter(has_text=re.compile(r"^Community$", re.I)).count() == 1,
+        community_h1,
+    )
+    check(
+        "Community page lists public entries with Photo by bylines",
+        "photo by museum facade" in showcase_text
+        and all(
+            f"photo by {entry['display_name']}".lower() in showcase_text
+            for entry in public_entries
+        ),
+        showcase_text[:400],
+    )
+    check(
+        "Community page drops the old public gallery and customer-result wording",
+        "public gallery" not in showcase_text and "customer result" not in showcase_text,
+        showcase_text[:300],
+    )
     check(
         "showcase calls out that on-page previews are downscaled",
         "downscaled previews" in showcase_text and "download-only" in showcase_text,
     )
     check(
-        "public gallery copy describes the creator's final edit and 3 downloads",
+        "Community copy describes the creator's final edit, 3 downloads and no credit required",
         "original, raw 8k and final edit" in showcase_text
-        and "creator's own final edit" in showcase_text,
+        and "creator's own final edit" in showcase_text
+        and "no credit required" in showcase_text
+        and "no login" in showcase_text,
         showcase_text[:400],
     )
     check(
-        "visitor Editing mode is gone from the public gallery",
+        "visitor Editing mode is gone from the Community page",
         page.get_by_role("button", name="Editing mode", exact=True).count() == 0
         and page.locator('button[title^="Open editing mode"]').count() == 0
         and page.get_by_text("Editing mode", exact=True).count() == 0,
@@ -670,7 +780,7 @@ def test_public_pages(browser):
         "els => els.map(e => e.getAttribute('aria-label').split(': ').slice(1).join(': '))"
     )
     check(
-        "public gallery cards render in the newest-first API order",
+        "Community cards render in the newest-first API order",
         gallery_titles == [e.get("display_name") for e in public_entries],
         gallery_titles,
     )
@@ -679,7 +789,7 @@ def test_public_pages(browser):
         "els => els.map(e => e.getAttribute('src') || '')"
     )
     check(
-        "public gallery cards display the creator's final edit image",
+        "Community cards display the creator's final edit image",
         card_final_imgs.count() == len(public_entries)
         and all("/media/edited/" in src for src in card_final_srcs),
         card_final_srcs[:3],
@@ -692,12 +802,140 @@ def test_public_pages(browser):
         }))"""
     )
     check(
-        "every public gallery card has Original, Raw 8K and Final edit downloads",
+        "every Community card has Original, Raw 8K and Final edit downloads",
         len(card_downloads) == len(public_entries) * 3
         and all(link["download"] for link in card_downloads),
         len(card_downloads),
     )
     first_entry = public_entries[0]
+
+    def download_count_for(entry_id):
+        items = page.request.get(BASE + "/api/showcase?limit=100").json().get("items") or []
+        match = next((e for e in items if e.get("id") == entry_id), None)
+        return int((match or {}).get("download_count") or 0)
+
+    # Playwright Firefox can miss the download event after repeated
+    # download-anchor clicks (and then stall locator actions on the pending
+    # download navigation), while the server still serves the file and bumps
+    # download_count. These helpers drive the prompt through page.evaluate in
+    # Firefox; Chromium keeps real Playwright clicks and download events.
+    def wait_until(predicate, timeout=8000, interval=120):
+        deadline = time.time() + timeout / 1000.0
+        while time.time() < deadline:
+            if predicate():
+                return True
+            page.wait_for_timeout(interval)
+        return bool(predicate())
+
+    def js_prompt_visible():
+        return page.evaluate(
+            """() => [...document.querySelectorAll('[role="dialog"]')].some(
+                d => (d.innerText || '').includes('What are you using it for?'))"""
+        )
+
+    def js_wait_prompt(visible=True, timeout=8000):
+        return wait_until(lambda: js_prompt_visible() == visible, timeout)
+
+    def js_prompt_click(testid):
+        return page.evaluate(
+            """(id) => {
+                const el = document.querySelector('[data-testid="' + id + '"]');
+                if (el) el.click();
+                return !!el;
+            }""",
+            testid,
+        )
+
+    def js_prompt_text(testid):
+        return page.evaluate(
+            """(id) => {
+                const el = document.querySelector('[data-testid="' + id + '"]');
+                return el ? (el.innerText || '') : '';
+            }""",
+            testid,
+        )
+
+    def js_prompt_close_x():
+        return page.evaluate(
+            """() => {
+                const d = [...document.querySelectorAll('[role="dialog"]')]
+                    .find(x => (x.innerText || '').includes('What are you using it for?'));
+                if (!d) return false;
+                const btn = [...d.querySelectorAll('button')].find(
+                    b => (b.getAttribute('aria-label') || b.innerText || '').trim() === 'Close');
+                if (btn) btn.click();
+                return !!btn;
+            }"""
+        )
+
+    def js_viewer_visible():
+        return page.evaluate(
+            """() => [...document.querySelectorAll('[role="dialog"]')].some(
+                d => (d.getAttribute('aria-label') || '').endsWith('before and after viewer'))"""
+        )
+
+    def js_wait_viewer(visible=True, timeout=5000):
+        return wait_until(lambda: js_viewer_visible() == visible, timeout)
+
+    def js_click_testid(testid, index=0):
+        return page.evaluate(
+            """([id, idx]) => {
+                const els = document.querySelectorAll('[data-testid="' + id + '"]');
+                if (!els[idx]) return false;
+                els[idx].click();
+                return true;
+            }""",
+            [testid, index],
+        )
+
+    def trigger_download_at(testid, index=0, timeout=30000):
+        if BROWSER == "firefox":
+            js_click_testid(testid, index)
+            return None
+        with page.expect_download(timeout=timeout) as dl_info:
+            page.get_by_test_id(testid).nth(index).click()
+        return dl_info.value
+
+    def trigger_viewer_download(testid, timeout=30000):
+        if BROWSER == "firefox":
+            page.evaluate(
+                """(id) => {
+                    const v = [...document.querySelectorAll('[role="dialog"]')]
+                        .find(d => (d.getAttribute('aria-label') || '').endsWith('before and after viewer'));
+                    const a = v && v.querySelector('[data-testid="' + id + '"]');
+                    if (a) a.click();
+                    return !!a;
+                }""",
+                testid,
+            )
+            return None
+        with page.expect_download(timeout=timeout) as dl_info:
+            page.get_by_role(
+                "dialog", name=re.compile("before and after viewer$")
+            ).get_by_test_id(testid).click()
+        return dl_info.value
+
+    def trigger_viewer_link(text, timeout=30000):
+        if BROWSER == "firefox":
+            page.evaluate(
+                """(text) => {
+                    const v = [...document.querySelectorAll('[role="dialog"]')]
+                        .find(d => (d.getAttribute('aria-label') || '').endsWith('before and after viewer'));
+                    if (!v) return false;
+                    const a = [...v.querySelectorAll('a[download]')]
+                        .find(x => (x.innerText || '').trim() === text);
+                    if (a) a.click();
+                    return !!a;
+                }""",
+                text,
+            )
+            return None
+        with page.expect_download(timeout=timeout) as dl_info:
+            page.get_by_role(
+                "dialog", name=re.compile("before and after viewer$")
+            ).get_by_role("link", name=text, exact=True).click()
+        return dl_info.value
+
     by_download_id = {}
     for link in card_downloads:
         by_download_id.setdefault(link["id"], []).append(link["href"])
@@ -711,6 +949,52 @@ def test_public_pages(browser):
         == [first_entry["edited"]["download_url"]],
         by_download_id,
     )
+    card_copy_buttons = page.get_by_test_id("community-card-copy-credit")
+    check(
+        "each Community card has a Copy credit button and a Community photo badge",
+        card_copy_buttons.count() == len(public_entries)
+        and all(text.strip() == "Copy credit" for text in card_copy_buttons.all_inner_texts())
+        and page.get_by_text("Community photo", exact=True).count() == len(public_entries),
+        (card_copy_buttons.count(), card_copy_buttons.all_inner_texts()[:3]),
+    )
+    check(
+        "cards hide the download count until a file is downloaded",
+        page.get_by_test_id("showcase-download-count").count() == 0,
+        page.get_by_test_id("showcase-download-count").all_inner_texts(),
+    )
+    card_copy_buttons.first.click()
+    copied_button = page.get_by_test_id("community-card-copy-credit").first
+    try:
+        page.wait_for_function(
+            """() => (document.querySelector('[data-testid="community-card-copy-credit"]')
+                ?.textContent || '').includes('Copied')""",
+            timeout=4000,
+        )
+    except PlaywrightTimeoutError:
+        pass
+    copied_label = copied_button.inner_text().strip()
+    copied_status = copied_button.evaluate(
+        "el => el.parentElement?.querySelector('[role=\"status\"]')?.textContent || ''"
+    )
+    check(
+        "Copy credit changes to Copied and announces the copied credit line",
+        copied_label == "Copied"
+        and "Credit line copied to clipboard." in copied_status,
+        (copied_label, copied_status),
+    )
+    expected_credit = (
+        f"Photo by {first_entry['display_name']} — 8image Community · {origin}/showcase"
+    )
+    try:
+        clipboard_text = page.evaluate("() => navigator.clipboard.readText()")
+    except Exception:
+        clipboard_text = ""
+    if clipboard_text:
+        check(
+            "Copy credit copies 'Photo by … — 8image Community · <origin>/showcase'",
+            clipboard_text.strip() == expected_credit,
+            clipboard_text,
+        )
 
     # Fullscreen viewer: tab semantics, keyboard navigation, focus trap/restore.
     viewer_trigger = page.get_by_role(
@@ -782,6 +1066,21 @@ def test_public_pages(browser):
             "showcase-download-edited": first_entry["edited"]["download_url"],
         },
         viewer_downloads,
+    )
+    check(
+        "Community viewer titles the photo Photo by <maker> and offers Copy credit",
+        viewer.get_by_text(
+            f"Photo by {first_entry['display_name']}", exact=True
+        ).count()
+        == 1
+        and viewer.get_by_test_id("viewer-copy-credit").count() == 1
+        and viewer.get_by_test_id("viewer-copy-credit").inner_text().strip()
+        == "Copy credit",
+        viewer.get_by_test_id("viewer-copy-credit").count(),
+    )
+    check(
+        "viewer hides the download count before any downloads",
+        viewer.get_by_test_id("viewer-download-count").count() == 0,
     )
     check(
         "visitor Editing mode is gone from the fullscreen viewer",
@@ -861,6 +1160,525 @@ def test_public_pages(browser):
         "public Final edit download differs from the Original photo",
         download_payloads["edited"] != download_payloads["original"],
     )
+
+    # ── Recognition loop: public download counts ──────────────────────────
+    after_download_api = (
+        page.request.get(BASE + "/api/showcase?limit=100").json().get("items") or []
+    )
+    check(
+        "public API exposes download_count and counts each of the three file downloads",
+        len(after_download_api) == len(public_entries)
+        and after_download_api[0].get("download_count") == 3
+        and all(int(e.get("download_count") or 0) == 0 for e in after_download_api[1:]),
+        [e.get("download_count") for e in after_download_api],
+    )
+    page.reload(wait_until="networkidle")
+    count_badges = page.get_by_test_id("showcase-download-count")
+    count_badges.first.wait_for(state="visible", timeout=8000)
+    check(
+        "Community card shows the real download count after a reload",
+        count_badges.count() == 1
+        and count_badges.first.inner_text().strip() == "Downloaded 3 times",
+        count_badges.all_inner_texts(),
+    )
+    page.get_by_role(
+        "button", name=re.compile("^Open fullscreen before and after viewer")
+    ).first.click()
+    viewer = page.get_by_role("dialog", name=re.compile("before and after viewer$"))
+    viewer.wait_for(state="visible", timeout=8000)
+    viewer_count = viewer.get_by_test_id("viewer-download-count")
+    check(
+        "Community viewer shows the same download count",
+        viewer_count.count() == 1
+        and viewer_count.inner_text().strip() == "Downloaded 3 times",
+        viewer_count.inner_text() if viewer_count.count() else "missing",
+    )
+    page.keyboard.press("Escape")
+    viewer.wait_for(state="detached", timeout=4000)
+
+    # ── Optional post-download "Using this photo?" recognition prompt ──────
+    prompt_dlg = page.get_by_role("dialog", name="Using this photo?", exact=True)
+    raw_dl = trigger_download(page.get_by_test_id("showcase-download-raw").first)
+    prompt_dlg.wait_for(state="visible", timeout=8000)
+    prompt_text = prompt_dlg.inner_text()
+    check(
+        "a card download starts the file and opens the optional Using this photo? prompt",
+        (raw_dl is None or "-8k." in (raw_dl.suggested_filename or ""))
+        and "Tell Museum facade how you're using it — it's optional." in prompt_text
+        and "No credit required" in prompt_text
+        and "What are you using it for?" in prompt_text,
+        (raw_dl.suggested_filename if raw_dl else "firefox: verified via download_count", prompt_text[:220]),
+    )
+    check(
+        "use prompt starts with no type selected and sending disabled",
+        prompt_dlg.get_by_test_id("community-use-submit").is_disabled()
+        and prompt_dlg.get_by_test_id("community-use-type-personal").get_attribute(
+            "aria-pressed"
+        )
+        == "false",
+    )
+    expected_use_types = {
+        "personal": "Personal use or wallpaper",
+        "social": "Social media",
+        "blog": "Blog, article or newsletter",
+        "education": "School or research",
+        "commercial": "Client or commercial project",
+        "other": "Something else",
+    }
+    use_type_labels = {
+        key: prompt_dlg.get_by_test_id(f"community-use-type-{key}").inner_text().strip()
+        for key in expected_use_types
+    }
+    check(
+        "use prompt offers all six use types",
+        use_type_labels == expected_use_types,
+        use_type_labels,
+    )
+    note_input = prompt_dlg.get_by_test_id("community-use-note")
+    check(
+        "use prompt caps its optional note at 240 characters and offers the optional credit line",
+        note_input.get_attribute("maxlength") == "240"
+        and prompt_dlg.get_by_test_id("community-use-copy-credit").count() == 1
+        and f"Photo by Museum facade — 8image Community · {origin}/showcase" in prompt_text,
+        (note_input.get_attribute("maxlength"), prompt_text[-220:]),
+    )
+    note_input.fill("x" * 260)
+    check(
+        "use note input truncates input at 240 characters",
+        len(note_input.input_value()) == 240,
+        len(note_input.input_value()),
+    )
+    note_input.fill("")
+    prompt_dlg.get_by_test_id("community-use-skip").click()
+    prompt_dlg.wait_for(state="detached", timeout=4000)
+    count_after_skip = (
+        page.request.get(BASE + "/api/showcase?limit=100").json().get("items") or []
+    )[0].get("download_count")
+    check(
+        "the downloading click is counted even when the prompt is skipped",
+        count_after_skip == 4,
+        count_after_skip,
+    )
+    edited_dl = trigger_download(page.get_by_test_id("showcase-download-edited").first)
+    page.wait_for_timeout(650)
+    edited_count = download_count_for(first_entry["id"])
+    check(
+        "a second download of the same photo does not re-open the prompt this visit",
+        prompt_dlg.count() == 0
+        and (edited_dl is None or "-final-edit." in (edited_dl.suggested_filename or ""))
+        and edited_count == 5,
+        (
+            prompt_dlg.count(),
+            edited_dl.suggested_filename if edited_dl else None,
+            edited_count,
+        ),
+    )
+    # A fresh page visit starts a new prompt state, so the same photo can
+    # prompt again. Each later download scenario runs in a brand-new browser
+    # context: Playwright Firefox can miss its download event (or stall later
+    # actions waiting on a download navigation) after repeated download-anchor
+    # clicks in one page, even though the server serves the file and
+    # increments download_count — which is what these checks verify.
+    ui.check_errors("public pages — first prompt visit")
+    ui.close()
+    ui = UI(browser)
+    page = ui.page
+    page.goto(BASE + "/showcase", wait_until="networkidle")
+    page.get_by_test_id("showcase-download-original").first.wait_for(
+        state="visible", timeout=10000
+    )
+    prompt_dlg = page.get_by_role("dialog", name="Using this photo?", exact=True)
+    orig_dl = trigger_download_at("showcase-download-original")
+    if BROWSER == "firefox":
+        prompt_visible = js_wait_prompt(True, 8000)
+    else:
+        prompt_dlg.wait_for(state="visible", timeout=8000)
+        prompt_visible = True
+    page.wait_for_timeout(400)
+    revisit_count = download_count_for(first_entry["id"])
+    check(
+        "a new page visit prompts again for the same photo (Original download)",
+        prompt_visible
+        and (orig_dl is None or "-original." in (orig_dl.suggested_filename or ""))
+        and revisit_count == 6,
+        (prompt_visible, orig_dl.suggested_filename if orig_dl else None, revisit_count),
+    )
+    use_note = "E2E use note: printed for the hallway wall."
+    if BROWSER == "firefox":
+        js_prompt_click("community-use-type-social")
+        page.wait_for_timeout(250)
+        type_pressed = page.evaluate(
+            """() => document.querySelector('[data-testid="community-use-type-social"]')
+                ?.getAttribute('aria-pressed') === 'true'"""
+        )
+        send_enabled = page.evaluate(
+            """() => {
+                const el = document.querySelector('[data-testid="community-use-submit"]');
+                return !!el && !el.disabled;
+            }"""
+        )
+        page.evaluate(
+            """(v) => {
+                const el = document.querySelector('[data-testid="community-use-note"]');
+                const setter = Object.getOwnPropertyDescriptor(
+                    window.HTMLTextAreaElement.prototype, 'value').set;
+                setter.call(el, v);
+                el.dispatchEvent(new Event('input', { bubbles: true }));
+            }""",
+            use_note,
+        )
+        page.wait_for_timeout(200)
+        js_prompt_click("community-use-submit")
+        success_text = ""
+        deadline = time.time() + 10
+        while time.time() < deadline:
+            success_text = js_prompt_text("community-use-success")
+            if success_text:
+                break
+            page.wait_for_timeout(200)
+        close_count = page.evaluate(
+            """() => document.querySelectorAll('[data-testid="community-use-close"]').length"""
+        )
+        copy_count = page.evaluate(
+            """() => document.querySelectorAll('[data-testid="community-use-copy-credit"]').length"""
+        )
+    else:
+        prompt_dlg.get_by_test_id("community-use-type-social").click()
+        type_pressed = (
+            prompt_dlg.get_by_test_id("community-use-type-social").get_attribute("aria-pressed")
+            == "true"
+        )
+        send_enabled = not prompt_dlg.get_by_test_id("community-use-submit").is_disabled()
+        prompt_dlg.get_by_test_id("community-use-note").fill(use_note)
+        prompt_dlg.get_by_test_id("community-use-submit").click()
+        success = prompt_dlg.get_by_test_id("community-use-success")
+        success.wait_for(state="visible", timeout=10000)
+        success_text = success.inner_text()
+        close_count = prompt_dlg.get_by_test_id("community-use-close").count()
+        copy_count = prompt_dlg.get_by_test_id("community-use-copy-credit").count()
+    check(
+        "selecting a use type marks it pressed and enables Send to photographer",
+        type_pressed and send_enabled,
+        (type_pressed, send_enabled),
+    )
+    check(
+        "sending the use note shows a confirmation with the maker, type and note",
+        "Sent — Museum facade will see that you're using it for Social media."
+        in success_text
+        and f"Your note: {use_note}" in success_text,
+        success_text,
+    )
+    check(
+        "the success state offers Close and keeps the optional credit copy available",
+        close_count == 1 and copy_count == 1,
+        (close_count, copy_count),
+    )
+    if BROWSER == "firefox":
+        js_prompt_click("community-use-close")
+        js_wait_prompt(False, 5000)
+    else:
+        prompt_dlg.get_by_test_id("community-use-close").click()
+        prompt_dlg.wait_for(state="detached", timeout=4000)
+    after_note_count = download_count_for(first_entry["id"])
+    check(
+        "the use-report POST does not add another download count",
+        after_note_count == 6,
+        after_note_count,
+    )
+
+    # The viewer download opens the same prompt on top of the fullscreen
+    # viewer; Escape closes the prompt first and leaves the viewer open.
+    # Fresh visit: the prompt above was for the same photo, and a photo
+    # prompts at most once per page visit.
+    ui.check_errors("public pages — note visit")
+    ui.close()
+    ui = UI(browser)
+    page = ui.page
+    page.goto(BASE + "/showcase", wait_until="networkidle")
+    page.get_by_role(
+        "button", name=re.compile("^Open fullscreen before and after viewer")
+    ).first.wait_for(state="visible", timeout=10000)
+    prompt_dlg = page.get_by_role("dialog", name="Using this photo?", exact=True)
+    page.get_by_role(
+        "button", name=re.compile("^Open fullscreen before and after viewer")
+    ).first.click()
+    viewer = page.get_by_role("dialog", name=re.compile("before and after viewer$"))
+    viewer.wait_for(state="visible", timeout=8000)
+    viewer_count_before = download_count_for(first_entry["id"])
+    viewer_dl = trigger_viewer_download("showcase-download-edited")
+    if BROWSER == "firefox":
+        prompt_visible = js_wait_prompt(True, 8000)
+        viewer_visible = js_viewer_visible()
+    else:
+        prompt_dlg.wait_for(state="visible", timeout=8000)
+        prompt_visible = True
+        viewer_visible = viewer.is_visible()
+    page.wait_for_timeout(400)
+    viewer_count_after = download_count_for(first_entry["id"])
+    check(
+        "a viewer download opens the use prompt above the fullscreen viewer",
+        prompt_visible
+        and viewer_visible
+        and viewer_count_after == viewer_count_before + 1
+        and (
+            viewer_dl is None
+            or "-final-edit." in (viewer_dl.suggested_filename or "")
+        ),
+        (prompt_visible, viewer_visible, viewer_count_before, viewer_count_after),
+    )
+    page.keyboard.press("Escape")
+    if BROWSER == "firefox":
+        prompt_closed = js_wait_prompt(False, 4000)
+        viewer_still_open = js_viewer_visible()
+    else:
+        prompt_dlg.wait_for(state="detached", timeout=4000)
+        prompt_closed = True
+        viewer_still_open = viewer.is_visible()
+    check(
+        "Escape closes the use prompt first and leaves the viewer open",
+        prompt_closed and viewer_still_open,
+        (prompt_closed, viewer_still_open),
+    )
+    page.keyboard.press("Escape")
+    if BROWSER == "firefox":
+        js_wait_viewer(False, 4000)
+    else:
+        viewer.wait_for(state="detached", timeout=4000)
+
+    # Second photo: Escape closes the prompt; that dismissal is remembered
+    # for this visit, so its next download is counted without a prompt.
+    ui.check_errors("public pages — viewer visit")
+    ui.close()
+    ui = UI(browser)
+    page = ui.page
+    page.goto(BASE + "/showcase", wait_until="networkidle")
+    page.get_by_test_id("showcase-download-raw").nth(1).wait_for(
+        state="visible", timeout=10000
+    )
+    prompt_dlg = page.get_by_role("dialog", name="Using this photo?", exact=True)
+    second_entry = public_entries[1]
+    third_entry = public_entries[2]
+    second_before = download_count_for(second_entry["id"])
+    second_dl = trigger_download_at("showcase-download-raw", 1)
+    if BROWSER == "firefox":
+        prompt_visible = js_wait_prompt(True, 8000)
+    else:
+        prompt_dlg.wait_for(state="visible", timeout=8000)
+        prompt_visible = True
+    page.keyboard.press("Escape")
+    if BROWSER == "firefox":
+        prompt_closed = js_wait_prompt(False, 4000)
+    else:
+        prompt_dlg.wait_for(state="detached", timeout=4000)
+        prompt_closed = True
+    page.wait_for_timeout(350)
+    second_after = download_count_for(second_entry["id"])
+    check(
+        "Escape closes the use prompt after the download has started",
+        prompt_visible
+        and prompt_closed
+        and second_after == second_before + 1
+        and (second_dl is None or "-8k." in (second_dl.suggested_filename or "")),
+        (
+            prompt_visible,
+            prompt_closed,
+            second_before,
+            second_after,
+            second_dl.suggested_filename if second_dl else None,
+        ),
+    )
+    second_orig_before = second_after
+    trigger_download_at("showcase-download-original", 1)
+    page.wait_for_timeout(700)
+    second_orig_after = download_count_for(second_entry["id"])
+    prompt_still_closed = (
+        not js_prompt_visible() if BROWSER == "firefox" else prompt_dlg.count() == 0
+    )
+    check(
+        "dismissing the prompt with Escape still suppresses it for that photo this visit",
+        prompt_still_closed and second_orig_after == second_orig_before + 1,
+        (prompt_still_closed, second_orig_before, second_orig_after),
+    )
+
+    # Third photo: the X close button (fresh visit).
+    ui.check_errors("public pages — Escape visit")
+    ui.close()
+    ui = UI(browser)
+    page = ui.page
+    page.goto(BASE + "/showcase", wait_until="networkidle")
+    page.get_by_test_id("showcase-download-edited").nth(2).wait_for(
+        state="visible", timeout=10000
+    )
+    prompt_dlg = page.get_by_role("dialog", name="Using this photo?", exact=True)
+    third_before = download_count_for(third_entry["id"])
+    trigger_download_at("showcase-download-edited", 2)
+    if BROWSER == "firefox":
+        prompt_visible = js_wait_prompt(True, 8000)
+        if prompt_visible:
+            js_prompt_close_x()
+        prompt_closed = js_wait_prompt(False, 5000)
+    else:
+        prompt_dlg.wait_for(state="visible", timeout=8000)
+        prompt_dlg.get_by_role("button", name="Close", exact=True).click()
+        prompt_dlg.wait_for(state="detached", timeout=4000)
+        prompt_visible = prompt_closed = True
+    page.wait_for_timeout(350)
+    third_after = download_count_for(third_entry["id"])
+    check(
+        "the X button closes the use prompt (the download already started)",
+        prompt_visible and prompt_closed and third_after == third_before + 1,
+        (prompt_visible, prompt_closed, third_before, third_after),
+    )
+
+    # ── Anonymous Community entry: fallback byline, title and credit line ──
+    fallback_ui = UI(browser, allow_clipboard=True)
+    fallback_page = fallback_ui.page
+    fallback_items = (
+        fallback_page.request.get(BASE + "/api/showcase?limit=100").json().get("items")
+        or []
+    )[:1]
+    fallback_entry = json.loads(json.dumps(fallback_items[0]))
+    fallback_entry["display_name"] = ""
+    fallback_entry["caption"] = ""
+    fallback_entry["download_count"] = 0
+
+    def fake_anonymous_showcase(route):
+        route.fulfill(
+            status=200,
+            content_type="application/json",
+            body=json.dumps(
+                {
+                    "items": [fallback_entry],
+                    "total": 1,
+                    "limit": 24,
+                    "offset": 0,
+                    "has_more": False,
+                }
+            ),
+        )
+
+    fallback_page.route(
+        re.compile(r"/api/showcase\?limit=24&offset=0"), fake_anonymous_showcase
+    )
+    fallback_page.goto(BASE + "/showcase", wait_until="networkidle")
+    fallback_page.get_by_text("Shared with the 8image Community", exact=True).wait_for(
+        timeout=8000
+    )
+    check(
+        "an anonymous Community entry falls back to Shared with the 8image Community",
+        fallback_page.get_by_text("Shared with the 8image Community", exact=True).count()
+        == 1
+        and fallback_page.get_by_text("Community photo", exact=True).count() >= 1,
+    )
+    fallback_page.get_by_test_id("community-card-copy-credit").click()
+    fallback_copied = fallback_page.get_by_test_id("community-card-copy-credit").first
+    try:
+        fallback_page.wait_for_function(
+            """() => (document.querySelector('[data-testid="community-card-copy-credit"]')
+                ?.textContent || '').includes('Copied')""",
+            timeout=4000,
+        )
+    except PlaywrightTimeoutError:
+        pass
+    try:
+        fallback_clip = fallback_page.evaluate("() => navigator.clipboard.readText()")
+    except Exception:
+        fallback_clip = ""
+    if fallback_clip:
+        check(
+            "anonymous Copy credit copies Shared with the 8image Community · <origin>/showcase",
+            fallback_clip.strip()
+            == f"Shared with the 8image Community · {origin}/showcase",
+            fallback_clip,
+        )
+    fallback_page.locator(
+        'button[aria-label^="Open fullscreen before and after viewer:"]'
+    ).first.click()
+    fallback_viewer = fallback_page.get_by_role(
+        "dialog", name="Community photo before and after viewer", exact=True
+    )
+    fallback_viewer.wait_for(state="visible", timeout=8000)
+    check(
+        "anonymous viewer falls back to the Community photo title",
+        fallback_viewer.get_by_text("Community photo", exact=True).count() >= 1,
+    )
+    fallback_page.keyboard.press("Escape")
+    fallback_viewer.wait_for(state="detached", timeout=4000)
+    fallback_ui.check_errors("anonymous Community fallback")
+    fallback_ui.close()
+
+    # ── Landing result viewer: same prompt + count on download ─────────────
+    ui.check_errors("public pages — X-close visit")
+    ui.close()
+    ui = UI(browser)
+    page = ui.page
+    prompt_dlg = page.get_by_role("dialog", name="Using this photo?", exact=True)
+    first_name = first_entry["display_name"]
+    landing_count_before = download_count_for(first_entry["id"])
+    page.goto(BASE + "/", wait_until="domcontentloaded")
+    landing_viewer_trigger = page.locator(
+        '#showcase button[aria-label^="Open fullscreen before and after viewer for "]'
+    ).first
+    landing_viewer_trigger.wait_for(state="visible", timeout=15000)
+    landing_viewer_trigger.click()
+    landing_viewer = page.get_by_role(
+        "dialog", name=re.compile("before and after viewer$")
+    )
+    landing_viewer.wait_for(state="visible", timeout=8000)
+    check(
+        "landing result viewer uses the Community Photo by title",
+        landing_viewer.get_by_text(f"Photo by {first_name}", exact=True).count() == 1,
+        landing_viewer.get_by_text(re.compile("^Photo by ")).all_inner_texts(),
+    )
+    landing_dl = trigger_viewer_link("Raw 8K")
+    if BROWSER == "firefox":
+        prompt_visible = js_wait_prompt(True, 8000)
+    else:
+        prompt_dlg.wait_for(state="visible", timeout=8000)
+        prompt_visible = True
+    page.wait_for_timeout(400)
+    landing_count_after = download_count_for(first_entry["id"])
+    check(
+        "a landing result viewer download starts the file and opens the use prompt",
+        prompt_visible
+        and (landing_dl is None or "-8k." in (landing_dl.suggested_filename or ""))
+        and landing_count_after == landing_count_before + 1,
+        (
+            prompt_visible,
+            landing_dl.suggested_filename if landing_dl else None,
+            landing_count_before,
+            landing_count_after,
+        ),
+    )
+    page.keyboard.press("Escape")
+    if BROWSER == "firefox":
+        prompt_closed = js_wait_prompt(False, 4000)
+        landing_viewer_still_open = js_viewer_visible()
+    else:
+        prompt_dlg.wait_for(state="detached", timeout=4000)
+        prompt_closed = True
+        landing_viewer_still_open = landing_viewer.is_visible()
+    check(
+        "Escape closes the landing use prompt and leaves its viewer open",
+        prompt_closed and landing_viewer_still_open,
+        (prompt_closed, landing_viewer_still_open),
+    )
+    page.keyboard.press("Escape")
+    if BROWSER == "firefox":
+        js_wait_viewer(False, 4000)
+    else:
+        landing_viewer.wait_for(state="detached", timeout=4000)
+    check(
+        "the landing result viewer download increments the public download count",
+        download_count_for(first_entry["id"]) == landing_count_before + 1,
+        (landing_count_before, download_count_for(first_entry["id"])),
+    )
+
+    # Continue the remaining public checks in a clean app context.
+    ui.check_errors("public pages — landing viewer visit")
+    ui.close()
+    ui = UI(browser)
+    page = ui.page
 
     # Logged-out visitor hitting a protected route gets the sign-in form.
     page.goto(BASE + "/history", wait_until="domcontentloaded")
@@ -958,6 +1776,235 @@ def test_public_pages(browser):
 
 
 @section
+def test_community_recognition_and_receipts(browser):
+    """Owner-only recognition loop: Your Community posts summary, View receipts,
+    persisted visitor use notes and non-owner visibility. Runs before the admin
+    approval test so pwuser still owns only the pending seed submission."""
+    ui = UI(browser)
+    page = ui.page
+
+    # The owner endpoint requires a signed-in account.
+    anon_mine = page.request.get(BASE + "/api/showcase/mine")
+    check(
+        "signed-out GET /api/showcase/mine is rejected with 401",
+        anon_mine.status == 401,
+        anon_mine.status,
+    )
+
+    # pwuser owns only the pending Jamie submission at this point in the suite,
+    # so there are no published posts and no owner panel.
+    ui.login("pwuser@example.com", "TestPass1!")
+    page.goto(BASE + "/showcase", wait_until="networkidle")
+    page.get_by_role("heading", name="Community — real before & after results").wait_for(
+        timeout=15000
+    )
+    page.wait_for_timeout(700)
+    pw_mine = page.request.get(BASE + "/api/showcase/mine")
+    check(
+        "pwuser owns no published Community posts yet in the seed",
+        pw_mine.ok and pw_mine.json().get("items") == [],
+        pw_mine.json() if pw_mine.ok else pw_mine.status,
+    )
+    check(
+        "a signed-in user with no published posts sees no Your Community posts panel or receipts button",
+        page.get_by_test_id("your-community-posts").count() == 0
+        and page.get_by_test_id("community-receipts-open").count() == 0
+        and page.get_by_test_id("community-receipts-modal").count() == 0,
+    )
+
+    # Admin owns the six published seed entries and received the public use
+    # report sent by test_public_pages.
+    ui.logout()
+    admin_email, admin_password = config.admin_credentials()
+    ui.login(admin_email, admin_password)
+    page.goto(BASE + "/showcase", wait_until="networkidle")
+    page.get_by_role("heading", name="Community — real before & after results").wait_for(
+        timeout=15000
+    )
+    mine_resp = page.request.get(BASE + "/api/showcase/mine")
+    mine_ok = mine_resp.ok
+    mine_data = mine_resp.json() if mine_ok else {}
+    mine_items = mine_data.get("items") or []
+    public_data = page.request.get(BASE + "/api/showcase?limit=100").json()
+    public_items = public_data.get("items") or []
+    public_ids = {e.get("id") for e in public_items}
+    check(
+        "GET /api/showcase/mine returns the admin's published posts only (no-store)",
+        mine_ok
+        and (mine_resp.headers.get("cache-control") or "").startswith("no-store")
+        and len(mine_items) >= 6
+        and all(e.get("status") == "published" for e in mine_items)
+        and all(e.get("id") in public_ids for e in mine_items)
+        and all(e.get("display_name") != "Jamie" for e in mine_items),
+        {
+            "status": mine_resp.status,
+            "cache": mine_resp.headers.get("cache-control"),
+            "names": [e.get("display_name") for e in mine_items],
+        },
+    )
+    check(
+        "mine items include download_count, use_report_count and use_reports",
+        all(
+            isinstance(e.get("download_count"), int)
+            and isinstance(e.get("use_report_count"), int)
+            and isinstance(e.get("use_reports"), list)
+            and e["use_report_count"] == len(e["use_reports"])
+            for e in mine_items
+        ),
+        [
+            (e.get("display_name"), e.get("download_count"), e.get("use_report_count"))
+            for e in mine_items
+        ],
+    )
+    note_text = "E2E use note: printed for the hallway wall."
+    note_posts = [
+        e
+        for e in mine_items
+        if any(
+            r.get("use_type") == "social" and r.get("note") == note_text
+            for r in (e.get("use_reports") or [])
+        )
+    ]
+    check(
+        "the public prompt's Social media use note is persisted for the owner",
+        len(note_posts) == 1
+        and note_posts[0].get("use_report_count")
+        == len(note_posts[0].get("use_reports") or []),
+        [e.get("display_name") for e in note_posts],
+    )
+    check(
+        "public /api/showcase does not expose private use notes",
+        all("use_reports" not in e and "use_report_count" not in e for e in public_items)
+        and note_text not in json.dumps(public_data),
+    )
+
+    # Panel: summary counts derived from the API, with View receipts.
+    panel = page.get_by_test_id("your-community-posts")
+    panel.wait_for(state="visible", timeout=10000)
+    photos_n = len(mine_items)
+    downloads_n = sum(int(e.get("download_count") or 0) for e in mine_items)
+    notes_n = sum(int(e.get("use_report_count") or 0) for e in mine_items)
+
+    def count_label(n, singular, plural):
+        return f"{n} {singular if n == 1 else plural}"
+
+    expected_summary = (
+        f"{count_label(photos_n, 'photo', 'photos')} shared · "
+        f"{count_label(downloads_n, 'download', 'downloads')} · "
+        f"{count_label(notes_n, 'use note', 'use notes')}"
+    )
+    panel_text = " ".join(panel.inner_text().split())
+    check(
+        "Your Community posts panel shows the heading, summary and receipt persistence note",
+        "Your Community posts" in panel_text
+        and "Receipts stay here after photos leave My photos." in panel_text
+        and expected_summary in panel_text,
+        (expected_summary, panel_text[:260]),
+    )
+    check(
+        "the panel summary matches the API's photo, download and use-note totals",
+        downloads_n > 0 and notes_n >= 1 and photos_n == len(mine_items),
+        (photos_n, downloads_n, notes_n),
+    )
+    receipts_open = page.get_by_test_id("community-receipts-open")
+    check(
+        "Your Community posts offers View receipts",
+        receipts_open.count() == 1
+        and receipts_open.inner_text().strip() == "View receipts",
+    )
+    receipts_open.click()
+    receipts_modal = page.get_by_role("dialog", name="Your Community receipts")
+    receipts_modal.wait_for(state="visible", timeout=8000)
+    receipts = receipts_modal.get_by_test_id("community-receipts-modal")
+    receipts.wait_for(state="visible", timeout=5000)
+    receipts_text = receipts.inner_text()
+    check(
+        "receipts modal explains counts and lists every owned post by Photo by name",
+        "Download counts include all three files" in receipts_text
+        and receipts_text.count("Photo by ") == photos_n
+        and all(e.get("display_name") in receipts_text for e in mine_items),
+        receipts_text[:260],
+    )
+    receipt_posts = receipts.locator("li.rounded-xl")
+    check(
+        "each receipt card shows its own byline and download count",
+        receipt_posts.count() == photos_n
+        and all(
+            f"Photo by {e['display_name']}" in receipt_posts.nth(i).inner_text()
+            and f"Downloaded {int(e.get('download_count') or 0)} "
+            f"{'time' if int(e.get('download_count') or 0) == 1 else 'times'}"
+            in receipt_posts.nth(i).inner_text()
+            for i, e in enumerate(mine_items)
+        ),
+        [receipt_posts.nth(i).inner_text()[:120] for i in range(receipt_posts.count())],
+    )
+    check(
+        "receipts modal shows the visitor's use type label, note and date",
+        "Social media" in receipts_text
+        and note_text in receipts_text
+        and receipts.locator("li.rounded-lg").filter(has_text=note_text).count() == 1
+        and "Published " in receipts_text,
+        receipts_text[:400],
+    )
+    posts_with_notes = sum(1 for e in mine_items if e.get("use_report_count"))
+    empty_fallback_count = receipts_text.count(
+        "No one has told you how they're using it yet."
+    )
+    check(
+        "receipts show the empty-use-note fallback for posts without notes",
+        empty_fallback_count == photos_n - posts_with_notes,
+        (empty_fallback_count, photos_n, posts_with_notes),
+    )
+    receipts.get_by_role("button", name="Close", exact=True).click()
+    receipts_modal.wait_for(state="detached", timeout=4000)
+    check(
+        "Close returns from the receipts modal to the Community page",
+        page.get_by_test_id("your-community-posts").is_visible(),
+    )
+    page.get_by_test_id("community-receipts-open").click()
+    receipts_modal.wait_for(state="visible", timeout=8000)
+    page.keyboard.press("Escape")
+    receipts_modal.wait_for(state="detached", timeout=4000)
+    check("Escape closes the receipts modal", True)
+
+    # Receipts persist server-side: a reload still shows the counts and note.
+    page.reload(wait_until="networkidle")
+    page.get_by_test_id("your-community-posts").wait_for(state="visible", timeout=10000)
+    page.wait_for_timeout(400)
+    page.get_by_test_id("community-receipts-open").click()
+    receipts_modal.wait_for(state="visible", timeout=8000)
+    receipts = receipts_modal.get_by_test_id("community-receipts-modal")
+    reloaded_panel = " ".join(
+        page.get_by_test_id("your-community-posts").inner_text().split()
+    )
+    check(
+        "the use note and download counts persist after a reload (server-side receipts)",
+        note_text in receipts.inner_text() and expected_summary in reloaded_panel,
+        (note_text in receipts.inner_text(), expected_summary in reloaded_panel),
+    )
+    page.keyboard.press("Escape")
+    receipts_modal.wait_for(state="detached", timeout=4000)
+
+    # Receipts belong to the Community page, not to My photos.
+    page.locator('header nav[aria-label="Primary navigation"]').get_by_role(
+        "button", name="My photos", exact=True
+    ).click()
+    page.wait_for_function("() => location.pathname === '/history'", timeout=10000)
+    page.get_by_role("heading", name="My photos", exact=True).wait_for(timeout=10000)
+    page.wait_for_timeout(500)
+    check(
+        "Community receipts live on the Community page, not in My photos",
+        page.get_by_test_id("your-community-posts").count() == 0
+        and page.get_by_test_id("community-receipts-open").count() == 0
+        and note_text not in page.locator("body").inner_text(),
+    )
+
+    ui.check_errors("Community recognition and receipts")
+    ui.logout()
+    ui.close()
+
+
+@section
 def test_help_tutorial_page(browser):
     """The public help hub: route/SEO, real desktop + phone demo media,
     searchable control reference, FAQs, landing integration and mobile layout."""
@@ -973,12 +2020,12 @@ def test_help_tutorial_page(browser):
     HELP_TITLE = "Help & tutorials — How to use 8image"
     HELP_DESCRIPTION = (
         "Learn 8image step by step: upload a photo, enhance it to 8K, crop, adjust, "
-        "add branding, download and use the public gallery — with desktop and phone "
+        "add branding, download and share with the Community — with desktop and phone "
         "demo videos, transcripts and a full control reference."
     )
     HELP_OG_DESCRIPTION = (
         "Watch real desktop and phone demos, follow the written steps and look up "
-        "every button in the 8image editor, history and public gallery."
+        "every button in the 8image editor, My photos and the Community."
     )
 
     def read_meta(page_obj):
@@ -1063,7 +2110,7 @@ def test_help_tutorial_page(browser):
         and page.locator('a[href="/help/8image-help-guide.txt"]').count() >= 1
         and page.locator('a[href="/contact"]').count() >= 1
         and page.locator('a[href="/showcase"]').count() >= 1
-        and page.get_by_role("button", name=re.compile(r"^(Start free|Open the app)$")).count() >= 1,
+        and page.get_by_role("button", name="Try it free", exact=True).count() >= 1,
         {
             "guide_links": page.locator('a[href="/help/8image-help-guide.txt"]').count(),
             "contact": page.locator('a[href="/contact"]').count(),
@@ -1215,7 +2262,7 @@ def test_help_tutorial_page(browser):
 
     # Play a real WebM in the browser, then switch to the GIF fallback.
     page.locator('[aria-label="Choose a demo chapter"]').get_by_role(
-        "button", name=re.compile("Enhance")
+        "button", name=re.compile("New photo")
     ).click()
     page.wait_for_timeout(500)
     article = page.locator('article[data-demo-id="enhance-desktop"]')
@@ -1325,11 +2372,11 @@ def test_help_tutorial_page(browser):
     page.wait_for_timeout(450)
     ref_groups = page.locator(".help-ref-group")
     check(
-        "control reference starts as 10 compact collapsed groups listing 98 controls",
+        "control reference starts as 10 compact collapsed groups listing 105 controls",
         ref_groups.count() == 10
         and page.locator(".help-ref-group[open]").count() == 0
         and page.locator("#help-control-search").count() == 1
-        and "98 controls" in reference.inner_text()
+        and "105 controls" in reference.inner_text()
         and "10 collapsible groups" in reference.inner_text(),
         (ref_groups.count(), reference.inner_text()[:140]),
     )
@@ -1388,11 +2435,11 @@ def test_help_tutorial_page(browser):
         "branding block on the preview",
         "upload svg logo / replace svg logo",
         "download watermarked 8k (free trial)",
-        "update public gallery",
+        "update community post",
         "download original",
         "download raw 8k",
         "download final edit",
-        "editing mode (public gallery)",
+        "editing mode (community)",
         "compare",
     ]
     missing_controls = [term for term in required_controls if term not in ref_text]
@@ -1428,9 +2475,9 @@ def test_help_tutorial_page(browser):
         and not page.locator("#faq-basics").evaluate("el => el.open"),
     )
     check(
-        "troubleshooting FAQ contains 23 answers in two groups (13 troubleshooting + 10 common)",
+        "troubleshooting FAQ contains 26 answers in two groups (13 troubleshooting + 13 common)",
         page.locator("#faq-fixes details").count() == 13
-        and page.locator("#faq-basics details").count() == 10,
+        and page.locator("#faq-basics details").count() == 13,
         (
             page.locator("#faq-fixes details").count(),
             page.locator("#faq-basics details").count(),
@@ -1495,15 +2542,15 @@ def test_help_tutorial_page(browser):
     meta_page.wait_for_function("() => window.location.pathname === '/showcase'", timeout=8000)
     gallery_meta = read_meta(meta_page)
     check(
-        "help → public gallery SPA navigation restores gallery metadata",
+        "help → Community SPA navigation restores Community metadata",
         gallery_meta["canonical"] == meta_origin + "/showcase"
-        and gallery_meta["title"] == "Public gallery — Real 8image before & after results",
+        and gallery_meta["title"] == "Community — Real 8image before & after results",
         gallery_meta,
     )
     meta_page.locator('footer a[href="/help"]').click()
     meta_page.wait_for_function("() => window.location.pathname === '/help'", timeout=8000)
     meta_page.locator("h1").first.wait_for(state="visible", timeout=20000)
-    check_help_meta("public gallery → Help SPA navigation restores help metadata", meta_page, meta_origin)
+    check_help_meta("Community → Help SPA navigation restores help metadata", meta_page, meta_origin)
     meta_ui.check_errors("help SPA metadata")
     meta_ui.close()
 
@@ -1535,12 +2582,22 @@ def test_help_tutorial_page(browser):
     mobile_menu = mobile_page.locator("#public-mobile-menu")
     mobile_menu.wait_for(state="visible", timeout=5000)
     menu_text = mobile_menu.inner_text()
+    mobile_menu_labels = [
+        label.strip() for label in mobile_menu.locator("nav button").all_inner_texts()
+    ]
     check(
-        "mobile public menu includes How it works and Help & tutorials",
-        "How it works" in menu_text and "Help & tutorials" in menu_text,
-        menu_text[:200],
+        "mobile public menu lists How it works, Community, Pricing and Help",
+        mobile_menu_labels == ["How it works", "Community", "Pricing", "Help"],
+        mobile_menu_labels,
     )
-    mobile_menu.get_by_role("button", name=re.compile("Help & tutorials")).click()
+    check(
+        "mobile public menu offers Sign in and Try it free",
+        mobile_menu.get_by_role("button", name="Sign in", exact=True).count() == 1
+        and mobile_menu.get_by_role("button", name="Try it free", exact=True).count() == 1
+        and mobile_menu.get_by_role("button", name="Start free", exact=True).count() == 0,
+        menu_text[-160:],
+    )
+    mobile_menu.get_by_role("button", name="Help", exact=True).click()
     mobile_page.wait_for_function("() => window.location.pathname === '/help'", timeout=8000)
     mobile_page.locator("h1").first.wait_for(state="visible", timeout=20000)
     mobile_page.wait_for_timeout(900)
@@ -1569,7 +2626,7 @@ def test_editor_preview_pipeline_and_branding(browser):
     """Five-step normal editor from a fresh admin result: Size -> Crop ->
     Adjust -> Brand -> Finalize; draft auto-save; Finalize gate + unlock;
     cropped-only Adjust preview; four sliders with relative quick nudges;
-    branded final download; public gallery submit of the unbranded final edit."""
+    branded final download; Community submit of the unbranded final edit."""
     import base64
     import io
 
@@ -2384,11 +3441,11 @@ def test_editor_preview_pipeline_and_branding(browser):
         "Finalize unlocks the final download, gallery and Original / Raw 8K actions",
         dialog.get_by_test_id("editor-finalize-state").inner_text() == "Finalized"
         and "Download final image" in final_actions_text
-        and "Add to public gallery" in final_actions_text
+        and "Share with Community" in final_actions_text
         and "Original" in final_actions_text
         and "Raw 8K" in final_actions_text
         and dialog.get_by_test_id("editor-gallery-submit").inner_text().strip()
-        == "Add to public gallery",
+        == "Share with Community",
         final_actions_text,
     )
     orig_href = dialog.get_by_test_id("editor-download-original").get_attribute("href")
@@ -2513,10 +3570,10 @@ def test_editor_preview_pipeline_and_branding(browser):
     success = dialog.get_by_test_id("editor-success")
     success.wait_for(state="visible", timeout=20000)
     check(
-        "download success view offers Done, Keep editing and Add to public gallery",
+        "download success view offers Done, Keep editing and Share with Community",
         "Download complete" in success.inner_text()
         and [label.strip() for label in success.locator("button").all_inner_texts()]
-        == ["Done", "Keep editing", "Add to public gallery"],
+        == ["Done", "Keep editing", "Share with Community"],
         success.locator("button").all_inner_texts(),
     )
     page.wait_for_function(
@@ -2624,9 +3681,9 @@ def test_editor_preview_pipeline_and_branding(browser):
         and dialog.get_by_test_id("editor-download").count() == 1,
     )
 
-    # -- Public gallery submit from Finalize (admin publishes immediately) --
+    # -- Community submit from Finalize (admin publishes immediately) --
     dialog.get_by_test_id("editor-gallery-submit").click()
-    submit_modal = page.get_by_role("dialog", name="Submit to the public gallery")
+    submit_modal = page.get_by_role("dialog", name="Share with Community")
     submit_modal.wait_for(state="visible", timeout=8000)
     page.wait_for_timeout(400)
     modal_preview = submit_modal.locator('img[alt="Your final edit preview"]')
@@ -2651,7 +3708,7 @@ def test_editor_preview_pipeline_and_branding(browser):
         ),
     )
     check(
-        "Finalize's Add to public gallery opens the submit modal describing all three public versions",
+        "Finalize's Share with Community opens the submit modal describing all three public versions",
         "final edited version" in submit_modal.inner_text().lower()
         and "original photo" in submit_modal.inner_text().lower()
         and "raw 8k" in submit_modal.inner_text().lower(),
@@ -2671,7 +3728,7 @@ def test_editor_preview_pipeline_and_branding(browser):
         not submit_modal.get_by_test_id("showcase-submit").is_disabled(),
     )
     submit_modal.get_by_test_id("showcase-submit").click()
-    submit_modal.get_by_text("Your result is live on the public gallery", exact=False).wait_for(
+    submit_modal.get_by_text("Your photo is live in the Community", exact=False).wait_for(
         timeout=40000
     )
     check("admin Finalize submission is published immediately", True)
@@ -2680,7 +3737,7 @@ def test_editor_preview_pipeline_and_branding(browser):
     status_pill.wait_for(state="visible", timeout=8000)
     check(
         "generator result shows the published gallery status after submit",
-        "Published in the public gallery" in status_pill.inner_text(),
+        "Shared with Community" in status_pill.inner_text(),
         status_pill.inner_text(),
     )
 
@@ -3066,7 +4123,7 @@ def test_branding_edge_logo_only_and_touch_sliders(browser):
     ui.login(admin_email, admin_password)
     page.get_by_role("heading", name="Enhance a photo").wait_for(timeout=10000)
     page.goto(BASE + "/history", wait_until="domcontentloaded")
-    page.get_by_role("heading", name="Your history", exact=True).wait_for(timeout=10000)
+    page.get_by_role("heading", name="My photos", exact=True).wait_for(timeout=10000)
     page.wait_for_timeout(1500)
     page.get_by_test_id("history-editing-mode").first.click()
     dialog = page.get_by_role("dialog", name="Edit and crop image")
@@ -3323,6 +4380,19 @@ def test_signup_verification_and_free_trial(browser):
     banner = page.get_by_text(f"Verify {email} to unlock your free trial enhancements.")
     banner.wait_for(timeout=8000)
     check("signup shows email verification banner", True)
+    free_chip = page.locator('header button[aria-label^="Free trial:"]')
+    check(
+        "a free-only account shows a Free trial balance chip instead of 0 tokens",
+        free_chip.count() == 1
+        and "Free trial: 2 free enhancements left" in (free_chip.get_attribute("aria-label") or "")
+        and "open Tokens & billing" in (free_chip.get_attribute("aria-label") or "")
+        and " ".join(free_chip.inner_text().split()) == "2 free enhancements",
+        (
+            free_chip.count(),
+            free_chip.get_attribute("aria-label") if free_chip.count() else None,
+            free_chip.inner_text() if free_chip.count() else None,
+        ),
+    )
     first_email = latest_email("verification", email)
     check(
         "verification email has /verify-email token link",
@@ -3388,6 +4458,18 @@ def test_signup_verification_and_free_trial(browser):
     check("free download filename ends with .png", dl.suggested_filename.endswith(".png"), dl.suggested_filename)
     page.get_by_test_id("download-success").wait_for(state="visible", timeout=5000)
     page.get_by_role("button", name="Done", exact=True).click()
+    page.wait_for_function(
+        """() => (document.querySelector('header button[aria-label^="Free trial:"]')
+            ?.getAttribute('aria-label') || '').includes('1 free enhancement left')""",
+        timeout=10000,
+    )
+    free_chip = page.locator('header button[aria-label^="Free trial:"]')
+    check(
+        "the free-only balance chip drops to 1 free enhancement (singular) after a trial",
+        "Free trial: 1 free enhancement left" in (free_chip.get_attribute("aria-label") or "")
+        and " ".join(free_chip.inner_text().split()) == "1 free enhancement",
+        (free_chip.get_attribute("aria-label"), free_chip.inner_text()),
+    )
     check(
         "free-trial result keeps the direct watermarked download and exposes no editor or gallery submit",
         page.get_by_test_id("download-unedited").count() == 1
@@ -3397,8 +4479,8 @@ def test_signup_verification_and_free_trial(browser):
 
     # Free-trial History cards keep their direct download actions (no paid
     # Edit & finalize flow) in both the card and the lightbox.
-    page.locator("header").get_by_role("button", name="History", exact=True).click()
-    page.get_by_role("heading", name="Your history", exact=True).wait_for(timeout=10000)
+    page.locator("header").get_by_role("button", name="My photos", exact=True).click()
+    page.get_by_role("heading", name="My photos", exact=True).wait_for(timeout=10000)
     page.get_by_test_id("history-download-8k").first.wait_for(timeout=10000)
     check(
         "free-trial history card keeps direct Original/8K downloads and no Edit & finalize",
@@ -3980,7 +5062,7 @@ def test_paid_generator_editor_and_history(browser):
     dialog.get_by_test_id("editor-download").wait_for(state="visible", timeout=15000)
     page.wait_for_timeout(400)
     check(
-        "Finalize unlocks download, Original / Raw 8K and Add to public gallery",
+        "Finalize unlocks download, Original / Raw 8K and Share with Community",
         dialog.get_by_test_id("editor-finalize-state").inner_text() == "Finalized"
         and dialog.get_by_test_id("editor-download").count() == 1
         and dialog.get_by_test_id("editor-download-original").get_attribute("href")
@@ -3988,7 +5070,7 @@ def test_paid_generator_editor_and_history(browser):
         and dialog.get_by_test_id("editor-download-raw").get_attribute("href")
         == f"/api/generations/{gid}/file?download=1"
         and dialog.get_by_test_id("editor-gallery-submit").inner_text().strip()
-        == "Add to public gallery",
+        == "Share with Community",
     )
     hist_after_finalize = next(
         it for it in page.request.get(BASE + "/api/history").json()["items"] if it["id"] == gid
@@ -4011,10 +5093,10 @@ def test_paid_generator_editor_and_history(browser):
     dl.save_as(export_path)
     page.get_by_test_id("editor-success").wait_for(state="visible", timeout=15000)
     check(
-        "final download success view appears with Done / Keep editing / Add to public gallery",
+        "final download success view appears with Done / Keep editing / Share with Community",
         page.get_by_test_id("editor-success").get_by_text("Download complete", exact=False).count() >= 1
         and [t.strip() for t in page.get_by_test_id("editor-success").locator("button").all_inner_texts()]
-        == ["Done", "Keep editing", "Add to public gallery"],
+        == ["Done", "Keep editing", "Share with Community"],
     )
     with Image.open(export_path) as im:
         check("final export is PNG", im.format == "PNG", im.format)
@@ -4039,7 +5121,7 @@ def test_paid_generator_editor_and_history(browser):
 
     # The post-download view hands off to the public-gallery modal.
     page.get_by_test_id("editor-success-gallery").click()
-    submit_modal = page.get_by_role("dialog", name="Submit to the public gallery")
+    submit_modal = page.get_by_role("dialog", name="Share with Community")
     submit_modal.wait_for(state="visible", timeout=8000)
     paid_modal_preview = submit_modal.locator('img[alt="Your final edit preview"]')
     paid_modal_preview.wait_for(state="visible", timeout=8000)
@@ -4051,7 +5133,7 @@ def test_paid_generator_editor_and_history(browser):
         paid_modal_preview_src[:60],
     )
     check(
-        "post-download Add to public gallery opens the submit modal",
+        "post-download Share with Community opens the submit modal",
         submit_modal.get_by_test_id("showcase-consent").count() == 1
         and submit_modal.get_by_test_id("showcase-display-name").count() == 1,
     )
@@ -4167,8 +5249,8 @@ def test_paid_generator_editor_and_history(browser):
         "request",
         lambda req: requests.append(req.url) if "/api/generations/" in req.url else None,
     )
-    page.locator("header").get_by_role("button", name="History", exact=True).click()
-    page.get_by_role("heading", name="Your history", exact=True).wait_for(timeout=10000)
+    page.locator("header").get_by_role("button", name="My photos", exact=True).click()
+    page.get_by_role("heading", name="My photos", exact=True).wait_for(timeout=10000)
     page.get_by_text("Edited", exact=True).first.wait_for(timeout=10000)
     check("history preview shows the edited state", page.get_by_text("Edited", exact=True).count() >= 1)
     page.wait_for_timeout(800)
@@ -4252,7 +5334,7 @@ def test_paid_generator_editor_and_history(browser):
     history_compare.wait_for(state="detached", timeout=4000)
     check(
         "Escape closes the History Compare viewer back to the history page",
-        page.get_by_role("heading", name="Your history", exact=True).is_visible(),
+        page.get_by_role("heading", name="My photos", exact=True).is_visible(),
     )
 
     main = page.locator("main")
@@ -4293,18 +5375,18 @@ def test_paid_generator_editor_and_history(browser):
         history_editor.get_by_test_id("editor-finalize-state").inner_text() == "Finalized"
         and history_editor.get_by_test_id("editor-download").count() == 1
         and history_editor.get_by_test_id("editor-gallery-submit").inner_text().strip()
-        == "Add to public gallery",
+        == "Share with Community",
     )
     history_editor.get_by_test_id("editor-gallery-submit").click()
-    history_submit_modal = page.get_by_role("dialog", name="Submit to the public gallery")
+    history_submit_modal = page.get_by_role("dialog", name="Share with Community")
     history_submit_modal.wait_for(state="visible", timeout=8000)
     check(
-        "history Finalize -> Add to public gallery opens the public gallery modal",
-        "Submit to the public gallery" in history_submit_modal.inner_text(),
+        "history Finalize -> Share with Community opens the public gallery modal",
+        "Share with Community" in history_submit_modal.inner_text(),
     )
     history_submit_modal.get_by_role("button", name="Cancel", exact=True).click()
     history_submit_modal.wait_for(state="detached", timeout=5000)
-    page.get_by_role("heading", name="Your history", exact=True).wait_for(timeout=8000)
+    page.get_by_role("heading", name="My photos", exact=True).wait_for(timeout=8000)
 
     # Non-admin users see Admins only at /admin.
     page.locator("header").get_by_role("button", name="Admin", exact=True).count()
@@ -4506,21 +5588,36 @@ def test_billing_ui(browser):
     page = ui.page
     ui.login("pwuser@example.com", "TestPass1!")
 
-    # Header: the separate "Add tokens" tab is gone; Account now hosts the hub.
+    # Header: New photo / My photos / Community primary nav; account
+    # destinations (Account, Tokens & billing, Help, Home page, Sign out) live
+    # in the avatar menu; the balance chip opens Tokens & billing.
     primary_nav = page.locator('nav[aria-label="Primary navigation"]')
     nav_labels = [label.strip() for label in primary_nav.locator("button").all_inner_texts()]
     check(
-        "header nav removes Add tokens and keeps Enhance, History, Public gallery, Account",
-        nav_labels == ["Enhance", "History", "Public gallery", "Account"],
+        "app header primary nav shows New photo, My photos and Community",
+        nav_labels == ["New photo", "My photos", "Community"],
         nav_labels,
     )
     check(
-        "header has no Add tokens control",
+        "app header removes Add tokens, Account and Admin nav buttons and the standalone Sign out",
         page.locator("header").get_by_text("Add tokens", exact=True).count() == 0
         and page.locator("header")
         .get_by_role("button", name=re.compile("Add tokens", re.I))
         .count()
+        == 0
+        and primary_nav.get_by_role("button", name="Account", exact=True).count() == 0
+        and primary_nav.get_by_role("button", name="Admin", exact=True).count() == 0
+        and page.locator("header").get_by_role("button", name="Sign out", exact=True).count()
         == 0,
+        primary_nav.locator("button").all_inner_texts(),
+    )
+    check(
+        "app header drops the old Enhance, History and Public gallery nav labels",
+        all(
+            primary_nav.get_by_text(old, exact=True).count() == 0
+            for old in ("Enhance", "History", "Public gallery")
+        ),
+        primary_nav.locator("button").all_inner_texts(),
     )
     balance_chip = page.locator('header button[aria-label^="Token balance:"]')
     check(
@@ -4529,11 +5626,73 @@ def test_billing_ui(browser):
         and "open Tokens & billing" in (balance_chip.get_attribute("aria-label") or ""),
         balance_chip.count(),
     )
-    avatar = page.locator('header button[aria-label="Account settings"]')
+    avatar = page.locator('header [data-testid="account-menu-button"]')
     check(
-        "header avatar is an Account settings button",
-        avatar.count() == 1 and avatar.is_visible(),
+        "header avatar is an Open account menu button with menu semantics",
+        avatar.count() == 1
+        and avatar.is_visible()
+        and avatar.get_attribute("aria-label") == "Open account menu"
+        and avatar.get_attribute("aria-haspopup") == "menu"
+        and avatar.get_attribute("aria-expanded") == "false"
+        and avatar.get_attribute("aria-controls") == "account-menu",
         avatar.count(),
+    )
+
+    # Avatar menu: items, keyboard model, Escape and outside-click close.
+    menu = ui.open_account_menu()
+    menu_items = [
+        label.strip() for label in menu.locator('[role="menuitem"]').all_inner_texts()
+    ]
+    check(
+        "avatar menu lists Account, Tokens & billing, Help & tutorials, Home page and Sign out (no Admin for customers)",
+        menu_items
+        == ["Account", "Tokens & billing", "Help & tutorials", "Home page", "Sign out"]
+        and menu.get_attribute("role") == "menu"
+        and menu.get_by_test_id("account-menu-admin").count() == 0
+        and avatar.get_attribute("aria-expanded") == "true",
+        menu_items,
+    )
+    check(
+        "avatar menu shows the signed-in name and email",
+        "Test User" in menu.inner_text() and "pwuser@example.com" in menu.inner_text(),
+        menu.inner_text()[:180],
+    )
+    check(
+        "opening the avatar menu focuses its first item",
+        page.evaluate("() => document.activeElement?.getAttribute('data-testid')")
+        == "account-menu-account",
+        page.evaluate("() => document.activeElement?.getAttribute('data-testid')"),
+    )
+    page.keyboard.press("ArrowDown")
+    check(
+        "avatar menu ArrowDown moves focus to Tokens & billing",
+        page.evaluate("() => document.activeElement?.getAttribute('data-testid')")
+        == "account-menu-tokens",
+        page.evaluate("() => document.activeElement?.getAttribute('data-testid')"),
+    )
+    page.keyboard.press("End")
+    end_focus = page.evaluate("() => document.activeElement?.getAttribute('data-testid')")
+    page.keyboard.press("Home")
+    home_focus = page.evaluate("() => document.activeElement?.getAttribute('data-testid')")
+    check(
+        "avatar menu End/Home move focus to the last and first items",
+        end_focus == "account-menu-signout" and home_focus == "account-menu-account",
+        (end_focus, home_focus),
+    )
+    page.keyboard.press("Escape")
+    menu.wait_for(state="detached", timeout=4000)
+    check(
+        "Escape closes the avatar menu and restores focus to its button",
+        avatar.evaluate("el => el === document.activeElement")
+        and avatar.get_attribute("aria-expanded") == "false",
+        page.evaluate("() => document.activeElement?.getAttribute('data-testid')"),
+    )
+    ui.open_account_menu()
+    page.locator("main h1").first.click()
+    page.get_by_test_id("account-menu").wait_for(state="detached", timeout=4000)
+    check(
+        "clicking outside closes the avatar menu",
+        avatar.get_attribute("aria-expanded") == "false",
     )
 
     # Balance chip -> Account hub, Tokens & billing tab.
@@ -4800,6 +5959,19 @@ def test_billing_ui(browser):
         "field guide" in page.locator("h1").first.inner_text().lower(),
         page.locator("h1").first.inner_text(),
     )
+    check(
+        "signed-in /help renders inside the app header and bottom-nav shell (not the public header)",
+        page.locator('header nav[aria-label="Primary navigation"]').count() == 1
+        and page.locator('header [data-testid="account-menu-button"]').count() == 1
+        and page.locator('header nav[aria-label="Public navigation"]').count() == 0
+        and page.locator('nav[aria-label="Main navigation"]').count() == 1,
+        {
+            "primary": page.locator('header nav[aria-label="Primary navigation"]').count(),
+            "avatar": page.locator('header [data-testid="account-menu-button"]').count(),
+            "public": page.locator('header nav[aria-label="Public navigation"]').count(),
+            "bottom": page.locator('nav[aria-label="Main navigation"]').count(),
+        },
+    )
     page.evaluate("() => history.back()")
     page.wait_for_function(
         "() => location.pathname === '/account'"
@@ -4813,13 +5985,33 @@ def test_billing_ui(browser):
         page.url,
     )
 
-    # Avatar -> Account hub (default Profile & security); Account nav from a
-    # non-default tab also returns to Profile & security.
-    page.locator('header button[aria-label="Account settings"]').click()
+    # Avatar-menu Help & tutorials opens the same signed-in Help shell.
+    menu = ui.open_account_menu()
+    menu.get_by_test_id("account-menu-help").click()
+    page.wait_for_function("() => location.pathname === '/help'", timeout=10000)
+    page.locator("h1").first.wait_for(state="visible", timeout=15000)
+    check(
+        "avatar menu Help & tutorials opens signed-in /help in the app shell",
+        "field guide" in page.locator("h1").first.inner_text().lower()
+        and page.locator('header nav[aria-label="Primary navigation"]').count() == 1
+        and page.locator('header nav[aria-label="Public navigation"]').count() == 0,
+    )
+    page.evaluate("() => history.back()")
+    page.wait_for_function(
+        "() => location.pathname === '/account'"
+        " && new URLSearchParams(location.search).get('tab') === 'help'",
+        timeout=10000,
+    )
+    page.get_by_test_id("account-panel-help").wait_for(timeout=8000)
+
+    # Avatar menu -> Account hub (default Profile & security); choosing Account
+    # again from the Help tab also returns to Profile & security.
+    menu = ui.open_account_menu()
+    menu.get_by_test_id("account-menu-account").click()
     page.get_by_test_id("account-panel-profile").wait_for(timeout=8000)
     path, query = page_location(page)
     check(
-        "header avatar opens the Account hub Profile & security tab",
+        "avatar menu Account opens the Account hub on Profile & security",
         path == "/account"
         and query == {}
         and page.get_by_test_id("account-tab-profile").get_attribute("aria-selected") == "true",
@@ -4827,14 +6019,92 @@ def test_billing_ui(browser):
     )
     page.get_by_test_id("account-tab-help").click()
     page.get_by_test_id("account-panel-help").wait_for(timeout=8000)
-    primary_nav.get_by_role("button", name="Account", exact=True).click()
+    menu = ui.open_account_menu()
+    menu.get_by_test_id("account-menu-account").click()
     page.get_by_test_id("account-panel-profile").wait_for(timeout=8000)
     path, query = page_location(page)
     check(
-        "clicking Account nav while on Help returns to Profile & security",
+        "choosing Account in the avatar menu while on the Help tab returns to Profile & security",
         path == "/account"
         and query == {}
         and page.get_by_test_id("account-tab-profile").get_attribute("aria-selected") == "true",
+        page.url,
+    )
+    menu = ui.open_account_menu()
+    menu.get_by_test_id("account-menu-tokens").click()
+    page.get_by_test_id("account-panel-tokens").wait_for(timeout=8000)
+    path, query = page_location(page)
+    check(
+        "avatar menu Tokens & billing opens /account?tab=tokens",
+        path == "/account"
+        and query == {"tab": "tokens"}
+        and page.get_by_test_id("account-tab-tokens").get_attribute("aria-selected") == "true",
+        page.url,
+    )
+
+    # Avatar menu Home page -> /landing (the only signed-in page using
+    # PublicHeader). Its right side is Your photos + Enhance a photo; the logo
+    # scrolls to top there while the app logo always returns to `/`.
+    menu = ui.open_account_menu()
+    menu.get_by_test_id("account-menu-home").click()
+    page.wait_for_function("() => location.pathname === '/landing'", timeout=10000)
+    page.locator("#pricing").wait_for(state="visible", timeout=15000)
+    landing_header = page.locator("header")
+    landing_nav_labels = [
+        label.strip()
+        for label in landing_header.locator(
+            'nav[aria-label="Public navigation"] a'
+        ).all_inner_texts()
+    ]
+    check(
+        "avatar menu Home page opens /landing with the public header nav",
+        landing_nav_labels == ["How it works", "Community", "Pricing", "Help"]
+        and landing_header.locator('nav[aria-label="Primary navigation"]').count() == 0
+        and landing_header.locator('[data-testid="account-menu-button"]').count() == 0,
+        landing_nav_labels,
+    )
+    check(
+        "signed-in landing header shows Your photos and Enhance a photo (no Open app / Try it free / Sign in)",
+        landing_header.get_by_role("button", name="Your photos", exact=True).count() == 1
+        and landing_header.get_by_role("button", name="Enhance a photo", exact=True).count() == 1
+        and landing_header.get_by_role("button", name="Open app", exact=True).count() == 0
+        and landing_header.get_by_role("button", name="Try it free", exact=True).count() == 0
+        and landing_header.get_by_role("button", name="Sign in", exact=True).count() == 0,
+        landing_header.locator("button").all_inner_texts(),
+    )
+    check(
+        "signed-in landing has no app tabs, avatar menu or balance chip",
+        landing_header.locator('nav[aria-label="Primary navigation"]').count() == 0
+        and landing_header.locator('button[aria-label^="Token balance:"]').count() == 0
+        and page.locator('nav[aria-label="Main navigation"]').count() == 0,
+    )
+    page.evaluate("() => window.scrollTo(0, 1400)")
+    page.wait_for_timeout(300)
+    landing_header.get_by_role("button", name="8image home").click()
+    page.wait_for_function("() => window.scrollY < 60", timeout=6000)
+    check(
+        "signed-in landing logo scrolls to the top without leaving /landing",
+        page.evaluate("() => location.pathname") == "/landing"
+        and page.evaluate("() => window.scrollY < 60"),
+        (page.evaluate("() => location.pathname"), page.evaluate("() => window.scrollY")),
+    )
+    landing_header.get_by_role("button", name="Your photos", exact=True).click()
+    page.wait_for_function("() => location.pathname === '/history'", timeout=10000)
+    page.get_by_role("heading", name="My photos", exact=True).wait_for(timeout=10000)
+    check(
+        "signed-in landing Your photos opens My photos in the app shell",
+        page.locator('header nav[aria-label="Primary navigation"]').count() == 1
+        and page.locator('header [data-testid="account-menu-button"]').count() == 1,
+    )
+    page.goto(BASE + "/landing", wait_until="domcontentloaded")
+    page.locator("#pricing").wait_for(state="visible", timeout=15000)
+    page.locator("header").get_by_role("button", name="Enhance a photo", exact=True).click()
+    page.wait_for_function("() => location.pathname === '/'", timeout=10000)
+    page.get_by_role("heading", name="Enhance a photo").wait_for(timeout=10000)
+    check(
+        "signed-in landing Enhance a photo returns to the generator",
+        page.url.rstrip("/") == BASE
+        and page.locator('header nav[aria-label="Primary navigation"]').count() == 1,
         page.url,
     )
 
@@ -5055,7 +6325,33 @@ def test_admin_ui(browser):
     page = ui.page
     admin_email, admin_password = config.admin_credentials()
     ui.login(admin_email, admin_password)
-    page.goto(BASE + "/admin", wait_until="networkidle")
+    admin_menu = ui.open_account_menu()
+    admin_menu_items = [
+        label.strip() for label in admin_menu.locator('[role="menuitem"]').all_inner_texts()
+    ]
+    check(
+        "admin avatar menu includes Admin and all account items",
+        admin_menu_items
+        == [
+            "Account",
+            "Tokens & billing",
+            "Help & tutorials",
+            "Home page",
+            "Admin",
+            "Sign out",
+        ]
+        and admin_menu.get_by_test_id("account-menu-admin").count() == 1,
+        admin_menu_items,
+    )
+    admin_balance_chip = page.locator('header button[aria-label^="Admin account"]')
+    check(
+        "admin header balance chip shows the unlimited admin account",
+        admin_balance_chip.count() == 1
+        and "open Tokens & billing" in (admin_balance_chip.get_attribute("aria-label") or ""),
+        admin_balance_chip.get_attribute("aria-label") if admin_balance_chip.count() else None,
+    )
+    admin_menu.get_by_test_id("account-menu-admin").click()
+    page.wait_for_function("() => location.pathname === '/admin'", timeout=10000)
     page.get_by_role("button", name="Overview", exact=True).wait_for(timeout=8000)
     page.get_by_text("Two-factor authentication is not enabled yet.", exact=False).wait_for(timeout=8000)
     page.get_by_text("Total users", exact=True).wait_for(timeout=8000)
@@ -5148,8 +6444,8 @@ def test_admin_ui(browser):
     check("admin analytics funnel loads", page.get_by_text("Generated an image", exact=True).count() >= 1)
 
     # Showcase tab: approve pending seed entry and verify public listing.
-    page.locator("main").get_by_role("button", name=re.compile("^Public gallery")).first.click()
-    page.get_by_text("Public gallery moderation", exact=False).wait_for(timeout=8000)
+    page.locator("main").get_by_role("button", name=re.compile("^Community")).first.click()
+    page.get_by_text("Community moderation", exact=False).wait_for(timeout=8000)
     page.get_by_text("Jamie", exact=False).first.wait_for(timeout=8000)
     check("admin showcase shows pending Jamie", page.get_by_text("Pending approval", exact=False).count() >= 1)
     page.get_by_role("button", name="Approve", exact=True).first.click()
@@ -5163,7 +6459,7 @@ def test_admin_ui(browser):
     )
     stamps_after_approve = [e.get("published_at") for e in public_after_approve]
     check(
-        "the approved entry is published newest-first at the top of the public gallery",
+        "the approved entry is published newest-first at the top of the Community",
         public_after_approve
         and public_after_approve[0].get("display_name") == "Jamie"
         and stamps_after_approve == sorted(stamps_after_approve, reverse=True),
@@ -5173,15 +6469,15 @@ def test_admin_ui(browser):
         'button[aria-label^="Open fullscreen before and after viewer:"]'
     ).evaluate_all("els => els.map(e => e.getAttribute('aria-label') || '')")
     check(
-        "public gallery cards list the newly approved entry first",
+        "Community cards list the newly approved entry first",
         bool(gallery_titles_now)
         and gallery_titles_now[0].endswith(": Jamie")
         and len(gallery_titles_now) == len(public_after_approve),
         gallery_titles_now[:3],
     )
     page.goto(BASE + "/admin", wait_until="networkidle")
-    page.locator("main").get_by_role("button", name=re.compile("^Public gallery")).first.click()
-    page.get_by_text("Public gallery moderation", exact=False).wait_for(timeout=8000)
+    page.locator("main").get_by_role("button", name=re.compile("^Community")).first.click()
+    page.get_by_text("Community moderation", exact=False).wait_for(timeout=8000)
     golden_card = page.locator('[data-testid="showcase-admin-card"]').filter(
         has_text="Golden Buddha"
     ).first
@@ -5192,12 +6488,12 @@ def test_admin_ui(browser):
         has_text="Jamie"
     ).first
     check(
-        "admin edited copy is available on customer public gallery entries",
+        "admin edited copy is available on customer Community posts",
         jamie_card.count() == 1
         and jamie_card.get_by_test_id("showcase-image-editor").count() >= 1,
     )
     check(
-        "public gallery admin removes Feature/Unfeature and Move/reorder controls",
+        "Community admin removes Feature/Unfeature and Move/reorder controls",
         page.get_by_role("button", name=re.compile("^(Feature|Unfeature)$")).count() == 0
         and page.locator('select[aria-label^="Move "][aria-label$="to position"]').count() == 0
         and "newest-published-first" in page.locator("main").inner_text(),
@@ -5259,7 +6555,7 @@ def test_admin_ui(browser):
         editor.wait_for(state="visible", timeout=5000)
         editor.get_by_test_id("editor-apply").click()
         page.get_by_text("Edited copy saved", exact=False).first.wait_for(timeout=10000)
-        check("edited copy save succeeds without changing public gallery", True)
+        check("edited copy save succeeds without changing the Community page", True)
         check(
             "edited copy download button appears",
             page.get_by_role("button", name="Download copy", exact=True).count() >= 1,
@@ -5301,9 +6597,9 @@ def test_admin_ui(browser):
         )
     check(
         "How it works has per-slot showcase pickers",
-        page.get_by_role("button", name="From public gallery", exact=True).count() == 2,
+        page.get_by_role("button", name="From Community", exact=True).count() == 2,
     )
-    page.get_by_role("button", name="Choose from public gallery", exact=True).click()
+    page.get_by_role("button", name="Choose from Community", exact=True).click()
     pipeline_picker = page.get_by_role("dialog")
     pipeline_picker.wait_for(state="visible", timeout=8000)
     pair_buttons = pipeline_picker.get_by_role("button", name="Use pair", exact=True)
@@ -5483,7 +6779,7 @@ def test_admin_ui(browser):
 
 @section
 def test_public_gallery_updates_and_ordering(browser):
-    """Owner update flow on the public gallery: an admin update goes live
+    """Owner update flow on the Community: an admin update goes live
     immediately, a customer update returns to pending review; both replace the
     displayed final edit while the raw 8K stays untouched and ordering stays
     newest-published-first."""
@@ -5518,7 +6814,7 @@ def test_public_gallery_updates_and_ordering(browser):
     # rendered final edit changed.
     target_rotation = 9.0 if abs(current_rotation - 9.0) > 0.01 else 13.0
     page.goto(BASE + "/history", wait_until="domcontentloaded")
-    page.get_by_role("heading", name="Your history", exact=True).wait_for(timeout=10000)
+    page.get_by_role("heading", name="My photos", exact=True).wait_for(timeout=10000)
     page.wait_for_timeout(1200)
     golden_card = (
         page.locator("main .rounded-2xl")
@@ -5553,12 +6849,12 @@ def test_public_gallery_updates_and_ordering(browser):
     editor.get_by_test_id("editor-download").wait_for(state="visible", timeout=15000)
     page.wait_for_timeout(300)
     check(
-        "admin updating an existing entry sees Update public gallery (not Add)",
+        "admin updating an existing entry sees Update Community post (not Add)",
         editor.get_by_test_id("editor-gallery-submit").inner_text().strip()
-        == "Update public gallery",
+        == "Update Community post",
     )
     editor.get_by_test_id("editor-gallery-submit").click()
-    update_modal = page.get_by_role("dialog", name="Update public gallery entry")
+    update_modal = page.get_by_role("dialog", name="Update Community post")
     update_modal.wait_for(state="visible", timeout=8000)
     page.wait_for_timeout(400)
     check(
@@ -5591,7 +6887,7 @@ def test_public_gallery_updates_and_ordering(browser):
     )
     update_modal.get_by_test_id("showcase-consent").check()
     update_modal.get_by_test_id("showcase-submit").click()
-    update_modal.get_by_text("Public gallery entry updated", exact=False).wait_for(timeout=40000)
+    update_modal.get_by_text("Community post updated", exact=False).wait_for(timeout=40000)
     check("admin update is live immediately", True)
     update_modal.wait_for(state="detached", timeout=15000)
 
@@ -5627,7 +6923,7 @@ def test_public_gallery_updates_and_ordering(browser):
     ).evaluate_all("els => els.map(e => e.getAttribute('aria-label') || '')")
     golden_public_img = page.locator('img[alt="Final edit preview: Golden Buddha"]').first
     check(
-        "public gallery shows the admin-updated final edit first with its new caption",
+        "Community page shows the admin-updated final edit first with its new caption",
         titles_after_admin[0].endswith(": Golden Buddha")
         and len(titles_after_admin) == len(after_admin)
         and page.get_by_text("Updated final edit caption from admin.", exact=False).count() >= 1
@@ -5645,7 +6941,7 @@ def test_public_gallery_updates_and_ordering(browser):
     jamie_raw_before = page.request.get(BASE + jamie_before["after"]["download_url"]).body()
 
     page.goto(BASE + "/history", wait_until="domcontentloaded")
-    page.get_by_role("heading", name="Your history", exact=True).wait_for(timeout=10000)
+    page.get_by_role("heading", name="My photos", exact=True).wait_for(timeout=10000)
     page.wait_for_timeout(1200)
     hist_before_update = page.request.get(BASE + "/api/history").json()["items"]
     jamie_gen_before = next(
@@ -5657,7 +6953,7 @@ def test_public_gallery_updates_and_ordering(browser):
     target_tilt_side = 2.0 if abs(current_tilt_side - 2.0) > 0.01 else 4.0
     jamie_card = (
         page.locator("main .rounded-2xl")
-        .filter(has_text="Public gallery: published")
+        .filter(has_text="Community: published")
         .filter(has_text="street-before.webp")
         .filter(has=page.get_by_test_id("history-editing-mode"))
         .first
@@ -5689,12 +6985,12 @@ def test_public_gallery_updates_and_ordering(browser):
     editor.get_by_test_id("editor-download").wait_for(state="visible", timeout=15000)
     page.wait_for_timeout(300)
     check(
-        "customer updating an existing entry sees Update public gallery",
+        "customer updating an existing entry sees Update Community post",
         editor.get_by_test_id("editor-gallery-submit").inner_text().strip()
-        == "Update public gallery",
+        == "Update Community post",
     )
     editor.get_by_test_id("editor-gallery-submit").click()
-    cust_modal = page.get_by_role("dialog", name="Update public gallery entry")
+    cust_modal = page.get_by_role("dialog", name="Update Community post")
     cust_modal.wait_for(state="visible", timeout=8000)
     page.wait_for_timeout(400)
     check(
@@ -5724,11 +7020,11 @@ def test_public_gallery_updates_and_ordering(browser):
     cust_modal.get_by_text("Update submitted for review", exact=False).wait_for(timeout=40000)
     check("customer update is submitted for admin review (pending)", True)
     cust_modal.wait_for(state="detached", timeout=15000)
-    page.get_by_role("heading", name="Your history", exact=True).wait_for(timeout=8000)
+    page.get_by_role("heading", name="My photos", exact=True).wait_for(timeout=8000)
 
     public_pending = public_items()
     check(
-        "a customer update is hidden from the public gallery until it is approved",
+        "a customer update is hidden from the Community until it is approved",
         jamie_id not in [e["id"] for e in public_pending]
         and len(public_pending) == len(before_customer) - 1
         and [e["published_at"] for e in public_pending]
@@ -5753,8 +7049,8 @@ def test_public_gallery_updates_and_ordering(browser):
     ui.login(admin_email, admin_password)
     page.goto(BASE + "/admin", wait_until="networkidle")
     page.get_by_role("button", name="Overview", exact=True).wait_for(timeout=8000)
-    page.locator("main").get_by_role("button", name=re.compile("^Public gallery")).first.click()
-    page.get_by_text("Public gallery moderation", exact=False).wait_for(timeout=8000)
+    page.locator("main").get_by_role("button", name=re.compile("^Community")).first.click()
+    page.get_by_text("Community moderation", exact=False).wait_for(timeout=8000)
     page.get_by_text("Jamie", exact=False).first.wait_for(timeout=8000)
     pending_jamie = page.locator('[data-testid="showcase-admin-card"]').filter(
         has_text="Jamie"
@@ -5796,7 +7092,7 @@ def test_public_gallery_updates_and_ordering(browser):
     ).evaluate_all("els => els.map(e => e.getAttribute('aria-label') || '')")
     jamie_public_img = page.locator('img[alt="Final edit preview: Jamie"]').first
     check(
-        "public gallery shows the approved updated entry first with its new final edit",
+        "Community page shows the approved updated entry first with its new final edit",
         titles_final[0].endswith(": Jamie")
         and len(titles_final) == len(public_final)
         and page.get_by_text("Customer updated caption — pending review", exact=False).count() >= 1
@@ -5804,7 +7100,7 @@ def test_public_gallery_updates_and_ordering(browser):
         (titles_final[:3], jamie_public_img.get_attribute("src")),
     )
 
-    ui.check_errors("public gallery updates and ordering")
+    ui.check_errors("Community updates and ordering")
     ui.logout()
     ui.close()
 
@@ -5816,20 +7112,44 @@ def test_admin_promo_watermark_preview_export_parity(browser):
     admin_email, admin_password = config.admin_credentials()
     ui.login(admin_email, admin_password)
     page.get_by_role("heading", name="Enhance a photo").wait_for(timeout=10000)
-    # Signed-in logo opens the landing page; its Open app CTA returns to the Generator.
+    # The app logo always goes to `/` (the generator); on signed-in /landing
+    # the public logo only scrolls to the top, and "Enhance a photo" returns
+    # to the generator.
     page.get_by_role("button", name="8image home").click()
-    page.wait_for_timeout(600)
-    check("signed-in logo opens landing page", page.url.endswith("/landing"), page.url)
-    landing_open_app = page.locator("header").get_by_role("button", name="Open app", exact=True)
-    landing_open_app.wait_for(state="visible", timeout=8000)
+    page.wait_for_timeout(400)
     check(
-        "signed-in landing shows Open app CTA",
-        landing_open_app.count() >= 1,
+        "app logo stays on the generator (`/`)",
+        page.url.rstrip("/") == BASE
+        and page.get_by_role("heading", name="Enhance a photo").count() == 1,
+        page.url,
     )
-    landing_open_app.click()
+    page.goto(BASE + "/landing", wait_until="domcontentloaded")
+    page.locator("#pricing").wait_for(state="visible", timeout=15000)
+    landing_header = page.locator("header")
+    landing_enhance = landing_header.get_by_role(
+        "button", name="Enhance a photo", exact=True
+    )
+    landing_enhance.wait_for(state="visible", timeout=8000)
+    check(
+        "signed-in landing header shows Your photos and Enhance a photo (no old Open app)",
+        landing_enhance.count() == 1
+        and landing_header.get_by_role("button", name="Your photos", exact=True).count() == 1
+        and landing_header.get_by_role("button", name="Open app", exact=True).count() == 0,
+        landing_header.locator("button").all_inner_texts(),
+    )
+    page.evaluate("() => window.scrollTo(0, 900)")
+    page.wait_for_timeout(250)
+    landing_header.get_by_role("button", name="8image home").click()
+    page.wait_for_function("() => window.scrollY < 60", timeout=6000)
+    check(
+        "signed-in landing logo scrolls to top and stays on /landing",
+        page.evaluate("() => location.pathname") == "/landing",
+        page.evaluate("() => location.pathname"),
+    )
+    landing_enhance.click()
     page.get_by_role("heading", name="Enhance a photo").wait_for(timeout=8000)
     check(
-        "signed-in landing Open app returns to generator",
+        "signed-in landing Enhance a photo returns to the generator",
         page.url.rstrip("/") == BASE and page.get_by_role("heading", name="Enhance a photo").count() == 1,
         page.url,
     )
@@ -5933,8 +7253,10 @@ def test_mobile_responsive(browser):
     bottom_nav.wait_for(state="visible", timeout=8000)
     nav_labels = [label.strip() for label in bottom_nav.locator("button").all_inner_texts()]
     check(
-        "mobile bottom nav removes Add tokens and keeps the four customer tabs",
-        nav_labels == ["Enhance", "History", "Public gallery", "Account"],
+        "mobile bottom nav shows New photo, My photos, Community and Account (no Admin / Add tokens)",
+        nav_labels == ["New photo", "My photos", "Community", "Account"]
+        and bottom_nav.get_by_role("button", name="Admin", exact=True).count() == 0
+        and bottom_nav.get_by_role("button", name=re.compile("Add tokens", re.I)).count() == 0,
         nav_labels,
     )
     account_tabs = {
@@ -5945,7 +7267,7 @@ def test_mobile_responsive(browser):
     }
     pages = [
         ("/", "Enhance a photo"),
-        ("/history", "Your history"),
+        ("/history", "My photos"),
         ("/billing", "Your account"),
         ("/account", "Your account"),
         ("/account?tab=tokens", "Your account"),
@@ -6001,14 +7323,68 @@ def test_mobile_responsive(browser):
                 ),
                 hub_layout,
             )
+        current_path = page.evaluate("() => location.pathname")
+        expected_active = {
+            "/": "New photo",
+            "/history": "My photos",
+            "/showcase": "Community",
+            "/account": "Account",
+        }.get(current_path)
+        if expected_active:
+            check(
+                f"mobile {path} highlights the {expected_active} bottom tab",
+                bottom_nav.get_by_role("button", name=expected_active, exact=True).get_attribute(
+                    "aria-current"
+                )
+                == "page",
+                bottom_nav.locator('button[aria-current="page"]').all_inner_texts(),
+            )
         check(f"mobile {path} no page errors", not ui.page_errors, ui.page_errors)
+
+    # Mobile header keeps the avatar menu; its Help item opens signed-in /help
+    # in the app shell (app header + 4-tab bottom nav, not the public header).
+    avatar = page.locator('header [data-testid="account-menu-button"]')
+    check(
+        "mobile header exposes the avatar account menu button",
+        avatar.count() == 1
+        and avatar.is_visible()
+        and avatar.get_attribute("aria-label") == "Open account menu",
+        avatar.count(),
+    )
+    menu = ui.open_account_menu()
+    mobile_menu_items = [
+        label.strip() for label in menu.locator('[role="menuitem"]').all_inner_texts()
+    ]
+    check(
+        "mobile avatar menu lists Account, Tokens & billing, Help & tutorials, Home page and Sign out",
+        mobile_menu_items
+        == ["Account", "Tokens & billing", "Help & tutorials", "Home page", "Sign out"],
+        mobile_menu_items,
+    )
+    menu.get_by_test_id("account-menu-help").click()
+    page.wait_for_function("() => location.pathname === '/help'", timeout=10000)
+    page.locator("h1").first.wait_for(state="visible", timeout=20000)
+    bottom_nav.wait_for(state="visible", timeout=8000)
+    check(
+        "signed-in /help on mobile uses the app header and bottom nav (not the public header)",
+        page.locator('header [data-testid="account-menu-button"]').count() == 1
+        and page.locator('header nav[aria-label="Public navigation"]').count() == 0
+        and bottom_nav.is_visible()
+        and [label.strip() for label in bottom_nav.locator("button").all_inner_texts()]
+        == ["New photo", "My photos", "Community", "Account"],
+        {
+            "avatar": page.locator('header [data-testid="account-menu-button"]').count(),
+            "public_nav": page.locator('header nav[aria-label="Public navigation"]').count(),
+            "bottom_visible": bottom_nav.is_visible(),
+        },
+    )
     ui.screenshot("05-mobile-account")
 
     # Mobile normal editor (opened from a paid History card): bottom tab rail,
     # large flexible stage, collapsible controls sheet, tap-to-fullscreen and
     # direct branding drag. No visitor/public Editing mode exists anymore.
     page.goto(BASE + "/history", wait_until="networkidle")
-    page.get_by_role("heading", name="Your history", exact=True).wait_for(timeout=10000)
+    page.get_by_role("heading", name="My photos", exact=True).wait_for(timeout=10000)
     page.wait_for_timeout(1200)
     mobile_card = (
         page.locator("main .rounded-2xl")
@@ -6274,6 +7650,7 @@ def main():
         browser = browser_type.launch(**launch_args)
         tests = [
             test_public_pages,
+            test_community_recognition_and_receipts,
             test_help_tutorial_page,
             test_editor_preview_pipeline_and_branding,
             test_branding_edge_logo_only_and_touch_sliders,

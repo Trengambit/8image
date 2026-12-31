@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import {
+  Check,
   ChevronLeft,
   ChevronRight,
   Columns2,
+  Copy,
   Download,
   Info,
   Infinity as InfinityIcon,
@@ -11,22 +13,26 @@ import {
   X,
 } from "lucide-react";
 import { LoadingImage } from "@/components/LoadingImage";
+import { communityCreditLine, copyText } from "@/lib/community";
+import { lockBodyScroll, unlockBodyScroll } from "@/lib/dialogA11y";
 import { publicEntryEdited } from "@/lib/showcase";
 import { cn } from "@/lib/utils";
 
 /**
- * Shared before/after components used by the landing page, the public
- * testimonials gallery and the admin the public gallery preview.
+ * Shared before/after components used by the landing page, the Community
+ * gallery and the admin Community post preview.
  *
  * `item` shape:
  *   {
- *     id, label, note, title,
+ *     id, label, note, title, creditName, downloadCount,
  *     beforeSrc, afterSrc, beforeThumb, afterThumb,
  *     beforeDownload, rawDownload, editedDownload,
  *     (legacy alias: afterDownload = raw 8K download)
  *     beforeWidth, beforeHeight, afterWidth, afterHeight,
  *   }
- * Download buttons only render when the *Download URL is provided.
+ * Download buttons only render when the *Download URL is provided; clicking
+ * one also calls `onDownloadClick(item, variant)` (without blocking the
+ * download) so callers can offer the optional Community use prompt.
  */
 
 export function beforeAfterItemFromEntry(entry) {
@@ -41,6 +47,11 @@ export function beforeAfterItemFromEntry(entry) {
     label: entry.label || "Customer result",
     note: entry.caption || "",
     title: entry.display_name || entry.label || "Customer result",
+    // Trimmed maker name for the Community byline ("Photo by …") and the
+    // optional credit line. History Compare builds its own items and simply
+    // omits this, so it keeps its filename title.
+    creditName: String(entry.display_name || "").trim(),
+    downloadCount: Math.max(0, Number(entry.download_count) || 0),
     beforeSrc: before.display_url || before.thumb_url || "",
     afterSrc:
       finalEdit.display_url ||
@@ -66,6 +77,81 @@ export function beforeAfterItemFromEntry(entry) {
     afterWidth: finalEdit.width || raw.width || 0,
     afterHeight: finalEdit.height || raw.height || 0,
   };
+}
+
+/**
+ * "Copy credit" control shared by Community cards, the fullscreen viewer's
+ * download bar and the post-download use prompt. It copies the credit line
+ * from `lib/community.js`, switches its label to "Copied" and announces the
+ * result through an aria-live region. Callers may pass their own test id.
+ */
+export function CopyCreditButton({
+  displayName,
+  testId = "copy-credit",
+  className,
+}) {
+  const [status, setStatus] = useState("idle");
+  const timerRef = useRef(null);
+  useEffect(
+    () => () => {
+      if (timerRef.current) clearTimeout(timerRef.current);
+    },
+    []
+  );
+  const handleCopy = async (event) => {
+    event?.preventDefault?.();
+    event?.stopPropagation?.();
+    const ok = await copyText(communityCreditLine(displayName));
+    setStatus(ok ? "copied" : "error");
+    if (timerRef.current) clearTimeout(timerRef.current);
+    timerRef.current = setTimeout(() => {
+      timerRef.current = null;
+      setStatus("idle");
+    }, 2400);
+  };
+  const copied = status === "copied";
+  return (
+    <span className="inline-flex flex-col">
+      <button
+        type="button"
+        data-testid={testId}
+        onClick={handleCopy}
+        className={cn(
+          "inline-flex min-h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-1.5 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400/60 sm:min-h-8",
+          copied
+            ? "text-emerald-300"
+            : status === "error"
+            ? "text-red-300"
+            : "text-muted-foreground hover:text-orange-300",
+          className
+        )}
+      >
+        {copied ? (
+          <Check className="h-3.5 w-3.5" aria-hidden="true" />
+        ) : (
+          <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+        )}
+        {copied ? "Copied" : status === "error" ? "Copy failed" : "Copy credit"}
+        {status !== "idle" && (
+          // Hidden mirror of the live-region message (the visible label above
+          // stays exactly "Copied"/"Copy failed"); the aria-live region below
+          // is what screen readers announce.
+          <span role="status" aria-hidden="true" className="hidden">
+            {copied
+              ? "Credit line copied to clipboard."
+              : "Could not copy the credit line. Select it and copy it manually."}
+          </span>
+        )}
+      </button>
+      <span role="status" aria-live="polite" className="sr-only">
+        {copied
+          ? "Credit line copied to clipboard."
+          : status === "error"
+          ? "Could not copy the credit line. Select it and copy it manually."
+          : ""}
+      </span>
+    </span>
+  );
 }
 
 export function BeforeAfterSlider({
@@ -180,6 +266,7 @@ export function BeforeAfterViewer({
   onClose,
   showDownloads = true,
   downloadTestIds = null,
+  onDownloadClick,
   className,
 }) {
   const safeEntries = useMemo(() => entries.filter(Boolean), [entries]);
@@ -218,8 +305,9 @@ export function BeforeAfterViewer({
   useEffect(() => {
     if (!viewerOpen) return undefined;
     const previousFocus = document.activeElement;
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
+    // Share the dialogA11y body lock so a layered prompt (or another dialog)
+    // can open/close without the viewer's cleanup restoring a stale value.
+    lockBodyScroll();
     try {
       closeRef.current?.focus({ preventScroll: true });
     } catch {
@@ -238,6 +326,13 @@ export function BeforeAfterViewer({
         (el) => el.getClientRects().length > 0
       );
     const onKey = (e) => {
+      // Another dialog is layered above the viewer (e.g. the post-download
+      // "Using this photo?" prompt) — let it own keyboard interaction until
+      // it closes, including Tab and the viewer's arrow-key shortcuts.
+      const activeDialog = document.activeElement?.closest?.(
+        '[role="dialog"][aria-modal="true"]'
+      );
+      if (activeDialog && activeDialog !== dialogRef.current) return;
       if (e.key === "Escape") {
         e.preventDefault();
         onCloseRef.current?.();
@@ -306,7 +401,7 @@ export function BeforeAfterViewer({
     };
     window.addEventListener("keydown", onKey);
     return () => {
-      document.body.style.overflow = previousOverflow;
+      unlockBodyScroll();
       window.removeEventListener("keydown", onKey);
       if (previousFocus && typeof previousFocus.focus === "function" && document.contains(previousFocus)) {
         try {
@@ -321,9 +416,17 @@ export function BeforeAfterViewer({
   if (!item) return null;
 
   const clamp = Math.max(0, Math.min(100, position));
-  const title = item.title || item.label || "Customer result";
+  // Community photos show the maker's byline as the title; entries without a
+  // credit name fall back to the existing title (History keeps its filename,
+  // the legacy "Customer result" label is presented as "Community photo").
+  const rawTitle = item.title || item.label || "";
+  const title = item.creditName
+    ? `Photo by ${item.creditName}`
+    : !rawTitle || rawTitle === "Customer result"
+    ? "Community photo"
+    : rawTitle;
   const note = item.note || "";
-  const labelText = item.label || "";
+  const labelText = item.label === "Customer result" ? "Community photo" : item.label || "";
   const showLabelPill =
     !!labelText && labelText.trim().toLowerCase() !== title.trim().toLowerCase();
   const rawDownload =
@@ -699,6 +802,23 @@ export function BeforeAfterViewer({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {item.downloadCount > 0 && (
+            <span
+              data-testid="viewer-download-count"
+              title="Total file downloads — Original, Raw 8K and Final edit each count."
+              className="inline-flex items-center gap-1 text-[10px] text-muted-foreground"
+            >
+              <Download className="h-3 w-3" aria-hidden="true" />
+              Downloaded {item.downloadCount} {item.downloadCount === 1 ? "time" : "times"}
+            </span>
+          )}
+          {item.creditName && (
+            <CopyCreditButton
+              displayName={item.creditName}
+              testId="viewer-copy-credit"
+              className="rounded-full px-2.5"
+            />
+          )}
           {hasDownloads && (
             <>
               {item.beforeDownload && (
@@ -706,6 +826,7 @@ export function BeforeAfterViewer({
                   href={item.beforeDownload}
                   download
                   data-testid={downloadTestIds?.original}
+                  onClick={() => onDownloadClick?.(item, "original")}
                   className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-border bg-card/70 px-3.5 py-2 font-display text-[11px] font-semibold text-white transition-colors hover:border-orange-500/60 hover:text-orange-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
                 >
                   <Download className="h-3.5 w-3.5" />
@@ -717,6 +838,7 @@ export function BeforeAfterViewer({
                   href={rawDownload}
                   download
                   data-testid={downloadTestIds?.raw}
+                  onClick={() => onDownloadClick?.(item, "raw")}
                   className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-border bg-card/70 px-3.5 py-2 font-display text-[11px] font-semibold text-white transition-colors hover:border-orange-500/60 hover:text-orange-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
                 >
                   <Download className="h-3.5 w-3.5" />
@@ -728,6 +850,7 @@ export function BeforeAfterViewer({
                   href={item.editedDownload}
                   download
                   data-testid={downloadTestIds?.edited}
+                  onClick={() => onDownloadClick?.(item, "edited")}
                   className="inline-flex min-h-11 items-center gap-1.5 rounded-full bg-orange-500 px-3.5 py-2 font-display text-[11px] font-semibold text-black transition-colors hover:bg-orange-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-300"
                 >
                   <Download className="h-3.5 w-3.5" />

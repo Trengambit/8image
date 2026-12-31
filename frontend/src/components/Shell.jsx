@@ -1,9 +1,11 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Sparkles,
   History,
+  Users,
   ShieldCheck,
   Coins,
+  Gift,
   LogOut,
   X,
   Menu as MenuIcon,
@@ -12,8 +14,8 @@ import {
   Info,
   UserRound,
   ArrowRight,
-  Image as ImageIcon,
   BookOpen,
+  Home as HomeIcon,
 } from "lucide-react";
 import { BrandLockup } from "@/components/Logo";
 import { Modal } from "@/components/Modal";
@@ -22,30 +24,116 @@ import { Button } from "@/components/ui/button";
 import { navigate, initials } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
-const NAV_ITEMS = [
-  { href: "/", label: "Enhance", icon: Sparkles },
-  { href: "/history", label: "History", icon: History },
-  { href: "/showcase", label: "Public gallery", icon: ImageIcon },
+const APP_NAV_ITEMS = [
+  { href: "/", label: "New photo", icon: Sparkles },
+  { href: "/history", label: "My photos", icon: History },
+  { href: "/showcase", label: "Community", icon: Users },
+];
+
+const MOBILE_NAV_ITEMS = [
+  ...APP_NAV_ITEMS,
   { href: "/account", label: "Account", icon: UserRound },
 ];
 
-const LANDING_ANCHORS = [
-  { id: "samples", label: "Before / after" },
-  { id: "details", label: "Details", wideOnly: true },
-  { id: "how-it-works", label: "How it works" },
-  { id: "showcase", label: "Public gallery" },
-  { id: "pricing", label: "Pricing" },
-  { id: "faq", label: "FAQ" },
+const PUBLIC_LINKS = [
+  { target: "how-it-works", label: "How it works" },
+  { target: "showcase", label: "Community" },
+  { target: "pricing", label: "Pricing" },
+  { target: "help", label: "Help" },
 ];
 
 export function Header({ user, path, onLogout }) {
-  const items = [...NAV_ITEMS];
-  if (user?.is_admin) {
-    items.push({ href: "/admin", label: "Admin", icon: ShieldCheck });
-  }
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuButtonRef = useRef(null);
+  const menuRef = useRef(null);
   const isActive = (href) => (href === "/" ? path === "/" : path.startsWith(href));
   const hasPaidCredit = user?.is_admin || (user?.token_balance ?? 0) > 0;
   const balance = user?.is_admin ? "∞" : user?.token_balance ?? 0;
+  const freeLeft = user?.free_generations_remaining ?? 0;
+  const freeOnly = !user?.is_admin && (user?.token_balance ?? 0) === 0 && freeLeft > 0;
+  const accountLinks = [
+    { href: "/account", label: "Account", icon: UserRound, testId: "account-menu-account" },
+    {
+      href: "/account?tab=tokens",
+      label: "Tokens & billing",
+      icon: Coins,
+      testId: "account-menu-tokens",
+    },
+    { href: "/help", label: "Help & tutorials", icon: BookOpen, testId: "account-menu-help" },
+    { href: "/landing", label: "Home page", icon: HomeIcon, testId: "account-menu-home" },
+  ];
+  if (user?.is_admin) {
+    accountLinks.push({
+      href: "/admin",
+      label: "Admin",
+      icon: ShieldCheck,
+      testId: "account-menu-admin",
+    });
+  }
+
+  // A route change always closes the menu (e.g. after choosing an item).
+  useEffect(() => {
+    setMenuOpen(false);
+  }, [path]);
+
+  useEffect(() => {
+    if (!menuOpen) return undefined;
+    const first = menuRef.current?.querySelector('[role="menuitem"]');
+    try {
+      first?.focus({ preventScroll: true });
+    } catch {
+      first?.focus();
+    }
+    const onPointerDown = (event) => {
+      if (
+        menuRef.current?.contains(event.target) ||
+        menuButtonRef.current?.contains(event.target)
+      ) {
+        return;
+      }
+      setMenuOpen(false);
+    };
+    const onKeyDown = (event) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      setMenuOpen(false);
+      menuButtonRef.current?.focus();
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("touchstart", onPointerDown, { passive: true });
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("touchstart", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [menuOpen]);
+
+  const handleMenuKeyDown = (event) => {
+    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+    const items = Array.from(
+      menuRef.current?.querySelectorAll('[role="menuitem"]') || []
+    );
+    if (!items.length) return;
+    event.preventDefault();
+    const current = items.indexOf(document.activeElement);
+    let next = current;
+    if (event.key === "ArrowDown") next = (current + 1 + items.length) % items.length;
+    else if (event.key === "ArrowUp") next = (current - 1 + items.length) % items.length;
+    else if (event.key === "Home") next = 0;
+    else next = items.length - 1;
+    items[next]?.focus();
+  };
+
+  const chooseAccountLink = (href) => {
+    setMenuOpen(false);
+    navigate(href);
+  };
+
+  const signOut = () => {
+    setMenuOpen(false);
+    onLogout?.();
+  };
 
   return (
     <>
@@ -53,7 +141,7 @@ export function Header({ user, path, onLogout }) {
       <div className="flex h-14 w-full items-center justify-between gap-2 px-3 sm:h-16 sm:gap-3 sm:px-6 lg:px-8">
         <button
           type="button"
-          onClick={() => navigate("/landing")}
+          onClick={() => navigate("/")}
           onMouseDown={(e) => e.preventDefault()}
           className="inline-flex min-h-11 cursor-pointer select-none items-center rounded-xl text-left outline-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60"
           aria-label="8image home"
@@ -65,7 +153,7 @@ export function Header({ user, path, onLogout }) {
           aria-label="Primary navigation"
           className="hidden items-center gap-1 rounded-full border border-border/70 bg-card/50 p-1 lg:flex"
         >
-          {items.map((item) => {
+          {APP_NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const active = isActive(item.href);
             return (
@@ -95,15 +183,17 @@ export function Header({ user, path, onLogout }) {
             aria-label={
               user?.is_admin
                 ? "Admin account — unlimited tokens — open Tokens & billing"
+                : freeOnly
+                ? `Free trial: ${freeLeft} free ${freeLeft === 1 ? "enhancement" : "enhancements"} left — open Tokens & billing`
                 : `Token balance: ${user?.token_balance ?? 0} tokens${
-                    (user?.free_generations_remaining ?? 0) > 0
-                      ? `, ${user.free_generations_remaining} free trial left`
-                      : ""
+                    freeLeft > 0 ? `, ${freeLeft} free trial left` : ""
                   } — open Tokens & billing`
             }
             title={
               user?.is_admin
                 ? "Admin account · unlimited tokens"
+                : freeOnly
+                ? `${freeLeft} free ${freeLeft === 1 ? "enhancement" : "enhancements"} left · then 1 token per image`
                 : `${user?.token_balance ?? 0} tokens · ${user?.free_generations_remaining ?? 0} free trial generations left`
             }
             className={cn(
@@ -113,40 +203,105 @@ export function Header({ user, path, onLogout }) {
                 : "border-orange-500/50 bg-orange-500/10 text-orange-300 hover:bg-orange-500/15"
             )}
           >
-            <Coins className="h-3.5 w-3.5 text-orange-500" />
-            <span className="font-display font-semibold tabular-nums">{balance}</span>
-            <span className="text-[11px] text-muted-foreground">
-              {user?.is_admin
-                ? "unlimited"
-                : (user?.token_balance ?? 0) === 1
-                ? "token"
-                : "tokens"}
-            </span>
-            {!user?.is_admin && (user?.free_generations_remaining ?? 0) > 0 && (
-              <span className="ml-0.5 hidden border-l border-border pl-1.5 text-[10px] text-muted-foreground lg:inline">
-                {user.free_generations_remaining} free
-              </span>
+            {freeOnly ? (
+              <>
+                <Gift className="h-3.5 w-3.5 text-orange-500" />
+                <span className="font-display font-semibold tabular-nums">{freeLeft}</span>
+                <span className="text-[11px] text-muted-foreground">
+                  <span className="hidden sm:inline">
+                    free {freeLeft === 1 ? "enhancement" : "enhancements"}
+                  </span>
+                  <span className="sm:hidden">free</span>
+                </span>
+              </>
+            ) : (
+              <>
+                <Coins className="h-3.5 w-3.5 text-orange-500" />
+                <span className="font-display font-semibold tabular-nums">{balance}</span>
+                <span className="text-[11px] text-muted-foreground">
+                  {user?.is_admin
+                    ? "unlimited"
+                    : (user?.token_balance ?? 0) === 1
+                    ? "token"
+                    : "tokens"}
+                </span>
+                {!user?.is_admin && freeLeft > 0 && (
+                  <span className="ml-0.5 hidden border-l border-border pl-1.5 text-[10px] text-muted-foreground lg:inline">
+                    {freeLeft} free
+                  </span>
+                )}
+              </>
             )}
           </button>
 
-          <button
-            type="button"
-            onClick={() => navigate("/account")}
-            aria-label="Account settings"
-            title={`${user?.name || "Account"} · ${user?.email || ""} — account settings`}
-            className="hidden h-9 w-9 items-center justify-center rounded-full border border-orange-500/30 bg-orange-500/10 font-display text-[11px] font-semibold text-orange-300 transition-colors hover:border-orange-400/60 hover:bg-orange-500/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60 sm:inline-flex"
-          >
-            {initials(user?.name, user?.email)}
-          </button>
-          <button
-            type="button"
-            onClick={onLogout}
-            title="Sign out"
-            aria-label="Sign out"
-            className="inline-flex h-11 w-11 items-center justify-center rounded-full border border-border bg-card/60 text-muted-foreground transition-colors hover:border-red-500/40 hover:text-red-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60 sm:h-10 sm:w-10"
-          >
-            <LogOut className="h-4 w-4" />
-          </button>
+          <div className="relative">
+            <button
+              ref={menuButtonRef}
+              type="button"
+              data-testid="account-menu-button"
+              onClick={() => setMenuOpen((open) => !open)}
+              aria-label="Open account menu"
+              aria-haspopup="menu"
+              aria-expanded={menuOpen}
+              aria-controls="account-menu"
+              title={`${user?.name || "Account"} · ${user?.email || ""}`}
+              className="inline-flex h-11 w-11 items-center justify-center rounded-full border border-orange-500/30 bg-orange-500/10 font-display text-[11px] font-semibold text-orange-300 transition-colors hover:border-orange-400/60 hover:bg-orange-500/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60 sm:h-10 sm:w-10"
+            >
+              {initials(user?.name, user?.email)}
+            </button>
+            {menuOpen && (
+              <div
+                ref={menuRef}
+                id="account-menu"
+                data-testid="account-menu"
+                role="menu"
+                aria-label="Account menu"
+                onKeyDown={handleMenuKeyDown}
+                className="absolute right-0 top-[calc(100%+0.5rem)] z-50 w-64 overflow-hidden rounded-2xl border border-border bg-[#0b0b0c] shadow-[0_24px_70px_rgba(0,0,0,0.7)]"
+              >
+                <div className="border-b border-border/60 px-3.5 py-3">
+                  <p className="truncate font-display text-sm font-semibold text-white">
+                    {user?.name || "8image user"}
+                  </p>
+                  {user?.email && (
+                    <p className="mt-0.5 truncate text-[11px] text-muted-foreground">
+                      {user.email}
+                    </p>
+                  )}
+                </div>
+                <div className="flex flex-col gap-0.5 p-1.5">
+                  {accountLinks.map((item) => {
+                    const Icon = item.icon;
+                    return (
+                      <button
+                        key={item.href}
+                        type="button"
+                        role="menuitem"
+                        data-testid={item.testId}
+                        onClick={() => chooseAccountLink(item.href)}
+                        className="inline-flex min-h-11 w-full items-center gap-2.5 rounded-xl px-3 text-left text-sm font-medium text-foreground transition-colors hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60"
+                      >
+                        <Icon className="h-4 w-4 text-orange-400" aria-hidden="true" />
+                        {item.label}
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="border-t border-border/60 p-1.5">
+                  <button
+                    type="button"
+                    role="menuitem"
+                    data-testid="account-menu-signout"
+                    onClick={signOut}
+                    className="inline-flex min-h-11 w-full items-center gap-2.5 rounded-xl px-3 text-left text-sm font-medium text-muted-foreground transition-colors hover:bg-red-500/10 hover:text-red-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60"
+                  >
+                    <LogOut className="h-4 w-4" aria-hidden="true" />
+                    Sign out
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
@@ -157,7 +312,7 @@ export function Header({ user, path, onLogout }) {
         className="fixed inset-x-0 bottom-0 z-50 border-t border-border/70 bg-black/95 pb-[env(safe-area-inset-bottom)] shadow-[0_-12px_40px_rgba(0,0,0,0.55)] backdrop-blur-xl lg:hidden"
       >
         <div className="mx-auto flex max-w-lg items-stretch gap-0.5 px-1.5 pt-1">
-          {items.map((item) => {
+          {MOBILE_NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const active = isActive(item.href);
             return (
@@ -184,11 +339,16 @@ export function Header({ user, path, onLogout }) {
   );
 }
 
-export function PublicHeader({ showAnchors = false, signedIn = false }) {
+export function PublicHeader({ signedIn = false }) {
   const [menuOpen, setMenuOpen] = useState(false);
-  const onHelp = typeof window !== "undefined" && window.location.pathname === "/help";
-  const isOnLandingPage = () =>
-    window.location.pathname === "/" || window.location.pathname === "/landing";
+  const pathname = typeof window !== "undefined" ? window.location.pathname : "/";
+  const onHelp = pathname === "/help";
+  const onCommunity = pathname === "/showcase" || pathname === "/testimonials";
+  const onLanding = pathname === "/" || pathname === "/landing";
+  const isOnLandingPage = () => {
+    const current = window.location.pathname;
+    return current === "/" || current === "/landing";
+  };
   const landingPath = signedIn ? "/landing" : "/";
   const goHome = () => {
     if (isOnLandingPage()) {
@@ -198,12 +358,7 @@ export function PublicHeader({ showAnchors = false, signedIn = false }) {
     navigate(landingPath);
   };
 
-  const scrollToAnchor = (event, id) => {
-    if (!isOnLandingPage()) {
-      navigate(`${landingPath}#${id}`);
-      return;
-    }
-    event.preventDefault();
+  const scrollToSection = (id) => {
     const target = document.getElementById(id);
     if (target) {
       const top = target.getBoundingClientRect().top + window.scrollY - 84;
@@ -212,21 +367,48 @@ export function PublicHeader({ showAnchors = false, signedIn = false }) {
     window.history.replaceState(null, "", `#${id}`);
   };
 
-  const scrollToAnchorFromMenu = (id) => {
-    setMenuOpen(false);
+  const goSection = (event, target) => {
+    event?.preventDefault();
     if (!isOnLandingPage()) {
-      navigate(`${landingPath}#${id}`);
+      navigate(`${landingPath}#${target}`);
+      return;
+    }
+    scrollToSection(target);
+  };
+
+  const goCommunity = (event) => {
+    event?.preventDefault();
+    if (isOnLandingPage()) scrollToSection("showcase");
+    else navigate("/showcase");
+  };
+
+  const goHelp = (event) => {
+    event?.preventDefault();
+    navigate("/help");
+  };
+
+  const openFromMenu = (target) => {
+    setMenuOpen(false);
+    if (target === "help") {
+      navigate("/help");
+      return;
+    }
+    if (target === "showcase" && !isOnLandingPage()) {
+      navigate("/showcase");
+      return;
+    }
+    if (!isOnLandingPage()) {
+      navigate(`${landingPath}#${target}`);
       return;
     }
     // Let the dialog close and unlock body scroll before scrolling.
-    window.setTimeout(() => {
-      const target = document.getElementById(id);
-      if (target) {
-        const top = target.getBoundingClientRect().top + window.scrollY - 84;
-        window.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
-      }
-      window.history.replaceState(null, "", `#${id}`);
-    }, 80);
+    window.setTimeout(() => scrollToSection(target), 80);
+  };
+
+  const onNavClick = (event, target) => {
+    if (target === "help") return goHelp(event);
+    if (target === "showcase") return goCommunity(event);
+    return goSection(event, target);
   };
 
   return (
@@ -246,35 +428,38 @@ export function PublicHeader({ showAnchors = false, signedIn = false }) {
           aria-label="Public navigation"
           className="hidden items-center gap-4 font-display text-xs font-medium text-muted-foreground lg:flex xl:gap-6"
         >
-          {showAnchors &&
-            LANDING_ANCHORS.map((anchor) => (
+          {PUBLIC_LINKS.map((link) => {
+            const current =
+              (link.target === "help" && onHelp) ||
+              (link.target === "showcase" && onCommunity);
+            return (
               <a
-                key={anchor.id}
-                href={`#${anchor.id}`}
-                onClick={(e) => scrollToAnchor(e, anchor.id)}
+                key={link.target}
+                href={
+                  link.target === "help"
+                    ? "/help"
+                    : link.target === "showcase"
+                    ? onLanding && !onCommunity
+                      ? "#showcase"
+                      : "/showcase"
+                    : onLanding
+                    ? `#${link.target}`
+                    : `${landingPath}#${link.target}`
+                }
+                aria-current={current ? "page" : undefined}
+                onClick={(e) => onNavClick(e, link.target)}
                 className={cn(
-                  "min-h-10 items-center transition-colors hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60",
-                  anchor.wideOnly ? "hidden xl:inline-flex" : "inline-flex"
+                  "inline-flex min-h-10 items-center gap-1.5 transition-colors hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60",
+                  current && "text-orange-400"
                 )}
               >
-                {anchor.label}
+                {link.target === "help" && (
+                  <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                )}
+                {link.label}
               </a>
-            ))}
-          <a
-            href="/help"
-            aria-current={onHelp ? "page" : undefined}
-            onClick={(e) => {
-              e.preventDefault();
-              navigate("/help");
-            }}
-            className={cn(
-              "inline-flex min-h-10 items-center gap-1.5 transition-colors hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60",
-              onHelp && "text-orange-400"
-            )}
-          >
-            <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
-            Help
-          </a>
+            );
+          })}
         </nav>
         <div className="flex shrink-0 items-center gap-1 sm:gap-2">
           <button
@@ -292,9 +477,9 @@ export function PublicHeader({ showAnchors = false, signedIn = false }) {
               <button
                 type="button"
                 onClick={() => navigate("/history")}
-                className="hidden h-11 items-center rounded-full px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-white/5 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60 min-[360px]:inline-flex sm:h-10 sm:px-3"
+                className="hidden h-11 items-center rounded-full px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-white/5 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60 sm:inline-flex sm:h-10 sm:px-3"
               >
-                History
+                Your photos
               </button>
               <Button
                 type="button"
@@ -302,7 +487,7 @@ export function PublicHeader({ showAnchors = false, signedIn = false }) {
                 onClick={() => navigate("/")}
                 className="h-11 rounded-full px-3 text-xs sm:h-10 sm:px-4"
               >
-                Open app
+                Enhance a photo
                 <ArrowRight className="h-3.5 w-3.5" />
               </Button>
             </>
@@ -321,7 +506,7 @@ export function PublicHeader({ showAnchors = false, signedIn = false }) {
                 onClick={() => navigate("/signup")}
                 className="h-11 rounded-full px-3 text-xs sm:h-10 sm:px-4"
               >
-                Start free
+                Try it free
                 <ArrowRight className="h-3.5 w-3.5" />
               </Button>
             </>
@@ -337,102 +522,91 @@ export function PublicHeader({ showAnchors = false, signedIn = false }) {
       bodyClassName="p-3"
     >
       <div id="public-mobile-menu">
-        {showAnchors && (
-          <nav aria-label="Landing page sections" className="flex flex-col gap-1">
-            {LANDING_ANCHORS.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => scrollToAnchorFromMenu(item.id)}
-                className="inline-flex min-h-12 w-full items-center justify-between rounded-xl px-3 text-left font-display text-sm font-medium text-foreground transition-colors hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60"
-              >
-                <span>{item.label}</span>
-                <ArrowRight className="h-4 w-4 text-muted-foreground" />
-              </button>
-            ))}
-          </nav>
-        )}
-        <div
-          className={cn(
-            "grid grid-cols-1",
-            showAnchors && "mt-3 border-t border-border/60 pt-3"
-          )}
-        >
-          <button
-            type="button"
-            onClick={() => {
-              setMenuOpen(false);
-              navigate("/help");
-            }}
-            aria-current={onHelp ? "page" : undefined}
-            className={cn(
-              "inline-flex min-h-12 w-full items-center justify-between rounded-xl px-3 text-left font-display text-sm font-medium transition-colors hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60",
-              onHelp ? "text-orange-400" : "text-foreground"
-            )}
-          >
-            <span className="inline-flex items-center gap-2">
-              <BookOpen className="h-4 w-4" aria-hidden="true" />
-              Help &amp; tutorials
-            </span>
-            <ArrowRight className="h-4 w-4 text-muted-foreground" />
-          </button>
-        </div>
+        <nav aria-label="Public sections" className="flex flex-col gap-1">
+          {PUBLIC_LINKS.map((item) => (
+            <button
+              key={item.target}
+              type="button"
+              onClick={() => openFromMenu(item.target)}
+              aria-current={
+                (item.target === "help" && onHelp) ||
+                (item.target === "showcase" && onCommunity)
+                  ? "page"
+                  : undefined
+              }
+              className={cn(
+                "inline-flex min-h-12 w-full items-center justify-between rounded-xl px-3 text-left font-display text-sm font-medium transition-colors hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60",
+                ((item.target === "help" && onHelp) ||
+                  (item.target === "showcase" && onCommunity)) &&
+                  "text-orange-400"
+              )}
+            >
+              <span className="inline-flex items-center gap-2">
+                {item.target === "help" && (
+                  <BookOpen className="h-4 w-4" aria-hidden="true" />
+                )}
+                {item.label}
+              </span>
+              <ArrowRight className="h-4 w-4 text-muted-foreground" />
+            </button>
+          ))}
+        </nav>
         <div className="mt-3 grid grid-cols-1 gap-2 border-t border-border/60 pt-3">
-            {signedIn ? (
-              <>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="lg"
-                  className="w-full"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    navigate("/history");
-                  }}
-                >
-                  Your history
-                </Button>
-                <Button
-                  type="button"
-                  size="lg"
-                  className="w-full"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    navigate("/");
-                  }}
-                >
-                  Open app
-                  <ArrowRight className="h-4 w-4" />
-                </Button>
-              </>
-            ) : (
-              <>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="lg"
-                  className="w-full"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    navigate("/login");
-                  }}
-                >
-                  Sign in
-                </Button>
-                <Button
-                  type="button"
-                  size="lg"
-                  className="w-full"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    navigate("/signup");
-                  }}
-                >
-                  Start free
-                  <ArrowRight className="h-4 w-4" />
-                </Button>
-              </>
-            )}
+          {signedIn ? (
+            <>
+              <Button
+                type="button"
+                variant="outline"
+                size="lg"
+                className="w-full"
+                onClick={() => {
+                  setMenuOpen(false);
+                  navigate("/history");
+                }}
+              >
+                Your photos
+              </Button>
+              <Button
+                type="button"
+                size="lg"
+                className="w-full"
+                onClick={() => {
+                  setMenuOpen(false);
+                  navigate("/");
+                }}
+              >
+                Enhance a photo
+                <ArrowRight className="h-4 w-4" />
+              </Button>
+            </>
+          ) : (
+            <>
+              <Button
+                type="button"
+                variant="outline"
+                size="lg"
+                className="w-full"
+                onClick={() => {
+                  setMenuOpen(false);
+                  navigate("/login");
+                }}
+              >
+                Sign in
+              </Button>
+              <Button
+                type="button"
+                size="lg"
+                className="w-full"
+                onClick={() => {
+                  setMenuOpen(false);
+                  navigate("/signup");
+                }}
+              >
+                Try it free
+                <ArrowRight className="h-4 w-4" />
+              </Button>
+            </>
+          )}
         </div>
       </div>
     </Modal>
@@ -446,7 +620,7 @@ export function Footer() {
       <p>8image · ∞ quality · non-destructive photography enhancement</p>
       <nav className="flex flex-wrap items-center justify-center gap-x-1 gap-y-0 py-1 text-[11px]">
         {[
-          ["/showcase", "Public gallery"],
+          ["/showcase", "Community"],
           ["/help", "Help & tutorials"],
           ["/terms", "Terms"],
           ["/privacy", "Privacy"],

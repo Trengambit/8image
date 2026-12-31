@@ -53,7 +53,7 @@ const STATUS_META = {
 
 const EMPTY_COPY = {
   all: {
-    title: "No public gallery submissions yet.",
+    title: "No Community submissions yet.",
     hint: "Customer submissions and admin-generated entries will appear here for review.",
   },
   pending: {
@@ -152,12 +152,12 @@ function buildAwardMessage(award, action) {
   if (award?.quarter_awarded) {
     const quarters = Number(award.quarters);
     const balance = Number.isFinite(quarters) ? ` (now ${(quarters * 0.25).toFixed(2)})` : "";
-    return `${prefix} — 0.25 public gallery credit added to the customer${balance}.`;
+    return `${prefix} — 0.25 Community credit added to the customer${balance}.`;
   }
-  return `${prefix} — now visible on the public gallery.`;
+  return `${prefix} — now visible in the Community.`;
 }
 
-// Public gallery order is purely newest-published-first; mirror that in the
+// Community order is purely newest-published-first; mirror that in the
 // moderation list so admins review entries in the order visitors see them.
 function sortNewestFirst(list) {
   const stamp = (entry) => {
@@ -297,8 +297,8 @@ function EntryCard({
           <BeforeAfterSlider
             beforeSrc={beforeSrc}
             afterSrc={afterSrc}
-            beforeAlt={`Before: ${displayName || "Customer result"}`}
-            afterAlt={`Final edit: ${displayName || "Customer result"}`}
+            beforeAlt={`Before: ${displayName || "Community photo"}`}
+            afterAlt={`Final edit: ${displayName || "Community photo"}`}
             afterLabel="Final edit · preview"
             aspectClass="aspect-[4/3]"
             onOpen={() => onView(entry)}
@@ -310,11 +310,11 @@ function EntryCard({
             <Pill className={status.className}>{status.label}</Pill>
             <Pill className="border-border bg-black/40 text-muted-foreground">
               <Images className="h-3 w-3" />
-              {entry.label || "Customer result"}
+              {entry.label || "Community photo"}
             </Pill>
             {entry.is_admin_generated && (
               <Pill
-                title="Internal info — the public label still reads Customer result."
+                title="Internal info — the public label still reads Community photo."
                 className="border-purple-500/30 bg-purple-500/10 text-purple-300"
               >
                 Admin-generated
@@ -480,7 +480,7 @@ function EntryCard({
               onClick={() => onEditImage(entry)}
               disabled={busy || imageEditLoading}
               data-testid="showcase-image-editor"
-              title="Make a separate cropped/watermarked marketing copy — the public gallery keeps showing the creator's final edit"
+              title="Make a separate cropped/watermarked marketing copy — the Community keeps showing the creator's final edit"
             >
               {imageEditLoading ? (
                 <InlineProgress active estimateMs={1800} />
@@ -495,7 +495,7 @@ function EntryCard({
                   variant="outline"
                   onClick={() => onEdit(entry)}
                   disabled={busy}
-                  title="Edit the public display name and caption"
+                  title="Edit the Community post display name and caption"
                 >
                   <Pencil className="h-3.5 w-3.5" />
                   Edit
@@ -532,7 +532,7 @@ function EntryCard({
                   onClick={() => onEditImage(entry)}
                   disabled={busy || imageEditLoading}
                   data-testid="showcase-image-editor"
-                  title="Make a separate cropped/watermarked marketing copy — the public gallery keeps showing the creator's final edit"
+                  title="Make a separate cropped/watermarked marketing copy — the Community keeps showing the creator's final edit"
                 >
                   {imageEditLoading ? (
                     <InlineProgress active estimateMs={1800} />
@@ -577,7 +577,7 @@ function EntryCard({
                   variant="outline"
                   onClick={() => onEdit(entry)}
                   disabled={busy}
-                  title="Edit the public display name and caption"
+                  title="Edit the Community post display name and caption"
                 >
                   <Pencil className="h-3.5 w-3.5" />
                   Edit
@@ -638,7 +638,7 @@ export function ShowcaseAdminPanel({ onPendingCountChange }) {
       setHasLoaded(true);
       setError("");
     } catch (err) {
-      setError(err.message || "Could not load public gallery submissions.");
+      setError(err.message || "Could not load Community submissions.");
     } finally {
       if (silent) setRefreshing(false);
       else setLoading(false);
@@ -729,7 +729,7 @@ export function ShowcaseAdminPanel({ onPendingCountChange }) {
       if (published) {
         showNotice("success", buildAwardMessage(data?.award, "Published"));
       } else {
-        showNotice("success", "Unpublished — hidden from the public gallery.");
+        showNotice("success", "Unpublished — hidden from the Community.");
       }
       await load({ silent: true });
     } catch (err) {
@@ -846,8 +846,8 @@ export function ShowcaseAdminPanel({ onPendingCountChange }) {
       showNotice(
         "success",
         updated.marketing?.available
-          ? "Edited copy saved — marketing copy is ready; the public gallery keeps showing the creator's final edit."
-          : "Edited copy cleared — the public gallery keeps showing the creator's final edit."
+          ? "Edited copy saved — marketing copy is ready; the Community keeps showing the creator's final edit."
+          : "Edited copy cleared — the Community keeps showing the creator's final edit."
       );
       load({ silent: true });
     } catch (err) {
@@ -914,9 +914,9 @@ export function ShowcaseAdminPanel({ onPendingCountChange }) {
       if (data?.entry) applyEntry(data.entry);
       else await load({ silent: true });
       setMetaEditor(null);
-      showNotice("success", "Public gallery details updated.");
+      showNotice("success", "Community post details updated.");
     } catch (err) {
-      setMetaError(err.message || "Could not update the public gallery details.");
+      setMetaError(err.message || "Could not update the Community post details.");
     } finally {
       setMetaSaving(false);
     }
@@ -1022,9 +1022,9 @@ export function ShowcaseAdminPanel({ onPendingCountChange }) {
   return (
     <div className="flex flex-col gap-4">
       <PageHeading
-        eyebrow="Public gallery"
-        title="Public gallery moderation"
-        description="Approve customer submissions, edit public names and captions, and review reports. Public entries are ordered automatically newest-published-first — no feature or position controls. Each entry displays the creator's final edit (without branding) over the original photo; optional crop/watermark marketing copies are kept separate and never replace the public gallery images."
+        eyebrow="Community"
+        title="Community moderation"
+        description="Approve customer submissions, edit display names and captions, and review reports. Community posts are ordered automatically newest-published-first — no feature or position controls. Each post displays the creator's final edit (without branding) over the original photo; optional crop/watermark marketing copies are kept separate and never replace the Community images."
         actions={
           <Button
             type="button"
@@ -1085,7 +1085,7 @@ export function ShowcaseAdminPanel({ onPendingCountChange }) {
       />
 
       {loading && !hasLoaded ? (
-        <LoadingBlock label="Loading public gallery submissions…" />
+        <LoadingBlock label="Loading Community submissions…" />
       ) : hasLoaded ? (
         <>
           {showPending && pendingEntries.length > 0 && (
@@ -1095,7 +1095,7 @@ export function ShowcaseAdminPanel({ onPendingCountChange }) {
                 tone="amber"
                 title="Pending approval"
                 count={pendingEntries.length}
-                hint="Review each before/after preview — the after image is the creator's final edit, shown without branding. Approving publishes the entry (newest-published first) and awards public gallery credit automatically; rejecting permanently deletes the entry and its files."
+                hint="Review each before/after preview — the after image is the creator's final edit, shown without branding. Approving publishes the post (newest-published first) and awards Community credit automatically; rejecting permanently deletes the post and its files."
               />
               {pendingEntries.map((entry) => renderCard(entry, true))}
             </section>
@@ -1115,10 +1115,10 @@ export function ShowcaseAdminPanel({ onPendingCountChange }) {
                 count={managedList.length}
                 hint={
                   filter === "published"
-                    ? "Live on the public gallery, ordered automatically newest-published-first. Review the creator's final edit; no feature or position controls are needed."
+                    ? "Live in the Community, ordered automatically newest-published-first. Review the creator's final edit; no feature or position controls are needed."
                     : filter === "unpublished"
-                    ? "Hidden from the public gallery. Publish to re-list; republishing does not award public gallery credit again."
-                    : "Published and unpublished entries, newest-published first. Ordering is automatic — publishing an entry places it at the front of the public gallery."
+                    ? "Hidden from the Community. Publish to re-list; republishing does not award Community credit again."
+                    : "Published and unpublished entries, newest-published first. Ordering is automatic — publishing an entry places it at the front of the Community."
                 }
               />
               {managedList.map((entry) => renderCard(entry, false))}
@@ -1172,7 +1172,7 @@ export function ShowcaseAdminPanel({ onPendingCountChange }) {
         </div>
       )}
 
-      {/* Separate branding-copy editor (never changes the public gallery) */}
+      {/* Separate branding-copy editor (never changes the Community) */}
       {imageEditTarget && (
         <ImageEditor
           open={!!imageEditTarget}
@@ -1184,7 +1184,7 @@ export function ShowcaseAdminPanel({ onPendingCountChange }) {
           isAdmin
           promoConfig={imageEditTarget.promoConfig}
           title="Edited copy — crop & branding"
-          subtitle="Creates a separate cropped/branded marketing copy for any public gallery image. The public gallery keeps showing the creator's final edit."
+          subtitle="Creates a separate cropped/branded marketing copy for any Community post. The Community keeps showing the creator's final edit."
           applyLabel="Save edited copy"
           onApply={saveImageEditor}
           onCancel={() => {
@@ -1197,15 +1197,15 @@ export function ShowcaseAdminPanel({ onPendingCountChange }) {
         />
       )}
 
-      {/* Edit public display name / caption */}
+      {/* Edit Community post display name / caption */}
       <Modal
         open={!!metaEditor}
         onClose={metaSaving ? undefined : () => setMetaEditor(null)}
-        title="Edit public gallery details"
+        title="Edit Community post details"
         subtitle={
           metaEntryRow
-            ? `Public card for ${metaEntryRow.display_name || metaEntryRow.label || "Customer result"} · #${String(metaEntryRow.id).slice(0, 8)}`
-            : "Changes appear on the public gallery immediately."
+            ? `Community post for ${metaEntryRow.display_name || metaEntryRow.label || "Community photo"} · #${String(metaEntryRow.id).slice(0, 8)}`
+            : "Changes appear in the Community immediately."
         }
       >
         {metaEditor && (
@@ -1264,8 +1264,8 @@ export function ShowcaseAdminPanel({ onPendingCountChange }) {
               />
             </label>
             <p className="text-[11px] leading-relaxed text-muted-foreground">
-              Leave either field blank to remove it from the public card. The updated values
-              are shown on the public gallery immediately.
+              Leave either field blank to remove it from the Community post. The updated values
+              are shown in the Community immediately.
             </p>
             <div className="flex flex-col-reverse gap-2 pt-1 sm:flex-row sm:items-center sm:justify-end">
               <Button
@@ -1300,7 +1300,7 @@ export function ShowcaseAdminPanel({ onPendingCountChange }) {
         }
         subtitle={
           confirm
-            ? `${confirm.entry.display_name || confirm.entry.label || "Customer result"} · ${
+            ? `${confirm.entry.display_name || confirm.entry.label || "Community photo"} · ${
                 confirm.entry.owner_email || "unknown owner"
               }`
             : ""
@@ -1319,15 +1319,15 @@ export function ShowcaseAdminPanel({ onPendingCountChange }) {
               <span>
                 {confirm.type === "reject" ? (
                   <>
-                    Rejecting permanently deletes this public gallery entry and its original, raw
+                    Rejecting permanently deletes this Community post and its original, raw
                     8K and final-edit image files. This cannot be undone, and the customer will not
-                    receive public gallery credit.
+                    receive Community credit.
                   </>
                 ) : (
                   <>
-                    This permanently removes the public gallery entry and its original, raw 8K and
-                    final-edit image files. If the entry is published, it disappears from the public
-                    gallery immediately. Copies already downloaded or shared by visitors cannot be
+                    This permanently removes the Community post and its original, raw 8K and
+                    final-edit image files. If the post is published, it disappears from the
+                    Community immediately. Copies already downloaded or shared by visitors cannot be
                     recalled.
                   </>
                 )}

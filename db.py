@@ -289,6 +289,7 @@ CREATE TABLE IF NOT EXISTS showcase_entries (
     edited_bytes INTEGER,
     edit_recipe TEXT,
     credit_awarded INTEGER NOT NULL DEFAULT 0,
+    download_count INTEGER NOT NULL DEFAULT 0,
     approved_by_user_id INTEGER,
     created_at TEXT NOT NULL,
     created_ts REAL NOT NULL,
@@ -378,6 +379,25 @@ CREATE INDEX IF NOT EXISTS idx_showcase_reports_entry
     ON showcase_reports (entry_id, created_ts DESC);
 CREATE INDEX IF NOT EXISTS idx_showcase_reports_ts
     ON showcase_reports (created_ts);
+
+-- Optional "what are you using this photo for?" notes left by visitors after
+-- downloading a published showcase entry. They are shown only to the
+-- photographer in their Community posts panel. No IP is stored (the public
+-- endpoint is rate-limited in memory); rows are removed when the entry is
+-- deleted, rejected or cleaned up.
+CREATE TABLE IF NOT EXISTS showcase_use_reports (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    entry_id TEXT NOT NULL,
+    use_type TEXT NOT NULL,
+    note TEXT,
+    created_at TEXT NOT NULL,
+    created_ts REAL NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_showcase_use_reports_entry
+    ON showcase_use_reports (entry_id, created_ts DESC);
+CREATE INDEX IF NOT EXISTS idx_showcase_use_reports_ts
+    ON showcase_use_reports (created_ts);
 
 -- Messages sent through the public contact / report-abuse form.
 CREATE TABLE IF NOT EXISTS contact_messages (
@@ -723,6 +743,10 @@ def _migrate_in_transaction(conn: sqlite3.Connection) -> None:
     _ensure_column(conn, "showcase_entries", "edited_height", "INTEGER")
     _ensure_column(conn, "showcase_entries", "edited_bytes", "INTEGER")
     _ensure_column(conn, "showcase_entries", "edit_recipe", "TEXT")
+    # Community recognition loop: public download counter (existing rows 0).
+    _ensure_column(
+        conn, "showcase_entries", "download_count", "INTEGER NOT NULL DEFAULT 0"
+    )
     conn.execute(
         "CREATE INDEX IF NOT EXISTS idx_abuse_events_generation "
         "ON abuse_events (generation_id)"
@@ -743,6 +767,12 @@ def _migrate_in_transaction(conn: sqlite3.Connection) -> None:
         "created_at TEXT NOT NULL, created_ts REAL NOT NULL)"
     )
     conn.execute(
+        "CREATE TABLE IF NOT EXISTS showcase_use_reports ("
+        "id INTEGER PRIMARY KEY AUTOINCREMENT, entry_id TEXT NOT NULL, "
+        "use_type TEXT NOT NULL, note TEXT, created_at TEXT NOT NULL, "
+        "created_ts REAL NOT NULL)"
+    )
+    conn.execute(
         "CREATE INDEX IF NOT EXISTS idx_showcase_reports_entry "
         "ON showcase_reports (entry_id, created_ts DESC)"
     )
@@ -753,6 +783,14 @@ def _migrate_in_transaction(conn: sqlite3.Connection) -> None:
     conn.execute(
         "CREATE INDEX IF NOT EXISTS idx_contact_messages_ts "
         "ON contact_messages (created_ts)"
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_showcase_use_reports_entry "
+        "ON showcase_use_reports (entry_id, created_ts DESC)"
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_showcase_use_reports_ts "
+        "ON showcase_use_reports (created_ts)"
     )
     conn.execute(
         "CREATE TABLE IF NOT EXISTS landing_detail_items ("

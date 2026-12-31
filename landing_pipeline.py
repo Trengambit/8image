@@ -121,7 +121,7 @@ def _showcase_side_payload(conn, side: str, entry_id: str) -> dict | None:
         "custom": True,
         "source": "showcase",
         "showcase_entry_id": entry_id,
-            "label": row["display_name"] or "Public gallery result",
+        "label": row["display_name"] or "Community photo",
     }
 
 

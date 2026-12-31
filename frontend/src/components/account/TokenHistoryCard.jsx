@@ -14,7 +14,7 @@ const TX_LABELS = {
   admin_credit: "Admin credit",
   admin_debit: "Admin debit",
   purchase: "Token top-up",
-  showcase_reward: "Public gallery reward",
+  showcase_reward: "Community credit",
 };
 
 function TxAmount({ tx }) {

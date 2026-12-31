@@ -28,7 +28,7 @@ const HELP_CARDS = [
     href: "/report-abuse",
     icon: Flag,
     title: "Report a problem",
-    body: "Report public gallery content, an infringing upload or a safety concern so we can review it.",
+    body: "Report Community content, an infringing upload or a safety concern so we can review it.",
     action: "Report abuse",
   },
 ];

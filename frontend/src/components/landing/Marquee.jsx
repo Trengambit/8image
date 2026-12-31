@@ -38,7 +38,7 @@ export function LandingMarquee() {
     <div className="relative overflow-hidden border-y border-black/25 bg-orange-500">
       <p className="sr-only">
         True 8K PNG downloads. Same face, same scene. No subscription. Powered by Nano Banana 3.
-        Real results, free to download from the public gallery.
+        Real results, free to download from the Community.
       </p>
       <div
         aria-hidden="true"

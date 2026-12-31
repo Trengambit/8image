@@ -43,9 +43,13 @@ export function hasOpenDialogs() {
   return dialogStack.length > 0;
 }
 
-/** Register an open dialog and lock body scroll (reference counted). */
-export function registerDialog(id) {
-  dialogStack.push(id);
+/**
+ * Reference-counted body scroll lock shared by Modal, custom dialogs and the
+ * fullscreen before/after viewer. Keeping one lock (instead of each component
+ * writing body.style.overflow directly) prevents a layered viewer + prompt
+ * from restoring "hidden" after both close.
+ */
+export function lockBodyScroll() {
   if (bodyLockCount === 0) {
     savedBodyOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
@@ -53,15 +57,25 @@ export function registerDialog(id) {
   bodyLockCount += 1;
 }
 
-/** Unregister a closed dialog and release the scroll lock when none remain. */
-export function unregisterDialog(id) {
-  const index = dialogStack.lastIndexOf(id);
-  if (index >= 0) dialogStack.splice(index, 1);
+export function unlockBodyScroll() {
   bodyLockCount = Math.max(0, bodyLockCount - 1);
   if (bodyLockCount === 0) {
     document.body.style.overflow = savedBodyOverflow;
     savedBodyOverflow = "";
   }
+}
+
+/** Register an open dialog and lock body scroll (reference counted). */
+export function registerDialog(id) {
+  dialogStack.push(id);
+  lockBodyScroll();
+}
+
+/** Unregister a closed dialog and release the scroll lock when none remain. */
+export function unregisterDialog(id) {
+  const index = dialogStack.lastIndexOf(id);
+  if (index >= 0) dialogStack.splice(index, 1);
+  unlockBodyScroll();
 }
 
 export function focusElement(el) {

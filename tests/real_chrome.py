@@ -349,7 +349,7 @@ return {
   title: document.title,
   text: document.body ? document.body.innerText : '',
   alerts: [...document.querySelectorAll('[role="alert"]')].map(e=>(e.innerText||'').trim()).filter(Boolean),
-  signedIn: !!document.querySelector('header button[aria-label="Sign out"]'),
+  signedIn: !!document.querySelector('header [data-testid="account-menu-button"]'),
   bodyScrollWidth: document.body ? document.body.scrollWidth : 0,
   bodyScrollHeight: document.body ? document.body.scrollHeight : 0,
 };

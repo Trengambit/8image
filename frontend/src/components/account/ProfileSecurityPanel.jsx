@@ -471,7 +471,7 @@ export default function ProfileSecurityPanel({ user, config, refreshUser }) {
             </div>
             <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
               Download a JSON copy of your account details, linked sign-in accounts, generation
-              metadata, saved edits, public gallery entries, purchases and token history — or
+              metadata, saved edits, Community posts, purchases and token history — or
               permanently delete your account.
             </p>
             {dataError && (
@@ -535,12 +535,12 @@ export default function ProfileSecurityPanel({ user, config, refreshUser }) {
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-red-400" />
             <span>
               This deletes your profile, linked sign-in accounts, generation history, saved
-              edits, preview thumbnails, temporary full-resolution files, pending public gallery
-              submissions and remaining tokens. Anonymized purchase and token-ledger records are
+              edits, preview thumbnails, temporary full-resolution files, use notes received on your
+              Community posts, pending Community submissions and remaining tokens. Anonymized purchase and token-ledger records are
               kept for tax, accounting, refund and dispute reconciliation. Stripe keeps payment
               records as required by law, and Kie.ai images remain subject to Kie&apos;s{" "}
-              {retentionDays}-day retention. Approved public gallery entries remain public under
-              the public gallery terms — contact support to request removal from future listing.
+              {retentionDays}-day retention. Approved Community posts remain public under
+              the Community terms — contact support to request removal from future listing.
             </span>
           </div>
           {deleteError && (

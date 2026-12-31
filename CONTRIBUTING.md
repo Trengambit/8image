@@ -119,8 +119,14 @@ watermarking, email verification/reset, Turnstile gating, 2FA, analytics, SEO
 endpoints, account deletion, refunds, edit output caps, render/HEIC/font
 throttling and concurrency, retention/cleanup safety and migration atomicity,
 logo-only branding + visible-ink edge bounds/bakes, and `/help` route
-metadata/guide/media-manifest coverage.
-Current local counts: **75 backend, 553 Chromium, 245 targeted Firefox** checks.
+metadata/guide/media-manifest coverage. It also covers the Community recognition
+loop: public download-count increments (only for served published full-file
+downloads; Original, Raw 8K and Final edit each count), use-report validation
+for the six use types with an optional trimmed ≤240-character note and the
+30/hour/IP limit, no IP/account/email storage, owner-only `/api/showcase/mine`
+receipts (`use_report_count`, newest-first notes capped at 100, published posts
+only), cleanup of notes with their post, and the pre-Community schema migration.
+Current local counts: **80 backend, 655 Chromium, 295 targeted Firefox** checks.
 
 GitHub Actions (`.github/workflows/ci.yml`) runs the backend suite, the frontend
 build, and both UI suites (full Chromium + targeted Firefox, each with a fresh
@@ -146,18 +152,19 @@ when necessary.
 | `generation.py` | Kie submission, background polling, token/free-trial charging, local masters, watermark proxy, edits/render, lifecycle hooks |
 | `rate_limit.py` | Bounded in-process rate limiters, concurrency gates and shared edit-output caps |
 | `billing.py` | Stripe Checkout, webhooks, Customer Portal, refunds, token packs |
-| `admin.py` | Admin API: users, generations, purchases, analytics, margin, 2FA, public-gallery/landing demo controls |
+| `admin.py` | Admin API: users, generations, purchases, analytics, margin, 2FA, Community/landing demo controls |
 | `analytics.py` | First-party, cookie-less funnel events |
-| `showcase.py` | Public gallery, permanent public-gallery media, admin moderation, edited-copy bake, reports |
+| `showcase.py` | Community posts, permanent Community media, download counts, use reports/receipts, admin moderation, edited-copy bake, reports |
 | `branding.py` | Per-user Branding profile (including `logo_side`) and sanitized SVG logo storage/serving |
 | `landing_demo.py`, `landing_details.py`, `landing_pipeline.py` | Curated landing hero demo, Detail spotlights and How it works images |
 | `watermark_fonts.py`, `font_api.py` | Branding font catalog (bundled + Fontsource), static font cache/serving (TTF preferred, WOFF2 fallback) and weight snapping |
 | `captcha.py`, `moderation.py`, `email_service.py`, `two_factor.py` | Abuse gates and integrations |
 | `config.py`, `db.py` | Environment config, pricing/margin math, SQLite schema + helpers |
 | `.github/` | CI workflow; bug-report and feature-request forms; PR template; the 1280×640 repository social preview card (`social-preview.png`) |
-| `frontend/` | React 18 + Vite + Tailwind UI (editorial landing, help hub, auth, generator/editor, history, billing, account, admin, legal) |
+| `frontend/` | React 18 + Vite + Tailwind UI (editorial landing, help hub, auth, generator/editor, My photos, account hub, admin, Community, legal) |
 | `frontend/public/help/` | Self-hosted help demo media (7× WebM + GIF + poster), `media-manifest.json`, written guide |
 | `frontend/src/components/landing/`, `frontend/src/pages/help/` | Landing sections + Help hub content/player/reference |
+| `frontend/src/lib/community.js`, `frontend/src/components/CommunityUsePrompt.jsx` | Community use types/labels, Copy credit line + clipboard helper, post notices, and the optional post-download "Using this photo?" prompt |
 | `frontend/src/components/ui/TouchRange.jsx` | Native range wrapper with the phone double-tap lock (desktop mouse/keyboard untouched) |
 | `deploy/` | Reference systemd unit, test- and UI-gated deploy script, backup script, monitor, logrotate config |
 | `tools/` | Asset builders (logo, OG image, repo social preview, README landing gallery + Detail spotlights, hero GIF/WebP, landing samples) + `help_media/` real-UI recorder/encoder/QA |
@@ -168,8 +175,17 @@ when necessary.
 - **API route:** add it to the owning blueprint, or create a module-level
   blueprint and register it in `app.py` (after the DB/admin/worker bootstrap).
   Reuse `auth.get_current_user()` and the owner/admin checks; `/api/admin/*` is
-  guarded by `admin_bp.before_request`, while public-gallery admin aliases carry
+  guarded by `admin_bp.before_request`, while Community admin aliases carry
   their own guard. CSRF and security/cache headers are applied globally.
+- **Community copy and routes:** the page/feature is called **Community** in all
+  user-facing copy, while the `/showcase` route, `/api/showcase/...` paths,
+  `showcase_*` tables/columns/ledger type and other code identifiers are
+  intentionally retained. Legal pages define the 8image Community as also
+  called the "public gallery" so the rename does not change the licence or
+  permanence terms. If you add a use type, update both the backend allow-list
+  and `COMMUNITY_USE_TYPES` in `frontend/src/lib/community.js`; keep any new
+  public entry field out of `/api/showcase/mine` unless the owner receipts need
+  it.
 - **SPA page:** add the lazy import and path sets in `frontend/src/App.jsx`, add
   its title/description to `frontend/src/lib/routeMeta.js`, and mirror it in
   `app.py` (`KNOWN_ROUTES`, `PUBLIC_INDEX_PATHS` and `ROUTE_META`). Public pages
@@ -183,7 +199,7 @@ when necessary.
 - **Media and cleanup:** keep full-resolution files under `MEDIA_DIR` (never in
   SQLite), reuse the safe path/atomic-write helpers, and hook expiry/account
   deletion into the existing cleanup paths. Never auto-delete **published**
-  public-gallery rows because media files are missing; keep the storage-health
+  Community posts because media files are missing; keep the storage-health
   guard, 48 h non-published grace and the single fixed 14-day retention clock.
 - **Heavy endpoints and dialogs:** new image/decode/download endpoints should use
   `rate_limit.py` (bounded per-user/per-IP windows + global/per-key concurrency
@@ -218,14 +234,25 @@ A few behaviours are load-bearing for safety and margin; please preserve them:
   when Show logo is on and text is empty; placement uses visible-ink bounds so
   branding can reach (but never leave) the image edge, and visible background
   boxes stay fully inside. Admins can save a separate
-  admin-only Edited copy without changing the public gallery.
+  admin-only Edited copy without changing the Community post.
+- **Community recognition stays owner-facing.** `showcase_entries.download_count`
+  counts public full-file downloads of published posts (Original, Raw 8K and
+  Final edit each +1, no dedupe; never pending/unpublished or failed/conditional
+  responses) and is safe to show publicly. `showcase_use_reports` stores only
+  `use_type` (`personal|social|blog|education|commercial|other`), an optional
+  trimmed note (≤240 chars) and timestamp — never IP, account or email; the
+  30/hour/IP limit lives in process memory. Use notes are shown only to the
+  photographer (Community page **Your Community posts → View receipts** /
+  `GET /api/showcase/mine`), never to admins or in public responses, are
+  deleted with the post (unpublishing keeps them), and are not part of the
+  account JSON export. The form is optional and requires no login.
 - **Paid/admin full-resolution media is temporary.** 8image stores the
   EXIF/GPS-stripped original and the 8K result for paid/admin generations under
   `DATA_DIR/media/temp` for 14 days, then deletes them; free-trial full-resolution
-  media stays with Kie.ai, and approved public-gallery copies are stored permanently
+  media stays with Kie.ai, and approved Community copies are stored permanently
   under `DATA_DIR/media/showcase`. SQLite never stores full-resolution image
   bytes — only metadata, edit recipes and small preview thumbnails. Temporary
-  media, pending submissions and History use that same fixed 14-day clock;
+  media, pending submissions and My photos use that same fixed 14-day clock;
   `MEDIA_RETENTION_DAYS` is an ignored compatibility alias.
 - **Heavy work is bounded and media cleanup is fail-safe.** Edit/render outputs
   stay within the shared per-side/total-pixel caps; render, public bake, HEIC and
@@ -260,7 +287,7 @@ update tests. When behavior changes, update the matching legal pages in
    issue if there is one.
 2. Run `python tests/test_saas_backend.py` and `npm run build` inside
    `frontend/` before pushing; run the targeted Playwright checks for UI changes
-   (CI runs the full 553 Chromium / 245 Firefox matrix on every push and PR).
+   (CI runs the full 655 Chromium / 295 Firefox matrix on every push and PR).
    `deploy/deploy.sh` also enforces the UI gate before restarting production.
 3. If you add or rename an environment variable, document it in `.env.example`
    and the README configuration table.

@@ -143,7 +143,7 @@ def _showcase_public_payload(row) -> dict | None:
         "id": row["id"],
         "kind": "showcase",
         "showcase_entry_id": entry_id,
-        "label": row["label"] or "Customer result",
+        "label": row["label"] or "Community photo",
         "note": row["note"] or "",
         "before": _versioned_media(entry_id, "before/display", version),
         # Public "after" surfaces show the creator's final edit (the route
@@ -218,7 +218,7 @@ def _showcase_entry_payload(entry) -> dict:
         "id": entry_id,
         "display_name": entry["display_name"] or "",
         "caption": entry["caption"] or "",
-        "label": entry["display_name"] or "Customer result",
+        "label": entry["display_name"] or "Community photo",
         "note": entry["caption"] or DEFAULT_NOTE,
         "status": status,
         "in_demo": in_demo,
@@ -276,9 +276,9 @@ def admin_payload(conn) -> dict:
                 "id": row["id"],
                 "kind": "showcase",
                 "showcase_entry_id": entry_id,
-                "label": row["label"] or "Customer result",
+                "label": row["label"] or "Community photo",
                 "note": row["note"] or "",
-                "source": "Public gallery",
+                "source": "Community",
                 "showcase_status": status,
                 "showcase_display_name": row["showcase_display_name"] or "",
                 "showcase_caption": row["showcase_caption"] or "",
@@ -439,7 +439,7 @@ def add_from_showcase(entry_id: str) -> dict:
             )
         ts = time.time()
         item_id = uuid.uuid4().hex
-        label = _clean_text(entry["display_name"], 80) or "Customer result"
+        label = _clean_text(entry["display_name"], 80) or "Community photo"
         note = _clean_text(entry["caption"], 300) or DEFAULT_NOTE
         conn.execute(
             """

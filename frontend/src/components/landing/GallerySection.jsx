@@ -61,9 +61,19 @@ function GalleryTile({ entry, index, onOpen }) {
   // The displayed "after" is the creator's final edit (falling back to the raw
   // 8K for legacy payloads).
   const afterThumb = publicEntryEditedUrl(entry, "display");
-  const title = entry.display_name || entry.label || "Customer result";
+  const maker = (entry.display_name || "").trim();
+  const title = maker || "Community photo";
+  const rawLabel = (entry.label || "").trim();
+  // The public API's generic label is "Community photo" (legacy rows used
+  // "Customer result"). Only show a scene label when it adds real information.
   const sceneLabel =
-    entry.display_name && entry.label && entry.label !== "Customer result" ? entry.label : "";
+    maker &&
+    rawLabel &&
+    !["Customer result", "Community photo", "Public gallery result", "Public gallery"].includes(
+      rawLabel
+    )
+      ? rawLabel
+      : "";
   const caption = entry.caption || "";
   const ratio = tileAspect(entry);
 
@@ -92,7 +102,7 @@ function GalleryTile({ entry, index, onOpen }) {
           <p className="flex flex-wrap items-center gap-x-2 gap-y-1 font-display text-[10px] font-semibold uppercase tracking-[0.2em] text-orange-300">
             <span className="inline-flex items-center gap-1.5">
               <BadgeCheck className="h-3.5 w-3.5" aria-hidden="true" />
-              Customer result
+              Community photo
             </span>
             {sceneLabel && (
               <span className="font-medium tracking-[0.16em] text-muted-foreground/60">
@@ -155,7 +165,7 @@ function GallerySkeleton() {
 }
 
 /**
- * The public gallery spread: a justified salon wall of real approved results
+ * The Community spread: a justified salon wall of real approved results
  * in the server's newest-first order. Each tile keeps its photo's own aspect ratio
  * (justified rows), so portrait and landscape results sit together without
  * letterboxing or hard crops.
@@ -182,16 +192,16 @@ export function GallerySection({
       <div className={cn(LANDING_SHELL, "py-20 sm:py-24 lg:py-28")}>
         <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,0.62fr)] lg:items-end lg:gap-16">
           <div>
-            <SectionKicker index="05">Public gallery</SectionKicker>
+            <SectionKicker index="05">Community</SectionKicker>
             <h2 className="mt-5 max-w-[15ch] font-display text-4xl font-bold leading-[1] tracking-[-0.03em] text-white sm:text-5xl lg:text-[3.6rem]">
-              Real results in the public gallery
+              Real photos from the Community
             </h2>
           </div>
           <div className="lg:pb-1">
             <p className="text-[15px] leading-relaxed text-muted-foreground">
-              Customers can submit eligible paid results for review, and every entry here was
-              approved. Each after image is the creator&apos;s final edit, shown without branding —
-              anyone can download the original, raw 8K and final edit, no account needed.
+              Photographers share eligible results for review, and every entry here was approved.
+              Each after image is the creator&apos;s final edit, shown without branding — anyone can
+              download the original, raw 8K and final edit, no account needed.
             </p>
             <DownscaleNotice className="mt-4" />
             {results.length > 0 && (
@@ -202,7 +212,7 @@ export function GallerySection({
                   onClick={() => goAllResults("showcase")}
                   className="h-11 rounded-full border-white/15 px-5 text-xs"
                 >
-                  View the public gallery
+                  Explore the Community
                   <ArrowRight className="h-4 w-4" aria-hidden="true" />
                 </Button>
               </div>
@@ -246,12 +256,12 @@ export function GallerySection({
                 <Images className="h-5 w-5" aria-hidden="true" />
               </span>
               <h3 className="mt-4 font-display text-2xl font-semibold tracking-[-0.02em] text-white sm:text-3xl">
-                Fresh public gallery entries are being curated
+                Fresh Community posts are being curated
               </h3>
               <p className="mt-2 max-w-xl text-sm leading-relaxed text-muted-foreground">
-                Approved customer enhancements will appear here, publicly viewable and
-                downloadable in full resolution. In the meantime, browse the gallery or try it on
-                one of your own photos.
+                Approved photos shared by creators will appear here, publicly viewable and
+                downloadable in full resolution. In the meantime, browse the Community or try it
+                on one of your own photos.
               </p>
             </div>
             <div className="flex flex-col gap-2.5 sm:flex-row lg:flex-col lg:items-stretch">
@@ -261,7 +271,7 @@ export function GallerySection({
                 onClick={() => goAllResults("results_empty")}
                 className="h-11 rounded-full px-5 text-xs"
               >
-                View the public gallery
+                Explore the Community
                 <ArrowRight className="h-4 w-4" aria-hidden="true" />
               </Button>
               <Button

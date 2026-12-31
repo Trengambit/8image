@@ -1,77 +1,77 @@
 {
-  "generatedAt": "2026-12-30T20:18:23Z",
+  "generatedAt": "2026-12-31T06:14:18Z",
   "base": "http://127.0.0.1:5573",
   "demos": {
     "enhance-desktop": {
-      "durationSec": 14.17,
+      "durationSec": 18.21,
       "width": 1280,
       "height": 800,
-      "webmBytes": 749764,
-      "gifBytes": 1882570,
-      "posterBytes": 49597,
-      "capturedAt": "2026-12-30"
+      "webmBytes": 812987,
+      "gifBytes": 2226332,
+      "posterBytes": 67743,
+      "capturedAt": "2026-12-31"
     },
     "editor-desktop": {
-      "durationSec": 35.5,
+      "durationSec": 35.96,
       "width": 1280,
       "height": 800,
-      "webmBytes": 1105399,
-      "gifBytes": 4742835,
-      "posterBytes": 65037,
-      "capturedAt": "2026-12-30"
+      "webmBytes": 1141455,
+      "gifBytes": 4942357,
+      "posterBytes": 65109,
+      "capturedAt": "2026-12-31"
     },
     "branding-logo-edge": {
-      "durationSec": 27.17,
+      "durationSec": 28.13,
       "width": 1280,
       "height": 800,
-      "webmBytes": 926726,
-      "gifBytes": 3548387,
-      "posterBytes": 67047,
-      "capturedAt": "2026-12-30"
+      "webmBytes": 930473,
+      "gifBytes": 3743237,
+      "posterBytes": 67181,
+      "capturedAt": "2026-12-31"
     },
     "download-history": {
-      "durationSec": 18.25,
+      "durationSec": 17.04,
       "width": 1280,
       "height": 800,
-      "webmBytes": 624795,
-      "gifBytes": 2085293,
-      "posterBytes": 66389,
-      "capturedAt": "2026-12-30"
+      "webmBytes": 607531,
+      "gifBytes": 1973297,
+      "posterBytes": 66572,
+      "capturedAt": "2026-12-31"
     },
     "gallery-desktop": {
-      "durationSec": 26.38,
+      "durationSec": 30.58,
       "width": 1280,
       "height": 800,
-      "webmBytes": 786410,
-      "gifBytes": 3962253,
-      "posterBytes": 61220,
-      "capturedAt": "2026-12-30"
+      "webmBytes": 928644,
+      "gifBytes": 4448867,
+      "posterBytes": 61867,
+      "capturedAt": "2026-12-31"
     },
     "mobile-editor": {
-      "durationSec": 44.5,
+      "durationSec": 41.29,
       "width": 390,
       "height": 844,
-      "webmBytes": 592613,
-      "gifBytes": 4094696,
-      "posterBytes": 45941,
-      "capturedAt": "2026-12-30"
+      "webmBytes": 567588,
+      "gifBytes": 3446952,
+      "posterBytes": 46726,
+      "capturedAt": "2026-12-31"
     },
     "submit-gallery": {
-      "durationSec": 36.79,
+      "durationSec": 35.42,
       "width": 1280,
       "height": 800,
-      "webmBytes": 817609,
-      "gifBytes": 4180162,
-      "posterBytes": 49337,
-      "capturedAt": "2026-12-30"
+      "webmBytes": 788970,
+      "gifBytes": 4239545,
+      "posterBytes": 48970,
+      "capturedAt": "2026-12-31"
     }
   },
   "totals": {
     "clips": 7,
-    "webmBytes": 5603316,
-    "gifBytes": 24496196,
-    "posterBytes": 404568,
-    "totalBytes": 30504080
+    "webmBytes": 5777648,
+    "gifBytes": 25020587,
+    "posterBytes": 424168,
+    "totalBytes": 31222403
   },
   "thisRun": {
     "selected": [
@@ -92,6 +92,7 @@
       "mobile-editor",
       "submit-gallery"
     ],
-    "failed": []
+    "failed": [],
+    "note": "Final Phase 3 (Community) full capture; gallery poster re-extracted at 19.2s (side-by-side viewer) after capture and capture_report synced from media-manifest.json."
   }
 }

@@ -175,7 +175,7 @@ function SourcePicker({ sources, onPick, onCancel }) {
     <div className="flex flex-col gap-4">
       <div className="flex w-fit max-w-full gap-1 overflow-x-auto rounded-xl border border-border bg-card/50 p-1">
         {[
-          { id: "showcase", label: "Published public gallery", count: showcase.length, icon: Images },
+          { id: "showcase", label: "Published Community", count: showcase.length, icon: Images },
           { id: "builtin", label: "Built-in samples", count: builtin.length, icon: Layers },
         ].map((item) => {
           const Icon = item.icon;
@@ -228,7 +228,7 @@ function SourcePicker({ sources, onPick, onCancel }) {
                   ) : (
                     <Layers className="h-3 w-3" />
                   )}
-                  {source.kind === "showcase" ? "Public gallery" : "Built-in"}
+                  {source.kind === "showcase" ? "Community" : "Built-in"}
                 </span>
               </div>
             </button>
@@ -239,7 +239,7 @@ function SourcePicker({ sources, onPick, onCancel }) {
           <Images className="mx-auto h-6 w-6 text-muted-foreground/50" />
           <p className="mt-2 text-sm text-muted-foreground">
             {tab === "showcase"
-              ? "No published public gallery entries yet."
+              ? "No published Community posts yet."
               : "No built-in samples available."}
           </p>
         </div>
@@ -959,7 +959,7 @@ function SpotlightCard({
               ) : (
                 <Layers className="h-3 w-3" />
               )}
-              {item.kind === "showcase" ? "Public gallery" : "Built-in"} · {item.source_label}
+              {item.kind === "showcase" ? "Community" : "Built-in"} · {item.source_label}
             </span>
             <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-border bg-black/40 px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
               {item.crop_mode === "free" ? "Free crop" : "Tracking crop"}
@@ -1153,7 +1153,7 @@ export function DetailSpotlightAdminPanel() {
       <p className="rounded-xl border border-border/60 bg-card/30 px-3.5 py-2.5 text-[11px] leading-relaxed text-muted-foreground">
         <ZoomIn className="mr-1 inline h-3.5 w-3.5 align-[-3px] text-orange-400" />
         The landing page shows 12 hand-picked spotlights in this order (all active spotlights are
-        shown) and they are hidden automatically if their public gallery entry is unpublished or
+        shown) and they are hidden automatically if their Community post is unpublished or
         deleted. The after side is the creator&apos;s final edit; the before side stays the original
         photo. Blank-title spotlights stay hidden until copy is added; use the position number to
         move one directly.

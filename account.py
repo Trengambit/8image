@@ -2,6 +2,7 @@
 
 import json
 import logging
+import sqlite3
 import time
 from datetime import datetime, timezone
 
@@ -120,8 +121,8 @@ def export_data():
             "note": (
                 "Free trial generations are not stored at full resolution. Paid and "
                 "admin generations keep the full-resolution original (EXIF/GPS stripped) "
-                "and the generated 8K PNG on 8image for 14 days. Approved public "
-                "public gallery entries are kept permanently under the public gallery terms."
+                "and the generated 8K PNG on 8image for 14 days. Approved Community "
+                "posts are kept permanently under the Community terms."
             ),
         },
         "showcase_entries": showcase_entries,
@@ -207,6 +208,21 @@ def delete_account():
                 "SELECT id FROM generations WHERE user_id = ?", (user_id,)
             ).fetchall()
         ]
+        # Use notes are messages addressed to the photographer. Remove them for
+        # every post owned by the departing account (including published posts
+        # that stay public and any formerly-published post currently pending)
+        # so the receipt data is not orphaned; run this before the pending rows
+        # are deleted so the subquery still sees them. Tolerates older DBs
+        # mid-upgrade where the table does not exist yet.
+        try:
+            conn.execute(
+                "DELETE FROM showcase_use_reports WHERE entry_id IN "
+                "(SELECT id FROM showcase_entries WHERE user_id = ?)",
+                (user_id,),
+            )
+        except sqlite3.OperationalError as exc:
+            if "showcase_use_reports" not in str(exc).lower():
+                raise
         conn.execute(
             "DELETE FROM showcase_entries WHERE user_id = ? AND status = 'pending'",
             (user_id,),

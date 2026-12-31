@@ -153,7 +153,7 @@ return {{
   text: document.body ? document.body.innerText : '',
   alerts,
   me,
-  signedIn: !!document.querySelector('header button[aria-label="Sign out"]')
+  signedIn: !!document.querySelector('header [data-testid="account-menu-button"]')
 }};
 """
         )
@@ -287,13 +287,16 @@ return {{status: x.status, data}};
         if not p.get("signedIn"):
             self.goto("/")
             return
-        try:
-            self.rf.click_selector('header button[aria-label="Sign out"]')
-        except Exception:
-            self.rf.click_js_el(
-                "return [...document.querySelectorAll('header button')].find(b => "
-                "/sign out/i.test((b.getAttribute('aria-label') || b.title || b.innerText || '')));"
-            )
+        # Sign out now lives in the avatar menu (no standalone header button).
+        self.rf.click_selector('header [data-testid="account-menu-button"]')
+        deadline = time.time() + 10
+        while time.time() < deadline:
+            self.panel.pump()
+            try:
+                self.rf.click_selector('[data-testid="account-menu-signout"]')
+                break
+            except Exception:
+                time.sleep(0.4)
         deadline = time.time() + 25
         while time.time() < deadline:
             self.panel.pump()
@@ -675,7 +678,7 @@ return {{status: x.status, data}};
             self.screenshot("email-verified")
 
             # 3. Password reset with real link
-            self.panel.set_step("Signing out to test password reset", "Using the header Sign out button…")
+            self.panel.set_step("Signing out to test password reset", "Using the avatar menu → Sign out…")
             self.logout()
             self.goto("/login")
             self.wait_text("Welcome back", desc="login page")
@@ -940,7 +943,7 @@ return {{status: x.status, data}};
                 self.wait_text("Choose a top-up", timeout=40, desc="Tokens & billing tab after failed portal")
 
             # 6. Admin login + refund
-            self.panel.set_step("Signing out of the test account", "Using the header Sign out button…")
+            self.panel.set_step("Signing out of the test account", "Using the avatar menu → Sign out…")
             self.logout()
             self.panel.set_step(
                 "Signing in as production admin",
@@ -1106,7 +1109,7 @@ return [...row.querySelectorAll('button')].find(b => (b.innerText || '').trim() 
             )
 
             # 7. Live OAuth provider logins
-            self.panel.set_step("Signing out of admin before OAuth tests", "Using the header Sign out button…")
+            self.panel.set_step("Signing out of admin before OAuth tests", "Using the avatar menu → Sign out…")
             self.logout()
             for provider, label in (("google", "Google"), ("github", "GitHub"), ("x", "X")):
                 label_ok = False

@@ -13,6 +13,7 @@ import {
   BeforeAfterViewer,
   beforeAfterItemFromEntry,
 } from "@/components/BeforeAfterViewer";
+import CommunityUsePrompt from "@/components/CommunityUsePrompt";
 import { DetailSpotlightSection } from "@/components/DetailSpotlightSection";
 import { HeroSection } from "@/components/landing/HeroSection";
 import { LandingMarquee } from "@/components/landing/Marquee";
@@ -263,7 +264,7 @@ function buildProofStats({ retentionDays }) {
     {
       icon: Clock,
       value: `${retentionDays}d`,
-      label: "Full-res history",
+      label: "Full-res library",
       detail: "Original + 8K kept. Re-crop and re-download in Edit & finalize.",
     },
     {
@@ -275,7 +276,7 @@ function buildProofStats({ retentionDays }) {
     {
       icon: Images,
       value: "¼",
-      label: "Public gallery credit",
+      label: "Community credit",
       detail: "Opt in. 4 approved entries add 1 token.",
     },
   ];
@@ -302,7 +303,7 @@ function buildFaqs({
     },
     {
       q: "How much does it cost?",
-      a: `${trialStart} After that, each successful image costs 1 token. Prepaid packs start at ${entryPrice} for ${entryTokens} ${entryTokens === 1 ? "image" : "images"}, with lower per-image prices in larger packs (down to ${bestPrice} per image). There is no subscription. Approved customer public gallery entries also earn a quarter credit each, and 4 credits add 1 token to your account.`,
+      a: `${trialStart} After that, each successful image costs 1 token. Prepaid packs start at ${entryPrice} for ${entryTokens} ${entryTokens === 1 ? "image" : "images"}, with lower per-image prices in larger packs (down to ${bestPrice} per image). There is no subscription. Approved customer Community entries also earn a quarter credit each, and 4 credits add 1 token to your account.`,
     },
     {
       q: "Do the free trial images have a watermark?",
@@ -314,31 +315,31 @@ function buildFaqs({
     },
     {
       q: "What resolution and file format do I get?",
-      a: `Paid generations are delivered as 8K PNG files, and paid/admin full-resolution files stay available in your History for ${retentionDays} days. Downloads go through Edit & finalize: press Finalize to unlock Original, Raw 8K and Download final image; free-trial results keep their direct watermarked download. Images shown on the website (demo images and public gallery previews) are downscaled compressed previews so pages load quickly; full-resolution files are available through Download only. The editor lets you crop, resize, rotate, adjust perspective, zoom and brand for Instagram, YouTube, Shorts, stories and other formats — the original and clean 8K stay untouched, and the finalized edit is what gets submitted to the public gallery.`,
+      a: `Paid generations are delivered as 8K PNG files, and paid/admin full-resolution files stay available in My photos for ${retentionDays} days. Downloads go through Edit & finalize: press Finalize to unlock Original, Raw 8K and Download final image; free-trial results keep their direct watermarked download. Images shown on the website (demo images and Community previews) are downscaled compressed previews so pages load quickly; full-resolution files are available through Download only. The editor lets you crop, resize, rotate, adjust perspective, zoom and brand for Instagram, YouTube, Shorts, stories and other formats — the original and clean 8K stay untouched, and the finalized edit is what gets shared with the Community.`,
     },
     {
       q: "Are the images displayed on the website full resolution?",
-      a: "No. Demo images and public gallery previews are downscaled so the site loads quickly — displaying full-resolution files directly would be too heavy for normal browsing. Full resolution is download-only: the public gallery viewer offers the original, the raw 8K and the creator's final edit for any entry. For your own paid or admin results, open Edit & finalize and press Finalize to download the Original, Raw 8K or final image; free-trial results keep their direct watermarked download. Built-in demo images are illustrative previews; download real results from the public gallery or from your own finalized results.",
+      a: "No. Demo images and Community previews are downscaled so the site loads quickly — displaying full-resolution files directly would be too heavy for normal browsing. Full resolution is download-only: the Community viewer offers the original, the raw 8K and the creator's final edit for any entry. For your own paid or admin results, open Edit & finalize and press Finalize to download the Original, Raw 8K or final image; free-trial results keep their direct watermarked download. Built-in demo images are illustrative previews; download real results from the Community or from your own finalized results.",
     },
     {
       q: "Will 8image change my face or the scene?",
       a: "No. The enhancement prompt is constrained to lighting, color, clarity and texture while preserving identity, objects, text and composition. AI output can still be imperfect, so always check your result before using it.",
     },
     {
-      q: "What is the public gallery?",
-      a: "It's a gallery of real 8image results that customers chose to submit and our team approved. Each entry shows the creator's final edit (without branding) over the original photo. Successful paid or admin results can be submitted while their full-resolution files are still available; free trial results aren't eligible. Approved customer entries earn a quarter credit, and 4 credits add 1 token to your account. You can ask support to remove an entry: that stops future listing on 8image, but copies already downloaded can't be recalled.",
+      q: "What is the Community?",
+      a: "It's a community of real 8image results that customers chose to share and our team approved. Each entry shows the creator's final edit (without branding) over the original photo. Successful paid or admin results can be shared while their full-resolution files are still available; free trial results aren't eligible. Approved customer entries earn a quarter Community credit, and 4 credits add 1 token to your account. Photographers can also see downloads and optional use notes on their posts under Community → Your Community posts. You can ask support to remove an entry: that stops future listing on 8image, but copies already downloaded can't be recalled.",
     },
     {
-      q: "Can I use images from the public gallery?",
-      a: "Yes. Approved public gallery entries are public and permanent: anyone can view, download the full-resolution original, raw 8K and final edit, share, modify and use them for any purpose including commercially, with no attribution. Only submit photos you own or have the rights to use.",
+      q: "Can I use images from the Community?",
+      a: "Yes. Approved Community photos are public and permanent: anyone can view, download the full-resolution original, raw 8K and final edit, share, modify and use them for any purpose including commercially, with no attribution. No credit is required — but you can copy a credit line from any post if you'd like to thank the photographer. Only submit photos you own or have the rights to use.",
     },
     {
       q: "How long are my images kept?",
-      a: `Paid and admin results keep the full-resolution original and 8K PNG on 8image for ${retentionDays} days, so you can reopen Edit & finalize to edit, re-crop and download the Original, Raw 8K or final image in that window (free trial results are not stored at full resolution). After ${retentionDays} days those files are deleted and can no longer be downloaded. Approved public gallery entries are kept permanently under the public gallery terms.`,
+      a: `Paid and admin results keep the full-resolution original and 8K PNG on 8image for ${retentionDays} days, so you can reopen Edit & finalize to edit, re-crop and download the Original, Raw 8K or final image in that window (free trial results are not stored at full resolution). After ${retentionDays} days those files are deleted and can no longer be downloaded. Approved Community posts are kept permanently under the Community terms.`,
     },
     {
       q: "Is 8image private?",
-      a: `Your images stay private unless you choose to share them. Images are sent to Kie.ai for processing. Paid and admin full-resolution files are stored temporarily on 8image for ${retentionDays} days and deleted automatically; free trial results are not stored at full resolution. Files only become public if you submit an eligible result to the public gallery and it is approved. Approved entries stay public permanently — removal via support stops future listing on 8image, but copies already downloaded can't be recalled. We use first-party, cookie-less analytics. Read the Privacy Policy for details.`,
+      a: `Your images stay private unless you choose to share them. Images are sent to Kie.ai for processing. Paid and admin full-resolution files are stored temporarily on 8image for ${retentionDays} days and deleted automatically; free trial results are not stored at full resolution. Files only become public if you share an eligible result with the Community and it is approved. Approved posts stay public permanently — removal via support stops future listing on 8image, but copies already downloaded can't be recalled. We use first-party, cookie-less analytics. Read the Privacy Policy for details.`,
     },
     {
       q: emailVerificationRequired
@@ -383,12 +384,14 @@ export default function LandingPage({ auth }) {
   const [openFaq, setOpenFaq] = useState(0);
   const [heroViewerIndex, setHeroViewerIndex] = useState(null);
   const [resultViewerIndex, setResultViewerIndex] = useState(null);
+  const [usePromptEntry, setUsePromptEntry] = useState(null);
   const [results, setResults] = useState([]);
   const [resultsStatus, setResultsStatus] = useState("loading");
   const initialAnchorRef = useRef(null);
   const userScrolledRef = useRef(false);
   const userPickedSampleRef = useRef(false);
   const thumbStripRef = useRef(null);
+  const promptedIdsRef = useRef(new Set());
 
   const foundSampleIndex = demoItems.findIndex((item) => item.id === sampleId);
   const sampleIndex = foundSampleIndex >= 0 ? foundSampleIndex : 0;
@@ -416,7 +419,7 @@ export default function LandingPage({ auth }) {
   const trialCta = hasFree
     ? `Try ${freeCount} free enhancement${freeCount === 1 ? "" : "s"}`
     : "Get started";
-  const mainCtaLabel = signedIn ? "Open the app" : trialCta;
+  const mainCtaLabel = signedIn ? "Enhance a photo" : trialCta;
   const verifyPhrase = emailVerificationRequired ? " after email verification" : "";
   const trialHelper = hasFree
     ? `No credit card required · up to ${freeCount} free ${
@@ -705,6 +708,33 @@ export default function LandingPage({ auth }) {
 
   const closeHeroViewer = useCallback(() => setHeroViewerIndex(null), []);
   const closeResultViewer = useCallback(() => setResultViewerIndex(null), []);
+  const closeUsePrompt = useCallback(() => setUsePromptEntry(null), []);
+  // The landing result viewer shares the Community download prompt: each entry
+  // asks at most once per visit and never blocks the file download itself.
+  const openUsePrompt = useCallback((entry) => {
+    const id = entry?.id;
+    if (!id || promptedIdsRef.current.has(id)) return;
+    promptedIdsRef.current.add(id);
+    setUsePromptEntry({
+      id,
+      display_name: entry.display_name || "",
+      caption: entry.caption || "",
+    });
+  }, []);
+  const handleViewerDownload = useCallback(
+    (item) => {
+      if (!item?.id) return;
+      const source = results.find((entry) => entry.id === item.id);
+      openUsePrompt(
+        source || {
+          id: item.id,
+          display_name: item.creditName || "",
+          caption: item.note || "",
+        }
+      );
+    },
+    [results, openUsePrompt]
+  );
 
   return (
     <div className="relative min-h-dvh">
@@ -728,7 +758,7 @@ export default function LandingPage({ auth }) {
         />
       </div>
 
-      <PublicHeader showAnchors signedIn={signedIn} />
+      <PublicHeader signedIn={signedIn} />
 
       <main>
         {/* 01 — Hero: the pitch + live before/after reel */}
@@ -825,8 +855,10 @@ export default function LandingPage({ auth }) {
           index={Math.min(resultViewerIndex, resultViewerEntries.length - 1)}
           onIndexChange={setResultViewerIndex}
           onClose={closeResultViewer}
+          onDownloadClick={handleViewerDownload}
         />
       )}
+      <CommunityUsePrompt entry={usePromptEntry} onClose={closeUsePrompt} />
     </div>
   );
 }

@@ -54,6 +54,7 @@ import {
 } from "@/lib/editor";
 import { ensureWatermarkFont, normalizeWatermarkConfig } from "@/lib/watermark";
 import { loadImageFromUrl, profileLogoUrl } from "@/lib/branding";
+import { communityMessage, communityPostNotice } from "@/lib/community";
 import { useDialogA11y } from "@/lib/dialogA11y";
 import { cn } from "@/lib/utils";
 
@@ -170,7 +171,7 @@ async function waitForGeneration(id, aliveRef) {
     if (gen.status === "success" || gen.status === "failed") return gen;
   }
   const timeoutErr = new Error(
-    "This is taking longer than expected. Check History in a moment — your result will appear there."
+    "This is taking longer than expected. Check My photos in a moment — your result will appear there."
   );
   timeoutErr.name = "PollTimeoutError";
   timeoutErr.code = "poll_timeout";
@@ -1198,7 +1199,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
       patchDiag({ stage: "polling" });
       const readyHint = readyEmailEnabled
         ? "We'll email you when it's ready."
-        : "Your result will appear in History.";
+        : "Your result will appear in My photos.";
       setStatus({
         type: "loading",
         message:
@@ -1254,8 +1255,8 @@ export default function GeneratorPage({ user, refreshUser, config }) {
       setStatus({
         type: "success",
         message: freeRun
-          ? `Enhanced at 8K with the free-trial watermark. Download your PNG — it stays in History for ${retentionDays} days.`
-          : `Enhanced at 8K. Open Edit & finalize to crop, adjust, brand, then download or share to the public gallery — kept in History for ${retentionDays} days.`,
+          ? `Enhanced at 8K with the free-trial watermark. Download your PNG — it stays in My photos for ${retentionDays} days.`
+          : `Enhanced at 8K. Open Edit & finalize to crop, adjust, brand, then download or share with the Community — kept in My photos for ${retentionDays} days.`,
       });
       requestAnimationFrame(() => {
         requestAnimationFrame(() => {
@@ -1676,15 +1677,15 @@ export default function GeneratorPage({ user, refreshUser, config }) {
     !showcaseSubmitted
   );
   const showcaseSubmitLabel = showcaseCanUpdate
-    ? "Update public gallery"
+    ? "Update Community post"
     : showcaseCanAdd
-    ? "Add to public gallery"
+    ? "Share with Community"
     : null;
   const showcaseStatusText = showcaseInfo?.status
     ? showcaseInfo.status === "published"
-      ? "Published in the public gallery"
+      ? "Shared with Community"
       : showcaseInfo.status === "pending"
-      ? "Public gallery — pending review"
+      ? "Community — pending review"
       : publicGalleryStatusLabel(showcaseInfo.status) || "Submitted"
     : "";
   const diagStageLabel =
@@ -1897,8 +1898,8 @@ export default function GeneratorPage({ user, refreshUser, config }) {
                 <span>
                   Rendering continues if you close or refresh this tab —{" "}
                   {readyEmailEnabled
-                    ? "we'll email you when your result is ready, and it will also appear in History."
-                    : "your result will appear in History."}
+                    ? "we'll email you when your result is ready, and it will also appear in My photos."
+                    : "your result will appear in My photos."}
                 </span>
               </p>
             </>
@@ -2216,7 +2217,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
                 disabled={!baseImage || !edit || isExporting}
                 data-testid="open-editor"
                 className="min-h-11 w-full sm:w-auto"
-                title="Size, crop, adjust and brand, then finalize to download or share to the public gallery"
+                title="Size, crop, adjust and brand, then finalize to download or share with the Community"
               >
                 <Pencil className="h-3.5 w-3.5" />
                 Edit &amp; finalize
@@ -2227,7 +2228,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
                 data-testid="showcase-status"
                 title={
                   showcaseCanUpdate
-                    ? "Open Edit & finalize, finalize again, then choose Update public gallery to replace this entry."
+                    ? "Open Edit & finalize, finalize again, then choose Update Community post to replace this post."
                     : undefined
                 }
                 className="inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded-lg border border-orange-500/30 bg-orange-500/10 px-3 py-2 text-[11px] font-medium text-orange-300 sm:w-auto"
@@ -2400,7 +2401,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
                       You can close or refresh this tab — rendering continues on our servers.
                       {readyEmailEnabled
                         ? " We'll email you when it's ready."
-                        : " Your result will appear in History."}
+                        : " Your result will appear in My photos."}
                     </span>
                   </motion.div>
                 ) : outputUrl ? (
@@ -2565,7 +2566,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
         signedIn={!!user}
         onUserUpdated={refreshUser}
         title="Edit & finalize"
-        subtitle="Size, crop, adjust and brand, then finalize to download or share. Drafts auto-save to History."
+        subtitle="Size, crop, adjust and brand, then finalize to download or share. Drafts auto-save to My photos."
         onDraftSave={saveEditorDraft}
         onFinalize={finalizeEditorEdit}
         onDownload={downloadFinalImage}
@@ -2575,7 +2576,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
         applyingLabel="Downloading final image…"
         applyingProgressLabel="Preparing final 8K PNG"
         onSuccessSubmit={showcaseSubmitLabel ? openShowcaseFromEditor : null}
-        successSubmitLabel={showcaseSubmitLabel || "Add to public gallery"}
+        successSubmitLabel={showcaseSubmitLabel || "Share with Community"}
         originalDownloadUrl={currentGeneration?.original_download_url || undefined}
         rawDownloadUrl={currentGeneration?.download_url || undefined}
       />
@@ -2637,8 +2638,19 @@ export default function GeneratorPage({ user, refreshUser, config }) {
                 : prev
             );
           }
-          if (data?.message) {
-            setStatus({ type: "success", message: data.message });
+          if (entry) {
+            setStatus({
+              type: "success",
+              message: communityPostNotice(entry, showcaseUpdate),
+            });
+          } else if (data?.message) {
+            setStatus({
+              type: "success",
+              message: communityMessage(
+                data.message,
+                "Shared with the Community."
+              ),
+            });
           }
         }}
       />

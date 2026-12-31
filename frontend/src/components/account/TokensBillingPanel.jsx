@@ -496,7 +496,7 @@ export default function TokensBillingPanel({ user, config, refreshUser }) {
               {
                 icon: Clock,
                 title: `Images available for ${retentionDays} days`,
-                body: `Paid and admin results keep the full-resolution original and 8K PNG on 8image for ${retentionDays} days, then they are deleted automatically (free trial results stay on Kie only). Approved public gallery entries are kept permanently.`,
+                body: `Paid and admin results keep the full-resolution original and 8K PNG on 8image for ${retentionDays} days, then they are deleted automatically (free trial results stay on Kie only). Approved Community posts are kept permanently.`,
               },
             ].map((item) => {
               const Icon = item.icon;

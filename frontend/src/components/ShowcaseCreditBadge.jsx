@@ -2,8 +2,8 @@ import { Sparkles } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 /**
- * Compact quarter-credit progress banner for the History page.
- * Hidden when the user payload does not include public gallery credit fields.
+ * Compact quarter-credit progress banner for the My photos page.
+ * Hidden when the user payload does not include Community credit fields.
  */
 export function ShowcaseCreditBadge({ user, className }) {
   if (!user) return null;
@@ -37,15 +37,15 @@ export function ShowcaseCreditBadge({ user, className }) {
           <Sparkles className="h-3.5 w-3.5" />
         </span>
         <p className="min-w-0 break-words text-xs leading-relaxed text-muted-foreground">
-          <span className="font-medium text-foreground">Public gallery credits: </span>
+          <span className="font-medium text-foreground">Community credit: </span>
           <span className="font-display font-semibold tabular-nums text-orange-300">
             {credit.toFixed(2)} / 1.00
           </span>{" "}
-          — every 4 approved results adds 1 free token.
+          — every 4 approved submissions adds 1 free token.
           {approved > 0 && (
             <span className="text-muted-foreground/70">
               {" "}
-              · {approved} approved result{approved === 1 ? "" : "s"} so far.
+              · {approved} approved submission{approved === 1 ? "" : "s"} so far.
             </span>
           )}
         </p>
@@ -53,11 +53,11 @@ export function ShowcaseCreditBadge({ user, className }) {
       <div
         className="flex shrink-0 items-center gap-1.5"
         role="progressbar"
-        aria-label="Public gallery credit progress"
+        aria-label="Community credit progress"
         aria-valuemin={0}
         aria-valuemax={4}
         aria-valuenow={filled}
-        aria-valuetext={`${credit.toFixed(2)} of 1.00 credits; ${filled} of 4 approved results toward 1 free token`}
+        aria-valuetext={`${credit.toFixed(2)} of 1.00 credits; ${filled} of 4 approved submissions toward 1 free token`}
       >
         {[0, 1, 2, 3].map((i) => (
           <span

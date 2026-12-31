@@ -189,7 +189,7 @@ export function ImageEditor({
   signedIn = false,
   onUserUpdated = null,
   onSuccessSubmit = null,
-  successSubmitLabel = "Add to public gallery",
+  successSubmitLabel = "Share with Community",
   originalDownloadUrl = null,
   rawDownloadUrl = null,
 }) {

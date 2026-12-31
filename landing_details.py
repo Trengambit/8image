@@ -252,7 +252,7 @@ def _source_for_row(row) -> tuple[dict | None, bool, str | None]:
         reason = "The public gallery entry was deleted — remove this spotlight."
     elif status != "published":
         reason = "Hidden until the public gallery entry is published again."
-    source_label = (row["showcase_display_name"] or "").strip() or "Customer result"
+    source_label = (row["showcase_display_name"] or "").strip() or "Community photo"
     return (
         {
             **media,
@@ -343,7 +343,7 @@ def admin_sources(conn) -> list[dict]:
                 "key": f"showcase:{entry_id}",
                 "kind": "showcase",
                 "showcase_entry_id": entry_id,
-                "label": row["display_name"] or "Customer result",
+                "label": row["display_name"] or "Community photo",
                 "note": row["caption"] or "",
                 "before": landing_demo._versioned_media(entry_id, "before/display", version),
                 "after": landing_demo._versioned_media(entry_id, "edited/display", version),

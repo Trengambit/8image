@@ -16,7 +16,7 @@ export function DownloadSuccessModal({
   onEdit = null,
   editLabel = "Editing mode",
   onSubmitToGallery = null,
-  submitLabel = "Submit to public gallery",
+  submitLabel = "Share with Community",
 }) {
   return (
     <Modal

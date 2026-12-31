@@ -83,7 +83,7 @@ export function FinalCta({
                 onClick={() => goSignup("footer")}
                 className="h-[3.25rem] rounded-full px-7 text-sm shadow-[0_0_45px_rgba(249,115,22,0.3)]"
               >
-                {signedIn ? "Open the app" : "Start free"}
+                {signedIn ? "Enhance a photo" : "Try it free"}
                 <ArrowRight className="h-4 w-4" aria-hidden="true" />
               </Button>
               <Button
@@ -93,7 +93,7 @@ export function FinalCta({
                 onClick={goAccountOrLogin}
                 className="h-[3.25rem] rounded-full border-white/20 bg-black/40 px-7 text-sm backdrop-blur transition-colors hover:bg-black/70"
               >
-                {signedIn ? "View your history" : "Already have an account? Sign in"}
+                {signedIn ? "Open My photos" : "Already have an account? Sign in"}
               </Button>
             </div>
 

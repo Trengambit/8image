@@ -82,13 +82,13 @@ const ICONS = {
 };
 
 const DEMO_TOC_LABEL = {
-  "enhance-desktop": "Enhance → Edit & finalize",
+  "enhance-desktop": "New photo → Edit & finalize",
   "editor-desktop": "Five-step editor",
   "branding-logo-edge": "Logo-only & exact edge",
   "download-history": "Finalize & download",
-  "gallery-desktop": "Public gallery: 3 downloads",
+  "gallery-desktop": "Community: 3 downloads",
   "mobile-editor": "Phone editor & touch lock",
-  "submit-gallery": "Gallery submit & update",
+  "submit-gallery": "Community share & update",
 };
 
 const DEMO_EVENT = "8image:help-demo";
@@ -348,7 +348,7 @@ function Hero({ signedIn, onStart, onGallery, manifest }) {
               onClick={onStart}
               className="h-12 rounded-full px-5 font-display text-sm font-semibold"
             >
-              {signedIn ? "Open the app" : "Start free"}
+              {signedIn ? "Enhance a photo" : "Start free"}
               <ArrowRight className="h-4 w-4" aria-hidden="true" />
             </Button>
             <Button
@@ -358,7 +358,7 @@ function Hero({ signedIn, onStart, onGallery, manifest }) {
               onClick={onGallery}
               className="h-12 rounded-full border-border/90 bg-black/30 px-5 font-display text-sm font-semibold"
             >
-              Browse the public gallery
+              Browse the Community
             </Button>
             <a
               href="/help/8image-help-guide.txt"
@@ -704,8 +704,8 @@ function QuickStartSection({ config, signedIn, number }) {
               You&apos;re signed in
             </p>
             <p className="mt-1 text-[12px] leading-relaxed text-muted-foreground">
-              Head to Enhance to upload a photo, or jump to your saved results, tokens and billing
-              in your account hub.
+              Head to New photo to upload a photo, or jump to My photos and your account hub for
+              tokens and billing.
             </p>
             <div className="mt-2.5 flex flex-wrap gap-2">
               <Button type="button" size="sm" className="min-h-10" onClick={() => navigate("/")}>
@@ -719,7 +719,7 @@ function QuickStartSection({ config, signedIn, number }) {
                 className="min-h-10"
                 onClick={() => navigate("/history")}
               >
-                Your history
+                My photos
               </Button>
               <Button
                 type="button"
@@ -806,7 +806,7 @@ function QuickStartSection({ config, signedIn, number }) {
       <Callout className="mt-3.5" icon="zap" tone="orange">
         <strong className="font-semibold text-orange-100">1–3 minutes, unattended.</strong> Most
         renders finish in 30–90 seconds; closing or refreshing the tab is fine — it keeps rendering
-        and lands in History.{" "}
+        and lands in My photos.{" "}
         <strong className="font-semibold text-orange-100">Nothing is charged for a failed render</strong>{" "}
         — the token or free-trial credit is restored automatically.
       </Callout>
@@ -1068,7 +1068,7 @@ function EnhanceSection({ config, number }) {
     >
       <div className="flex flex-wrap gap-2">
         <DemoJump demoId="enhance-desktop">Watch: enhance end to end</DemoJump>
-        <DemoJump demoId="submit-gallery">Watch: submit &amp; update an entry</DemoJump>
+        <DemoJump demoId="submit-gallery">Watch: share &amp; update a post</DemoJump>
       </div>
 
       <ol className="mt-4 grid grid-cols-1 gap-2 md:grid-cols-2">
@@ -1122,17 +1122,17 @@ function EnhanceSection({ config, number }) {
         <strong className="font-semibold text-foreground">
           No direct downloads on paid results.
         </strong>{" "}
-        The result page and History cards no longer offer Download 8K or Submit to public gallery.
-        Open Edit &amp; finalize and press{" "}
+        The result page and My photos cards no longer offer a direct Download 8K or Share with
+        Community button. Open Edit &amp; finalize and press{" "}
         <strong className="font-semibold text-foreground">Finalize</strong> — the one gate that
-        unlocks Download final image, Original, Raw 8K and Add / Update public gallery. Free-trial
-        results keep their direct watermarked download. See{" "}
+        unlocks Download final image, Original, Raw 8K and Share with Community / Update Community
+        post. Free-trial results keep their direct watermarked download. See{" "}
         <a href="#branding" className="text-orange-300 underline decoration-orange-500/40 underline-offset-4 hover:text-orange-200">
           Branding
         </a>{" "}
         and{" "}
         <a href="#download" className="text-orange-300 underline decoration-orange-500/40 underline-offset-4 hover:text-orange-200">
-          Download &amp; history
+          Download &amp; My photos
         </a>
         .
       </Callout>
@@ -1176,10 +1176,10 @@ function EditorSection({ number }) {
       <Callout className="mt-3.5" icon="info">
         <strong className="font-semibold text-foreground">Two ways in:</strong>{" "}
         <strong className="font-semibold text-foreground">Edit &amp; finalize</strong> under a
-        finished paid/admin result, or on a{" "}
-        <strong className="font-semibold text-foreground">History</strong> card / image preview.
-        Both restore your saved draft. The public gallery is view-and-download only now — there is
-        no visitor editor on gallery entries.
+        finished paid/admin result, or on a card in{" "}
+        <strong className="font-semibold text-foreground">My photos</strong> / its image preview.
+        Both restore your saved draft. The Community is view-and-download only now — there is
+        no visitor editor on Community photos.
       </Callout>
 
       <div className="mt-4 space-y-2.5">
@@ -1220,8 +1220,8 @@ function EditorSection({ number }) {
         <strong className="font-semibold text-emerald-100">Drafts save. Finalize commits.</strong>{" "}
         Edits auto-save as a draft while you work; the uploaded photo and clean 8K are never
         overwritten. Press Finalize to commit and reveal Download final image, Original, Raw 8K and
-        Add / Update public gallery — any later change hides them again until you Finalize once
-        more. There is no Save or Download in the top or bottom bar. On a focused tab, ← / → switch
+        Share with Community / Update Community post — any later change hides them again until you
+        Finalize once more. There is no Save or Download in the top or bottom bar. On a focused tab, ← / → switch
         steps and Home / End jump to the ends; Esc closes the editor unless you are typing in a
         field.
       </Callout>
@@ -1277,12 +1277,12 @@ function BrandingSection({ number }) {
         </h3>
         <ol className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
           {[
-            "Result or History → Edit & finalize → Brand tab → Add branding.",
+            "Result or My photos → Edit & finalize → Brand tab → Add branding.",
             "Logo → turn on Show logo. Content → clear the text: the infinity mark stays as a logo-only mark.",
             "Size, weight & position → drag Size (overlay width) down to about 24%, then Quick position bottom-left (about 4% inside the corner).",
             "Drag the mark into the corner: the visible ink reaches the exact edge and never goes past it.",
             "Optional: Style → Background box — the box becomes the visible block and stays fully inside the image.",
-            "Finalize → Download final image to bake the branding in. Original, Raw 8K and the public gallery entry stay unbranded (see the demo above).",
+            "Finalize → Download final image to bake the branding in. Original, Raw 8K and the Community post stay unbranded (see the demo above).",
           ].map((line, index) => (
             <li
               key={index}
@@ -1301,7 +1301,7 @@ function BrandingSection({ number }) {
         <strong className="font-semibold text-orange-100">Your branding is remembered.</strong>{" "}
         Signed-in text, logo and style are saved to your profile when you finalize or download and
         prefilled next time; uploaded SVG logos (max 512 KB) are stored too. Branding appears in the
-        Finalize preview and Download final image; it is stripped from the public gallery's final
+        Finalize preview and Download final image; it is stripped from the Community's final
         edit. The preview is downscaled for speed, but the downloaded PNG uses the same layout from
         the full-resolution 8K master.
       </Callout>
@@ -1323,7 +1323,7 @@ function DownloadSection({ number, config }) {
       <div className="flex flex-wrap gap-2">
         <DemoJump demoId="download-history">Watch: Finalize, then download</DemoJump>
         <QuietJump href="#controls-history" icon={<FileText className="h-3.5 w-3.5 text-orange-400" aria-hidden="true" />}>
-          History controls
+          My photos controls
         </QuietJump>
       </div>
 
@@ -1334,10 +1334,10 @@ function DownloadSection({ number, config }) {
         </div>
         {[
           ["Your final image — crop, tilt, rotate, zoom, Size target and branding (when on)", "Edit & finalize → Finalize → Download final image"],
-          ["The clean, unedited 8K result", "Edit & finalize → Finalize → Raw 8K (or a public gallery viewer → Raw 8K)"],
-          ["Your full-resolution source photo (EXIF/GPS stripped, orientation applied)", "Edit & finalize → Finalize → Original (or a public gallery viewer → Original)"],
-          ["The creator's finalized edit without branding, from the public gallery", "Public gallery viewer → Final edit"],
-          ["The free-trial watermarked 8K (no editor or Finalize)", "Result or History → Download watermarked 8K"],
+          ["The clean, unedited 8K result", "Edit & finalize → Finalize → Raw 8K (or a Community viewer → Raw 8K)"],
+          ["Your full-resolution source photo (EXIF/GPS stripped, orientation applied)", "Edit & finalize → Finalize → Original (or a Community viewer → Original)"],
+          ["The creator's finalized edit without branding, from the Community", "Community viewer → Final edit"],
+          ["The free-trial watermarked 8K (no editor or Finalize)", "Result or My photos → Download watermarked 8K"],
         ].map(([want, use], index) => (
           <div
             key={want}
@@ -1375,8 +1375,9 @@ function DownloadSection({ number, config }) {
           The {days}-day clock starts when the render succeeds.
         </strong>{" "}
         After {days} days the paid/admin original, Raw 8K and saved edit recipe are deleted
-        automatically and the History card reads “Expired”. Public gallery entries you submitted
-        are kept permanently.
+        automatically and the My photos card reads “Expired”. Community posts you shared are kept
+        permanently, and their download counts and use notes stay under Community → Your Community
+        posts.
       </Callout>
     </Chapter>
   );
@@ -1394,7 +1395,7 @@ function GallerySection({ number }) {
     >
       <div className="flex flex-wrap gap-2">
         <DemoJump demoId="gallery-desktop">Watch: final edits &amp; three downloads</DemoJump>
-        <DemoJump demoId="submit-gallery">Watch: submit &amp; update an entry</DemoJump>
+        <DemoJump demoId="submit-gallery">Watch: share &amp; update a post</DemoJump>
         <Button
           type="button"
           size="sm"
@@ -1402,7 +1403,7 @@ function GallerySection({ number }) {
           className="min-h-10 rounded-full border-border/80 bg-black/30 px-3 font-display text-[11px] font-semibold"
           onClick={() => navigate("/showcase")}
         >
-          Open the gallery
+          Open the Community
           <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
         </Button>
       </div>
@@ -1425,20 +1426,20 @@ function GallerySection({ number }) {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="flex items-center gap-2 font-display text-sm font-bold tracking-tight text-white sm:text-base">
             <Sparkles className="h-4 w-4 text-orange-400" aria-hidden="true" />
-            Submitting your result — and earning credits
+            Sharing your photo with the Community — and earning credits
           </h3>
           <span className="rounded-full border border-orange-500/30 bg-black/30 px-2 py-0.5 font-display text-[9px] font-semibold text-orange-300">
-            0.25 credit per approved customer entry
+            0.25 Community credit per approved post
           </span>
         </div>
         <ol className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
           {[
             "Finish a paid (or admin) enhancement — free-trial results are not eligible.",
             "Choose Edit & finalize, make your edits, then press Finalize while the files are within their 14-day window.",
-            "Choose Add to public gallery — or Update public gallery when the result already has an entry.",
-            "Read the consent note: the original, raw 8K and final edit (without branding) become public permanently. Tick the box, then optionally add a display name and caption.",
-            "Submit. An admin reviews it; the entry then shows “pending review”, then “Published”. Customer updates go back to review and are hidden until approved.",
-            "Once approved, a non-admin entry earns 0.25 showcase credit; 4 credits add 1 token automatically. The entry shows your finalized edit with branding stripped, alongside Original and Raw 8K. Updates don't earn extra credit.",
+            "Choose Share with Community — or Update Community post when the photo is already shared.",
+            "Read the consent note: the original, raw 8K and final edit (without branding) become public permanently. Tick the box, then optionally add a display name (shown as “Photo by your name”) and caption.",
+            "Submit. An admin reviews it; the post then shows “pending review”, then “published”. Customer updates go back to review and are hidden until approved.",
+            "Once approved, a non-admin post earns 0.25 Community credit; 4 credits add 1 token automatically. The post shows your finalized edit with branding stripped, alongside Original and Raw 8K. Updates don't earn extra credit.",
           ].map((line, index) => (
             <li
               key={index}
@@ -1663,7 +1664,7 @@ function PricingSection({ number, config, signedIn }) {
           Quick links
         </span>
         {[
-          ["/history", "History"],
+          ["/history", "My photos"],
           ["/account", "Account"],
           ["/account?tab=tokens", "Tokens & billing"],
         ].map(([href, label]) => (
@@ -1729,7 +1730,7 @@ function CtaBand({ config, signedIn }) {
               <p className="mt-2 max-w-lg text-[12.5px] leading-relaxed text-muted-foreground">
                 If a button is not doing what this guide says, or you need a hand with billing, a
                 submission or your data, send a message with your account email and the approximate
-                time. Reports about gallery content go through Report abuse.
+                time. Reports about Community content go through Report abuse.
               </p>
               <div className="mt-4 flex flex-wrap items-center gap-2">
                 <Button

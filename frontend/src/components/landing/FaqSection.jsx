@@ -17,7 +17,7 @@ export function FaqSection({ faqs, openFaq, onToggle, onContact, onHelp }) {
               Questions, answered
             </h2>
             <p className="mt-5 max-w-xs text-sm leading-relaxed text-muted-foreground">
-              The short version of how tokens, privacy, the free trial and the public gallery
+              The short version of how tokens, privacy, the free trial and the Community
               work.
             </p>
 

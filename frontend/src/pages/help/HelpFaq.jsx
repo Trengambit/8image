@@ -2,7 +2,7 @@ import { ChevronDown, LifeBuoy } from "lucide-react";
 
 const GROUP_HINTS = {
   fixes: "Failed renders, uploads, expired files, sliders and branding edge cases",
-  basics: "Pricing, privacy, public gallery, accounts, quality and billing",
+  basics: "Pricing, privacy, the Community, accounts, quality and billing",
 };
 
 /**

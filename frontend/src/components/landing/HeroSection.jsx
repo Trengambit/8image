@@ -83,8 +83,8 @@ export function HeroSection({
             <p className="mt-5 max-w-xl text-[15px] leading-relaxed text-muted-foreground sm:mt-6 sm:text-base">
               Upload an everyday shot and get DSLR-quality lighting, color and detail — with every
               face, object and detail exactly where you left it. Clean 8K PNG downloads on paid
-              packs, no subscription, plus a public gallery where approved customer results are
-              free to view and download in full resolution.
+              packs, no subscription, plus a Community where approved customer results are free
+              to view and download in full resolution.
             </p>
           </div>
 
@@ -141,7 +141,7 @@ export function HeroSection({
                 onClick={scrollToResults}
                 className="group/link inline-flex min-h-11 items-center gap-1.5 font-display text-[11px] font-semibold uppercase tracking-[0.16em] text-white/80 underline-offset-4 transition-colors hover:text-orange-300 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/70"
               >
-                Explore the public gallery
+                Explore the Community
                 <ArrowDown
                   className="h-3.5 w-3.5 transition-transform group-hover/link:translate-y-0.5"
                   aria-hidden="true"
@@ -283,8 +283,7 @@ export function HeroSection({
                 Fresh demo images are being curated
               </p>
               <p className="max-w-sm text-xs leading-relaxed text-muted-foreground">
-                Check back soon, or try 8image with your own photo — the public gallery is open
-                below.
+                Check back soon, or try 8image with your own photo — the Community is open below.
               </p>
             </div>
           )}

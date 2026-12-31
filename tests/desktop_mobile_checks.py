@@ -383,7 +383,7 @@ return {{status: x.status, data}};
         if expect_result:
             present = self.eval(
                 "return !!document.querySelector('img[alt=\"Enhanced\"]') && "
-                "!!document.querySelector('header button[aria-label=\"Sign out\"]');"
+                "!!document.querySelector('header [data-testid=\"account-menu-button\"]');"
             )
             self.check(
                 f"{device['name']}: result state survives switching device (no reload)",
@@ -426,8 +426,10 @@ return {{status: x.status, data}};
 
     def logout(self) -> None:
         assert self.rc is not None
-        self.set_step("Signing out", "Using the top-bar sign-out button in Chrome…")
-        self.rc.click_selector('header button[aria-label="Sign out"]')
+        self.set_step("Signing out", "Using the avatar menu → Sign out in Chrome…")
+        self.rc.click_selector('header [data-testid="account-menu-button"]')
+        time.sleep(0.9)
+        self.rc.click_selector('[data-testid="account-menu-signout"]')
         self.wait_until(lambda p: not p.get("signedIn"), timeout=25, desc="signed out")
         self.wait_text("Your phone photos", timeout=20)
 
@@ -640,7 +642,7 @@ return {
         self.assert_layout(f"{name} landing", expect_bottom_nav=False)
         header = self.eval(
             """
-const start = [...document.querySelectorAll('header button')].find(b => (b.innerText || '').includes('Start free'));
+const start = [...document.querySelectorAll('header button')].find(b => (b.innerText || '').includes('Try it free'));
 const signIn = [...document.querySelectorAll('header button')].find(b => (b.innerText || '').trim() === 'Sign in');
 const hr = document.querySelector('header').getBoundingClientRect();
 const cta = [...document.querySelectorAll('button')].find(b => (b.innerText || '').includes('Try 2 free enhancements'));
@@ -873,11 +875,11 @@ return {items, type: document.querySelector('#auth-password').type};
         assert self.rc is not None
         name = device["name"]
         self.set_step(f"Auditing public pages — {name}", "Checking public showcase, contact/abuse and legal pages.")
-        self.go("/showcase", wait_text="Showcase — real before & after results")
+        self.go("/showcase", wait_text="Community — real before & after results")
         self.assert_layout(f"{name} public showcase", expect_bottom_nav=False)
         self.check(
             f"{name} public showcase: public header shown for guests",
-            "Sign in" in self.info()["text"] and "Start free" in self.info()["text"],
+            "Sign in" in self.info()["text"] and "Try it free" in self.info()["text"],
             "",
         )
         self.screenshot(f"{device['key']}-showcase-guest")
@@ -938,7 +940,7 @@ return {
         )
         self.check(
             f"{name} generator: bottom nav exposes all 4 customer tabs (no Add tokens)",
-            state["navTexts"] == ["Enhance", "History", "Public gallery", "Account"],
+            state["navTexts"] == ["New photo", "My photos", "Community", "Account"],
             f"{state['navTexts']}",
         )
         self.check(
@@ -1234,7 +1236,7 @@ return {box: r ? {x:r.x,y:r.y,w:r.width,h:r.height} : null, vw: innerWidth, vh: 
 
         # History
         self.set_step(f"Auditing History — {name}", "Checking result card, lightbox, saved edit row and showcase modal.")
-        self.go("/history", wait_text="Your history")
+        self.go("/history", wait_text="My photos")
         self.wait_until(lambda p: "Paid token" in (p.get("text") or "") and "street-before.webp" in (p.get("text") or ""), timeout=20, desc="history item")
         self.assert_layout(f"{name} history", expect_bottom_nav=True)
         hist = self.eval(
@@ -1540,11 +1542,11 @@ return {box: r ? {x:r.x,y:r.y,w:r.width,h:r.height} : null, vw: innerWidth, vh: 
             self.check("account: delete modal closes without deleting", "Delete your account?" not in self.info()["text"], "")
 
         # Showcase inside the app shell (signed in) and Contact/Terms.
-        self.go("/showcase", wait_text="Showcase — real before & after results")
+        self.go("/showcase", wait_text="Community — real before & after results")
         self.assert_layout(f"{name} showcase (signed in)", expect_bottom_nav=True)
         self.check(
             f"{name} showcase: signed-in users keep the app header + bottom nav (no guest Sign in/Start free)",
-            "Sign in" not in self.info()["text"] and "Start free" not in self.info()["text"],
+            "Sign in" not in self.info()["text"] and "Try it free" not in self.info()["text"],
             "",
         )
         self.screenshot(f"{device['key']}-showcase-signed-in")

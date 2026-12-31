@@ -27,7 +27,7 @@ function SummaryRow({ label, children }) {
 
 /**
  * Finalize step: summary + final preview (with branding) + the Finalize gate.
- * The final actions (download, gallery submit/update, Original/Raw 8K links)
+ * The final actions (download, Community share/update, Original/Raw 8K links)
  * are rendered only while `finalized` is true; any later edit clears it in
  * ImageEditor and brings the Finalize button back.
  */
@@ -151,8 +151,8 @@ export function FinalizePanel({
             </Button>
             <p className="text-[11px] leading-relaxed text-muted-foreground">
               Finalize saves your current edit and unlocks the final download, the Original / Raw 8K
-              links and public-gallery sharing. Editing anything later locks those actions again
-              until you press Finalize once more.
+              links and sharing with the Community. Editing anything later locks those actions
+              again until you press Finalize once more.
             </p>
           </>
         )}
@@ -226,7 +226,7 @@ export function FinalizePanel({
                 className="min-h-11 w-full"
               >
                 <Sparkles className="h-4 w-4" aria-hidden="true" />
-                <span>{successSubmitLabel || "Add to public gallery"}</span>
+                <span>{successSubmitLabel || "Share with Community"}</span>
               </Button>
             )}
             {(originalDownloadUrl || rawDownloadUrl) && (

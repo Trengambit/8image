@@ -48,7 +48,7 @@ logger = logging.getLogger(__name__)
 
 showcase_bp = Blueprint("showcase", __name__, url_prefix="/api/showcase")
 
-PUBLIC_LABEL = "Customer result"
+PUBLIC_LABEL = "Community photo"
 WATERMARK_BASE_TEXT = "image.8thfloorhq.com"
 # Keep font keys/weights in sync with frontend/src/lib/watermark.js and the
 # @font-face declarations in frontend/src/index.css. Dynamic Fontsource fonts
@@ -1647,7 +1647,7 @@ def _finalized_edit_for_generation(conn, generation_id: str) -> dict:
     ).fetchone()
     if edit_row is None or edit_row["finalized_at"] is None:
         raise ShowcaseError(
-            "Press Finalize to confirm your edit before adding it to the public gallery.",
+            "Press Finalize to confirm your edit before adding it to the Community.",
             "edit_not_finalized",
             409,
         )
@@ -1718,7 +1718,7 @@ def submit_entry(
 ):
     if consent is not True:
         raise ShowcaseError(
-            "Please tick the public gallery consent checkbox to submit.",
+            "Please tick the Community consent checkbox to submit.",
             "consent_required",
             400,
         )
@@ -1737,7 +1737,7 @@ def submit_entry(
         )
     if row["mode"] not in ("paid", "admin"):
         raise ShowcaseError(
-            "Free trial generations can't be submitted to the public gallery.",
+            "Free trial generations can't be submitted to the Community.",
             "free_trial",
             403,
         )
@@ -1746,7 +1746,7 @@ def submit_entry(
     ).fetchone()
     if existing is not None:
         raise ShowcaseError(
-            "This generation has already been submitted to the public gallery.",
+            "This generation has already been submitted to the Community.",
             "already_submitted",
             409,
         )
@@ -1896,7 +1896,7 @@ def update_entry(
     """
     if consent is not True:
         raise ShowcaseError(
-            "Please tick the public gallery consent checkbox to submit.",
+            "Please tick the Community consent checkbox to submit.",
             "consent_required",
             400,
         )
@@ -1913,10 +1913,10 @@ def update_entry(
         "SELECT * FROM showcase_entries WHERE id = ?", (str(entry_id or ""),)
     ).fetchone()
     if entry is None or entry["user_id"] != user["id"]:
-        raise ShowcaseError("Public gallery entry not found.", "not_found", 404)
+        raise ShowcaseError("Community photo not found.", "not_found", 404)
     if entry["generation_id"] != gen_id:
         raise ShowcaseError(
-            "That public gallery entry belongs to a different result.",
+            "That Community photo belongs to a different result.",
             "entry_mismatch",
             409,
         )
@@ -1926,7 +1926,7 @@ def update_entry(
         )
     if row["mode"] not in ("paid", "admin"):
         raise ShowcaseError(
-            "Free trial generations can't be submitted to the public gallery.",
+            "Free trial generations can't be submitted to the Community.",
             "free_trial",
             403,
         )
@@ -1964,7 +1964,7 @@ def update_entry(
             except OSError:
                 pass
             raise ShowcaseError(
-                "Public gallery entry not found.", "not_found", 404
+                "Community photo not found.", "not_found", 404
             ) from exc
         if isinstance(exc, ShowcaseError):
             raise
@@ -2059,7 +2059,7 @@ def update_entry(
                 # render). Report 404; the except block removes the newly
                 # rendered files and the previous state is left untouched.
                 raise ShowcaseError(
-                    "Public gallery entry not found.", "not_found", 404
+                    "Community photo not found.", "not_found", 404
                 )
     except Exception:
         # DB update failed: remove only the newly rendered files; the existing
@@ -2099,7 +2099,7 @@ def update_entry(
             os.rmdir(dir_path)
         except OSError:
             pass
-        raise ShowcaseError("Public gallery entry not found.", "not_found", 404)
+        raise ShowcaseError("Community photo not found.", "not_found", 404)
     logger.info(
         "Showcase updated: entry=%s generation=%s user=%s status=%s",
         entry_id_clean,
@@ -2141,6 +2141,7 @@ def serialize_public_entry(row) -> dict:
     version = entry_media_version(row)
     media_base = f"/api/showcase/{entry_id}"
     keys = row.keys()
+    download_count = row["download_count"] if "download_count" in keys else 0
     edited_full = row["edited_full_path"] if "edited_full_path" in keys else None
     edited_width = row["edited_width"] if "edited_width" in keys else None
     edited_height = row["edited_height"] if "edited_height" in keys else None
@@ -2152,6 +2153,7 @@ def serialize_public_entry(row) -> dict:
         "caption": row["caption"] or None,
         "featured": bool(row["featured"]),
         "sort_order": int(row["sort_order"] or 0),
+        "download_count": int(download_count or 0),
         "published_at": row["published_at"],
         "before": {
             "display_url": with_media_version(
@@ -2457,30 +2459,73 @@ _SHOWCASE_REPORT_REASONS = ("copyright", "privacy", "other")
 _report_attempts: dict[str, deque] = {}
 _report_attempts_lock = threading.Lock()
 
+# Community "what are you using this for?" notes: a generous per-IP limit so
+# one visitor can leave notes for several photos in a row. This is a separate
+# bucket from abuse reports and is never persisted (no IP is stored with the
+# note itself).
+_USE_RATE_LIMIT = 30
+_USE_RATE_WINDOW_SECONDS = 3600
+_USE_REPORT_TYPES = (
+    "personal",
+    "social",
+    "blog",
+    "education",
+    "commercial",
+    "other",
+)
+_use_attempts: dict[str, deque] = {}
+_use_attempts_lock = threading.Lock()
 
-def _report_rate_allowed(ip_key: str) -> bool:
+
+def _window_rate_allowed(
+    attempts: dict[str, deque],
+    lock: threading.Lock,
+    ip_key: str,
+    limit: int,
+    window_seconds: float,
+) -> bool:
     now = time.time()
-    cutoff = now - _REPORT_RATE_WINDOW_SECONDS
+    cutoff = now - window_seconds
     key = str(ip_key or "unknown")[:128]
-    with _report_attempts_lock:
-        bucket = _report_attempts.get(key)
+    with lock:
+        bucket = attempts.get(key)
         if bucket is None:
             bucket = deque()
-            _report_attempts[key] = bucket
+            attempts[key] = bucket
         while bucket and bucket[0] <= cutoff:
             bucket.popleft()
-        if len(bucket) >= _REPORT_RATE_LIMIT:
+        if len(bucket) >= limit:
             return False
         bucket.append(now)
-        if len(_report_attempts) > 5000:
+        if len(attempts) > 5000:
             stale = [
                 old_key
-                for old_key, values in _report_attempts.items()
+                for old_key, values in attempts.items()
                 if not values or values[-1] <= cutoff
             ]
             for old_key in stale:
-                _report_attempts.pop(old_key, None)
+                attempts.pop(old_key, None)
         return True
+
+
+def _report_rate_allowed(ip_key: str) -> bool:
+    return _window_rate_allowed(
+        _report_attempts,
+        _report_attempts_lock,
+        ip_key,
+        _REPORT_RATE_LIMIT,
+        _REPORT_RATE_WINDOW_SECONDS,
+    )
+
+
+def _use_rate_allowed(ip_key: str) -> bool:
+    return _window_rate_allowed(
+        _use_attempts,
+        _use_attempts_lock,
+        ip_key,
+        _USE_RATE_LIMIT,
+        _USE_RATE_WINDOW_SECONDS,
+    )
 
 
 # ── Public routes ─────────────────────────────────────────────────────
@@ -2558,6 +2603,22 @@ def showcase_media(entry_id: str, side: str, size: str):
     )
 
 
+def _increment_entry_download_count(entry_id: str) -> None:
+    """Best-effort public download counter; never breaks serving the file."""
+    try:
+        conn = db.get_db()
+        with db.transaction(conn):
+            conn.execute(
+                "UPDATE showcase_entries SET download_count = download_count + 1 "
+                "WHERE id = ? AND status = 'published'",
+                (str(entry_id),),
+            )
+    except sqlite3.OperationalError:
+        logger.exception(
+            "Could not increment download count for showcase entry %s", entry_id
+        )
+
+
 @showcase_bp.get("/<entry_id>/download/<side>")
 def showcase_download(entry_id: str, side: str):
     if side not in ("before", "after", "edited"):
@@ -2572,12 +2633,19 @@ def showcase_download(entry_id: str, side: str):
     abs_path = _entry_full_response(entry, side)
     if not abs_path:
         return jsonify({"error": "File not found.", "code": "not_found"}), 404
-    return _serve_file(
+    response = _serve_file(
         abs_path,
         download_name=_entry_download_name(entry, side, abs_path),
         public=is_public,
         cache_seconds=_public_cache_seconds() if is_public else 0,
     )
+    # Count only public downloads of a published entry whose full-size file
+    # was actually served: never 404s, conditional/HEAD responses, or the
+    # admin-only preview path for pending/unpublished entries.
+    if is_public and request.method == "GET":
+        if getattr(response, "status_code", None) in (200, 206):
+            _increment_entry_download_count(entry_id)
+    return response
 
 
 @showcase_bp.post("/<entry_id>/report")
@@ -2586,7 +2654,7 @@ def report_showcase_entry(entry_id: str):
     conn = db.get_db()
     entry = _get_entry(conn, entry_id)
     if entry is None or entry["status"] != "published":
-        return jsonify({"error": "Public gallery entry not found.", "code": "not_found"}), 404
+        return jsonify({"error": "Community photo not found.", "code": "not_found"}), 404
     data = request.get_json(silent=True)
     if not isinstance(data, dict):
         return jsonify({"error": "Invalid report.", "code": "invalid_body"}), 400
@@ -2626,6 +2694,153 @@ def report_showcase_entry(entry_id: str):
             "message": "Thanks — our team will review this report.",
         }
     )
+
+
+@showcase_bp.post("/<entry_id>/use-report")
+def report_showcase_use(entry_id: str):
+    """Record an optional visitor note about how a Community photo is used.
+
+    Notes are shown only to the photographer in their Community posts panel.
+    No account, email or IP data is stored with the note; rate limiting is
+    in-memory (and uses its own bucket, separate from abuse reports).
+    """
+    conn = db.get_db()
+    entry = _get_entry(conn, entry_id)
+    if entry is None or entry["status"] != "published":
+        return jsonify({"error": "Community photo not found.", "code": "not_found"}), 404
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({"error": "Invalid use report.", "code": "invalid_body"}), 400
+    use_type = str(data.get("use_type", "")).strip().lower()
+    if use_type not in _USE_REPORT_TYPES:
+        return (
+            jsonify(
+                {
+                    "error": "Choose what you're using this photo for.",
+                    "code": "invalid_use_type",
+                }
+            ),
+            400,
+        )
+    note = _clean_text(data.get("note"), 240)
+    ip = abuse.client_ip(request) or "unknown"
+    if not _use_rate_allowed(ip):
+        return (
+            jsonify(
+                {
+                    "error": "Too many notes from this connection. Please try again later.",
+                    "code": "rate_limited",
+                }
+            ),
+            429,
+        )
+    ts = time.time()
+    try:
+        with db.transaction(conn):
+            conn.execute(
+                """
+                INSERT INTO showcase_use_reports
+                    (entry_id, use_type, note, created_at, created_ts)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (entry_id, use_type, note, db.now_iso(ts), ts),
+            )
+    except sqlite3.OperationalError:
+        logger.exception("Could not store showcase use report for entry %s", entry_id)
+        return (
+            jsonify(
+                {
+                    "error": "Could not send your note. Please try again.",
+                    "code": "server_error",
+                }
+            ),
+            500,
+        )
+    logger.info("Showcase use report received: entry=%s use_type=%s", entry_id, use_type)
+    return jsonify(
+        {
+            "ok": True,
+            "message": "Thanks — the photographer will see how you're using it.",
+        }
+    )
+
+
+def _entry_use_reports(conn, entry_ids: list[str]):
+    """Return ({entry_id: note count}, {entry_id: newest 100 notes}).
+
+    Tolerates a missing ``showcase_use_reports`` table on an un-migrated
+    database so older rollouts keep serving the owner endpoint.
+    """
+    counts: dict[str, int] = {}
+    reports: dict[str, list[dict]] = {}
+    if not entry_ids:
+        return counts, reports
+    try:
+        placeholders = ",".join("?" for _ in entry_ids)
+        for row in conn.execute(
+            f"SELECT entry_id, COUNT(*) AS c FROM showcase_use_reports "
+            f"WHERE entry_id IN ({placeholders}) GROUP BY entry_id",
+            tuple(entry_ids),
+        ).fetchall():
+            counts[str(row["entry_id"])] = int(row["c"] or 0)
+        for entry_id in entry_ids:
+            if not counts.get(entry_id):
+                continue
+            rows = conn.execute(
+                """
+                SELECT use_type, note, created_at
+                FROM showcase_use_reports
+                WHERE entry_id = ?
+                ORDER BY created_ts DESC, id DESC
+                LIMIT 100
+                """,
+                (str(entry_id),),
+            ).fetchall()
+            reports[entry_id] = [
+                {
+                    "use_type": row["use_type"] or "",
+                    "note": row["note"] or "",
+                    "created_at": row["created_at"],
+                }
+                for row in rows
+            ]
+    except sqlite3.OperationalError as exc:
+        if "showcase_use_reports" not in str(exc).lower():
+            raise
+        return {}, {}
+    return counts, reports
+
+
+@showcase_bp.get("/mine")
+def my_showcase_posts():
+    """Owner view of published Community posts with counts and visitor notes."""
+    user = auth.get_current_user()
+    if user is None:
+        return (
+            jsonify({"error": "Please sign in to continue.", "code": "auth_required"}),
+            401,
+        )
+    conn = db.get_db()
+    rows = conn.execute(
+        """
+        SELECT * FROM showcase_entries
+        WHERE user_id = ? AND status = 'published'
+        ORDER BY published_ts DESC, created_ts DESC, id DESC
+        """,
+        (user["id"],),
+    ).fetchall()
+    counts, reports = _entry_use_reports(conn, [row["id"] for row in rows])
+    items = []
+    for row in rows:
+        entry_id = row["id"]
+        item = serialize_public_entry(row)
+        item["status"] = "published"
+        item["use_report_count"] = int(counts.get(entry_id, 0))
+        item["use_reports"] = reports.get(entry_id, [])
+        items.append(item)
+    response = jsonify({"items": items, "total": len(items)})
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 def _decode_logo_png_base64(raw) -> bytes | None:
@@ -2668,12 +2883,12 @@ def bake_public_marketing_copy(
     conn = db.get_db()
     entry = _get_entry(conn, entry_id)
     if entry is None or entry["status"] != "published":
-        raise ShowcaseError("Public gallery entry not found.", "not_found", 404)
+        raise ShowcaseError("Community photo not found.", "not_found", 404)
     master_abs = safe_media_path(entry["after_master_path"])
     if not master_abs or not os.path.isfile(master_abs):
         master_abs = safe_media_path(entry["after_full_path"])
     if not master_abs or not os.path.isfile(master_abs):
-        raise ShowcaseError("This public gallery image file is unavailable.", "image_missing", 404)
+        raise ShowcaseError("This Community photo file is unavailable.", "image_missing", 404)
     cfg = normalize_watermark_config(raw_config)
     out_dir = os.path.join(media_root(), "temp")
     os.makedirs(out_dir, exist_ok=True)
@@ -2785,7 +3000,7 @@ def public_showcase_marketing_copy(entry_id: str):
             jsonify(
                 {
                     "error": (
-                        "Another public-gallery render is already running. "
+                        "Another Community render is already running. "
                         "Please try again in a moment."
                     ),
                     "code": "rate_limited",
@@ -2832,7 +3047,7 @@ def showcase_admin_clean_master(entry_id: str):
     conn = db.get_db()
     entry = admin_get(conn, entry_id)
     if entry is None:
-        return jsonify({"error": "Public gallery entry not found.", "code": "not_found"}), 404
+        return jsonify({"error": "Community photo not found.", "code": "not_found"}), 404
     abs_path = safe_media_path(entry["after_master_path"])
     return _serve_file(abs_path, download_name=None, public=False)
 
@@ -2846,7 +3061,7 @@ def showcase_admin_marketing_copy(entry_id: str):
     conn = db.get_db()
     entry = _get_entry(conn, entry_id)
     if entry is None:
-        return jsonify({"error": "Public gallery entry not found.", "code": "not_found"}), 404
+        return jsonify({"error": "Community photo not found.", "code": "not_found"}), 404
     abs_path = marketing_path(entry_id)
     if not os.path.isfile(abs_path):
         return jsonify({"error": "Marketing copy not found.", "code": "not_found"}), 404
@@ -2914,7 +3129,7 @@ def _handle_submission_request(conn, user, data):
             ).fetchone()
         if lookup is None:
             return jsonify({
-                "error": "Public gallery entry not found.",
+                "error": "Community photo not found.",
                 "code": "not_found",
             }), 404
         try:
@@ -2932,7 +3147,7 @@ def _handle_submission_request(conn, user, data):
         except Exception:
             logger.exception("Showcase update failed for user %s", user["id"])
             return jsonify({
-                "error": "Could not update this public gallery entry."
+                "error": "Could not update this Community post."
             }), 500
         refreshed = db.get_user_by_id(conn, user["id"])
         return jsonify(
@@ -2940,7 +3155,7 @@ def _handle_submission_request(conn, user, data):
                 "entry": serialize_admin_entry(entry),
                 "user": db.public_user(refreshed, conn),
                 "message": (
-                    "Public gallery entry updated."
+                    "Community post updated."
                     if entry["status"] == "published"
                     else (
                         "Update submitted for review. "
@@ -2962,7 +3177,7 @@ def _handle_submission_request(conn, user, data):
         return jsonify({"error": str(exc), "code": exc.code}), exc.status
     except Exception:
         logger.exception("Showcase submission failed for user %s", user["id"])
-        return jsonify({"error": "Could not submit this image to the public gallery."}), 500
+        return jsonify({"error": "Could not share this image with the Community."}), 500
     refreshed = db.get_user_by_id(conn, user["id"])
     return (
         jsonify(
@@ -2970,7 +3185,7 @@ def _handle_submission_request(conn, user, data):
                 "entry": serialize_admin_entry(entry),
                 "user": db.public_user(refreshed, conn),
                 "message": (
-                    "Published to the public gallery."
+                    "Shared with the Community."
                     if entry["status"] == "published"
                     else "Submitted for review. We'll publish it once it's approved."
                 ),
@@ -3050,7 +3265,7 @@ def _award_showcase_credit(conn, admin_user, entry) -> dict:
             target["id"],
             1,
             "showcase_reward",
-            reason="4 approved public gallery results — 1 token added",
+            reason="4 approved Community results — 1 token added",
             balance_after=int(refreshed["token_balance"]) if refreshed else None,
             actor_user_id=admin_user["id"],
         )
@@ -3165,12 +3380,17 @@ _UNSET = object()
 
 
 def _delete_entry_reports_in_tx(conn, entry_id: str) -> None:
-    """Delete reports for an entry inside the caller's transaction if present."""
-    try:
-        conn.execute("DELETE FROM showcase_reports WHERE entry_id = ?", (str(entry_id),))
-    except sqlite3.OperationalError as exc:
-        if "showcase_reports" not in str(exc).lower():
-            raise
+    """Delete abuse reports and use notes for an entry inside the caller's transaction.
+
+    Either table may be missing on a database that has not been migrated yet;
+    tolerate that per table so the other one is still cleaned up.
+    """
+    for table in ("showcase_reports", "showcase_use_reports"):
+        try:
+            conn.execute(f"DELETE FROM {table} WHERE entry_id = ?", (str(entry_id),))
+        except sqlite3.OperationalError as exc:
+            if table not in str(exc).lower():
+                raise
 
 
 def admin_update_meta(
@@ -3184,7 +3404,7 @@ def admin_update_meta(
     conn = db.get_db()
     entry = admin_get(conn, entry_id)
     if entry is None:
-        raise ShowcaseError("Public gallery entry not found.", "not_found", 404)
+        raise ShowcaseError("Community photo not found.", "not_found", 404)
     name_clean = (
         entry["display_name"]
         if display_name is _UNSET
@@ -3256,7 +3476,7 @@ def admin_approve(entry_id: str, admin_user) -> tuple[dict, dict]:
             "SELECT * FROM showcase_entries WHERE id = ?", (entry_id,)
         ).fetchone()
         if entry is None:
-            raise ShowcaseError("Public gallery entry not found.", "not_found", 404)
+            raise ShowcaseError("Community photo not found.", "not_found", 404)
         if entry["status"] == "published":
             raise ShowcaseError("This entry is already published.", "already_published", 409)
         if entry["status"] != "pending":
@@ -3282,7 +3502,7 @@ def admin_reject(entry_id: str) -> None:
         "SELECT * FROM showcase_entries WHERE id = ?", (entry_id,)
     ).fetchone()
     if entry is None:
-        raise ShowcaseError("Public gallery entry not found.", "not_found", 404)
+        raise ShowcaseError("Community photo not found.", "not_found", 404)
     if entry["status"] == "published":
         raise ShowcaseError(
             "Published entries can't be rejected; unpublish or delete them instead.",
@@ -3316,7 +3536,7 @@ def admin_set_published(entry_id: str, admin_user, published: bool) -> tuple[dic
             "SELECT * FROM showcase_entries WHERE id = ?", (entry_id,)
         ).fetchone()
         if entry is None:
-            raise ShowcaseError("Public gallery entry not found.", "not_found", 404)
+            raise ShowcaseError("Community photo not found.", "not_found", 404)
         if published:
             if entry["status"] == "published":
                 return serialize_admin_entry(admin_get(conn, entry_id)), award_info
@@ -3349,7 +3569,7 @@ def admin_set_featured(entry_id: str, featured: bool) -> dict:
             "SELECT id, status FROM showcase_entries WHERE id = ?", (entry_id,)
         ).fetchone()
         if entry is None:
-            raise ShowcaseError("Public gallery entry not found.", "not_found", 404)
+            raise ShowcaseError("Community photo not found.", "not_found", 404)
         if featured and entry["status"] != "published":
             raise ShowcaseError(
                 "Publish this entry before featuring it on the landing page.",
@@ -3391,7 +3611,7 @@ def admin_delete(entry_id: str, admin_user) -> None:
         "SELECT * FROM showcase_entries WHERE id = ?", (entry_id,)
     ).fetchone()
     if entry is None:
-        raise ShowcaseError("Public gallery entry not found.", "not_found", 404)
+        raise ShowcaseError("Community photo not found.", "not_found", 404)
     with db.transaction(conn):
         conn.execute("DELETE FROM showcase_entries WHERE id = ?", (entry_id,))
         _delete_entry_reports_in_tx(conn, entry_id)
@@ -3427,7 +3647,7 @@ def admin_update_watermark(entry_id: str, raw_config: dict | None) -> dict:
     conn = db.get_db()
     entry = admin_get(conn, entry_id)
     if entry is None:
-        raise ShowcaseError("Public gallery entry not found.", "not_found", 404)
+        raise ShowcaseError("Community photo not found.", "not_found", 404)
     master_abs = safe_media_path(entry["after_master_path"])
     if not master_abs or not os.path.isfile(master_abs):
         raise ShowcaseError("The clean master file is missing.", "master_missing", 410)
@@ -3501,7 +3721,7 @@ def admin_restore_clean(entry_id: str, conn=None) -> dict:
     conn = conn or db.get_db()
     entry = admin_get(conn, entry_id)
     if entry is None:
-        raise ShowcaseError("Public gallery entry not found.", "not_found", 404)
+        raise ShowcaseError("Community photo not found.", "not_found", 404)
     master_abs = safe_media_path(entry["after_master_path"])
     if not master_abs or not os.path.isfile(master_abs):
         raise ShowcaseError("The clean master file is missing.", "master_missing", 410)

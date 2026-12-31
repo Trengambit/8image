@@ -609,7 +609,7 @@ export default function App() {
         <div className="flex min-h-dvh flex-col">
           <PublicHeader />
           <main className="w-full flex-1 px-4 py-8 sm:px-6 sm:py-10 lg:px-8">
-            <Suspense fallback={<InlineLoading label="Loading public gallery…" />}>
+            <Suspense fallback={<InlineLoading label="Loading Community…" />}>
               <TestimonialsPage auth={auth} refreshUser={refreshUser} />
             </Suspense>
           </main>
@@ -619,17 +619,18 @@ export default function App() {
     );
   }
 
-  // Public help / tutorial hub: same public shell whether signed in or out, so
-  // the guide works as a shareable link for visitors and customers alike.
-  if (HELP_PATHS.has(path)) {
+  // Signed-out visitors get the public shell for the help hub. Signed-in
+  // visitors keep the app header (Help is in the avatar menu) so the frame
+  // never jumps from app chrome to marketing chrome.
+  if (HELP_PATHS.has(path) && !auth.user) {
     return (
       <>
         <Notice notice={notice} onDismiss={() => setNotice(null)} />
         <div className="flex min-h-dvh flex-col">
-          <PublicHeader showAnchors signedIn={!!auth.user} />
+          <PublicHeader />
           <main className="w-full flex-1">
             <Suspense fallback={<InlineLoading label="Loading help & tutorials…" />}>
-              <HelpPage auth={auth} signedIn={!!auth.user} />
+              <HelpPage auth={auth} signedIn={false} />
             </Suspense>
           </main>
           <Footer />
@@ -786,42 +787,50 @@ export default function App() {
         !auth.user.is_admin && (
           <EmailVerifyBanner user={auth.user} refreshAuth={refreshAuth} />
         )}
-      <main className="w-full flex-1 px-4 py-5 sm:px-6 sm:py-8 lg:px-8">
-        <Suspense fallback={<InlineLoading />}>
-          {path === "/" && (
-            <GeneratorPage user={auth.user} refreshUser={refreshUser} config={config} />
-          )}
-          {path === "/history" && (
-            <HistoryPage
-              config={config}
-              user={auth.user}
-              refreshUser={refreshUser}
-            />
-          )}
-          {(path === "/account" || path === "/billing") && (
-            <AccountPage
-              user={auth.user}
-              config={config}
-              refreshUser={refreshUser}
-              onLogout={handleLogout}
-            />
-          )}
-          {SHOWCASE_PATHS.has(path) && (
-            <TestimonialsPage user={auth.user} auth={auth} refreshUser={refreshUser} />
-          )}
-          {path === "/admin" &&
-            (auth.user.is_admin ? <AdminPage user={auth.user} /> : <AdminDenied />)}
-          {CONTACT_PATHS.has(path) && (
-            <ContactPage
-              key={path}
-              forcedTopic={path === "/report-abuse" ? "abuse" : "general"}
-            />
-          )}
-          {LEGAL_PATHS.has(path) && (
-            <LegalPage path={path} onBack={() => navigate("/")} />
-          )}
-        </Suspense>
-      </main>
+      {path === "/help" ? (
+        <main className="w-full flex-1">
+          <Suspense fallback={<InlineLoading label="Loading help & tutorials…" />}>
+            <HelpPage auth={auth} signedIn />
+          </Suspense>
+        </main>
+      ) : (
+        <main className="w-full flex-1 px-4 py-5 sm:px-6 sm:py-8 lg:px-8">
+          <Suspense fallback={<InlineLoading />}>
+            {path === "/" && (
+              <GeneratorPage user={auth.user} refreshUser={refreshUser} config={config} />
+            )}
+            {path === "/history" && (
+              <HistoryPage
+                config={config}
+                user={auth.user}
+                refreshUser={refreshUser}
+              />
+            )}
+            {(path === "/account" || path === "/billing") && (
+              <AccountPage
+                user={auth.user}
+                config={config}
+                refreshUser={refreshUser}
+                onLogout={handleLogout}
+              />
+            )}
+            {SHOWCASE_PATHS.has(path) && (
+              <TestimonialsPage user={auth.user} auth={auth} refreshUser={refreshUser} />
+            )}
+            {path === "/admin" &&
+              (auth.user.is_admin ? <AdminPage user={auth.user} /> : <AdminDenied />)}
+            {CONTACT_PATHS.has(path) && (
+              <ContactPage
+                key={path}
+                forcedTopic={path === "/report-abuse" ? "abuse" : "general"}
+              />
+            )}
+            {LEGAL_PATHS.has(path) && (
+              <LegalPage path={path} onBack={() => navigate("/")} />
+            )}
+          </Suspense>
+        </main>
+      )}
       <Footer />
     </div>
   );

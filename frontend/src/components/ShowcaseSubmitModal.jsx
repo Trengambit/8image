@@ -11,53 +11,54 @@ import { Modal } from "@/components/Modal";
 import { Button } from "@/components/ui/button";
 import { InlineProgress } from "@/components/ProgressBar";
 import { api, formatDateTime } from "@/lib/api";
+import { communityMessage } from "@/lib/community";
 import { cn } from "@/lib/utils";
 
 const CONSENT_TEXT =
-  "By submitting this image to the 8image public gallery, you agree that the original photo, the raw 8K result, and your final edited version (without any branding or watermark) become public: anyone can view, download all three full-resolution files, share, modify and use them for any purpose, including commercially, with no attribution, permanently — even if you delete your account. Only submit photos you own or have the rights to. Removal via support stops future listing but cannot undo copies already downloaded. Your quarter credit is awarded only if an admin approves your submission.";
+  "By sharing this image with the 8image Community, you agree that the original photo, the raw 8K result, and your final edited version (without any branding or watermark) become public: anyone can view, download all three full-resolution files, share, modify and use them for any purpose, including commercially, with no attribution, permanently — even if you delete your account. Only submit photos you own or have the rights to. Removal via support stops future listing but cannot undo copies already downloaded. Your 0.25 Community credit is awarded only if an admin approves your post.";
 
 const UPDATE_CONSENT_TEXT =
-  "By updating this public gallery entry, you agree that the original photo, the raw 8K result, and your new final edited version (without any branding or watermark) become public: anyone can view, download all three full-resolution files, share, modify and use them for any purpose, including commercially, with no attribution, permanently — even if you delete your account. Only submit photos you own or have the rights to. Customer updates go back through admin review before the entry is published again; admin updates go live immediately. Removal via support stops future listing but cannot undo copies already downloaded.";
+  "By updating this Community post, you agree that the original photo, the raw 8K result, and your new final edited version (without any branding or watermark) become public: anyone can view, download all three full-resolution files, share, modify and use them for any purpose, including commercially, with no attribution, permanently — even if you delete your account. Only submit photos you own or have the rights to. Customer updates go back through admin review before the post is published again; admin updates go live immediately. Removal via support stops future listing but cannot undo copies already downloaded.";
 
 const AUTO_CLOSE_MS = 2200;
 
 function modeCopy(update) {
   if (update) {
     return {
-      modalTitle: "Update public gallery entry",
+      modalTitle: "Update Community post",
       modalSubtitle:
-        "Publish your finalized edit and updated details for this existing entry.",
+        "Publish your finalized edit and updated details for this existing Community post.",
       previewBadge: "Your updated final edit",
       previewAlt: "Your updated final edit preview",
       previewNote:
-        "Your final edited version — without any branding — replaces the image on your public gallery entry. The original photo and raw 8K stay public.",
+        "Your final edited version — without any branding — replaces the image on your Community post. The original photo and raw 8K stay public.",
       expiresNote:
-        "Update before then — after that this entry can no longer be updated.",
-      consentHeading: "Public gallery update — read before submitting",
+        "Update before then — after that this post can no longer be updated.",
+      consentHeading: "Community post update — read before submitting",
       consentText: UPDATE_CONSENT_TEXT,
-      consentLabel: "I own this photo and agree to the public gallery terms",
-      submitLabel: "Update public gallery",
+      consentLabel: "I own this photo and agree to the Community terms",
+      submitLabel: "Update Community post",
       submittingLabel: "Updating…",
-      submitTitle: "Update this public gallery entry with your finalized edit",
+      submitTitle: "Update this Community post with your finalized edit",
       submitTitleBlocked:
-        "Tick the consent checkbox to enable updating the public gallery entry",
+        "Tick the consent checkbox to enable updating your Community post",
     };
   }
   return {
-    modalTitle: "Submit to the public gallery",
-    modalSubtitle: "Share this before/after with everyone on the 8image public gallery.",
+    modalTitle: "Share with Community",
+    modalSubtitle: "Share this before/after with everyone on the 8image Community.",
     previewBadge: "Your final edit",
     previewAlt: "Your final edit preview",
     previewNote:
-      "Your original photo, the raw 8K result and your final edited version — without any branding — are copied to the public gallery when you submit.",
+      "Your original photo, the raw 8K result and your final edited version — without any branding — are shared with the Community when you submit.",
     expiresNote:
-      "Submit before then — after that this result can no longer be added to the public gallery.",
-    consentHeading: "Public gallery — read before submitting",
+      "Submit before then — after that this result can no longer be shared with the Community.",
+    consentHeading: "Share with Community — read before submitting",
     consentText: CONSENT_TEXT,
-    consentLabel: "I own this photo and agree to the public gallery terms",
-    submitLabel: "Submit to public gallery",
+    consentLabel: "I own this photo and agree to the Community terms",
+    submitLabel: "Share with Community",
     submittingLabel: "Submitting…",
-    submitTitle: "Submit this result to the public gallery",
+    submitTitle: "Share this result with the Community",
     submitTitleBlocked:
       "Tick the consent checkbox to enable submission",
   };
@@ -149,10 +150,12 @@ function SubmitForm({
     } catch (err) {
       if (!mountedRef.current) return;
       setError(
-        err?.message ||
-          (update
-            ? "Could not update this public gallery entry. Please try again."
-            : "Could not submit this image to the public gallery. Please try again.")
+        communityMessage(
+          err?.message,
+          update
+            ? "Could not update this Community post. Please try again."
+            : "Could not share this image with the Community. Please try again."
+        )
       );
       setErrorCode(err?.code || "");
       setSubmitting(false);
@@ -163,11 +166,11 @@ function SubmitForm({
   const resultPublished = result?.entry?.status === "published";
   const resultNote = update
     ? resultPublished
-      ? "Your updated entry is live on the public gallery."
-      : "Your update is pending admin review — the entry will be published again once approved."
+      ? "Your updated post is live in the Community."
+      : "Your update is pending admin review — the post will be published again once approved."
     : resultPublished
-    ? "Your result is live on the public gallery."
-    : "An admin will review it before it appears publicly.";
+    ? "Your photo is live in the Community."
+    : "An admin will review it before it appears in the Community.";
 
   return (
     <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
@@ -214,7 +217,7 @@ function SubmitForm({
           </div>
         </div>
 
-        {/* Plain-language public gallery consent warning */}
+        {/* Plain-language Community consent warning */}
         <div className="flex gap-3 rounded-xl border border-orange-500/40 bg-orange-500/[0.07] p-3.5">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-orange-400" />
           <div className="min-w-0 space-y-2">
@@ -304,8 +307,8 @@ function SubmitForm({
             className="mt-1.5 h-10 w-full rounded-xl border border-border bg-black/50 px-3 text-sm text-white placeholder:text-muted-foreground/50 focus:border-orange-500/60 focus:outline-none focus:ring-2 focus:ring-orange-500/30 disabled:opacity-60"
           />
           <span className="mt-1 block text-[10px] text-muted-foreground/70">
-            Shown on the public gallery next to “Customer result”. Leave blank
-            to stay anonymous.
+            Shown as “Photo by your name” on your Community post. Leave blank to
+            stay anonymous.
           </span>
         </label>
 
@@ -347,8 +350,8 @@ function SubmitForm({
               {error}
               {errorCode === "already_submitted" && (
                 <span className="mt-1 block text-red-200/75">
-                  This result is already in the public gallery, so there is nothing
-                  else to do — you can close this window.
+                  This result has already been shared with the Community, so there is
+                  nothing else to do — you can close this window.
                 </span>
               )}
               {errorCode === "edit_not_finalized" && (
@@ -364,7 +367,7 @@ function SubmitForm({
               )}
               {errorCode === "not_found" && update && (
                 <span className="mt-1 block text-red-200/75">
-                  This gallery entry could not be found. Reload History and try
+                  This Community post could not be found. Reload My photos and try
                   again.
                 </span>
               )}
@@ -380,10 +383,12 @@ function SubmitForm({
             <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
             <div className="min-w-0 flex-1">
               <p className="font-medium">
-                {result.message ||
-                  (update
-                    ? "Public gallery entry updated."
-                    : "Submitted to the public gallery.")}
+                {communityMessage(
+                  result.message,
+                  update
+                    ? "Community post updated."
+                    : "Shared with the Community."
+                )}
               </p>
               <p className="mt-0.5 text-[11px] leading-relaxed text-emerald-200/70">
                 {resultNote} Closing…

@@ -11,8 +11,8 @@
  * passes down from /api/auth/me, falling back to the shipped defaults.
  *
  * Phase 2 flow (current editor): Size → Crop → Adjust → Brand → Finalize.
- * Finalize is the only gate for downloads and gallery sharing; paid/admin
- * results and History cards expose a single "Edit & finalize" action.
+ * Finalize is the only gate for downloads and Community sharing; paid/admin
+ * results and My photos cards expose a single "Edit & finalize" action.
  */
 
 export const HELP_UPDATED = "December 2026";
@@ -38,8 +38,8 @@ export const TOC = [
   { id: "enhance", label: "Enhance a photo" },
   { id: "editor", label: "Inside the editor" },
   { id: "branding", label: "Branding & exact edges" },
-  { id: "download", label: "Download & history" },
-  { id: "gallery", label: "Public gallery & rewards" },
+  { id: "download", label: "Download & My photos" },
+  { id: "gallery", label: "Community & rewards" },
   { id: "mobile", label: "On your phone" },
   { id: "pricing", label: "Pricing & account" },
   { id: "reference", label: "Control reference" },
@@ -102,7 +102,7 @@ export const WORKFLOW_STEPS = [
     id: "download",
     n: "04",
     title: "Download & share",
-    text: "After Finalize: Download final image, Original, Raw 8K — or add / update the public gallery.",
+    text: "After Finalize: Download final image, Original, Raw 8K — or share with the Community.",
   },
 ];
 
@@ -126,13 +126,13 @@ export function quickFacts(config = DEFAULT_CONFIG) {
       id: "keep",
       label: "Keep",
       value: `${c.historyRetentionDays} days`,
-      text: "Paid/admin originals, Raw 8K and the saved edit recipe stay re-downloadable in History, then are deleted.",
+      text: "Paid/admin originals, Raw 8K and the saved edit recipe stay re-downloadable in My photos, then are deleted.",
     },
     {
       id: "gallery",
       label: "Earn",
       value: "0.25 credit",
-      text: "Each approved customer gallery entry earns a quarter credit; 4 credits = 1 token.",
+      text: "Each approved customer Community post earns a quarter Community credit; 4 credits = 1 token.",
     },
   ];
 }
@@ -164,12 +164,12 @@ export function trialRows(config = DEFAULT_CONFIG) {
     {
       label: "Files kept",
       trial: "Not stored at full resolution.",
-      paid: `Original + Raw 8K + your saved edit recipe kept ${days} days in History, then deleted automatically.`,
+      paid: `Original + Raw 8K + your saved edit recipe kept ${days} days in My photos, then deleted automatically.`,
     },
     {
-      label: "Public gallery",
-      trial: "Not eligible to submit.",
-      paid: "Add or update an entry from the Finalize step. Approved customer entries earn 0.25 credit (4 = 1 token).",
+      label: "Community",
+      trial: "Not eligible to share.",
+      paid: "Share or update a post from the Finalize step. Approved customer posts earn 0.25 Community credit (4 = 1 token).",
     },
   ];
 }
@@ -178,8 +178,8 @@ export function enhanceSteps(config = DEFAULT_CONFIG) {
   const c = { ...DEFAULT_CONFIG, ...config };
   return [
     {
-      title: "Open Enhance",
-      text: "Sign in or create an account; you land on Enhance a photo.",
+      title: "Open New photo",
+      text: "Sign in or create an account; you land on Enhance a photo — the New photo tab.",
     },
     {
       title: "Add your photo",
@@ -191,7 +191,7 @@ export function enhanceSteps(config = DEFAULT_CONFIG) {
     },
     {
       title: "Click Enhance to 8K",
-      text: "One token is reserved (or a free-trial credit). Upload, render and fetch stages show in the progress card. Close the tab if you like — it keeps rendering and lands in History.",
+      text: "One token is reserved (or a free-trial credit). Upload, render and fetch stages show in the progress card. Close the tab if you like — it keeps rendering and lands in My photos.",
     },
     {
       title: "Paid/admin: Edit & finalize",
@@ -199,7 +199,7 @@ export function enhanceSteps(config = DEFAULT_CONFIG) {
     },
     {
       title: "Free trial: download directly",
-      text: "Free-trial results stay read-only. They keep the direct Download watermarked 8K button and Compare — no editor, no Finalize and no gallery submission.",
+      text: "Free-trial results stay read-only. They keep the direct Download watermarked 8K button and Compare — no editor, no Finalize and no Community submission.",
     },
   ];
 }
@@ -211,7 +211,7 @@ export const RESULT_ACTIONS = [
     label: "Edit & finalize",
     summary: "The one way into the editor — and the only route to your final image.",
     detail:
-      "Paid/admin only. Opens the five-step editor (Size → Crop → Adjust → Brand → Finalize) with your saved draft restored. Nothing downloads, submits or updates from here: press Finalize first, then Download final image, Original, Raw 8K or Add / Update public gallery.",
+      "Paid/admin only. Opens the five-step editor (Size → Crop → Adjust → Brand → Finalize) with your saved draft restored. Nothing downloads, shares or updates from here: press Finalize first, then Download final image, Original, Raw 8K or Share with Community / Update Community post.",
   },
   {
     id: "compare",
@@ -219,7 +219,7 @@ export const RESULT_ACTIONS = [
     label: "Compare",
     summary: "A quick before-and-after lightbox.",
     detail:
-      "A side-by-side original vs enhanced lightbox. Esc or the close button returns. History preview opens the fuller viewer with Before / After / Both modes; the public gallery viewer adds the download buttons.",
+      "A side-by-side original vs enhanced lightbox. Esc or the close button returns. My photos preview opens the fuller viewer with Before / After / Both modes; the Community viewer adds the download buttons.",
   },
 ];
 
@@ -270,7 +270,7 @@ export const EDITOR_TABS = [
     points: [
       "Click Add branding. Signed-in text, logo and style are prefilled from your profile and saved back when you Finalize (or download the final image).",
       "Five collapsible groups: Content, Logo, Font, Style, and Size, weight & position. On phones only one opens at a time.",
-      "Live preview on the Brand tab and the Finalize step. With branding on it is included in Download final image; with it off the final image is clean. Branding is never added to Original, Raw 8K or the public gallery final edit.",
+      "Live preview on the Brand tab and the Finalize step. With branding on it is included in Download final image; with it off the final image is clean. Branding is never added to Original, Raw 8K or the Community final edit.",
     ],
   },
   {
@@ -281,8 +281,8 @@ export const EDITOR_TABS = [
     tagline: "Review, commit — and only then download or share.",
     points: [
       "Shows the Final preview (with branding when on) and a Summary: Target, Adjustments (Tilt · Rotate · Side · Zoom), Branding (Included / Off) and Status — Draft or Finalized.",
-      "Drafts auto-save about half a second after you stop changing a value; reopening Edit & finalize restores them. A draft is not final: the download and gallery actions stay hidden until you press Finalize.",
-      "Press Finalize to commit. The status turns Finalized and the actions appear: Download final image, Add or Update public gallery, Original, Raw 8K, Done and Keep editing.",
+      "Drafts auto-save about half a second after you stop changing a value; reopening Edit & finalize restores them. A draft is not final: the download and Community actions stay hidden until you press Finalize.",
+      "Press Finalize to commit. The status turns Finalized and the actions appear: Download final image, Share with Community or Update Community post, Original, Raw 8K, Done and Keep editing.",
       "Any later change clears Finalize and hides those actions again — press Finalize once more. Keep editing jumps back to Adjust; Done closes the editor. There is no Save or Download button in the top or bottom bar.",
     ],
   },
@@ -307,14 +307,14 @@ export const BRANDING_RULES = [
   {
     title: "Background box, outline and contrast",
     icon: "palette",
-    body: "Add an outline, or a Background box (Black, Orange, White or custom hex) with opacity, corner radius, padding and text alignment. Use a background on busy photos; use none when the mark itself should touch the edge. Branding appears in the Finalize preview and Download final image — never in Original, Raw 8K or the public gallery entry.",
+    body: "Add an outline, or a Background box (Black, Orange, White or custom hex) with opacity, corner radius, padding and text alignment. Use a background on busy photos; use none when the mark itself should touch the edge. Branding appears in the Finalize preview and Download final image — never in Original, Raw 8K or the Community post.",
   },
 ];
 
 export const DOWNLOAD_GUIDE = [
   {
     title: "Finalize is the gate — there is no Save or Download bar",
-    text: "On paid and admin results the editor has no Save or Download button in the top bar or a bottom action bar. Go to the Finalize step and press Finalize. Only then do Download final image, Original, Raw 8K and the public-gallery add / update action appear. Free-trial results keep their direct Download watermarked 8K button.",
+    text: "On paid and admin results the editor has no Save or Download button in the top bar or a bottom action bar. Go to the Finalize step and press Finalize. Only then do Download final image, Original, Raw 8K and the Community share / update action appear. Free-trial results keep their direct Download watermarked 8K button.",
   },
   {
     title: "After Finalize: the final image, plus the two clean versions",
@@ -322,44 +322,52 @@ export const DOWNLOAD_GUIDE = [
   },
   {
     title: "Names, sizes and Download complete",
-    text: "The final file is named <base>-8image-edited-<width>x<height>.png (e.g. valley-before-8image-edited-1080x1080.png). Download complete confirms the file name, pixel dimensions and size; choose Done to close the editor or Keep editing to go back. Public-gallery entries also offer Original, Raw 8K and Final edit from the gallery viewer.",
+    text: "The final file is named <base>-8image-edited-<width>x<height>.png (e.g. valley-before-8image-edited-1080x1080.png). Download complete confirms the file name, pixel dimensions and size; choose Done to close the editor or Keep editing to go back. Community posts also offer Original, Raw 8K and Final edit from the Community viewer.",
   },
   {
     title: "Drafts, Done and Keep editing",
     text: "Edits auto-save as a draft while you work. Closing the editor (X or Esc) keeps that draft; reopening Edit & finalize restores it. Finalize commits it; any later change returns the status to Draft and hides the final actions until you press Finalize again. Done closes the editor; Keep editing from the Finalize step jumps back to Adjust.",
   },
   {
-    title: "History, expiry and re-editing",
-    text: "History lists every enhancement, newest first. Paid/admin cards expose a single Edit & finalize action and show an “Edited” badge once a draft or finalized recipe exists. Originals, Raw 8K and the saved edit recipe are kept for 14 days from success, then deleted — expired cards read “Expired — images are kept for 14 days”. Approved gallery entries stay permanent.",
+    title: "My photos, expiry and re-editing",
+    text: "My photos lists every photo, newest first. Paid/admin cards expose a single Edit & finalize action and show an “Edited” badge once a draft or finalized recipe exists. Originals, Raw 8K and the saved edit recipe are kept for 14 days from success, then deleted — expired cards read “Expired — images are kept for 14 days”. Approved Community posts stay permanent, and your Community download counts and use notes live on under Community → Your Community posts.",
   },
 ];
 
 export const GALLERY_GUIDE = {
   intro:
-    "The public gallery at /showcase shows approved 8image results newest-published first. Every entry is public: the Before image is the original photo and the After image is the creator's final edit — their crop, tilt, rotate and zoom, shown without any branding. Download the Original, Raw 8K or Final edit for free, no login. The gallery is view-and-download only: there is no visitor Editing mode.",
+    "The Community at /showcase is a public, newest-first feed of real 8image results that their makers chose to share and our team approved. Every photo is public by design: the Before image is the original photo and the After image is the creator's final edit — their crop, tilt, rotate and zoom, shown without branding. Download the Original, Raw 8K or Final edit free — no login, commercial use allowed, no credit required. The Community is view-and-download only: there is no visitor Editing mode.",
   watch: [
     {
       title: "Browse newest first",
-      text: "Cards preview the creator's final edit; hover or focus reveals the Before image. The newest published entries lead — there is no featured, pinned or sort control. Click the preview to open the fullscreen viewer.",
+      text: "Cards preview the creator's final edit; hover or focus reveals the Before image. The newest published posts lead — there is no featured, pinned or sort control. Each card shows a byline (“Photo by {name}”, or “Shared with the 8image Community”) and a “Downloaded N times” count once a photo has downloads.",
     },
     {
       title: "The viewer",
-      text: "Before / After / Both on top. In Both, drag the orange handle (Slider) or choose Side by side. Arrows or ← / → browse results; 1 / 2 / 3 switch modes; S toggles slider / side-by-side; Esc closes. There is no Editing mode button for visitors.",
+      text: "Before / After / Both on top. In Both, drag the orange handle (Slider) or choose Side by side. Arrows or ← / → browse results; 1 / 2 / 3 switch modes; S toggles slider / side-by-side; Esc closes. The title is “Photo by {name}” (or “Community photo”), with the download count and Copy credit beside the download buttons. There is no Editing mode button for visitors.",
     },
     {
       title: "Three free downloads",
-      text: "Original is the owner's full-resolution source upload (EXIF/GPS stripped); Raw 8K is the clean, unedited full-resolution result; Final edit is the creator's finalized image with branding removed. All three work signed out; the on-page images are downscaled previews.",
+      text: "Original is the owner's full-resolution source upload (EXIF/GPS stripped); Raw 8K is the clean, unedited full-resolution result; Final edit is the creator's finalized image with branding removed. All three work signed out; the on-page images are downscaled previews. Every file download adds one to the post's “Downloaded N times” count — Original, Raw 8K and Final edit each count.",
+    },
+    {
+      title: "Credit and the “Using this photo?” use note",
+      text: "Credit is optional: Copy credit on a card or in the viewer copies “Photo by {name} — 8image Community · <origin>/showcase” (“Shared with the 8image Community · <origin>/showcase” when no name was given). After any Community download — card, viewer or the landing result viewer — an optional “Using this photo?” prompt opens without blocking the download. Pick what you're using it for (Personal use or wallpaper, Social media, Blog, article or newsletter, School or research, Client or commercial project or Something else), add an optional note (up to 240 characters), optionally Copy credit, then Send to photographer or No thanks. No login or email is needed; the note goes only to the photographer, and skipping is fine. A thank-you state confirms the send.",
+    },
+    {
+      title: "Your Community posts and receipts",
+      text: "Signed in, owners with published posts see “Your Community posts” at the top of the Community page: “N photos shared · X downloads · Y use notes”. Choose View receipts to open “Your Community receipts”: each post lists its download count and every use note (use type, optional note and date). Only the owner sees this. Receipts are stored permanently — they stay after the files leave My photos, which still keeps originals for 14 days.",
     },
     {
       title: "Report or request removal",
-      text: "Report on a card flags copyright / trademark, privacy or personal safety, or another concern. To remove your own entry, contact support: future listing stops, but copies already downloaded cannot be recalled.",
+      text: "Report on a card flags copyright / trademark, privacy or personal safety, or another concern. To remove your own post, contact support: future listing stops, but copies already downloaded cannot be recalled.",
     },
   ],
   rights: [
-    "Approved entries are public and permanent: anyone can view, download and use the Original, Raw 8K and Final edit — including commercially, with no attribution.",
-    "Only submit photos you own or have the rights to use. Submitting makes the original photo, raw 8K result and final edited version public.",
-    "The gallery entry shows your finalized edit (crop, tilt, rotate, zoom at your Size target) with all branding and watermarks stripped; original and Raw 8K stay available alongside it.",
-    "Admins review submissions; customer updates go back to pending review and are hidden publicly until re-approved. Paid/admin results are eligible while their files are within the 14-day window. Approved customer entries earn 0.25 credit (4 = 1 token); admin entries and updates don't earn extra credit.",
+    "Approved Community photos are public and permanent: anyone can view, download and use the Original, Raw 8K and Final edit — including commercially, with no credit or attribution required. A credit line is a courtesy, not a condition.",
+    "Only share photos you own or have the rights to use. Sharing makes the original photo, the raw 8K result and your final edited version public.",
+    "Your Community post shows your finalized edit (crop, tilt, rotate, zoom at your Size target) with all branding and watermarks stripped; the original and Raw 8K stay available alongside it.",
+    "Admins review posts; customer updates go back to pending review and are hidden publicly until re-approved. Paid/admin results are eligible while their files are within the 14-day window. Approved customer posts earn 0.25 Community credit (4 = 1 token); admin posts and updates don't earn extra credit.",
   ],
 };
 
@@ -389,7 +397,7 @@ export const MOBILE_GUIDE = {
     },
     {
       title: "Finalize, then download or share",
-      text: "Tap Finalize for the final preview and summary, then press Finalize. Download final image, Add / Update public gallery, Original and Raw 8K appear. Tap Download final image to save; changing any slider afterwards needs Finalize again.",
+      text: "Tap Finalize for the final preview and summary, then press Finalize. Download final image, Share with Community / Update Community post, Original and Raw 8K appear. Tap Download final image to save; changing any slider afterwards needs Finalize again.",
     },
     {
       title: "Large photos and HEIC",
@@ -407,11 +415,11 @@ export function pricingNotes(config = DEFAULT_CONFIG) {
     },
     {
       title: "Free trial",
-      text: `Up to ${c.freeGenerations} free watermarked enhancement${Number(c.freeGenerations) === 1 ? "" : "s"} per account, limited per account, device and network and not guaranteed. Email verification may be required. Free-trial results are read-only (direct watermarked download only) and not gallery-eligible.`,
+      text: `Up to ${c.freeGenerations} free watermarked enhancement${Number(c.freeGenerations) === 1 ? "" : "s"} per account, limited per account, device and network and not guaranteed. Email verification may be required. Free-trial results are read-only (direct watermarked download only) and not eligible for the Community.`,
     },
     {
-      title: "Packs & showcase credits",
-      text: "Packs are one-off purchases; bigger packs cost less per image. Approved customer gallery entries earn 0.25 showcase credit and 4 credits add 1 token automatically. Admin entries and updates to an existing entry don't earn extra credit.",
+      title: "Packs & Community credit",
+      text: "Packs are one-off purchases; bigger packs cost less per image. Approved customer Community posts earn 0.25 Community credit and 4 credits add 1 token automatically. Admin posts and updates to an existing post don't earn extra credit.",
     },
     {
       title: "Receipts, refunds & billing",
@@ -419,7 +427,7 @@ export function pricingNotes(config = DEFAULT_CONFIG) {
     },
     {
       title: "Your Account hub",
-      text: "Account is one hub with four items: Profile & security (default), Tokens & billing, Help and Sign out. Profile & security holds your profile summary, change or set password, active sessions, Download my data and Delete account. Tokens & billing holds token balance, free trial, top-up packs, top-up history and the full token history. Help collects shortcuts to this guide, pricing help, contact and report abuse. Sign out logs you out and returns to the landing page. Approved gallery entries stay public — ask support to remove one from future listing.",
+      text: "Account is one hub with four items: Profile & security (default), Tokens & billing, Help and Sign out. Profile & security holds your profile summary, change or set password, active sessions, Download my data and Delete account. Tokens & billing holds token balance, free trial, top-up packs, top-up history and the full token history. Help collects shortcuts to this guide, pricing help, contact and report abuse. Sign out logs you out and returns to the landing page. Approved Community posts stay public — ask support to remove one from future listing.",
     },
   ];
 }
@@ -436,30 +444,24 @@ export function controlGroups(config = DEFAULT_CONFIG) {
     {
       id: "start",
       title: "Navigation & upload",
-      intro: "The signed-in app shell, the first step on Enhance a photo, and where things live.",
+      intro: "The signed-in app shell (New photo / My photos / Community), the avatar menu, and the first step on Enhance a photo.",
       rows: [
         {
-          control: "Enhance",
+          control: "New photo",
           where: "Header / bottom navigation",
           what: "Opens Enhance a photo — upload a new photo and see your latest result.",
           tags: ["desktop", "phone"],
         },
         {
-          control: "History",
-          where: "Header / bottom navigation / PublicHeader",
-          what: "Your library of every enhancement. Paid/admin cards open the editor with Edit & finalize; drafts, expiry dates and gallery status show here.",
+          control: "My photos",
+          where: "Header / bottom navigation",
+          what: "Your library of every photo. Paid/admin cards open the editor with Edit & finalize; drafts, expiry dates and Community status show here. Files stay 14 days — Community receipts live on the Community page.",
           tags: ["desktop", "phone"],
         },
         {
-          control: "Public gallery",
+          control: "Community",
           where: "Header / bottom navigation / footer",
-          what: "Browse approved results newest first and download Original, Raw 8K or the Final edit — no login and no visitor editor.",
-          tags: ["desktop", "phone"],
-        },
-        {
-          control: "Tokens & billing",
-          where: "Account hub → Tokens & billing",
-          what: "Opens the Account hub on its Tokens & billing tab: token balance, free-trial left, best price per image, top-up packs (“Top up $X”), info cards, Top-up history, the full Token history ledger and Manage billing & invoices. Old /billing links open this same tab.",
+          what: "Browse approved Community photos newest first and download Original, Raw 8K or the Final edit — no login and no visitor editor. Cards add bylines, download counts, Copy credit and the optional “Using this photo?” prompt.",
           tags: ["desktop", "phone"],
         },
         {
@@ -469,9 +471,21 @@ export function controlGroups(config = DEFAULT_CONFIG) {
           tags: ["desktop", "phone"],
         },
         {
+          control: "Avatar menu",
+          where: "Header — avatar button",
+          what: "Opens the account menu: Account, Tokens & billing, Help & tutorials, Home page, Admin (admin accounts only) and Sign out. The separate header sign-out icon is gone — sign out here. The mobile bottom nav keeps Account (no Admin tab); Admin is in this menu.",
+          tags: ["desktop", "phone"],
+        },
+        {
           control: "Account",
-          where: "Header / bottom navigation / header avatar",
-          what: "Opens the Account hub (“Your account”) with four items: Profile & security (default) — profile summary, change or set password, active sessions with Sign out other devices, Download my data and Delete account; Tokens & billing — token balance, free trial, top-up packs, top-up history, token history and Manage billing & invoices; Help — shortcuts to /help, pricing help, /contact and /report-abuse; and Sign out — logs you out and returns to the landing page. The header avatar also opens Account, and the header's small sign-out icon still also signs out.",
+          where: "Avatar menu / mobile bottom navigation",
+          what: "Opens the Account hub (“Your account”) with four items: Profile & security (default) — profile summary, change or set password, active sessions with Sign out other devices, Download my data and Delete account; Tokens & billing — token balance, free trial, top-up packs, top-up history, token history and Manage billing & invoices; Help — shortcuts to /help, pricing help, /contact and /report-abuse; and Sign out — logs you out and returns to the landing page. Account is also the fourth tab on the mobile bottom nav.",
+          tags: ["desktop", "phone"],
+        },
+        {
+          control: "Tokens & billing",
+          where: "Account hub → Tokens & billing / avatar menu",
+          what: "Opens the Account hub on its Tokens & billing tab: token balance, free-trial left, best price per image, top-up packs (“Top up $X”), info cards, Top-up history, the full Token history ledger and Manage billing & invoices. It is also a direct item in the avatar menu. Old /billing links open this same tab.",
           tags: ["desktop", "phone"],
         },
         {
@@ -493,8 +507,8 @@ export function controlGroups(config = DEFAULT_CONFIG) {
           tags: ["desktop", "phone"],
         },
         {
-          control: "History → Refresh / Load more",
-          where: "History page",
+          control: "My photos → Refresh / Load more",
+          where: "My photos page",
           what: "Refresh reloads results from the server. Load more appears when there are more results than the page has loaded.",
           tags: ["desktop", "phone"],
         },
@@ -507,26 +521,26 @@ export function controlGroups(config = DEFAULT_CONFIG) {
       rows: [
         {
           control: "Edit & finalize",
-          where: "Result actions / History card / History preview",
+          where: "Result actions / My photos card / My photos preview",
           what: "Paid/admin results only. Opens the five-step editor (Size → Crop → Adjust → Brand → Finalize) with your saved draft restored. It is the only way to download or share a paid/admin result now.",
           tags: ["desktop", "phone"],
         },
         {
           control: "Compare",
-          where: "Result actions / History preview",
-          what: "Opens a before/after viewer. On the result page it shows the original and enhanced images side by side; from History it uses the full viewer with Before / After / Both modes and downloads.",
+          where: "Result actions / My photos preview",
+          what: "Opens a before/after viewer. On the result page it shows the original and enhanced images side by side; from My photos it uses the full viewer with Before / After / Both modes and downloads.",
           tags: ["desktop", "phone"],
         },
         {
           control: "Result action row",
           where: "Under a finished paid/admin result",
-          what: "Shows just Edit & finalize and Compare (plus a gallery status pill if it has an entry). There is no direct Download 8K, Submit to public gallery or Editing mode button on the result page any more — those live behind Finalize.",
+          what: "Shows just Edit & finalize and Compare (plus a Community status pill if it has a post). There is no direct Download 8K, Share with Community or Editing mode button on the result page any more — those live behind Finalize.",
           tags: ["desktop", "phone"],
         },
         {
           control: "Download watermarked 8K (free trial)",
-          where: "Result actions / History card / History preview",
-          what: "Free-trial results stay read-only and keep this direct download of the watermarked 8K PNG. There is no editor, Finalize, Original / Raw 8K link or gallery submission for a free-trial result.",
+          where: "Result actions / My photos card / My photos preview",
+          what: "Free-trial results stay read-only and keep this direct download of the watermarked 8K PNG. There is no editor, Finalize, Original / Raw 8K link or Community submission for a free-trial result.",
           tags: ["desktop", "phone"],
         },
         {
@@ -538,13 +552,13 @@ export function controlGroups(config = DEFAULT_CONFIG) {
         {
           control: "Download complete dialog",
           where: "After Download final image",
-          what: "Confirms the final file name, pixel dimensions and size. Buttons: Done (close the editor), Keep editing (back to the editor) and Add / Update public gallery when available. The free-trial watermarked download uses the result-page dialog.",
+          what: "Confirms the final file name, pixel dimensions and size. Buttons: Done (close the editor), Keep editing (back to the editor) and Share with Community / Update Community post when available. The free-trial watermarked download uses the result-page dialog.",
           tags: ["desktop", "phone"],
         },
         {
-          control: "Public gallery status pill",
-          where: "Result actions / History",
-          what: "Shows “Public gallery — pending review” or “Published in the public gallery”. When an entry already exists, the Finalize action becomes Update public gallery so the owner can replace the entry while files are available.",
+          control: "Community status pill",
+          where: "Result actions / My photos",
+          what: "On the result page: “Shared with Community” or “Community — pending review”. On My photos: “Community: pending review”, “Community: published” or “Community: unpublished”. When a post already exists, the Finalize action becomes Update Community post so the owner can replace it while files are available.",
           tags: ["desktop", "phone"],
         },
       ],
@@ -580,14 +594,14 @@ export function controlGroups(config = DEFAULT_CONFIG) {
         },
         {
           control: "Draft auto-save",
-          where: "Editor — after any change / History “Edited” badge",
-          what: "Changes save as a draft about half a second after you stop adjusting. Drafts restore when you reopen Edit & finalize and are labelled “Edited” in History — but they are not final until you press Finalize.",
+          where: "Editor — after any change / My photos “Edited” badge",
+          what: "Changes save as a draft about half a second after you stop adjusting. Drafts restore when you reopen Edit & finalize and are labelled “Edited” in My photos — but they are not final until you press Finalize.",
           tags: ["desktop", "phone"],
         },
         {
           control: "Finalize",
           where: "Finalize step — the only gate",
-          what: "Saves and commits the current edit, sets the status to Finalized and unlocks Download final image, Original, Raw 8K and Add / Update public gallery. There is no Save or Download button in the top bar or a bottom bar.",
+          what: "Saves and commits the current edit, sets the status to Finalized and unlocks Download final image, Original, Raw 8K and Share with Community / Update Community post. There is no Save or Download button in the top bar or a bottom bar.",
           tags: ["desktop", "phone"],
         },
         {
@@ -617,7 +631,7 @@ export function controlGroups(config = DEFAULT_CONFIG) {
         {
           control: "Done",
           where: "Finalize step / Download complete",
-          what: "Closes the editor after you finalize (or from Download complete). Your finalized edit stays in History; the original and Raw 8K are never modified.",
+          what: "Closes the editor after you finalize (or from Download complete). Your finalized edit stays in My photos; the original and Raw 8K are never modified.",
           tags: ["desktop", "phone"],
         },
         {
@@ -789,7 +803,7 @@ export function controlGroups(config = DEFAULT_CONFIG) {
         {
           control: "Add branding / Remove branding",
           where: "Brand tab",
-          what: "Turns your overlay on or off for this image. When on it appears in the Finalize preview and in Download final image; when off, the final image is clean. Branding is never included in Original, Raw 8K or the public gallery final edit.",
+          what: "Turns your overlay on or off for this image. When on it appears in the Finalize preview and in Download final image; when off, the final image is clean. Branding is never included in Original, Raw 8K or the Community final edit.",
           tags: ["desktop", "phone"],
         },
         {
@@ -904,104 +918,140 @@ export function controlGroups(config = DEFAULT_CONFIG) {
     },
     {
       id: "history",
-      title: "History",
-      intro: "Your library of enhancements, drafts and saved edits.",
+      title: "My photos",
+      intro: "Your photo library, drafts and saved edits. Community download counts and use notes live in Community → Your Community posts.",
       rows: [
         {
-          control: "History card",
-          where: "History",
-          what: `Shows the preview, status (processing / failed / success), file name, duration, expiry date, an “Edited” badge when a draft or finalized edit exists, gallery status and the created time. Files are kept for ${days} days.`,
+          control: "My photos card",
+          where: "My photos",
+          what: `Shows the preview, status (processing / failed / success), file name, duration, expiry date, an “Edited” badge when a draft or finalized edit exists, Community status and the created time. Files are kept for ${days} days.`,
           tags: ["desktop", "phone"],
         },
         {
           control: "Edit & finalize",
-          where: "History card / preview",
-          what: "The single primary action on paid/admin results. Opens the editor with the saved draft or finalized recipe; Finalize is then needed to download the final image, Original / Raw 8K or update the public gallery.",
+          where: "My photos card / preview",
+          what: "The single primary action on paid/admin results. Opens the editor with the saved draft or finalized recipe; Finalize is then needed to download the final image, Original / Raw 8K or share with the Community.",
           tags: ["desktop", "phone"],
         },
         {
-          control: "Maximize image (History preview)",
-          where: "History card preview",
+          control: "Maximize image (My photos preview)",
+          where: "My photos card preview",
           what: "Opens the image preview dialog with metadata and actions: Compare, Edit & finalize and Close. Esc closes it.",
           tags: ["desktop", "phone"],
         },
         {
           control: "Draft & Edited badge",
-          where: "History card / Editor",
+          where: "My photos card / Editor",
           what: "“Edited” marks a result with a saved draft or finalized recipe. Drafts auto-save while you edit and reopen with Edit & finalize; press Finalize in the editor to commit and unlock downloads.",
           tags: ["desktop", "phone"],
         },
         {
           control: "Free-trial card",
-          where: "History card / preview",
-          what: "Free-trial results are read-only: Download original and Download 8K (watermarked) only. There is no Edit & finalize, Original/Raw after Finalize or gallery submission.",
+          where: "My photos card / preview",
+          what: "Free-trial results are read-only: Download original and Download 8K (watermarked) only. There is no Edit & finalize, Original/Raw after Finalize or Community submission.",
           tags: ["desktop", "phone"],
         },
         {
           control: "Expired / refunded states",
-          where: "History card",
-          what: `Expired cards show “Expired — images are kept for ${days} days” and lose their actions. Failed generations show “Token refunded” or “Free credit restored”.`,
+          where: "My photos card",
+          what: `Expired cards show “Expired — images are kept for ${days} days” and lose their actions. Failed generations show “Token refunded” or “Free credit restored”. Community download counts and use notes stay on the Community page.`,
           tags: ["desktop", "phone"],
         },
         {
-          control: "Gallery status pill",
-          where: "History card / preview",
-          what: "“Public gallery: pending review” or “Published in the public gallery”. Open Edit & finalize → Finalize → Update public gallery to replace the entry while its files are within the window.",
+          control: "Community status pill",
+          where: "My photos card / preview",
+          what: "“Community: pending review”, “Community: published” or “Community: unpublished”. Open Edit & finalize → Finalize → Update Community post to replace the post while its files are within the window.",
           tags: ["desktop", "phone"],
         },
       ],
     },
     {
       id: "gallery-controls",
-      title: "Public gallery",
-      intro: "Newest-first results, three downloads — and no visitor editor.",
+      title: "Community",
+      intro: "Newest-first photos, three free downloads, bylines and use notes — and no visitor editor.",
       rows: [
         {
           control: "Newest first",
-          where: "Public gallery grid",
-          what: "Entries are ordered newest-published first. There is no featured, pinned or sort control in the public gallery — the latest approvals lead.",
+          where: "Community grid",
+          what: "Photos are ordered newest-published first. There is no featured, pinned or sort control in the Community — the latest approvals lead.",
           tags: ["desktop", "phone"],
         },
         {
-          control: "Gallery card preview",
-          where: "Public gallery grid",
+          control: "Community card preview",
+          where: "Community grid",
           what: "Click or tap to open the fullscreen before/after viewer. Hover (or keyboard focus) reveals the original Before photo behind the creator's final edit.",
           tags: ["desktop", "phone"],
         },
         {
+          control: "Photo by",
+          where: "Community card / viewer",
+          what: "The maker's byline. A post with a display name reads “Photo by {name}”; a post shared without one reads “Shared with the 8image Community” on cards (the viewer title is “Community photo”). The display name is optional and set when sharing.",
+          tags: ["desktop", "phone"],
+        },
+        {
+          control: "Copy credit",
+          where: "Community card / viewer / “Using this photo?” prompt",
+          what: "Copies a ready-to-paste credit line: “Photo by {name} — 8image Community · <origin>/showcase” (or “Shared with the 8image Community · <origin>/showcase” when no display name was given). The label switches to “Copied”. Credit is optional — no attribution is required to use a Community photo.",
+          tags: ["desktop", "phone"],
+        },
+        {
           control: "Final edit (the After image)",
-          where: "Gallery card / viewer",
+          where: "Community card / viewer",
           what: "The After image is the creator's finalized edit at their Size target — crop, tilt, rotate and zoom applied, with all branding and watermarks stripped.",
           tags: ["desktop", "phone"],
         },
         {
           control: "Download Original",
-          where: "Gallery card / viewer",
+          where: "Community card / viewer",
           what: "The owner's full-resolution source upload, EXIF/GPS stripped and orientation applied. Free, no login needed.",
           tags: ["desktop", "phone"],
         },
         {
           control: "Download Raw 8K",
-          where: "Gallery card / viewer",
+          where: "Community card / viewer",
           what: "The clean, unedited full-resolution 8K PNG. Free, no login needed.",
           tags: ["desktop", "phone"],
         },
         {
           control: "Download Final edit",
-          where: "Gallery card / viewer",
+          where: "Community card / viewer",
           what: "The creator's final edited image with branding removed. Free, no login needed. On-page images are downscaled previews.",
           tags: ["desktop", "phone"],
         },
         {
-          control: "Editing mode (public gallery)",
-          where: "Gallery card / viewer — removed",
-          what: "The public gallery is view-and-download only: there is no visitor Editing mode any more. To edit your own photo, use Enhance → Edit & finalize, or Edit & finalize on your own History result.",
+          control: "Downloaded N times",
+          where: "Community card / viewer / Your Community receipts",
+          what: "Shown on a Community card and in the viewer once a photo has downloads (“Downloaded 1 time” / “Downloaded N times”). Every file download counts — Original, Raw 8K and Final edit each count as one. The owner sees the count in Your Community posts → View receipts.",
+          tags: ["desktop", "phone"],
+        },
+        {
+          control: "Using this photo?",
+          where: "After any Community download — card, viewer or landing result viewer",
+          what: "An optional use note prompt that opens after a download starts (the download is never blocked; it appears at most once per photo per visit). Pick what you're using the photo for — Personal use or wallpaper, Social media, Blog, article or newsletter, School or research, Client or commercial project or Something else — add an optional note (up to 240 characters), optionally Copy credit, then Send to photographer or No thanks. No login or email is needed; the note goes only to the photographer, and skipping is fine. A thank-you state confirms the send.",
+          tags: ["desktop", "phone"],
+        },
+        {
+          control: "Your Community posts",
+          where: "Community page — signed in, with published posts",
+          what: "A panel for owners with published Community posts, showing “N photos shared · X downloads · Y use notes” and the note “Receipts stay here after photos leave My photos.” Choose View receipts for the per-post detail. Hidden when you have no published posts or are signed out.",
+          tags: ["desktop", "phone"],
+        },
+        {
+          control: "View receipts",
+          where: "Community → Your Community posts",
+          what: "Opens “Your Community receipts”: each published post lists its download count (“Downloaded N times” — all three files count) and every use note (use type, optional note and date), plus when it was published. Only the owner sees this. Receipts are stored permanently and are not part of My photos, which keeps files for 14 days.",
+          tags: ["desktop", "phone"],
+        },
+        {
+          control: "Editing mode (Community)",
+          where: "Community card / viewer — removed",
+          what: "The Community is view-and-download only: there is no visitor Editing mode any more. To edit your own photo, use New photo → Edit & finalize, or Edit & finalize on your own My photos card.",
           tags: ["desktop", "phone"],
         },
         {
           control: "Report",
-          where: "Gallery card",
-          what: "Opens the report dialog with three reasons — Copyright or trademark, Privacy or personal safety, Other concern — plus optional details. Reports are reviewed by the team; you can also use /report-abuse.",
+          where: "Community card",
+          what: "Opens the report dialog (“Report this Community image”) with three reasons — Copyright or trademark, Privacy or personal safety, Other concern — plus optional details. Reports are reviewed by the team; you can also use /report-abuse.",
           tags: ["desktop", "phone"],
         },
         {
@@ -1013,7 +1063,7 @@ export function controlGroups(config = DEFAULT_CONFIG) {
         {
           control: "Previous / Next result",
           where: "Viewer stage",
-          what: "Browse other gallery results without leaving the viewer. Keyboard: ← / →.",
+          what: "Browse other Community photos without leaving the viewer. Keyboard: ← / →.",
           tags: ["desktop", "phone"],
         },
         {
@@ -1074,19 +1124,19 @@ export function controlGroups(config = DEFAULT_CONFIG) {
         {
           control: "Download my data",
           where: "Account → Profile & security",
-          what: "Downloads a JSON copy of your account details, linked sign-ins, generation metadata, saved edits, gallery entries, purchases and token history.",
+          what: "Downloads a JSON copy of your account details, linked sign-ins, generation metadata, saved edits, Community posts, purchases and token history.",
           tags: ["desktop", "phone"],
         },
         {
           control: "Delete account",
           where: "Account → Profile & security",
-          what: "Deletes your profile, linked sign-ins, generation history, saved edits and remaining tokens. Approved public-gallery entries stay public unless support removes them.",
+          what: "Deletes your profile, linked sign-ins, generation history, saved edits and remaining tokens. Approved Community posts stay public unless support removes them.",
           tags: ["desktop", "phone"],
         },
         {
           control: "Contact / Report abuse",
           where: "Footer, FAQ, Account → Help, /contact and /report-abuse",
-          what: "Reach the team about enhancements, billing, accounts, privacy or gallery abuse. Include your account email and any relevant result details.",
+          what: "Reach the team about enhancements, billing, accounts, privacy or Community abuse. Include your account email and any relevant result details.",
           tags: ["desktop", "phone"],
         },
       ],
@@ -1107,15 +1157,15 @@ export function faqGroups(config = DEFAULT_CONFIG) {
       items: [
         {
           q: "Where are Save and Download? I can't find them in the editor.",
-          a: "The paid/admin editor no longer has Save or Download in the top bar or a bottom action bar. Go to the fifth tab, Finalize: the draft auto-saves while you edit, and pressing Finalize commits it and reveals Download final image, Original, Raw 8K and Add / Update public gallery. There is nothing to save before Finalize — Drafts save automatically. Free-trial results still download directly with Download watermarked 8K.",
+          a: "The paid/admin editor no longer has Save or Download in the top bar or a bottom action bar. Go to the fifth tab, Finalize: the draft auto-saves while you edit, and pressing Finalize commits it and reveals Download final image, Original, Raw 8K and Share with Community / Update Community post. There is nothing to save before Finalize — Drafts save automatically. Free-trial results still download directly with Download watermarked 8K.",
         },
         {
-          q: "I pressed Finalize, then changed a setting — the download and gallery buttons vanished.",
+          q: "I pressed Finalize, then changed a setting — the download and Community buttons vanished.",
           a: "That is the Finalize gate. Any change after Finalize — a Size target, crop, tilt, rotation, zoom, branding — clears the finalized state, hides the final actions and brings the Finalize button back. Your change is saved as a draft; return to the Finalize tab and press Finalize again to re-commit and unlock the actions.",
         },
         {
-          q: "Why can't I download or submit directly from my result or History card?",
-          a: "Paid and admin results now have one route: Edit & finalize. The result page shows only Edit & finalize and Compare; History cards show one Edit & finalize button. Open the editor, make your edits, then Finalize. After Finalize you get Download final image, Original, Raw 8K and Add / Update public gallery. Only free-trial results keep a direct Download watermarked 8K button.",
+          q: "Why can't I download or submit directly from my result or My photos card?",
+          a: "Paid and admin results now have one route: Edit & finalize. The result page shows only Edit & finalize and Compare; My photos cards show one Edit & finalize button. Open the editor, make your edits, then Finalize. After Finalize you get Download final image, Original, Raw 8K and Share with Community / Update Community post. Only free-trial results keep a direct Download watermarked 8K button.",
         },
         {
           q: "Why won't the sliders move on my phone? What does the red lock mean?",
@@ -1127,23 +1177,23 @@ export function faqGroups(config = DEFAULT_CONFIG) {
         },
         {
           q: "Why can't I edit my free-trial result?",
-          a: "Free-trial results are watermarked and read-only. There is no editor, Finalize, crop, adjust, branding, Original / Raw 8K link or public-gallery submission on a free-trial result — you can download the watermarked 8K PNG and compare before/after. Paid and admin results get Edit & finalize. Top up from $1 in Account → Tokens & billing when you're ready.",
+          a: "Free-trial results are watermarked and read-only. There is no editor, Finalize, crop, adjust, branding, Original / Raw 8K link or Community submission on a free-trial result — you can download the watermarked 8K PNG and compare before/after. Paid and admin results get Edit & finalize. Top up from $1 in Account → Tokens & billing when you're ready.",
         },
         {
-          q: "I can't submit to the public gallery.",
-          a: `Submitting happens in the editor's Finalize step, not on the result or History card. Open Edit & finalize on a successful paid or admin result while its files are within ${days} days, make your edits, press Finalize, then choose Add to public gallery. If an entry already exists, the same spot reads Update public gallery. Free-trial results aren't eligible; expired files can't be added; admin review is required.`,
+          q: "I can't share my photo with the Community.",
+          a: `Sharing happens in the editor's Finalize step, not on the result or My photos card. Open Edit & finalize on a successful paid or admin result while its files are within ${days} days, make your edits, press Finalize, then choose Share with Community. If a post already exists, the same spot reads Update Community post. Free-trial results aren't eligible; expired files can't be added; admin review is required.`,
         },
         {
-          q: "How do I update my public gallery entry?",
-          a: `Open Edit & finalize on the result or its History card, change whatever you want, then press Finalize. The Finalize action now reads Update public gallery — choose it, review the prefilled display name and caption, and submit. The new final edit replaces the old one (branding is stripped as usual); the original and Raw 8K stay public. Customer updates go back to pending review and are hidden publicly until an admin approves them. You can update while the result's files are within ${days} days. Updates don't earn extra showcase credit.`,
+          q: "How do I update my Community post?",
+          a: `Open Edit & finalize on the result or its My photos card, change whatever you want, then press Finalize. The Finalize action now reads Update Community post — choose it, review the prefilled display name and caption, and submit. The new final edit replaces the old one (branding is stripped as usual); the original and Raw 8K stay public. Customer updates go back to pending review and are hidden publicly until an admin approves them. You can update while the result's files are within ${days} days. Updates don't earn extra Community credit.`,
         },
         {
           q: "My image says Expired — can I get it back?",
-          a: `Paid and admin originals, Raw 8K and final edits are deleted automatically ${days} days after the enhancement succeeds; free-trial results are never stored at full resolution. Once a card shows “Expired”, the full-resolution files can no longer be downloaded or re-rendered and the entry can't be updated. Download and save anything you want to keep within the window.`,
+          a: `Paid and admin originals, Raw 8K and final edits are deleted automatically ${days} days after the enhancement succeeds; free-trial results are never stored at full resolution. Once a card shows “Expired”, the full-resolution files can no longer be downloaded or re-rendered and the Community post can't be updated. Download and save anything you want to keep within the window. Your Community download counts and use notes stay under Community → Your Community posts.`,
         },
         {
           q: "The preview looks softer than my download (or vice versa).",
-          a: "Images on the website — demo images, public-gallery previews and the editor preview — are downscaled so pages load quickly. Download final image is rendered from the full-resolution 8K master using the same Size target, crop, tilt, rotate, zoom and branding settings, so the layout matches and the detail is sharper. Full resolution is download-only; the files on the page are never the 8K originals.",
+          a: "Images on the website — demo images, Community previews and the editor preview — are downscaled so pages load quickly. Download final image is rendered from the full-resolution 8K master using the same Size target, crop, tilt, rotate, zoom and branding settings, so the layout matches and the detail is sharper. Full resolution is download-only; the files on the page are never the 8K originals.",
         },
         {
           q: "Why does my logo-only mark look wrong or fall back to text?",
@@ -1173,35 +1223,47 @@ export function faqGroups(config = DEFAULT_CONFIG) {
         },
         {
           q: "What resolution and file format do I get?",
-          a: "Paid generations are delivered as 8K PNG files (a full 8K master is 9984 × 6656 px). In the editor, Size sets the target format, aspect and pixels — Original keeps the native crop resolution, a platform preset outputs e.g. 1080 × 1080 px, or Custom size takes exact pixels. Then Crop, Adjust, Brand and Finalize. After Finalize you can Download final image, Original or Raw 8K. Full-resolution files stay available in History for " + days + " days; website previews are downscaled.",
+          a: "Paid generations are delivered as 8K PNG files (a full 8K master is 9984 × 6656 px). In the editor, Size sets the target format, aspect and pixels — Original keeps the native crop resolution, a platform preset outputs e.g. 1080 × 1080 px, or Custom size takes exact pixels. Then Crop, Adjust, Brand and Finalize. After Finalize you can Download final image, Original or Raw 8K. Full-resolution files stay available in My photos for " + days + " days; website previews are downscaled.",
         },
         {
           q: "Do free-trial images have a watermark?",
-          a: "Yes. Free-trial results include an image.8thfloorhq.com watermark and are read-only — you download the watermarked 8K directly and can compare before/after. Paid generations default to clean, unwatermarked 8K PNGs. Branding you add in the editor is optional and appears only in your Download final image — never in Original, Raw 8K or the public gallery entry.",
+          a: "Yes. Free-trial results include an image.8thfloorhq.com watermark and are read-only — you download the watermarked 8K directly and can compare before/after. Paid generations default to clean, unwatermarked 8K PNGs. Branding you add in the editor is optional and appears only in your Download final image — never in Original, Raw 8K or the Community post.",
         },
         {
           q: "Will 8image change my face or the scene?",
           a: "No. The enhancement prompt is constrained to lighting, colour, clarity and texture while preserving identity, objects, text and composition. AI output can still be imperfect, so check the result before you rely on it.",
         },
         {
-          q: "What is the public gallery, and how do rewards work?",
-          a: "It's a gallery of real 8image results that customers chose to submit and our team approved, ordered newest-published first. Every entry shows the original Before, the creator's final edit (branding stripped) and offers three downloads: Original, Raw 8K and Final edit. Visitors cannot edit gallery entries. Successful paid or admin results can be added from the Finalize step while their files are kept; the owner can update the entry later through Finalize → Update public gallery (customer updates return to review). An approved customer entry earns a 0.25 showcase credit and 4 credits add 1 token; admin entries and updates don't earn extra credit.",
+          q: "What is the Community, and how do rewards work?",
+          a: "The Community at /showcase is a public, newest-first feed of real 8image results that their makers chose to share and our team approved. Every post shows the original Before photo, the creator's final edit (branding stripped) and offers three free downloads: Original, Raw 8K and Final edit. Visitors view and download only. Paid or admin results can be shared from the Finalize step while their files are kept; owners can update a post later through Finalize → Update Community post (customer updates return to review). An approved customer post earns 0.25 Community credit and 4 credits add 1 token; admin posts and updates don't earn extra credit. Posts can show a “Photo by {name}” byline and a “Downloaded N times” count; downloaders can optionally leave a use note through “Using this photo?”, and owners see counts and notes in Your Community posts.",
         },
         {
-          q: "Can I use images from the public gallery?",
-          a: "Yes. Approved public-gallery entries are public and permanent: anyone can view, download the Original, Raw 8K and Final edit, share, modify and use them for any purpose including commercially, with no attribution. Only submit photos you own or have the rights to use. Report a concern with the Report button or /report-abuse.",
+          q: "Can I use images from the Community?",
+          a: "Yes. Approved Community photos are public and permanent: anyone can view, download the Original, Raw 8K and Final edit, share, modify and use them for any purpose including commercially, with no credit or attribution required. Credit is an optional courtesy — use Copy credit on a card or in the viewer, or copy the line shown with “Using this photo?”. After a download, the optional “Using this photo?” prompt can tell the photographer what you're using it for (no account or email needed; No thanks skips it). Only share photos you own or have the rights to use. Report a concern with the Report button or /report-abuse.",
         },
         {
           q: "How private are my images?",
-          a: "Your images stay private unless you choose to submit them to the public gallery and they are approved. Images are sent to Kie.ai for processing. Paid and admin full-resolution files are stored temporarily on 8image for " + days + " days and deleted automatically; free-trial results are not stored at full resolution. Approved gallery entries stay public permanently; removal via support stops future listing, but copies already downloaded cannot be recalled. Analytics are first-party and cookie-less — see the Privacy Policy.",
+          a: "Your images stay private unless you choose to share them with the Community and they are approved. Images are sent to Kie.ai for processing. Paid and admin full-resolution files are stored temporarily on 8image for " + days + " days and deleted automatically; free-trial results are not stored at full resolution. Approved Community posts stay public permanently; removal via support stops future listing, but copies already downloaded cannot be recalled. Analytics are first-party and cookie-less — see the Privacy Policy.",
         },
         {
           q: "How do I delete my account or export my data?",
-          a: "Open Account → Profile & security → Download my data for a JSON copy of your account, history, saved edits, gallery entries, purchases and token history. Account → Profile & security → Delete account removes your profile, linked sign-ins, generation history and saved edits. Approved public-gallery entries are permanent under the gallery terms; contact support if you want one removed from future listing.",
+          a: "Open Account → Profile & security → Download my data for a JSON copy of your account, history, saved edits, Community posts, purchases and token history. Account → Profile & security → Delete account removes your profile, linked sign-ins, generation history and saved edits. Approved Community posts are permanent under the Community terms; contact support if you want one removed from future listing.",
         },
         {
           q: "How do I get help with billing or a bug?",
-          a: "Use Contact support and include your account email, the approximate time, what you expected and what happened. For billing, Account → Tokens & billing → Manage billing & invoices handles receipts, invoices and payment methods. Account → Help collects shortcuts to this guide, Contact support and Report abuse. Refund rules are in the Refund Policy; report abusive or infringing gallery content at /report-abuse.",
+          a: "Use Contact support and include your account email, the approximate time, what you expected and what happened. For billing, Account → Tokens & billing → Manage billing & invoices handles receipts, invoices and payment methods. Account → Help collects shortcuts to this guide, Contact support and Report abuse. Refund rules are in the Refund Policy; report abusive or infringing Community content at /report-abuse.",
+        },
+        {
+          q: "What is the “Using this photo?” prompt?",
+          a: "After you download any Community file — from a card, the viewer or the landing page's result viewer — an optional “Using this photo?” prompt opens while the download starts. It never blocks the download and appears at most once per photo per visit. Pick what you're using it for (Personal use or wallpaper, Social media, Blog, article or newsletter, School or research, Client or commercial project or Something else), add an optional note (up to 240 characters), optionally Copy credit, then choose Send to photographer or No thanks. No account or email is needed; the note goes only to the photographer, and No thanks (or closing the prompt) skips it. After sending, a thank-you state confirms it.",
+        },
+        {
+          q: "Where can I see downloads and use notes for my Community posts?",
+          a: "Sign in and open Community. If you have published posts, “Your Community posts” shows “N photos shared · X downloads · Y use notes”. Choose View receipts to open “Your Community receipts”: each post lists its download count (Original, Raw 8K and Final edit each count) and every use note — use type, optional note and date. Only you can see this panel and the notes. Receipts are stored permanently and are not part of My photos; My photos still keeps files for 14 days. A post with no notes yet says no one has told you how they're using it.",
+        },
+        {
+          q: "What do New photo, My photos and Community cover?",
+          a: "New photo is the Enhance a photo tab at / — upload a photo and enhance it to 8K. My photos at /history is your own library: paid/admin cards, drafts, expiry and Edit & finalize. Community at /showcase is the shared, newest-first feed of approved photos with three free downloads. Account — Profile & security, Tokens & billing, Help and Sign out — is in the avatar menu (Account, Tokens & billing, Help & tutorials, Home page, Admin for admins, Sign out) and in the Account tab on the mobile bottom nav. The public header, used signed out and on your /landing home page, is How it works, Community, Pricing and Help.",
         },
       ],
     },
@@ -1211,7 +1273,7 @@ export function faqGroups(config = DEFAULT_CONFIG) {
 export const SUPPORT_LINKS = [
   { href: "/contact", label: "Contact support", hint: "Billing, accounts, bugs, privacy" },
   { href: "/report-abuse", label: "Report abuse", hint: "Infringing or unsafe content" },
-  { href: "/showcase", label: "Public gallery", hint: "Browse real results" },
+  { href: "/showcase", label: "Community", hint: "Browse real photos, free to use" },
   { href: "/account", label: "Your account", hint: "Profile & security, tokens & billing, help" },
   { href: "/terms", label: "Terms of Service", hint: "The rules of the service" },
   { href: "/privacy", label: "Privacy Policy", hint: "Data, images and processors" },
@@ -1229,7 +1291,7 @@ export const LETTERS = {
   quickStart: {
     title: "Quick start",
     intro:
-      "Eight minutes to your first 8K image — or five to skim exactly what you need. Here is the whole loop: upload, enhance, edit & finalize, then download or share.",
+      "Eight minutes to your first 8K image — or five to skim exactly what you need. Here is the whole loop: upload, enhance, edit & finalize, then download or share with the Community.",
   },
   demos: {
     title: "Watch the demos",
@@ -1249,17 +1311,17 @@ export const LETTERS = {
   branding: {
     title: "Branding & exact edges",
     intro:
-      "The Brand tab covers text, logos, fonts, colours, outlines, background boxes and placement. Two details matter most: a logo-only mark is allowed, and visible branding can sit flush with the image edge. Branding is included in your final image, never in Original, Raw 8K or the public gallery entry.",
+      "The Brand tab covers text, logos, fonts, colours, outlines, background boxes and placement. Two details matter most: a logo-only mark is allowed, and visible branding can sit flush with the image edge. Branding is included in your final image, never in Original, Raw 8K or the Community post.",
   },
   download: {
-    title: "Download & history",
+    title: "Download & My photos",
     intro:
-      "Finalize first — then download. After Finalize you get the final image (edits + branding), the clean Original and the clean Raw 8K. Here is which button gives you which file, and what the 14-day window means.",
+      "Finalize first — then download. After Finalize you get the final image (edits + branding), the clean Original and the clean Raw 8K. Here is which button gives you which file, what the 14-day window means, and where your Community receipts live.",
   },
   gallery: {
-    title: "Public gallery & rewards",
+    title: "Community & rewards",
     intro:
-      "A newest-first public gallery of approved before/after results: the creator's final edit without branding, plus three free downloads. Visitors view and download only. Here is how to browse it, submit your own work, update an entry and earn credits.",
+      "The Community is a public, newest-first feed of approved before/after photos: the creator's final edit without branding, plus three free downloads. Visitors view and download only — with optional credit, optional use notes, download counts and owner receipts. Here is how to browse, share, credit and earn.",
   },
   mobile: {
     title: "On your phone",
@@ -1274,11 +1336,11 @@ export const LETTERS = {
   reference: {
     title: "Every button, explained",
     intro:
-      "The complete control reference for the app shell, the Account hub, the five-step editor, History and the public gallery. Search by name or filter by device — for example “Finalize”, “tilt side-to-side”, “press one more time”, “Final edit” or “original”.",
+      "The complete control reference for the app shell, the avatar menu and Account hub, the five-step editor, My photos and the Community. Search by name or filter by device — for example “Finalize”, “tilt side-to-side”, “press one more time”, “Using this photo?”, “Copy credit” or “View receipts”.",
   },
   troubleshooting: {
     title: "Troubleshooting & FAQ",
     intro:
-      "Short, direct answers to the things that go wrong — including the new Finalize gate and red touch sliders — plus the common questions about pricing, privacy, quality and the public gallery.",
+      "Short, direct answers to the things that go wrong — including the new Finalize gate and red touch sliders — plus the common questions about pricing, privacy, quality, the Community, use notes and receipts.",
   },
 };

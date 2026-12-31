@@ -29,6 +29,7 @@ import { RenderProgress, readAverageRenderSeconds } from "@/components/RenderPro
 import ShowcaseSubmitModal from "@/components/ShowcaseSubmitModal";
 import ShowcaseCreditBadge from "@/components/ShowcaseCreditBadge";
 import { api, apiBlob, formatBytes, formatDateTime, formatDuration, navigate } from "@/lib/api";
+import { communityMessage, communityPostNotice } from "@/lib/community";
 import { defaultEdit, renderEditedCanvas } from "@/lib/editor";
 import { ensureWatermarkFont, normalizeWatermarkConfig } from "@/lib/watermark";
 import { loadImageFromUrl, profileLogoUrl } from "@/lib/branding";
@@ -67,21 +68,21 @@ function modeMeta(mode) {
 function publicGalleryPillMeta(status) {
   if (status === "pending") {
     return {
-      label: "Public gallery: pending review",
+      label: "Community: pending review",
       icon: Clock,
       className: "border-amber-500/35 bg-amber-500/10 text-amber-300",
     };
   }
   if (status === "published") {
     return {
-      label: "Public gallery: published",
+      label: "Community: published",
       icon: CheckCircle2,
       className: "border-emerald-500/35 bg-emerald-500/10 text-emerald-300",
     };
   }
   if (status === "unpublished") {
     return {
-      label: "Public gallery: unpublished",
+      label: "Community: unpublished",
       icon: EyeOff,
       className: "border-zinc-500/40 bg-zinc-500/10 text-zinc-300",
     };
@@ -95,18 +96,18 @@ function latestEdit(item) {
 }
 
 /**
- * Paid/admin results can submit/update the public gallery from the editor's
- * Finalize step. Existing entries (entry_id + can_update) use update mode;
- * otherwise an eligible upscale can be added for the first time.
+ * Paid/admin results can be shared with the Community from the editor's
+ * Finalize step. Existing Community posts (entry_id + can_update) use update
+ * mode; otherwise an eligible upscale can be shared for the first time.
  */
 function showcaseActionFor(item) {
   if (!item || item.mode === "free") return null;
   const info = item.showcase || {};
   if (info.entry_id && info.can_update) {
-    return { update: true, label: "Update public gallery" };
+    return { update: true, label: "Update Community post" };
   }
   if (info.eligible && !info.status) {
-    return { update: false, label: "Add to public gallery" };
+    return { update: false, label: "Share with Community" };
   }
   return null;
 }
@@ -352,7 +353,7 @@ export default function HistoryPage({ config, user, refreshUser }) {
       setError("");
     } catch (err) {
       if (!availableRef.current) return;
-      if (!silent) setError(err.message || "Could not load your history.");
+      if (!silent) setError(err.message || "Could not load your photos.");
     } finally {
       if (!silent && availableRef.current) {
         setLoading(false);
@@ -468,7 +469,7 @@ export default function HistoryPage({ config, user, refreshUser }) {
       id: item.id,
       title: item.original_filename || "Enhanced photo",
       note: formatDateTime(item.created_at),
-      label: "Your history",
+      label: "My photos",
       beforeSrc: item.original_url,
       afterSrc: item.thumb_url || item.file_url || previewSrc(item),
       beforeThumb: item.original_url,
@@ -617,7 +618,7 @@ export default function HistoryPage({ config, user, refreshUser }) {
           : null;
         if (saved) updateItemEdit(genId, saved);
         setSavedNotice(
-          `Edit finalized (${local.outW}×${local.outH} px) — download the final image or share it to the public gallery from the Finalize step.`
+          `Edit finalized (${local.outW}×${local.outH} px) — download the final image or share it with the Community from the Finalize step.`
         );
         return saved || { ...local, finalized: true };
       });
@@ -676,9 +677,9 @@ export default function HistoryPage({ config, user, refreshUser }) {
     }
   };
 
-  // Public add/update is only reachable from the editor's Finalize step (or
-  // its post-download view). Close the editor and open the modal in create or
-  // update mode depending on the generation's showcase state.
+  // Community share/update is only reachable from the editor's Finalize step
+  // (or its post-download view). Close the editor and open the modal in create
+  // or update mode depending on the generation's showcase state.
   const openShowcaseFromEditor = (payload) => {
     const baseItem = editorTarget?.item;
     if (!baseItem) return;
@@ -735,7 +736,13 @@ export default function HistoryPage({ config, user, refreshUser }) {
         Promise.resolve(refreshUser(data.user)).catch(() => {});
       }
     }
-    if (data?.message) setSavedNotice(data.message);
+    if (entry) {
+      setSavedNotice(communityPostNotice(entry, showcaseUpdate));
+    } else if (data?.message) {
+      setSavedNotice(
+        communityMessage(data.message, "Shared with the Community.")
+      );
+    }
   };
 
   const downloadOriginal = async (item) => {
@@ -808,16 +815,16 @@ export default function HistoryPage({ config, user, refreshUser }) {
     <div className="flex flex-col gap-5 sm:gap-6">
       <PageHeading
         eyebrow="Library"
-        title="Your history"
+        title="My photos"
         description={
           <>
             {total > 0
-              ? `${total} generation${total === 1 ? "" : "s"} in your library.`
-              : "Every enhancement you create lands here."}{" "}
+              ? `${total} photo${total === 1 ? "" : "s"} saved.`
+              : "Every photo you enhance lands here."}{" "}
             Paid and admin files stay editable for {retentionDays} days. Edit &amp; finalize
             restores your saved crop, rotation, tilts, zoom and branding settings — the original
-            and raw 8K stay untouched. Finalize to download the final image or update the public
-            gallery. Free trial results are not stored at full resolution.
+            and raw 8K stay untouched. Finalize to download the final image or share it with the
+            Community. Free trial results are not stored at full resolution.
           </>
         }
         actions={
@@ -891,10 +898,11 @@ export default function HistoryPage({ config, user, refreshUser }) {
           <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border border-orange-500/30 bg-orange-500/10 text-orange-400">
             <HistoryIcon className="h-6 w-6" />
           </div>
-          <h2 className="font-display text-lg font-semibold text-white">No enhancements yet</h2>
+          <h2 className="font-display text-lg font-semibold text-white">No photos yet</h2>
           <p className="mt-1.5 max-w-sm text-sm text-muted-foreground">
-            Upload a phone photo and enhance it to 8K. Results appear here for {retentionDays}{" "}
-            days so you can view and download them — save anything you want to keep.
+            Upload a phone photo and enhance it to 8K. Your photos appear here for{" "}
+            {retentionDays} days so you can view and download them — save anything you
+            want to keep.
           </p>
           <Button type="button" className="mt-5" onClick={() => navigate("/")}>
             <Sparkles className="h-4 w-4" />
@@ -1086,7 +1094,7 @@ export default function HistoryPage({ config, user, refreshUser }) {
                             disabled={editorLoadingId === item.id || !!activeDownload}
                             data-testid="history-editing-mode"
                             className="min-h-11"
-                            title="Edit, finalize, then download the final image or update the public gallery"
+                            title="Edit, finalize, then download the final image or share it with the Community"
                           >
                             {editorLoadingId === item.id ? (
                               <InlineProgress active estimateMs={2200} />
@@ -1124,8 +1132,8 @@ export default function HistoryPage({ config, user, refreshUser }) {
                 disabled={loadingMore}
                 aria-label={
                   total > items.length
-                    ? `Load more generations (${total - items.length} remaining)`
-                    : "Load more generations"
+                    ? `Load more photos (${total - items.length} remaining)`
+                    : "Load more photos"
                 }
                 className="min-h-11 w-full sm:w-auto"
               >
@@ -1284,7 +1292,7 @@ export default function HistoryPage({ config, user, refreshUser }) {
         applyingProgressLabel="Preparing final 8K PNG"
         errorMessage={editorApplying || editorSaving ? "" : error}
         onSuccessSubmit={editorShowcaseAction ? openShowcaseFromEditor : null}
-        successSubmitLabel={editorShowcaseAction?.label || "Add to public gallery"}
+        successSubmitLabel={editorShowcaseAction?.label || "Share with Community"}
         originalDownloadUrl={editorItem?.original_download_url || undefined}
         rawDownloadUrl={editorItem?.download_url || undefined}
       />

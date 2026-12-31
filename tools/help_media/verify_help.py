@@ -47,13 +47,13 @@ OG_TITLE = "Help & tutorials — How to use 8image"
 OG_DESC_PREFIX = "Watch real desktop and phone demos, follow the written steps and look up every button"
 
 DEMOS = [
-    ("enhance-desktop", "desktop", "Enhance → Edit & finalize"),
+    ("enhance-desktop", "desktop", "New photo → Edit & finalize"),
     ("editor-desktop", "desktop", "Five-step editor"),
     ("branding-logo-edge", "desktop", "Logo-only & exact edge"),
     ("download-history", "desktop", "Finalize & download"),
-    ("gallery-desktop", "desktop", "Public gallery: 3 downloads"),
+    ("gallery-desktop", "desktop", "Community: 3 downloads"),
     ("mobile-editor", "phone", "Phone editor & touch lock"),
-    ("submit-gallery", "desktop", "Gallery submit & update"),
+    ("submit-gallery", "desktop", "Community share & update"),
 ]
 MANIFEST = json.loads((OUT_HELP / "media-manifest.json").read_text(encoding="utf-8"))
 
@@ -224,6 +224,7 @@ def run_http(base: str) -> None:
                 "tilt side-to-side",
                 "Press one more time to unlock",
                 "Final edit",
+                "COMMUNITY & REWARDS",
             ]
         ),
     )
@@ -249,6 +250,31 @@ def run_http(base: str) -> None:
                 "Account & security",
                 "Account & data",
                 "Account, billing",
+                "public gallery",
+                "Public gallery",
+                "public-gallery",
+                "showcase credit",
+                "Your history",
+                "Open the app",
+                "gallery",
+            ]
+        ),
+    )
+    check(
+        "guide documents the Community, use notes, credit and receipts",
+        all(
+            k in guide.text
+            for k in [
+                "New photo",
+                "My photos",
+                "Using this photo?",
+                "Copy credit",
+                "Downloaded N times",
+                "Your Community posts",
+                "View receipts",
+                "Share with Community",
+                "Update Community post",
+                "Community credit",
             ]
         ),
     )
@@ -289,9 +315,13 @@ def run_browsers(base: str) -> None:
                 "Drag to the exact image edge",
                 "Press one more time to unlock",
                 "Tilt side-to-side",
-                "98 controls",
-                "23 answers",
-                "Public gallery",
+                "105 controls",
+                "26 answers",
+                "Community",
+                "Community & rewards",
+                "Download & My photos",
+                "New photo",
+                "My photos",
                 "Pricing & account",
                 "Every button, explained",
                 "Troubleshooting & FAQ",
@@ -299,6 +329,15 @@ def run_browsers(base: str) -> None:
                 "Tokens & billing",
                 "Profile & security",
                 "Sign out",
+                "Photo by",
+                "Using this photo?",
+                "Copy credit",
+                "Downloaded N times",
+                "Your Community posts",
+                "View receipts",
+                "Share with Community",
+                "Update Community post",
+                "Community credit",
                 "Download final image",
                 "Raw 8K",
                 "Finalize is the gate",
@@ -314,33 +353,62 @@ def run_browsers(base: str) -> None:
                 "double-tap" not in page.locator(".help-reference").inner_text().lower(),
             )
             check(
-                f"{width}: old Add tokens / Billing page / Account & security wording is gone",
+                f"{width}: old gallery / Add tokens / account wording is gone",
                 not any(
                     term in body_lower
                     for term in [
+                        "public gallery",
+                        "public-gallery",
+                        "gallery",
                         "add tokens",
                         "billing page",
                         "account & security",
                         "account & data",
                         "account, billing",
+                        "showcase credit",
+                        "your history",
+                        "open app",
                     ]
                 ),
                 [
                     term
                     for term in [
+                        "public gallery",
+                        "public-gallery",
+                        "gallery",
                         "add tokens",
                         "billing page",
                         "account & security",
                         "account & data",
                         "account, billing",
+                        "showcase credit",
+                        "your history",
+                        "open app",
                     ]
                     if term in body_lower
                 ],
             )
             check(f"{width}: footer Help + AGPL source + legal links", page.locator('footer a[href="/help"]').count() == 1 and page.locator('footer a[href="https://github.com/Trengambit/8image"]').count() == 1 and page.locator('footer a[href="/terms"]').count() == 1)
+            footer_community = page.locator('footer a[href="/showcase"]')
+            check(
+                f"{width}: footer names Community and Help & tutorials",
+                footer_community.count() == 1
+                and footer_community.inner_text().strip() == "Community"
+                and page.locator('footer a[href="/help"]').inner_text().strip() == "Help & tutorials",
+                footer_community.inner_text().strip() if footer_community.count() else "",
+            )
             if width >= 1024:
                 nav_help = page.locator('nav[aria-label="Public navigation"] a[href="/help"]')
                 check("1440: PublicHeader Help link is current", nav_help.count() == 1 and nav_help.get_attribute("aria-current") == "page")
+                public_nav_text = page.locator('nav[aria-label="Public navigation"]').inner_text()
+                check(
+                    "1440: PublicHeader shows How it works · Community · Pricing · Help",
+                    all(
+                        k in public_nav_text
+                        for k in ["How it works", "Community", "Pricing", "Help"]
+                    ),
+                    public_nav_text,
+                )
                 hero_badge = page.locator('header a[href="#demo-editor-desktop"] span.tabular-nums').first.inner_text().strip()
                 hero_phone = page.locator('header a[href="#demo-mobile-editor"]').first.inner_text()
                 check(
@@ -372,8 +440,8 @@ def run_browsers(base: str) -> None:
                 page.get_by_role("button", name="Open navigation menu").click()
                 dialog = page.get_by_role("dialog")
                 dialog.wait_for(state="visible", timeout=5000)
-                help_btn = dialog.get_by_role("button", name=re.compile("Help & tutorials"))
-                check(f"{width}: mobile menu exposes Help & tutorials (current)", help_btn.count() == 1 and help_btn.get_attribute("aria-current") == "page")
+                help_btn = dialog.get_by_role("button", name="Help", exact=True)
+                check(f"{width}: mobile menu exposes Help (current)", help_btn.count() == 1 and help_btn.get_attribute("aria-current") == "page")
                 page.keyboard.press("Escape")
                 dialog.wait_for(state="detached", timeout=4000)
             page.close()
@@ -462,7 +530,7 @@ def run_browsers(base: str) -> None:
         group = page.get_by_role("group", name="Filter demos by device")
         group.get_by_role("button", name=re.compile("^Desktop")).click()
         page.wait_for_timeout(200)
-        page.get_by_role("group", name="Choose a demo chapter").get_by_role("button", name=re.compile("Enhance → Edit & finalize")).click()
+        page.get_by_role("group", name="Choose a demo chapter").get_by_role("button", name=re.compile("New photo → Edit & finalize")).click()
         article = page.locator("#demo-enhance-desktop")
         article.wait_for(state="visible", timeout=8000)
         page.wait_for_timeout(400)
@@ -563,7 +631,7 @@ def run_browsers(base: str) -> None:
         page.wait_for_timeout(350)
         check("Expand all opens every group", open_count() == 10, open_count())
         total_dt = ref.locator("dt").count()
-        check("every control row is present (98 rows across 10 groups)", total_dt >= 90, total_dt)
+        check("every control row is present (105 rows across 10 groups)", total_dt == 105, total_dt)
         ref_expanded = ref.inner_text()
         check(
             "reference documents the Account hub, its tabs and Sign out",
@@ -572,6 +640,28 @@ def run_browsers(base: str) -> None:
             and "Account → Help" in ref_expanded
             and "four items" in ref_expanded.lower()
             and "Sign out" in ref_expanded,
+        )
+        check(
+            "reference documents the new navigation, avatar menu and Community controls",
+            all(
+                k in ref_expanded
+                for k in [
+                    "New photo",
+                    "My photos",
+                    "Avatar menu",
+                    "Community",
+                    "Token balance chip",
+                    "Photo by",
+                    "Copy credit",
+                    "Downloaded N times",
+                    "Using this photo?",
+                    "Your Community posts",
+                    "View receipts",
+                    "Share with Community",
+                    "Update Community post",
+                    "Editing mode (Community)",
+                ]
+            ),
         )
         check(
             "reference covers the four Adjust sliders and their quick rows",
@@ -624,6 +714,36 @@ def run_browsers(base: str) -> None:
             and "Locked — tap twice to adjust" in faq_text,
             faq_text[:200],
         )
+        basics_group = faq_groups.nth(1)
+        basics_group.locator("summary").first.click()
+        page.wait_for_timeout(300)
+        basics_questions = " ".join(
+            basics_group.locator("details.help-faq-item summary").all_text_contents()
+        )
+        check(
+            "FAQ adds the Community use-note, receipts and new-navigation questions",
+            "Using this photo?" in basics_questions
+            and "downloads and use notes" in basics_questions
+            and "New photo, My photos and Community" in basics_questions,
+            basics_questions[-300:],
+        )
+        use_note_item = (
+            basics_group.locator("details.help-faq-item")
+            .filter(has_text="What is the “Using this photo?” prompt?")
+            .first
+        )
+        use_note_item.locator("summary").click()
+        page.wait_for_timeout(300)
+        use_note_text = use_note_item.inner_text()
+        check(
+            "FAQ explains the optional use note, credit and skip path",
+            "Send to photographer" in use_note_text
+            and "No thanks" in use_note_text
+            and "240" in use_note_text
+            and "Copy credit" in use_note_text
+            and "No account or email" in use_note_text,
+            use_note_text[:240],
+        )
         check("playlist/reference interactions raised no console or page errors", not console_errors and not page_errors, (console_errors[:3], page_errors[:2]))
         page.close()
         ctx.close()
@@ -659,7 +779,7 @@ def run_browsers(base: str) -> None:
         direct_meta = read_meta(page)
         check("direct /help meta matches SPA (title/desc/canonical/og/twitter/robots)", direct_meta == meta, (direct_meta, meta))
 
-        # signed-in view uses the public shell and still shows Help
+        # signed-in view keeps the app shell (Help is in the avatar menu)
         page.goto(base + "/login", wait_until="domcontentloaded")
         page.locator("#auth-email").fill("pwuser@example.com")
         page.locator("#auth-password").fill("TestPass1!")
@@ -669,7 +789,42 @@ def run_browsers(base: str) -> None:
         page.get_by_role("heading", name="The 8image field guide.", level=1).wait_for(timeout=15000)
         page.wait_for_timeout(900)
         signed_text = page.locator("body").inner_text()
-        check("signed-in /help uses the public shell (Open app + Help current) and greets the user", "You're signed in" in signed_text and page.get_by_role("button", name=re.compile("Open app")).count() == 1 and page.locator('nav[aria-label="Public navigation"] a[href="/help"]').get_attribute("aria-current") == "page")
+        primary_nav = page.locator('nav[aria-label="Primary navigation"]')
+        primary_labels = primary_nav.inner_text() if primary_nav.count() else ""
+        check(
+            "signed-in /help uses the app shell (New photo / My photos / Community) and greets the user",
+            "You're signed in" in signed_text
+            and primary_nav.count() == 1
+            and all(k in primary_labels for k in ["New photo", "My photos", "Community"])
+            and page.locator('nav[aria-label="Public navigation"]').count() == 0
+            and page.get_by_test_id("account-menu-button").count() == 1,
+            primary_labels,
+        )
+        check(
+            "signed-in /help has no top-level Account / Add tokens nav item",
+            "Account" not in primary_labels and "Add tokens" not in primary_labels,
+            primary_labels,
+        )
+        page.get_by_test_id("account-menu-button").click()
+        account_menu = page.get_by_test_id("account-menu")
+        account_menu.wait_for(state="visible", timeout=4000)
+        account_menu_text = account_menu.inner_text()
+        check(
+            "signed-in /help avatar menu offers Account, Tokens & billing, Help & tutorials, Home page and Sign out",
+            all(
+                k in account_menu_text
+                for k in [
+                    "Account",
+                    "Tokens & billing",
+                    "Help & tutorials",
+                    "Home page",
+                    "Sign out",
+                ]
+            )
+            and "Admin" not in account_menu_text,
+            account_menu_text,
+        )
+        page.keyboard.press("Escape")
         check("signed-in /help loads media + has no console errors", page.locator("#demo-enhance-desktop video").count() == 1 and not meta_errors and not errors, (meta_errors[:2], errors[:1]))
         page.close()
         ctx.close()

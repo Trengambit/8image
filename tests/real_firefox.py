@@ -295,7 +295,7 @@ return matches[{int(index)}] || null;
         return self.eval_js(
             "return {url: location.href, path: location.pathname, title: document.title, "
             "text: document.body ? document.body.innerText : '', "
-            "signedIn: !!document.querySelector('header button[aria-label=\"Sign out\"]')};"
+            "signedIn: !!document.querySelector('header [data-testid=\"account-menu-button\"]')};"
         )
 
     def alerts(self) -> list[str]:
