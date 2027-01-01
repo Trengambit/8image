@@ -103,9 +103,10 @@ and [recording instructions](tools/help_media/README.md) are in this repository.
   <a href="https://image.8thfloorhq.com/help#demo-mobile-editor"><img src="assets/readme/screenshot-adjust.png" alt="Adjust on a phone showing the ruler for straightening the photo" width="260" /></a>
 </p>
 
-Start with a 6144 × 8192 photo. Pick **4:5** and drag the photo under the frame to
-choose which 6144 × 7680 pixels to keep. Open **Adjust → Rotate** and slide the ruler
-to level the horizon. [Watch the phone walkthrough](https://image.8thfloorhq.com/help#demo-mobile-editor).
+Start with a 6144 × 8192 photo. Choose **Crop → Portrait (4:5)** and drag the photo
+under the frame to choose which 6144 × 7680 pixels to keep. Tap **Crop** again to
+hide the controls and see more of the photo. Tap **Adjust → Rotate** and drag the
+ruler to level the horizon. [Watch the phone walkthrough](https://image.8thfloorhq.com/help#demo-mobile-editor).
 
 ### Explore the public site
 
@@ -667,12 +668,17 @@ Open **Admin** from the account menu or visit `/admin` with an admin account.
     then choose **Save photo** again before downloading or sharing. Closing with × or Esc
     flushes pending draft changes. **Download complete** offers **Done**, **Keep editing**
     and a Community action when eligible.
-- **Phone editing.** The four tabs sit below the photo. Pinch to zoom in Crop or Adjust.
-  Drag with one finger in Crop or with Zoom selected to position the photo. In Brand, drag the
-  mark directly on the preview. Horizontal drags adjust sliders and vertical swipes scroll
-  the controls. Tap the arrow to collapse the controls, then tap a tab to reopen them.
-  Tap the preview or the expand button for fullscreen. Tap again or use the exit button
-  to return. Close and reset stay in the top bar.
+- **Phone editing.** The editor chooses the layout that gives the photo more room.
+  When **Crop**, **Adjust**, **Brand** and **Finish** run down the left, the controls
+  for closing, fullscreen, help and reset sit on the right. When a horizontal row fits
+  better, the tabs sit along the bottom. Tap the selected tab or the chevron above
+  the tools to hide them. Tap either again to reopen them, or select a different tab
+  to switch tools.
+  Pinch to zoom in **Crop** or **Adjust**. Drag the photo with one finger in **Crop**
+  or with **Zoom** selected. In **Brand**, drag the mark directly on the preview.
+  Drag a slider sideways to adjust it or swipe vertically to scroll. Tap the photo
+  or the expand button for fullscreen. Tap the photo again or use the exit button to return.
+  On desktop the tabs stay on the left.
 - **My photos** cards render the current edit over the thumbnail. They use the same
   **Edit & download** or **Download** and **Edit** controls as the result page. In the paid
   photo preview, **Compare** opens the viewer without download controls. Trial cards and
@@ -768,8 +774,11 @@ deployment; counters reset on restart and are not shared across instances):
   `paid` or `admin` generation with available temporary full-resolution files **and a finalized
   current edit** (otherwise `409 edit_not_finalized`). Owners choose **Save photo** in **Finish**
   and then **Share with Community**. They must confirm consent and can include a display name
-  (60 chars) and caption (240 chars). For both submissions and updates, the form shows a
-  progress bar and elapsed time until the server confirms the request or reports an error.
+  (60 chars) and caption (240 chars). The timer shows elapsed time. The progress bar
+  approaches 96% while the request is pending and reaches 100% only when the server
+  confirms receipt. New posts and updates have separate estimates based on recent
+  successful requests. Each starts at 30 seconds and adapts to the 90th percentile of
+  the last 15 successful requests of its kind. Only durations are kept in memory.
   The server renders a separate **unbranded final edit**
   from the clean 8K master using only the geometry settings. It preserves the original and
   enhanced 8K. Customer submissions enter `pending`. Admin submissions publish immediately.
@@ -1318,7 +1327,7 @@ without a local master need dimension hints when saving. The API accepts zoom fr
 | --- | --- | --- |
 | POST | `/api/convert-heic` | Authenticated raw/multipart HEIC/HEIF upload (max upload size) → `image/jpeg` (EXIF orientation applied, max edge 4096 px) for the generator preview and upload. Rejects non-HEIC with `400 not_heic`. Throttled per user (20/10 min, 1 concurrent/user, 2 global; `429 rate_limited` + `Retry-After`). |
 | POST | `/api/enhance` | Accepts multipart `image`, a raw binary body, or JSON `{image_base64, filename?, ...}`, plus `device_token` (+ `captcha_token` for free trial when configured; the legacy `watermark` flag is ignored because mode determines it). Returns `202 {generation, user}`. Supports HEIC/HEIF up to 50 MB, max 20,000 px per side / 80 MP, and optional moderation pre-check. Free-trial results are always tiled-watermarked and cannot be edited; paid/admin results are always clean. Paid generations ignore free-trial gates. |
-| GET | `/api/generations/<id>` | Owner/admin status incl. `file_available`, `thumb_url`, `direct_available`, `original_url`, `original_download_url`, `compare_available`, `edits` (with `pan_x`, `pan_y`, `tilt_side`, `finalized`, `finalized_at`), `expires_at`, refund, `moderation_status`, `showcase` eligibility/status (existing entry: `status`, `entry_id`, `can_update`, owner `display_name`/`caption`). |
+| GET | `/api/generations/<id>` | Owner/admin status incl. `file_available`, `thumb_url`, `direct_available`, `original_url`, `original_download_url`, `compare_available`, `edits` (with `pan_x`, `pan_y`, `tilt_side`, `finalized`, `finalized_at`), `expires_at`, refund, `moderation_status`, `showcase` eligibility/status (existing entry: `status`, `entry_id`, `can_update`, owner `display_name`/`caption`). Eligible photos include `showcase.submission_estimate_seconds` with separate `create` and `update` estimates. |
 | GET | `/api/generations/<id>/file` | Owner/admin image: serves the stored local master when present (applying the tiled watermark on the fly for free trials) or streams from Kie (`?download=1` attachment). `410 image_expired` after 14 days. |
 | GET | `/api/generations/<id>/original` | Owner/admin stored source original (paid/admin only; `?download=1` attachment). Free-trial originals return `404 original_unavailable`. |
 | GET | `/api/generations/<id>/source` | Owner/admin clean (unwatermarked) result: returns Kie CDN URL for direct download; `409 watermark_required` for watermarked results. |
@@ -1613,6 +1622,10 @@ See the [Help media instructions](tools/help_media/README.md) to update the reco
 
 ### Optional checks
 
+- Run `python tests/editor_viewports.py` against a fresh local test server to try
+  portrait and landscape photos on phones, tablets and desktops. Add `--safe-area`
+  to simulate a phone notch and home indicator, or `--size 360x640` to check a
+  specific size. The script edits and saves photos in the test account.
 - [Desktop walkthrough](tests/desktop_walkthrough.py) opens a headed Firefox session
   and a separate step panel on Windows. It also needs a fresh test server.
 - Run the [Help playback checks](tools/help_media/README.md) to test videos, GIF

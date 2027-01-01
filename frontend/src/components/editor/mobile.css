@@ -1,0 +1,200 @@
+/* The step strip, preview, utilities and tools are siblings in this grid.
+   The same controls stay mounted across resizes and orientation changes. */
+.edit-phone {
+  padding: env(safe-area-inset-top) env(safe-area-inset-right)
+           env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+.edit-phone .edit-layout {
+  display: grid;
+  grid-template:
+    "actions" 46px
+    "photo" minmax(0, 1fr)
+    "tools" auto
+    "progress" auto
+    "modes" 56px / minmax(0, 1fr);
+}
+.edit-phone :is(.edit-body, .edit-workspace, .edit-work-row) { display: contents; }
+.edit-phone .edit-header {
+  grid-area: actions;
+  padding: 0 6px;
+  min-height: 0;
+  justify-content: space-between;
+}
+.edit-phone .edit-header button:not([data-action-help]) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 44px;
+  min-height: 44px;
+  font-size: 12px;
+  font-weight: 500;
+  border-radius: 10px;
+}
+.edit-phone .edit-header button:hover { color: var(--accent); }
+.edit-phone .edit-expand, .edit-phone .edit-close { flex-direction: row; }
+.edit-phone .edit-header [data-action-help] { width: 28px; }
+.edit-phone .edit-nav {
+  grid-area: modes;
+  padding: 1px max(4px, (100% - 600px) / 2);
+}
+.edit-phone .edit-nav-item [role=tab] {
+  height: 100%;
+  font-size: 12px;
+  padding: 0;
+  gap: 3px;
+  flex-direction: column;
+}
+.edit-phone .edit-nav-item [role=tab] svg { margin-right: 10px; }
+.edit-phone .edit-nav-item [role=tab][aria-selected=true]::before { top: -1px; }
+.edit-phone .edit-nav-item [data-action-help] { top: 0; right: 0; }
+.edit-phone .edit-stage-wrap { grid-area: photo; margin: 0; }
+.edit-phone[data-step=crop] .edit-stage-wrap { padding: 8px 4px; }
+/* Keep the entire corner touch target usable even with a narrow gutter. */
+.edit-phone .edit-frame [data-handle^=n] { top: -4px; }
+.edit-phone .edit-frame [data-handle^=s] { bottom: -4px; }
+.edit-phone .edit-frame [data-handle$=e] { right: -4px; }
+.edit-phone .edit-frame [data-handle$=w] { left: -4px; }
+.edit-phone .edit-frame [data-handle]::before { inset: 3px 19px 19px 3px; }
+.edit-phone .edit-frame [data-handle$=e]::before { left: 19px; right: 3px; }
+.edit-phone .edit-frame [data-handle^=s]::before { top: 19px; bottom: 3px; }
+.edit-phone .edit-progress { grid-area: progress; }
+.edit-phone .edit-sheet {
+  grid-area: tools;
+  max-height: var(--tools-limit);
+  min-width: 0;
+}
+.edit-phone .edit-sheet-bar {
+  padding-inline: max(4px, (100% - 540px) / 2);
+  height: 44px;
+}
+.edit-phone .edit-fold { width: 100%; }
+.edit-phone .edit-fold > button:first-child { flex: 1; position: relative; }
+.edit-phone .edit-fold > button:first-child svg { position: absolute; left: 12px; }
+.edit-phone .edit-hint { padding-left: 32px; }
+.edit-sheet[data-collapsed=true] .edit-fold > button:first-child svg { transform: rotate(180deg); }
+.edit-phone .edit-controls {
+  height: var(--tools-height);
+  padding: 4px 10px;
+}
+.edit-phone[data-step=adjust] .edit-controls { height: 164px; }
+.edit-phone .edit-summary { order: 1; }
+.edit-phone .edit-crop { gap: 8px; }
+.edit-phone .edit-adjust { gap: 4px; }
+.edit-phone .edit-choice > button:first-child { height: 54px; gap: 3px; }
+.edit-phone .edit-ruler { height: 48px; }
+.edit-phone .edit-size-row > [data-action-help] { width: 28px; }
+.edit-phone .edit-dimensions { padding: 0 2px; }
+.edit-phone .edit-steps { padding-bottom: 2px; }
+
+/* Side controls fit entirely outside the photograph and crop handles.
+   Separate the question marks from the primary touch targets vertically. */
+.edit-phone[data-layout=sides] .edit-layout {
+  grid-template:
+    "modes photo actions" minmax(0, 1fr)
+    "tools tools tools" auto
+    "progress progress progress" auto / 48px minmax(0, 1fr) 44px;
+}
+.edit-phone[data-layout=sides] :is(.edit-nav, .edit-header) {
+  flex-direction: column;
+  justify-content: space-evenly;
+  gap: 0;
+  padding: 0;
+  border: 0;
+}
+.edit-phone[data-layout=sides] .edit-header { justify-content: space-between; padding-block: 4px; }
+.edit-phone[data-layout=sides] .edit-close { order: -1; }
+.edit-phone[data-layout=sides] .edit-reset { order: 1; }
+.edit-phone[data-layout=sides] :is(.edit-nav-item, .edit-close, .edit-reset, .edit-expand) {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+}
+.edit-phone[data-layout=sides] .edit-nav-item { flex: 1; max-height: 108px; }
+.edit-phone[data-layout=sides] :is(.edit-nav, .edit-header) button:not([data-action-help]) {
+  width: 100%;
+  min-height: 44px;
+  height: 50px;
+  flex-direction: column;
+  font-size: 11px;
+  line-height: 14px;
+  gap: 3px;
+}
+.edit-phone[data-layout=sides] .edit-nav-item [role=tab] svg { margin: 0; }
+.edit-phone[data-layout=sides] .edit-nav-item [aria-selected=true] {
+  background: #ff82221b;
+  border-radius: 0 9px 9px 0;
+}
+.edit-phone[data-layout=sides] .edit-nav-item [role=tab][aria-selected=true]::before {
+  left: 0;
+  top: 14%;
+  height: 72%;
+  width: 2px;
+}
+.edit-phone[data-layout=sides] :is(.edit-nav, .edit-header) [data-action-help] {
+  position: static;
+  height: 30px;
+  min-height: 24px;
+  flex-shrink: 1;
+  width: 100%;
+}
+.edit-phone[data-layout=sides] .edit-nav-item [data-action-help] svg { width: 16px; height: 16px; }
+
+/* A landscape phone has little height. Put the horizontal controls beside
+   the photo, or use vertical buttons if the photo fits between them. */
+.edit-phone[data-aside=true] .edit-layout {
+  grid-template:
+    "photo actions" 46px
+    "photo tools" minmax(0, 1fr)
+    "photo progress" auto
+    "photo modes" 56px / minmax(0, 1fr) var(--tools-width);
+}
+.edit-phone[data-aside=true][data-layout=sides] .edit-layout {
+  grid-template:
+    "modes photo actions tools" minmax(0, 1fr)
+    "modes photo actions progress" auto / 48px minmax(0, 1fr) 44px var(--tools-width);
+}
+.edit-phone[data-aside=true] .edit-sheet {
+  width: auto;
+  border-top: 0;
+  border-left: 1px solid var(--line);
+  padding: 0;
+  max-height: none;
+}
+.edit-phone[data-aside=true] .edit-controls { flex: 1 1 0; }
+.edit-phone[data-aside=true][data-collapsed=true] .edit-layout {
+  grid-template:
+    "actions actions" 46px
+    "photo tools" minmax(0, 1fr)
+    "progress progress" auto
+    "modes modes" 56px / minmax(0, 1fr) 44px;
+}
+.edit-phone[data-aside=true][data-collapsed=true][data-layout=sides] .edit-layout {
+  grid-template:
+    "modes photo actions tools" minmax(0, 1fr)
+    "progress progress progress progress" auto / 48px minmax(0, 1fr) 44px 44px;
+}
+.edit-phone[data-aside=true][data-collapsed=true] .edit-sheet-bar {
+  height: 100%;
+  padding: 0;
+  justify-content: center;
+}
+.edit-phone[data-aside=true][data-collapsed=true] .edit-fold { flex-direction: column; }
+.edit-phone[data-aside=true][data-collapsed=true] .edit-hint { display: none; }
+.edit-phone[data-aside=true] .edit-fold > button:first-child svg { transform: rotate(-90deg); }
+.edit-phone[data-aside=true][data-collapsed=true] .edit-fold > button:first-child svg {
+  position: static;
+  transform: rotate(90deg);
+}
+@media (max-width: 360px) {
+  .edit-phone .edit-header button:not([data-action-help]) { font-size: 11px; }
+}
+@media (max-width: 359px), (orientation: landscape) {
+  .edit-phone .edit-controls { padding-inline: 6px; }
+  .edit-phone .edit-header :is(.edit-reset, .edit-expand, .edit-close) [data-action-help] { width: 24px; }
+  .edit-phone .edit-dimensions { font-size: 11px; }
+  .edit-phone .edit-choices { gap: 2px; }
+}

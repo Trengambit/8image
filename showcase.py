@@ -1515,6 +1515,26 @@ def temp_files_available(row) -> bool:
     return bool(before and after and os.path.isfile(before) and os.path.isfile(after))
 
 
+# Only successful elapsed times, in seconds. No account or image identifiers.
+_submission_durations = {action: deque(maxlen=15) for action in ("create", "update")}
+_submission_timing_lock = threading.Lock()
+
+
+def _submission_estimates_seconds() -> dict[str, int]:
+    """Aim to allow enough time for nine out of ten recent successful posts."""
+    estimates = {}
+    with _submission_timing_lock:
+        for action, samples in _submission_durations.items():
+            seconds = 30
+            if samples:
+                # Ease away from the default as the process warms up. The
+                # nearest-rank 90th percentile excludes a lone outlier at 10+.
+                p90 = sorted(samples)[math.ceil(0.9 * len(samples)) - 1]
+                seconds += (p90 - seconds) * min(len(samples) / 3, 1)
+            estimates[action] = max(5, min(180, math.ceil(seconds)))
+    return estimates
+
+
 def showcase_info_for_generation(conn, user, row) -> dict:
     """Eligibility/status info embedded in generation API payloads."""
     info = {
@@ -1562,6 +1582,7 @@ def showcase_info_for_generation(conn, user, row) -> dict:
                 and temp_files_available(row)
             ):
                 info["can_update"] = True
+                info["submission_estimate_seconds"] = _submission_estimates_seconds()
     if user is None or "user_id" not in keys or row["user_id"] != user["id"]:
         info["reason"] = info["reason"] or "not_owner"
         return info
@@ -1581,6 +1602,7 @@ def showcase_info_for_generation(conn, user, row) -> dict:
         return info
     info["eligible"] = True
     info["reason"] = None
+    info["submission_estimate_seconds"] = _submission_estimates_seconds()
     return info
 
 
@@ -3232,7 +3254,14 @@ def create_submission():
             rate_limit.retry_after_headers(5),
         )
     try:
-        return _handle_submission_request(conn, user, data)
+        started = time.perf_counter()
+        response, status = _handle_submission_request(conn, user, data)
+        if status in (200, 201):
+            elapsed = time.perf_counter() - started
+            action = "update" if data.get("update") is True else "create"
+            with _submission_timing_lock:
+                _submission_durations[action].append(elapsed)
+        return response, status
     finally:
         lease.release()
 

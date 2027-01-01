@@ -62,7 +62,7 @@ export function FinalizePanel({
 
   return (
     <div className="flex flex-col gap-3">
-      <section className="order-last lg:order-none">
+      <section className="edit-summary">
         <dl data-testid="editor-finalize-summary" className="rounded-xl border border-border/60 bg-black/30 px-3 py-2">
           <SummaryRow label="Crop">
             <span data-testid="editor-finalize-target">

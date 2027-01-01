@@ -64,39 +64,57 @@ function modeCopy(update) {
   };
 }
 
-// The server prepares the full-resolution files in one request. Only the
-// elapsed time is known until it responds.
-function SubmissionProgress({ label }) {
-  const [elapsed, setElapsed] = useState(0);
+// The server prepares all files in one request. Freeze the estimate for this
+// attempt so a background refresh can never make the bar move backwards.
+function SubmissionProgress({ label, estimateSeconds, complete }) {
+  const [estimate] = useState(() =>
+    Number.isFinite(estimateSeconds) && estimateSeconds > 0 ? estimateSeconds : 30
+  );
+  const [elapsedMs, setElapsedMs] = useState(0);
 
   useEffect(() => {
+    if (complete) return;
     const start = performance.now();
     const timer = window.setInterval(() => {
-      setElapsed(Math.round((performance.now() - start) / 1000));
-    }, 1000);
+      setElapsedMs(performance.now() - start);
+    }, 100);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [complete]);
+
+  const elapsed = Math.floor(elapsedMs / 1000);
+  // Ease toward 96% even if the request runs far beyond the estimate.
+  const fill = complete ? 100 : 96 * (1 - Math.exp(-2 * elapsedMs / (estimate * 1000)));
 
   return (
-    <div className="space-y-2">
-      <div className="flex items-center justify-between gap-2">
-        <p className="text-sm font-medium text-white">{label}</p>
-        <span role="timer" className="shrink-0 text-xs tabular-nums text-orange-300">
-          {formatDuration(elapsed)} elapsed
-        </span>
-      </div>
+    <div className={complete ? "mb-3" : "space-y-2"}>
+      {!complete && (
+        <div className="flex items-center justify-between gap-2">
+          <p className="text-sm font-medium text-white">{label}</p>
+          <span role="timer" className="shrink-0 text-xs tabular-nums text-orange-300">
+            {formatDuration(elapsed)} elapsed
+          </span>
+        </div>
+      )}
       <div
         role="progressbar"
         aria-label={label}
-        className="h-2 w-full overflow-hidden rounded-full bg-white/10"
+        aria-valuenow={Math.round(fill)}
+        aria-valuetext={complete ? "Complete" : `Estimated progress, ${formatDuration(elapsed)} elapsed`}
+        className="relative h-2 w-full overflow-hidden rounded-full bg-white/10"
       >
-        <div className="h-full w-1/3 rounded-full bg-gradient-to-r from-orange-500 to-orange-300 motion-safe:animate-[submission-progress_1.3s_ease-in-out_infinite_alternate] motion-reduce:mx-auto" />
+        <div
+          className="submission-fill absolute inset-y-0 left-0 overflow-hidden rounded-full bg-gradient-to-r from-orange-500 to-orange-300"
+          style={{ width: `${fill}%` }}
+        />
       </div>
-      <p role="status" className="text-xs leading-relaxed text-muted-foreground">
-        {elapsed < 10
-          ? "Keep this window open while we prepare your full-resolution photo."
-          : "Large photos can take a little longer. Please keep this window open."}
-      </p>
+      {!complete && (
+        <p role="status" className="text-xs leading-relaxed text-muted-foreground">
+          {elapsed < estimate
+            ? `We estimate about ${formatDuration(estimate)} to prepare your full-resolution photo.`
+            : "This is taking longer than estimated. We’re still waiting for confirmation."}
+          {" "}Keep this window open.
+        </p>
+      )}
     </div>
   );
 }
@@ -171,6 +189,9 @@ function SubmitForm({
         method: "POST",
         body,
       });
+      if (!data?.entry?.id) {
+        throw new Error("We couldn’t confirm your submission. Check My photos before retrying.");
+      }
       onSubmitted?.(data);
       if (!mountedRef.current) return;
       setResult(data);
@@ -194,12 +215,13 @@ function SubmitForm({
   };
 
   const resultPublished = result?.entry?.status === "published";
-  const resultNote = update
-    ? resultPublished
-      ? "Your updated post is live in the Community."
-      : "Your update is pending admin review — the post will be published again once approved."
-    : resultPublished
-    ? "Your photo is live in the Community."
+  const resultTitle = resultPublished
+    ? update ? "Community post updated." : "Your photo is live in the Community."
+    : update ? "Update submitted for review." : "Photo submitted for review.";
+  const resultNote = resultPublished
+    ? "Anyone can now view and download it."
+    : update
+    ? "Your post stays hidden pending admin review."
     : "An admin will review it before it appears in the Community.";
 
   return (
@@ -368,7 +390,7 @@ function SubmitForm({
       </div>
 
       {/* Sticky footer with error / success state and submit action */}
-      <div className="shrink-0 border-t border-border/70 bg-[#0b0b0c] px-5 py-4">
+      <div className="submission-footer shrink-0 border-t border-border/70 bg-[#0b0b0c] px-5 py-4">
         {error && (
           <div
             role="alert"
@@ -403,23 +425,21 @@ function SubmitForm({
           </div>
         )}
 
-        {submitting ? (
-          <SubmissionProgress label={copy.submittingLabel} />
-        ) : result ? (
+        {locked && (
+          <SubmissionProgress
+            label={result ? copy.modalTitle : copy.submittingLabel}
+            estimateSeconds={generation?.showcase?.submission_estimate_seconds?.[update ? "update" : "create"]}
+            complete={!!result}
+          />
+        )}
+        {result ? (
           <div
             role="status"
             className="flex items-start gap-2.5 rounded-xl border border-emerald-500/35 bg-emerald-500/[0.07] px-3.5 py-3 text-sm text-emerald-200"
           >
             <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
             <div className="min-w-0 flex-1">
-              <p className="font-medium">
-                {communityMessage(
-                  result.message,
-                  update
-                    ? "Community post updated."
-                    : "Shared with the Community."
-                )}
-              </p>
+              <p className="font-medium">{resultTitle}</p>
               <p className="mt-0.5 text-[11px] leading-relaxed text-emerald-200/70">
                 {resultNote} Closing…
               </p>
@@ -434,8 +454,8 @@ function SubmitForm({
               Close
             </Button>
           </div>
-        ) : (
-          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-end">
+        ) : !submitting && (
+          <div className="submission-actions flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-end">
             <div className="flex items-center">
               <Button type="button" variant="ghost" size="sm" className="flex-1" onClick={onClose}>
                 Cancel

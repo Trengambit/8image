@@ -1,19 +1,19 @@
 {
-  "generatedAt": "2027-01-01T10:30:42Z",
+  "generatedAt": "2027-01-01T15:02:22Z",
   "demos": {
     "enhance-desktop": {
       "title": "enhance-desktop",
       "platform": "desktop",
-      "durationSec": 15.79,
+      "durationSec": 20.25,
       "width": 1280,
       "height": 800,
       "webm": "enhance-desktop.webm",
-      "webmBytes": 683071,
+      "webmBytes": 720538,
       "poster": "enhance-desktop-poster.jpg",
-      "posterBytes": 74196,
+      "posterBytes": 67451,
       "posterAtSec": 12.4,
       "gif": "enhance-desktop.gif",
-      "gifBytes": 1883484,
+      "gifBytes": 2327270,
       "gifWidth": 420,
       "gifHeight": 262,
       "gifFps": 6,
@@ -23,44 +23,44 @@
         {
           "start": 0.0,
           "text": "Open New photo to get started.",
-          "end": 2.11
+          "end": 2.82
         },
         {
-          "start": 2.11,
+          "start": 2.82,
           "text": "Choose a photo from your device.",
-          "end": 3.91
+          "end": 4.78
         },
         {
-          "start": 3.91,
+          "start": 4.78,
           "text": "Click Enhance to 8K. If the enhancement fails, you get your token back.",
-          "end": 10.18
+          "end": 14.06
         },
         {
-          "start": 10.18,
+          "start": 14.06,
           "text": "Choose Edit & download or Compare.",
-          "end": 12.34
+          "end": 16.22
         },
         {
-          "start": 12.34,
+          "start": 16.22,
           "text": "Compare shows both images side by side. Press Esc to return.",
-          "end": 15.72
+          "end": 20.2
         }
       ],
-      "rawDurationSec": 15.72
+      "rawDurationSec": 20.2
     },
     "editor-desktop": {
       "title": "editor-desktop",
       "platform": "desktop",
-      "durationSec": 36.0,
+      "durationSec": 40.79,
       "width": 1280,
       "height": 800,
       "webm": "editor-desktop.webm",
-      "webmBytes": 1174494,
+      "webmBytes": 1320043,
       "poster": "editor-desktop-poster.jpg",
-      "posterBytes": 64101,
+      "posterBytes": 65835,
       "posterAtSec": 15.0,
       "gif": "editor-desktop.gif",
-      "gifBytes": 4575862,
+      "gifBytes": 4962214,
       "gifWidth": 420,
       "gifHeight": 262,
       "gifFps": 6,
@@ -70,74 +70,74 @@
         {
           "start": 0.0,
           "text": "Open My photos and choose Edit & download on a new paid result.",
-          "end": 3.75
+          "end": 4.74
         },
         {
-          "start": 3.75,
+          "start": 4.74,
           "text": "In Crop, choose an aspect ratio.",
-          "end": 5.51
+          "end": 6.62
         },
         {
-          "start": 5.51,
+          "start": 6.62,
           "text": "Choose Square for a 1:1 crop at full resolution.",
-          "end": 7.72
+          "end": 8.82
         },
         {
-          "start": 7.72,
+          "start": 8.82,
           "text": "Drag the photo under the frame. Use the grid to line up your shot.",
-          "end": 11.77
+          "end": 13.28
         },
         {
-          "start": 11.77,
+          "start": 13.28,
           "text": "In Adjust, choose Rotate and drag the ruler to straighten the photo.",
-          "end": 14.78
+          "end": 17.4
         },
         {
-          "start": 14.78,
+          "start": 17.4,
           "text": "Try Vertical and Horizontal. Use the angle buttons to fine-tune.",
-          "end": 18.62
+          "end": 21.56
         },
         {
-          "start": 18.62,
+          "start": 21.56,
           "text": "Choose Zoom and drag the ruler for a closer view.",
-          "end": 23.08
+          "end": 27.08
         },
         {
-          "start": 23.08,
+          "start": 27.08,
           "text": "In Brand, add your logo. Open Layout to place it at the bottom left.",
-          "end": 29.64
+          "end": 33.83
         },
         {
-          "start": 29.64,
+          "start": 33.83,
           "text": "Check the preview in Finish.",
-          "end": 31.64
+          "end": 35.85
         },
         {
-          "start": 31.64,
+          "start": 35.85,
           "text": "Choose Save photo to confirm your edits.",
-          "end": 33.81
+          "end": 38.6
         },
         {
-          "start": 33.81,
+          "start": 38.6,
           "text": "Choose Download. Sharing is optional.",
-          "end": 35.92
+          "end": 40.72
         }
       ],
-      "rawDurationSec": 35.92
+      "rawDurationSec": 40.72
     },
     "branding-logo-edge": {
       "title": "branding-logo-edge",
       "platform": "desktop",
-      "durationSec": 25.67,
+      "durationSec": 29.33,
       "width": 1280,
       "height": 800,
       "webm": "branding-logo-edge.webm",
-      "webmBytes": 728039,
+      "webmBytes": 813344,
       "poster": "branding-logo-edge-poster.jpg",
-      "posterBytes": 55109,
+      "posterBytes": 52957,
       "posterAtSec": 24.6,
       "gif": "branding-logo-edge.gif",
-      "gifBytes": 2837303,
+      "gifBytes": 3280455,
       "gifWidth": 420,
       "gifHeight": 262,
       "gifFps": 6,
@@ -147,69 +147,69 @@
         {
           "start": 0.0,
           "text": "From My photos, choose Edit & download.",
-          "end": 3.54
+          "end": 3.79
         },
         {
-          "start": 3.54,
+          "start": 3.79,
           "text": "Open Brand and click Add branding.",
-          "end": 4.97
+          "end": 5.22
         },
         {
-          "start": 4.97,
+          "start": 5.22,
           "text": "In Logo, turn on Show logo for the infinity mark.",
-          "end": 7.23
+          "end": 7.5
         },
         {
-          "start": 7.23,
+          "start": 7.5,
           "text": "Open Text and clear the wording to keep just the logo.",
-          "end": 9.68
+          "end": 10.06
         },
         {
-          "start": 9.68,
+          "start": 10.06,
           "text": "Open Layout and reduce Size to make the logo smaller.",
-          "end": 12.49
+          "end": 13.78
         },
         {
-          "start": 12.49,
+          "start": 13.78,
           "text": "Choose the bottom left.",
-          "end": 13.73
+          "end": 15.09
         },
         {
-          "start": 13.73,
+          "start": 15.09,
           "text": "Drag the logo until its edge touches the corner of the photo.",
-          "end": 16.11
+          "end": 18.42
         },
         {
-          "start": 16.11,
+          "start": 18.42,
           "text": "Try a Background box. The whole box stays inside the photo.",
-          "end": 20.26
+          "end": 23.08
         },
         {
-          "start": 20.26,
+          "start": 23.08,
           "text": "Open Finish to preview the logo and choose Save photo.",
-          "end": 23.59
+          "end": 27.27
         },
         {
-          "start": 23.59,
+          "start": 27.27,
           "text": "Only your Download includes branding.",
-          "end": 25.6
+          "end": 29.28
         }
       ],
-      "rawDurationSec": 25.6
+      "rawDurationSec": 29.28
     },
     "download-history": {
       "title": "download-history",
       "platform": "desktop",
-      "durationSec": 28.29,
+      "durationSec": 38.33,
       "width": 1280,
       "height": 800,
       "webm": "download-history.webm",
-      "webmBytes": 758474,
+      "webmBytes": 898792,
       "poster": "download-history-poster.jpg",
-      "posterBytes": 55413,
+      "posterBytes": 54778,
       "posterAtSec": 14.2,
       "gif": "download-history.gif",
-      "gifBytes": 2825222,
+      "gifBytes": 3673563,
       "gifWidth": 420,
       "gifHeight": 262,
       "gifFps": 6,
@@ -219,45 +219,45 @@
         {
           "start": 0.0,
           "text": "In My photos, choose Edit & download on a new paid photo.",
-          "end": 4.21
+          "end": 5.33
         },
         {
-          "start": 4.21,
+          "start": 5.33,
           "text": "To skip editing, choose Finish → Save photo.",
-          "end": 7.28
+          "end": 8.47
         },
         {
-          "start": 7.28,
+          "start": 8.47,
           "text": "Hover over or tap the ? beside Download for help.",
-          "end": 9.82
+          "end": 11.05
         },
         {
-          "start": 9.82,
+          "start": 11.05,
           "text": "Open Other versions for Original photo or Enhanced 8K.",
-          "end": 12.73
+          "end": 13.94
         },
         {
-          "start": 12.73,
+          "start": 13.94,
           "text": "Choose Download for your saved photo, including any edits and branding.",
-          "end": 20.64
+          "end": 30.57
         },
         {
-          "start": 20.64,
+          "start": 30.57,
           "text": "Check the file details. Choose Keep editing to return.",
-          "end": 23.82
+          "end": 33.75
         },
         {
-          "start": 23.82,
+          "start": 33.75,
           "text": "Use a tab to edit or × to close.",
-          "end": 25.64
+          "end": 35.67
         },
         {
-          "start": 25.64,
+          "start": 35.67,
           "text": "Now choose Download or Edit in My photos.",
-          "end": 28.24
+          "end": 38.28
         }
       ],
-      "rawDurationSec": 28.24
+      "rawDurationSec": 38.28
     },
     "gallery-desktop": {
       "title": "gallery-desktop",
@@ -329,16 +329,16 @@
     "mobile-editor": {
       "title": "mobile-editor",
       "platform": "phone",
-      "durationSec": 57.83,
+      "durationSec": 57.75,
       "width": 390,
       "height": 844,
       "webm": "mobile-editor.webm",
-      "webmBytes": 1231026,
+      "webmBytes": 1201078,
       "poster": "mobile-editor-poster.jpg",
-      "posterBytes": 49133,
+      "posterBytes": 48816,
       "posterAtSec": 14.0,
       "gif": "mobile-editor.gif",
-      "gifBytes": 5928054,
+      "gifBytes": 5599551,
       "gifWidth": 220,
       "gifHeight": 476,
       "gifFps": 5,
@@ -348,79 +348,79 @@
         {
           "start": 0.0,
           "text": "On a phone, open My photos and tap Edit & download.",
-          "end": 3.63
+          "end": 3.74
         },
         {
-          "start": 3.63,
+          "start": 3.74,
           "text": "In Crop, tap Square for a full-resolution 1:1 crop.",
-          "end": 6.21
+          "end": 6.35
         },
         {
-          "start": 6.21,
+          "start": 6.35,
           "text": "Pinch to zoom. Spread two fingers to get closer, then drag the photo under the frame.",
-          "end": 10.79
+          "end": 10.57
         },
         {
-          "start": 10.79,
-          "text": "Hide the controls. Tap Adjust to reopen.",
-          "end": 13.05
+          "start": 10.57,
+          "text": "Tap the chevron, then tap Adjust.",
+          "end": 12.9
         },
         {
-          "start": 13.05,
+          "start": 12.9,
           "text": "Choose Rotate and drag the ruler. Tap −0.1° to fine-tune.",
-          "end": 16.6
+          "end": 16.64
         },
         {
-          "start": 16.6,
+          "start": 16.64,
           "text": "Choose Horizontal and swipe across the photo.",
-          "end": 19.54
+          "end": 19.62
         },
         {
-          "start": 19.54,
+          "start": 19.62,
           "text": "Choose Zoom and drag the photo to reframe it.",
-          "end": 22.49
+          "end": 22.68
         },
         {
-          "start": 22.49,
+          "start": 22.68,
           "text": "Tap the preview for fullscreen. Tap again to return.",
-          "end": 25.11
+          "end": 25.32
         },
         {
-          "start": 25.11,
+          "start": 25.32,
           "text": "In Brand, turn on Show logo. Pick a corner in Layout, then drag the mark to the edge.",
-          "end": 32.26
+          "end": 32.57
         },
         {
-          "start": 32.26,
+          "start": 32.57,
           "text": "Open Finish, review the preview and tap Save photo.",
-          "end": 35.66
+          "end": 35.98
         },
         {
-          "start": 35.66,
+          "start": 35.98,
           "text": "Tap Download for the saved photo with your edits and branding.",
-          "end": 55.85
+          "end": 55.78
         },
         {
-          "start": 55.85,
+          "start": 55.78,
           "text": "Tap Done to close.",
-          "end": 57.76
+          "end": 57.68
         }
       ],
-      "rawDurationSec": 57.76
+      "rawDurationSec": 57.68
     },
     "submit-gallery": {
       "title": "submit-gallery",
       "platform": "desktop",
-      "durationSec": 65.92,
+      "durationSec": 89.04,
       "width": 1280,
       "height": 800,
       "webm": "submit-gallery.webm",
-      "webmBytes": 1397567,
+      "webmBytes": 1581855,
       "poster": "submit-gallery-poster.jpg",
-      "posterBytes": 47098,
+      "posterBytes": 47124,
       "posterAtSec": 12.4,
       "gif": "submit-gallery.gif",
-      "gifBytes": 7256701,
+      "gifBytes": 9374015,
       "gifWidth": 420,
       "gifHeight": 262,
       "gifFps": 6,
@@ -430,50 +430,50 @@
         {
           "start": 0.0,
           "text": "To share a saved photo, open My photos and choose Edit.",
-          "end": 5.91
+          "end": 5.52
         },
         {
-          "start": 5.91,
+          "start": 5.52,
           "text": "Open Finish, then choose Share with Community.",
-          "end": 9.72
+          "end": 9.43
         },
         {
-          "start": 9.72,
+          "start": 9.43,
           "text": "On approval, the original, enhanced 8K and unbranded edit become public.",
-          "end": 13.52
+          "end": 13.24
         },
         {
-          "start": 13.52,
+          "start": 13.24,
           "text": "Confirm consent and submit.",
-          "end": 14.88
+          "end": 14.71
         },
         {
-          "start": 14.88,
-          "text": "Keep the window open. The timer shows how long you’ve waited.",
-          "end": 36.19
+          "start": 14.71,
+          "text": "Keep the window open. The timer shows elapsed time. The bar fills completely when the server confirms receipt.",
+          "end": 52.93
         },
         {
-          "start": 36.19,
+          "start": 52.93,
           "text": "An admin reviews each customer post. Four approved posts earn one token.",
-          "end": 39.83
+          "end": 56.55
         },
         {
-          "start": 39.83,
+          "start": 56.55,
           "text": "To update your post, choose Edit, then Finish and Update Community post.",
-          "end": 44.09
+          "end": 60.92
         },
         {
-          "start": 44.09,
+          "start": 60.92,
           "text": "Change your caption, confirm the terms and send the update for review.",
-          "end": 62.91
+          "end": 86.03
         },
         {
-          "start": 62.91,
+          "start": 86.03,
           "text": "Updates stay hidden during review and earn no extra credit.",
-          "end": 65.84
+          "end": 88.96
         }
       ],
-      "rawDurationSec": 65.84
+      "rawDurationSec": 88.96
     }
   },
   "generatedBy": "tools/help_media/capture.py",

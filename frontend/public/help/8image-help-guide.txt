@@ -114,7 +114,7 @@ transcript below it.
 Times refer to the recordings. Your own uploads and enhancements may take
 longer. If a video won’t play, choose GIF or follow the steps here.
 
-Enhance a photo and compare the result  (Desktop · 0:16)
+Enhance a photo and compare the result  (Desktop · 0:20)
 ------------------------------------------------------------------------------
 Follow a phone photo from upload to an 8K result. Compare the two images
 before deciding what to edit.
@@ -128,13 +128,13 @@ Steps:
 5. Open Compare to see both images side by side. Press Esc to return.
 Transcript:
   0:00  Open New photo to get started.
-  0:02  Choose a photo from your device.
-  0:04  Click Enhance to 8K. If the enhancement fails, you get your token
+  0:03  Choose a photo from your device.
+  0:05  Click Enhance to 8K. If the enhancement fails, you get your token
         back.
-  0:10  Choose Edit & download or Compare.
-  0:12  Compare shows both images side by side. Press Esc to return.
+  0:14  Choose Edit & download or Compare.
+  0:16  Compare shows both images side by side. Press Esc to return.
 
-The four editor tabs from Crop to Finish  (Desktop · 0:36)
+The four editor tabs from Crop to Finish  (Desktop · 0:41)
 ------------------------------------------------------------------------------
 Prepare a square photo for Instagram, adjust its perspective, place your logo
 and save the result.
@@ -151,18 +151,18 @@ Steps:
 7. Choose Download for a private copy. Sharing with Community is optional.
 Transcript:
   0:00  Open My photos and choose Edit & download on a new paid result.
-  0:04  In Crop, choose an aspect ratio.
-  0:06  Choose Square for a 1:1 crop at full resolution.
-  0:08  Drag the photo under the frame. Use the grid to line up your shot.
-  0:12  In Adjust, choose Rotate and drag the ruler to straighten the photo.
-  0:15  Try Vertical and Horizontal. Use the angle buttons to fine-tune.
-  0:19  Choose Zoom and drag the ruler for a closer view.
-  0:23  In Brand, add your logo. Open Layout to place it at the bottom left.
-  0:30  Check the preview in Finish.
-  0:32  Choose Save photo to confirm your edits.
-  0:34  Choose Download. Sharing is optional.
+  0:05  In Crop, choose an aspect ratio.
+  0:07  Choose Square for a 1:1 crop at full resolution.
+  0:09  Drag the photo under the frame. Use the grid to line up your shot.
+  0:13  In Adjust, choose Rotate and drag the ruler to straighten the photo.
+  0:17  Try Vertical and Horizontal. Use the angle buttons to fine-tune.
+  0:22  Choose Zoom and drag the ruler for a closer view.
+  0:27  In Brand, add your logo. Open Layout to place it at the bottom left.
+  0:34  Check the preview in Finish.
+  0:36  Choose Save photo to confirm your edits.
+  0:39  Choose Download. Sharing is optional.
 
-Logo-only branding & exact edges  (Desktop · 0:26)
+Logo-only branding & exact edges  (Desktop · 0:29)
 ------------------------------------------------------------------------------
 Make a logo-only mark, drag it to the edge of the photo and see how a
 background box changes its position.
@@ -183,15 +183,15 @@ Transcript:
   0:00  From My photos, choose Edit & download.
   0:04  Open Brand and click Add branding.
   0:05  In Logo, turn on Show logo for the infinity mark.
-  0:07  Open Text and clear the wording to keep just the logo.
+  0:08  Open Text and clear the wording to keep just the logo.
   0:10  Open Layout and reduce Size to make the logo smaller.
-  0:12  Choose the bottom left.
-  0:14  Drag the logo until its edge touches the corner of the photo.
-  0:16  Try a Background box. The whole box stays inside the photo.
-  0:20  Open Finish to preview the logo and choose Save photo.
-  0:24  Only your Download includes branding.
+  0:14  Choose the bottom left.
+  0:15  Drag the logo until its edge touches the corner of the photo.
+  0:18  Try a Background box. The whole box stays inside the photo.
+  0:23  Open Finish to preview the logo and choose Save photo.
+  0:27  Only your Download includes branding.
 
-Save a photo and download it again  (Desktop · 0:28)
+Save a photo and download it again  (Desktop · 0:38)
 ------------------------------------------------------------------------------
 See how to save a photo without making any edits, find the original and
 download the saved version directly from My photos.
@@ -207,14 +207,14 @@ Steps:
    a Download button in My photos.
 Transcript:
   0:00  In My photos, choose Edit & download on a new paid photo.
-  0:04  To skip editing, choose Finish → Save photo.
-  0:07  Hover over or tap the ? beside Download for help.
-  0:10  Open Other versions for Original photo or Enhanced 8K.
-  0:13  Choose Download for your saved photo, including any edits and
+  0:05  To skip editing, choose Finish → Save photo.
+  0:08  Hover over or tap the ? beside Download for help.
+  0:11  Open Other versions for Original photo or Enhanced 8K.
+  0:14  Choose Download for your saved photo, including any edits and
         branding.
-  0:21  Check the file details. Choose Keep editing to return.
-  0:24  Use a tab to edit or × to close.
-  0:26  Now choose Download or Edit in My photos.
+  0:31  Check the file details. Choose Keep editing to return.
+  0:34  Use a tab to edit or × to close.
+  0:36  Now choose Download or Edit in My photos.
 
 Download photos from the Community  (Desktop · 0:38)
 ------------------------------------------------------------------------------
@@ -248,10 +248,12 @@ Pinch, swipe and drag in the phone editor  (Phone · 0:58)
 Frame a square photo, straighten it and place a logo with your fingers. Check
 the preview in fullscreen, then save and download your photo.
 Steps:
-1. In My photos on a phone, tap Edit & download.
-2. In Crop, tap Square for a 1:1 frame at full resolution. Pinch to zoom and
-   drag to line up the photo.
-3. Tap the handle to collapse the controls, then tap Adjust to reopen them.
+1. In My photos, tap Edit & download. The four tabs appear down the left or
+   along the bottom, depending on how the photo fits.
+2. In Crop, tap Square for a 1:1 frame. Check Full resolution for the pixel
+   dimensions. Pinch to zoom and drag to line up the photo.
+3. Tap the chevron above the tools to hide them, then tap Adjust to reopen
+   them. You can also tap the selected tab to hide or show its tools.
 4. Choose Rotate and drag the ruler. Tap −0.1° for a small correction.
 5. Select Horizontal and swipe across the preview. Switch to Zoom to move the
    photo.
@@ -264,18 +266,18 @@ Transcript:
   0:04  In Crop, tap Square for a full-resolution 1:1 crop.
   0:06  Pinch to zoom. Spread two fingers to get closer, then drag the photo
         under the frame.
-  0:11  Hide the controls. Tap Adjust to reopen.
+  0:11  Tap the chevron, then tap Adjust.
   0:13  Choose Rotate and drag the ruler. Tap −0.1° to fine-tune.
   0:17  Choose Horizontal and swipe across the photo.
   0:20  Choose Zoom and drag the photo to reframe it.
-  0:22  Tap the preview for fullscreen. Tap again to return.
+  0:23  Tap the preview for fullscreen. Tap again to return.
   0:25  In Brand, turn on Show logo. Pick a corner in Layout, then drag the
         mark to the edge.
-  0:32  Open Finish, review the preview and tap Save photo.
+  0:33  Open Finish, review the preview and tap Save photo.
   0:36  Tap Download for the saved photo with your edits and branding.
   0:56  Tap Done to close.
 
-Share & update a Community post  (Desktop · 1:06)
+Share & update a Community post  (Desktop · 1:29)
 ------------------------------------------------------------------------------
 Start from a saved photo, review which files will be public and send the post
 for review. Then update the caption on the same post.
@@ -283,26 +285,29 @@ Steps:
 1. Choose Edit on your saved photo, then Finish → Share with Community.
 2. Read the terms. The original, enhanced 8K and your edit without branding
    become public when approved.
-3. Confirm consent, add an optional display name and caption, then submit for
-   review. Keep the window open until you see a confirmation.
+3. Confirm consent, add an optional display name and caption, then submit.
+   Keep the window open. The timer shows elapsed time and the bar estimates
+   progress. At 100%, the server has received your post for review.
 4. Each approved customer post earns 0.25 Community credit. Four approvals
    earn one token.
 5. To update the same post, choose Edit → Finish → Update Community post.
-6. Change your caption, confirm consent and submit again. Customer updates
-   return to review without earning extra credit.
+6. Change your caption, confirm consent and submit again. Wait for
+   confirmation. Customer updates return to review without earning extra
+   credit.
 Transcript:
   0:00  To share a saved photo, open My photos and choose Edit.
   0:06  Open Finish, then choose Share with Community.
-  0:10  On approval, the original, enhanced 8K and unbranded edit become
+  0:09  On approval, the original, enhanced 8K and unbranded edit become
         public.
-  0:14  Confirm consent and submit.
-  0:15  Keep the window open. The timer shows how long you’ve waited.
-  0:36  An admin reviews each customer post. Four approved posts earn one
+  0:13  Confirm consent and submit.
+  0:15  Keep the window open. The timer shows elapsed time. The bar fills
+        completely when the server confirms receipt.
+  0:53  An admin reviews each customer post. Four approved posts earn one
         token.
-  0:40  To update your post, choose Edit, then Finish and Update Community
+  0:57  To update your post, choose Edit, then Finish and Update Community
         post.
-  0:44  Change your caption, confirm the terms and send the update for review.
-  1:03  Updates stay hidden during review and earn no extra credit.
+  1:01  Change your caption, confirm the terms and send the update for review.
+  1:26  Updates stay hidden during review and earn no extra credit.
 
 03  ENHANCE A PHOTO
 ==============================================================================
@@ -567,9 +572,9 @@ Share a photo and earn Community credit
 4. Read the terms. On approval, the original, enhanced 8K and your edit
    without branding become public. Add an optional display name and caption,
    then confirm consent.
-5. Choose Share with Community or Update Community post. Keep the window open
-   until you see a confirmation. The bar shows that the request is in
-   progress, and the timer shows how long you’ve waited.
+5. Choose Share with Community or Update Community post and keep the window
+   open. The timer shows how long you’ve waited. Progress is an estimate until
+   the server confirms receipt and the bar reaches 100%.
 6. Customer posts and updates stay hidden until an admin approves them.
 7. Each new customer post earns 0.25 Community credit on approval. Four
    approvals earn one token. Updates earn no extra credit.
@@ -588,19 +593,20 @@ Rights, privacy and removal
 
 08  ON YOUR PHONE
 ==============================================================================
-Choose a tool below your photo and make changes directly on the preview. If an
-upload stalls in Brave on Android, try Chrome or Firefox.
+Look for Crop, Adjust, Brand and Finish down the left or along the bottom.
+Your phone uses whichever layout gives the photo more room.
 
-Four tabs at the bottom
+Find the controls
 ------------------------------------------------------------------------------
-Tap Crop, Adjust, Brand or Finish. Use × to close. Reset restores the full
-photo and clears the crop and adjustments while keeping your branding.
+When the tabs are on the left, look on the right for close, fullscreen, help
+and reset. Tap × to close. Reset restores the full photo and clears
+adjustments while keeping your branding.
 
 Frame your subject
 ------------------------------------------------------------------------------
-In Crop, choose an aspect ratio. Drag the photo under the frame or drag a
-corner to trim the edges. Pinch to zoom in Crop or Adjust. Spread two fingers
-to get closer and bring them together to zoom out.
+In Crop, choose an aspect ratio. Drag the photo under the frame or pull a
+corner inward to trim the edges. Check Full resolution for the pixel
+dimensions. Pinch to zoom in Crop or Adjust without changing those dimensions.
 
 Straighten the photo
 ------------------------------------------------------------------------------
@@ -621,9 +627,9 @@ and down to scroll.
 
 See more of the preview
 ------------------------------------------------------------------------------
-Tap the handle to hide the controls. Tap a tab to show them again. For
-fullscreen, tap the preview or use Open fullscreen preview. Tap the image
-again or use Exit fullscreen preview to return.
+Tap the selected tab or the chevron above the tools to hide them. Tap either
+again to bring them back. For fullscreen, tap the photo or the expand button.
+Tap the photo again or choose Exit fullscreen preview to return.
 
 Save and download on a phone
 ------------------------------------------------------------------------------
@@ -634,8 +640,9 @@ an action for help. If you change a setting, choose Save photo again.
 Large photos and HEIC
 ------------------------------------------------------------------------------
 Tap the upload panel to choose from Photos or Files. 8image converts HEIC/HEIF
-on the server. If conversion fails, export a JPEG and try again. If the file
-is too large, save a smaller copy first.
+on the server. If conversion fails, try a JPEG. If the file is too large, save
+a smaller copy first. If an upload stalls in Brave on Android, try Chrome or
+Firefox.
 
 09  PRICING & ACCOUNT
 ==============================================================================
@@ -772,15 +779,15 @@ gives you.
 Editor tabs, saving & downloads
 ------------------------------------------------------------------------------
 Choose the edits you want, save your changes and pick a file.
-- Editor tabs [Editor — left rail (desktop) / bottom rail (phone)] (desktop +
-  phone)
-    The four tabs are Crop → Adjust → Brand → Finish. With a tab focused, use
-    the arrow keys to switch tabs. Home and End take you to the first and last
-    tabs.
-- Close editor (X) [Editor header] (desktop + phone)
+- Editor tabs [Left on desktop, left or bottom on a phone] (desktop + phone)
+    The four tabs are Crop → Adjust → Brand → Finish. On a phone, tap the
+    selected tab to hide or show its tools. With a tab focused, use the arrow
+    keys to switch tabs. Home and End take you to the first and last tabs.
+- Close editor (X) [Top or right side of the editor] (desktop + phone)
     Closes the editor and keeps your draft. Choose Edit & download to resume.
     Esc also closes the editor unless you’re typing in a field.
-- Reset crop and adjustments (↺) [Editor header] (desktop + phone)
+- Reset crop and adjustments (↺) [Top or right side of the editor] (desktop +
+  phone)
     Restores the full photo and 1× zoom, and resets rotation and both
     perspective angles. Your branding stays in place. If the photo changes,
     choose Save photo again.
@@ -816,9 +823,10 @@ Choose the edits you want, save your changes and pick a file.
     In the editor, Done closes the editor and Keep editing returns to your
     photo. If you make changes, choose Save photo again. A direct download
     from My photos offers Done.
-- Controls sheet handle [Phone — above the bottom tabs] (phone)
-    Tap the chevron to hide the controls. Tap it again or select a tab to
-    bring them back.
+- Controls sheet handle [Phone, at the top of the tools panel] (phone)
+    Tap the chevron beside the hint to hide the tools. Tap it again or choose
+    any tab to bring them back. Tapping the selected tab also hides or shows
+    the tools.
 - Expand / Exit fullscreen [Open fullscreen preview / Exit fullscreen preview]
   (phone)
     Tap the photo or the expand button to hide the controls. Tap again or
@@ -826,8 +834,9 @@ Choose the edits you want, save your changes and pick a file.
 - Share with Community / Update Community post [Finish or Download complete in
   the editor] (desktop + phone)
     Review the three files that will be public. Confirm consent, add an
-    optional display name and caption, then submit. Customer posts and updates
-    stay hidden during review.
+    optional display name and caption, then submit. At 100% the server has
+    received your submission. Customer posts and updates stay hidden during
+    review.
 
 Crop — aspect ratio and resolution
 ------------------------------------------------------------------------------

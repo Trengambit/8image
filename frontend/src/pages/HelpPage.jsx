@@ -1209,7 +1209,7 @@ function EditorSection({ number }) {
       <Callout className="mt-4" icon="shield" tone="green">
         <strong className="font-semibold text-emerald-100">Drafts save automatically.</strong>{" "}
         Save photo in Finish confirms the version you can download or share. After a change,
-        choose Save photo again. To switch tabs with the keyboard, focus a tab and use ← / →,
+        choose Save photo again. To switch tabs with the keyboard, focus a tab and use the arrow keys,
         Home or End. Esc closes the editor unless you’re typing in a field.
       </Callout>
 
@@ -1467,8 +1467,8 @@ function MobileSection({ number }) {
     >
       <div className="flex flex-wrap gap-2">
         <DemoJump demoId="mobile-editor">Watch: the phone editor (touch)</DemoJump>
-        <QuietJump href="#controls-adjust" icon={<FileText className="h-3.5 w-3.5 text-orange-400" aria-hidden="true" />}>
-          Touch controls in the reference
+        <QuietJump href="#controls-editor-shell" icon={<FileText className="h-3.5 w-3.5 text-orange-400" aria-hidden="true" />}>
+          Editor tabs and touch controls
         </QuietJump>
       </div>
 
@@ -1478,9 +1478,8 @@ function MobileSection({ number }) {
           Quick tip
         </span>
         <span>
-          <strong className="font-semibold">Pinch to zoom</strong> without changing the pixel
-          dimensions. Drag a corner in Crop to trim the edges and check{" "}
-          <strong className="font-semibold">Full resolution</strong> to see how many pixels remain.
+          <strong className="font-semibold">Tap the selected tab</strong> to hide the tools
+          and see more of your photo. Tap it again to keep editing.
         </span>
       </div>
 

@@ -352,20 +352,22 @@
 .edit-steps button:not([data-action-help]) { font-size: 13px; font-weight: 500; }
 .edit-steps > div button:nth-child(3) { color: var(--accent); }
 
-@media (max-width: 1023px) and (min-height: 521px) {
-  .photo-editor[data-step=finalize] .edit-controls {
+@media (min-height: 521px) {
+  .edit-phone[data-step=finalize] .edit-controls {
     height: auto;
     max-height: clamp(215px, 36dvh, 310px);
   }
 }
+.edit-phone .edit-sheet[data-collapsed=true] .edit-controls { display: none; }
 @media (max-width: 1023px) {
-  .edit-sheet[data-collapsed=true] .edit-controls { display: none; }
+  .photo-editor[data-admin-crop=true] .edit-sheet[data-collapsed=true] .edit-controls { display: none; }
   .photo-editor[data-admin-crop=true] .edit-target { display: none; }
   .photo-editor[data-admin-crop=true] .edit-title { display: block; flex: 1; }
   .photo-editor[data-admin-crop=true] .edit-title p { display: none; }
 }
+.edit-phone .edit-panel { margin: auto; max-width: 540px; }
 @media (min-width: 560px) and (max-width: 1023px) and (min-height: 521px) {
-  .edit-panel { margin: auto; max-width: 540px; }
+  .photo-editor[data-admin-crop=true] .edit-panel { margin: auto; max-width: 540px; }
   .edit-sheet-bar { padding-inline: max(8px, (100% - 560px) / 2); }
   .edit-nav { padding-inline: max(8px, (100% - 600px) / 2); }
 }
@@ -411,53 +413,51 @@
   .edit-nav-item [data-action-help] { top: 6px; right: 4px; }
   .edit-nav-item [role=tab][aria-selected=true]::before { top: 0; }
 }
-@media (min-width: 1024px) {
-  .edit-header { justify-content: flex-start; min-height: 72px; gap: 20px; padding-inline: 22px; }
-  .edit-title { display: block; flex: 1; }
-  .edit-title p { margin-top: 3px; }
-  .edit-target { color: var(--accent); font-size: 13px; }
-  .edit-reset { order: 0; }
-  .edit-close { flex-direction: row; }
-  .edit-header :is(.edit-reset,.edit-close) button:not([data-action-help]) {
-    background: #161617;
-    border: 1px solid var(--line);
-    padding-inline: 12px;
-  }
-  .edit-body, .edit-work-row { flex-direction: row; }
-  .edit-nav {
-    order: 0;
-    flex-direction: column;
-    padding: 20px 10px;
-    gap: 10px;
-    width: 152px;
-    border-top: 0;
-    border-right: 1px solid var(--line);
-  }
-  .edit-nav-item { flex: none; }
-  .edit-nav-item [role=tab] {
-    flex-direction: row;
-    justify-content: flex-start;
-    gap: 9px;
-    padding: 0 30px 0 12px;
-    height: 48px;
-    font-size: 13px;
-  }
-  .edit-nav-item [role=tab][aria-selected=true] { background: #ff82221b; }
-  .edit-nav-item [role=tab][aria-selected=true]::before { display: none; }
-  .edit-nav-item [data-action-help] { top: 8px; right: 2px; }
-  .edit-stage-wrap, .photo-editor[data-step=crop] .edit-stage-wrap { padding: 26px; }
-  .edit-sheet { width: clamp(354px, 28vw, 416px); border-top: 0; border-left: 1px solid var(--line); }
-  .edit-sheet-bar { padding-inline: 18px 10px; height: 64px; }
-  .edit-fold { display: none; }
-  .edit-expand { flex-direction: row; }
-  .edit-hint { text-align: left; font-size: 13px; }
-  .edit-controls { height: auto; padding: 20px 16px; }
-  .edit-crop, .edit-adjust { gap: 20px; }
-  .edit-choice > button:first-child { height: 66px; }
-  .edit-crop .edit-choice > button:first-child { font-size: 11px; }
-  .edit-choices { gap: 2px; }
-  .edit-crop .edit-choice > button:first-child > svg { width: 23px; margin-right: 20px; }
+:where(.photo-editor[data-layout=desktop]) .edit-header { justify-content: flex-start; min-height: 72px; gap: 20px; padding-inline: 22px; }
+:where(.photo-editor[data-layout=desktop]) .edit-title { display: block; flex: 1; }
+:where(.photo-editor[data-layout=desktop]) .edit-title p { margin-top: 3px; }
+:where(.photo-editor[data-layout=desktop]) .edit-target { color: var(--accent); font-size: 13px; }
+:where(.photo-editor[data-layout=desktop]) .edit-reset { order: 0; }
+:where(.photo-editor[data-layout=desktop]) .edit-close { flex-direction: row; }
+:where(.photo-editor[data-layout=desktop]) .edit-header :is(.edit-reset,.edit-close) button:not([data-action-help]) {
+  background: #161617;
+  border: 1px solid var(--line);
+  padding-inline: 12px;
 }
+:where(.photo-editor[data-layout=desktop]) :is(.edit-body, .edit-work-row) { flex-direction: row; }
+:where(.photo-editor[data-layout=desktop]) .edit-nav {
+  order: 0;
+  flex-direction: column;
+  padding: 20px 10px;
+  gap: 10px;
+  width: 152px;
+  border-top: 0;
+  border-right: 1px solid var(--line);
+}
+:where(.photo-editor[data-layout=desktop]) .edit-nav-item { flex: none; }
+:where(.photo-editor[data-layout=desktop]) .edit-nav-item [role=tab] {
+  flex-direction: row;
+  justify-content: flex-start;
+  gap: 9px;
+  padding: 0 30px 0 12px;
+  height: 48px;
+  font-size: 13px;
+}
+:where(.photo-editor[data-layout=desktop]) .edit-nav-item [role=tab][aria-selected=true] { background: #ff82221b; }
+:where(.photo-editor[data-layout=desktop]) .edit-nav-item [role=tab][aria-selected=true]::before { display: none; }
+:where(.photo-editor[data-layout=desktop]) .edit-nav-item [data-action-help] { top: 8px; right: 2px; }
+:where(.photo-editor[data-layout=desktop]) .edit-stage-wrap, .photo-editor:where([data-layout=desktop])[data-step=crop] .edit-stage-wrap { padding: 26px; }
+:where(.photo-editor[data-layout=desktop]) .edit-sheet { width: clamp(354px, 28vw, 416px); border-top: 0; border-left: 1px solid var(--line); }
+:where(.photo-editor[data-layout=desktop]) .edit-sheet-bar { padding-inline: 18px 10px; height: 64px; }
+:where(.photo-editor[data-layout=desktop]) .edit-fold { display: none; }
+:where(.photo-editor[data-layout=desktop]) .edit-expand { flex-direction: row; }
+:where(.photo-editor[data-layout=desktop]) .edit-hint { text-align: left; font-size: 13px; }
+:where(.photo-editor[data-layout=desktop]) .edit-controls { height: auto; padding: 20px 16px; }
+:where(.photo-editor[data-layout=desktop]) :is(.edit-crop, .edit-adjust) { gap: 20px; }
+:where(.photo-editor[data-layout=desktop]) .edit-choice > button:first-child { height: 66px; }
+:where(.photo-editor[data-layout=desktop]) .edit-crop .edit-choice > button:first-child { font-size: 11px; }
+:where(.photo-editor[data-layout=desktop]) .edit-choices { gap: 2px; }
+:where(.photo-editor[data-layout=desktop]) .edit-crop .edit-choice > button:first-child > svg { width: 23px; margin-right: 20px; }
 .photo-editor[data-keyboard] .edit-controls { max-height: max(130px, calc(var(--edit-height) - 205px)); }
 .photo-editor[data-immersive=true] :is(.edit-header, .edit-nav, .edit-sheet) { display: none; }
 .photo-editor[data-immersive=true] .edit-stage-wrap { background: black; padding: 0; margin: 0; }

@@ -12055,6 +12055,7 @@ class SaasBackendTest(unittest.TestCase):
                 self.assertFalse(admin_view["can_update"])
                 self.assertIsNone(admin_view["display_name"])
                 self.assertIsNone(admin_view["caption"])
+                self.assertNotIn("submission_estimate_seconds", admin_view)
 
                 entry_dir = os.path.join(config.MEDIA_DIR, "showcase", entry_id)
                 before_path = os.path.join(entry_dir, "before.png")
@@ -12734,6 +12735,68 @@ class SaasBackendTest(unittest.TestCase):
             except Exception:
                 pass
             self.logout()
+
+    def test_showcase_submission_estimates_use_only_recent_successes_by_action(self):
+        from collections import deque
+        from unittest.mock import patch
+        import showcase
+
+        client = self.app.test_client()
+        self.login_admin(client=client)
+        rate_limit.reset_all()
+        self.addCleanup(rate_limit.reset_all)
+        durations = {
+            action: deque(maxlen=window.maxlen)
+            for action, window in showcase._submission_durations.items()
+        }
+        with patch.object(showcase, "_submission_durations", durations), self.mock_kie():
+            response = self.enhance(client=client)
+            self.assertEqual(response.status_code, 202, response.get_json())
+            gid = response.get_json()["generation"]["id"]
+            info = self.wait_generation(gid, client=client)["showcase"]
+            self.assertEqual(info["submission_estimate_seconds"], {"create": 30, "update": 30})
+            headers = self.headers(client)
+            response = client.post(
+                f"/api/generations/{gid}/finalize",
+                json={"crop": {"x": 0, "y": 0, "w": 1, "h": 1}},
+                headers=headers,
+            )
+            self.assertEqual(response.status_code, 200, response.get_json())
+
+            def submit(**options):
+                return client.post(
+                    "/api/showcase/submissions",
+                    json={"generation_id": gid, "consent": True, **options},
+                    headers=headers,
+                )
+
+            # Time real create and update requests without sleeping. A rejected
+            # submission must not contribute a near-zero sample.
+            self.assertEqual(submit(consent=False).status_code, 400)
+            with patch.object(showcase, "time", wraps=time) as clock:
+                clock.perf_counter.side_effect = [100, 112, 200, 251]
+                created = submit()
+                self.assertEqual(created.status_code, 201, created.get_json())
+                entry_id = created.get_json()["entry"]["id"]
+                self.addCleanup(client.delete, f"/api/admin/showcase/{entry_id}", headers=headers)
+                updated = submit(update=True, entry_id=entry_id)
+                self.assertEqual(updated.status_code, 200, updated.get_json())
+            self.assertEqual(submit(update=True, consent=False).status_code, 400)
+            self.assertEqual(list(durations["create"]), [12])
+            self.assertEqual(list(durations["update"]), [51])
+            info = self.wait_generation(gid, client=client)["showcase"]
+            self.assertEqual(info["submission_estimate_seconds"], {"create": 24, "update": 37})
+            self.assertNotIn("submission_estimate_seconds", client.get("/api/showcase").get_data(as_text=True))
+
+            # Old results roll off. A single unusually long request should
+            # not dominate the estimate, even once the window is full.
+            window = durations["create"]
+            self.assertEqual(window.maxlen, 15)
+            window.extend([8] * 14 + [1200])
+            self.assertNotIn(12, window)
+            self.assertEqual(showcase._submission_estimates_seconds(), {"create": 8, "update": 37})
+            window.extend([9, 10, 11, 12, 21])
+            self.assertEqual(showcase._submission_estimates_seconds()["create"], 21)
 
     def test_showcase_submission_uses_render_throttle_and_concurrency_gate(self):
         self.logout()

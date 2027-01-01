@@ -29,8 +29,8 @@ poster. See [the capture report](capture_report.json) for the latest run.
 | `branding-logo-edge` | Enable the logo, clear **Text**, size and position the mark in **Layout**, drag it to the edge, try a background box in **Style** and preview the saved photo. |
 | `download-history` | Start in **My photos**, skip to **Finish**, choose **Save photo**, hover over **?**, expand **Other versions** and download the saved copy. Choose **Keep editing**, then close with × to show the direct **Download** on the saved card. |
 | `gallery-desktop` | Browse Community signed out, compare versions, hover over **?**, open **Other versions**, download the creator’s edit, and send an optional **Using this photo?** note. |
-| `mobile-editor` | Pinch to zoom and drag to reframe. Collapse the controls, drag the **Rotate** ruler, swipe the photo with **Horizontal** selected and reposition it with **Zoom**. Try fullscreen, place branding and choose **Save photo → Download**. |
-| `submit-gallery` | On a saved photo, choose **Edit → Finish → Share with Community**. Confirm consent, submit, then use **Update Community post** to send a new caption for review. |
+| `mobile-editor` | Pinch to zoom and drag to reframe. Tap the chevron to hide the tools, tap **Adjust** to reopen them and drag the **Rotate** ruler. Swipe with **Horizontal** selected and reposition with **Zoom**. Try fullscreen, place branding and choose **Save photo → Download**. |
+| `submit-gallery` | On a saved photo, choose **Edit → Finish → Share with Community**. Confirm consent, submit and wait for confirmation. Use **Update Community post** to send a new caption for review. |
 
 Each silent clip starts when the visitor presses play and loops inline. The player uses
 `preload="none"` and a poster. It overlays captions from `media-manifest.json` on the
@@ -138,6 +138,11 @@ The recorder stops its own server when finished unless you pass `--keep-server`.
   shorter side. The built-in recorder’s 6144 × 8192 image gives a 6144 × 6144 square.
   A standard test server’s 1200 × 1600 fixture gives a 1200 × 1200 square. Presets
   change only the aspect ratio.
+- **Phone layout.** The editor chooses the layout that gives the photo more room. Look
+  for **Crop**, **Adjust**, **Brand** and **Finish** on the left with close, fullscreen,
+  help and reset on the right, or for a horizontal row of tabs along the bottom.
+  The chevron beside the hint hides and shows the tools. Tapping the selected tab
+  does the same. The recording uses the chevron, then reopens the tools with **Adjust**.
 - **Editor gestures.** Each scene selects an Adjust tool before using its ruler or angle
   buttons. `drag_ruler()` drags from the centre by a relative distance and checks that the
   selected value changed. The phone scene also checks that a swipe changed **Horizontal**
@@ -148,8 +153,9 @@ The recorder stops its own server when finished unless you pass `--keep-server`.
   message. **No thanks** skips the note and leaves the viewer open.
 - **Community submission.** The editor’s accessible dialog name is **Edit and crop image**.
   `editor-gallery-submit` opens **Share with Community** or **Update Community post**.
-  The scene confirms consent, fills the optional fields and submits. It shows the
-  progress bar and elapsed time while the server prepares the full-resolution photo.
+  The scene confirms consent, fills the optional fields and submits. The timer shows
+  elapsed time. The bar estimates progress and reaches 100% only when the server
+  confirms the submission or update. Customer posts still need approval.
   The recorder waits up to 45 seconds for each confirmation.
 - **GIF fallback.** Desktop uses 6 fps, a width of 420 pixels and 48 colours. The phone
   clip uses 5 fps, a width of 220 pixels and 40 colours.

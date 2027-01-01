@@ -18,7 +18,9 @@ import { BrandingPanel } from "@/components/BrandingPanel";
 import { AdjustControls, adjustmentValue } from "@/components/editor/AdjustControls";
 import { CropControls } from "@/components/editor/CropControls";
 import { PhotoStage } from "@/components/editor/PhotoStage";
+import { useEditorLayout } from "@/components/editor/useEditorLayout";
 import "@/components/editor/editor.css";
+import "@/components/editor/mobile.css";
 import { ActionHelp, ShareHelp } from "@/components/PhotoActions";
 import { FinalizePanel } from "@/components/editor/FinalizePanel";
 import { BusyProgress, InlineProgress, ProgressBar } from "@/components/ProgressBar";
@@ -90,14 +92,6 @@ function makePreviewSource(image, maxEdge = 2000) {
   return canvas;
 }
 
-function isMobileViewport() {
-  return (
-    typeof window !== "undefined" &&
-    typeof window.matchMedia === "function" &&
-    window.matchMedia("(max-width: 1023px)").matches
-  );
-}
-
 function isEditableTarget(target) {
   if (!target || typeof target !== "object") return false;
   const tag = target.tagName;
@@ -111,19 +105,22 @@ function isEditableTarget(target) {
   }
 }
 
-/** Track the desktop breakpoint so the tab rail can be vertical beside the stage. */
-function useDesktopLayout() {
+/** Keep the desktop editor and the separate admin copy flow independent. */
+function useDesktopLayout(cropOnly) {
+  const queryString = cropOnly
+    ? "(min-width: 1024px)"
+    : "(min-width: 1024px) and (min-height: 521px) and (orientation: landscape), (min-width: 1280px) and (min-height: 521px)";
   const [desktop, setDesktop] = useState(() => {
     if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
       return true;
     }
-    return window.matchMedia("(min-width: 1024px)").matches;
+    return window.matchMedia(queryString).matches;
   });
   useEffect(() => {
     if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
       return undefined;
     }
-    const query = window.matchMedia("(min-width: 1024px)");
+    const query = window.matchMedia(queryString);
     const update = () => setDesktop(query.matches);
     update();
     if (typeof query.addEventListener === "function") {
@@ -135,7 +132,7 @@ function useDesktopLayout() {
       return () => query.removeListener(update);
     }
     return undefined;
-  }, []);
+  }, [queryString]);
   return desktop;
 }
 
@@ -191,6 +188,7 @@ export function ImageEditor({
   const [draftState, setDraftState] = useState("idle");
   const [immersive, setImmersive] = useState(false);
   const [sheetCollapsed, setSheetCollapsed] = useState(false);
+  const [openingAspect, setOpeningAspect] = useState(1);
   const [stageBox, setStageBox] = useState({ w: 0, h: 0 });
   const [brandingLayoutPct, setBrandingLayoutPct] = useState(null);
   const [previewSource, setPreviewSource] = useState(null);
@@ -218,7 +216,9 @@ export function ImageEditor({
   const dragCleanupRef = useRef(null);
   const logoObjectUrlRef = useRef("");
   const editorId = useId().replace(/:/g, "");
-  const desktopLayout = useDesktopLayout();
+  const desktopLayout = useDesktopLayout(cropOnly);
+  const mobile = !desktopLayout && !cropOnly;
+  const layout = useEditorLayout(dialogRef, open && mobile, openingAspect, sheetCollapsed);
   const tabElementId = (id) => `${editorId}-tab-${id}`;
   const tabPanelId = `${editorId}-tabpanel`;
   valueRef.current = value;
@@ -271,8 +271,8 @@ export function ImageEditor({
     ];
   }, [cropOnly, showWatermarkTab]);
 
-  // Restore the saved frame before the first paint. The header and crop
-  // controls must never flash the dimensions of the uncropped master.
+  // Restore the saved frame before the first paint, including the shape
+  // used to choose the initial mobile layout.
   useLayoutEffect(() => {
     if (!open || !image) return;
     const W = sourceWidth || image.naturalWidth || image.width;
@@ -298,6 +298,7 @@ export function ImageEditor({
     const savedCrop = { ...(current.crop || FULL_CROP) };
     const savedPreset = presetById(current.presetId);
     const savedAspect = (savedCrop.w * W) / (savedCrop.h * H);
+    setOpeningAspect(savedAspect);
     const original = !current.presetId || current.presetId === ORIGINAL_PRESET;
     const matches = savedPreset && sameAspect(savedAspect, savedPreset.aspect);
     setPresetId(matches ? savedPreset.id :
@@ -388,9 +389,8 @@ export function ImageEditor({
     setPreviewSource(makePreviewSource(image, 1800));
   }, [open, image]);
 
-  // Fit the stage to the exact space left by the header, bottom steps and
-  // controls sheet (mobile) or the side rail + controls column (desktop).
-  useEffect(() => {
+  // Measure before painting so switching layouts never shows the old frame.
+  useLayoutEffect(() => {
     if (!open) return undefined;
     const el = stageAreaRef.current;
     if (!el) return undefined;
@@ -413,7 +413,7 @@ export function ImageEditor({
       window.removeEventListener("resize", measure);
       window.removeEventListener("orientationchange", measure);
     };
-  }, [open, successInfo, immersive, activeTab]);
+  }, [open, successInfo, immersive, activeTab, sheetCollapsed, layout.sides, layout.aside, desktopLayout]);
 
   useEffect(() => {
     const changed = immersiveRef.current !== immersive;
@@ -862,7 +862,7 @@ export function ImageEditor({
         !moved &&
         ev &&
         ev.type === "pointerup" &&
-        isMobileViewport() &&
+        !desktopLayout &&
         !busy
       ) {
         setImmersive((value) => !value);
@@ -911,16 +911,19 @@ export function ImageEditor({
     setLocalError("");
   };
 
-  const selectStep = (id) => {
+  const selectStep = (id, toggle = false) => {
     if (busy) return;
+    if (toggle && mobile && id === activeTab) {
+      setSheetCollapsed((value) => !value);
+      return;
+    }
     if (id !== activeTab) setAdjustTool("rotation");
     setActiveTab(id);
     setSheetCollapsed(false);
   };
 
   // WAI-ARIA tabs keyboard support: roving tabindex + arrow/Home/End.
-  // Both axes work in either orientation (horizontal on the mobile bottom rail,
-  // vertical on the desktop side rail).
+  // Both axes work in either orientation. Keyboard navigation opens the panel.
   const handleTabListKeyDown = (event) => {
     if (event.ctrlKey || event.metaKey || event.altKey) return;
     // No step switching while an edit request is in flight (Finalize or a
@@ -1174,6 +1177,18 @@ export function ImageEditor({
     branding: wmActive ? "Drag your name or logo" : "Brand",
     finalize: "Finish",
   }[activeTab];
+  const expandButton = (
+    <div className="edit-expand">
+      <button type="button" data-testid="editor-fullscreen-toggle"
+        aria-label="Open fullscreen preview" onClick={() => setImmersive(true)}>
+        <Expand size={17} aria-hidden="true" />
+        {mobile && (layout.sides ? "View" : "Fullscreen")}
+      </button>
+      <ActionHelp label="Fullscreen preview">
+        See your cropped photo with your edits and branding, without the grid. Tap the photo to return.
+      </ActionHelp>
+    </div>
+  );
 
   // Applying-progress display (used by admin/public server-baked copy flows).
   const progressPhase = applyingProgress?.phase || "preparing";
@@ -1323,20 +1338,26 @@ export function ImageEditor({
   return (
     <div
       ref={dialogRef}
-      className="photo-editor fixed inset-0 z-[85] flex flex-col bg-[#080809]"
+      className={cn("photo-editor fixed inset-0 z-[85] flex flex-col bg-[#080809]",
+        mobile && !immersive && !successInfo && "edit-phone")}
       data-immersive={immersive}
       data-admin-crop={cropOnly}
+      data-layout={desktopLayout ? "desktop" : layout.sides ? "sides" : "rows"}
+      data-aside={layout.aside}
+      data-collapsed={sheetCollapsed}
+      style={layout.style}
       data-step={activeTab}
       role="dialog"
       aria-modal="true"
       aria-label="Edit and crop image"
       onClick={() => {
-        if (!brandDragging && !busy) handleClose();
+        // The narrow margins on a phone are safe areas for the notch and home indicator.
+        if (!mobile && !brandDragging && !busy) handleClose();
       }}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="relative flex h-full w-full flex-col overflow-hidden bg-[#0b0b0c]"
+        className="edit-layout relative flex h-full w-full flex-col overflow-hidden bg-[#0b0b0c]"
       >
         {successInfo ? (
           <div
@@ -1429,9 +1450,11 @@ export function ImageEditor({
                 </h2>
                 <p className="truncate text-xs text-zinc-400">{modalSubtitle}</p>
               </div>
-              <span data-testid="editor-target-dims" className="edit-target">
-                {formatDims(targetW, targetH)}
-              </span>
+              {(cropOnly || (desktopLayout && activeTab !== "crop" && activeTab !== "finalize")) && (
+                <span data-testid="editor-target-dims" className="edit-target">
+                  {formatDims(targetW, targetH)}
+                </span>
+              )}
               {cropOnly ? (
                 <div className="flex shrink-0 items-center gap-1 sm:gap-1.5 lg:hidden">
                   <button
@@ -1517,10 +1540,12 @@ export function ImageEditor({
                   </ActionHelp>
                 </div>
               )}
+              {mobile && expandButton}
               <div className="edit-close">
                 <button ref={closeButtonRef} type="button" onClick={handleClose} disabled={busy}
                   aria-label="Close editor" data-testid={cropOnly ? "editor-close" : "editor-cancel"}>
                   <X size={20} aria-hidden="true" />
+                  {mobile && "Close"}
                 </button>
                 <ActionHelp label="Close editor">
                   {cropOnly
@@ -1534,7 +1559,7 @@ export function ImageEditor({
 
             <div className="edit-body">
               <div role="tablist" aria-label="Editing steps" className="edit-nav"
-                aria-orientation={desktopLayout ? "vertical" : "horizontal"}
+                aria-orientation={desktopLayout || layout.sides ? "vertical" : "horizontal"}
                 onKeyDown={handleTabListKeyDown}>
                 {tabs.map((tab) => {
                   const Icon = tab.icon;
@@ -1543,9 +1568,10 @@ export function ImageEditor({
                     <div className="edit-nav-item" key={tab.id}>
                       <button type="button" id={tabElementId(tab.id)}
                         role="tab" aria-selected={active} aria-disabled={busy || undefined}
+                        aria-expanded={mobile && active ? !sheetCollapsed : undefined}
                         aria-controls={tabPanelId} aria-label={tab.label}
                         tabIndex={active ? 0 : -1} disabled={busy} data-tab-id={tab.id}
-                        data-testid={`editor-tab-${tab.id}`} onClick={() => selectStep(tab.id)}>
+                        data-testid={`editor-tab-${tab.id}`} onClick={() => selectStep(tab.id, true)}>
                         <Icon size={20} aria-hidden="true" />
                         <span>{tab.label}</span>
                       </button>
@@ -1555,6 +1581,7 @@ export function ImageEditor({
                           : cropOnly
                           ? "Add text or a logo to a separate copy. Drag the branding on the photo to move it."
                           : STEP_HELP[tab.id]}
+                        {mobile && active && " Tap the selected step again to hide or show its controls."}
                       </ActionHelp>
                     </div>
                   );
@@ -1571,7 +1598,7 @@ export function ImageEditor({
                     logoImage={logoState.image} onLayout={setBrandingLayoutPct}
                     onReframe={reframePhoto} onAdjust={adjust}
                     onTap={() => {
-                      if (immersive || isMobileViewport()) setImmersive(!immersive);
+                      if (immersive || !desktopLayout) setImmersive(!immersive);
                     }}>
                     {activeTab === "branding" && wmActive && (
                       <>
@@ -1598,25 +1625,20 @@ export function ImageEditor({
                     <div className="edit-sheet-bar">
                       <div className="edit-fold">
                         <button type="button" data-testid="editor-sheet-toggle"
+                          aria-controls={tabPanelId}
+                          disabled={busy}
                           aria-expanded={!sheetCollapsed}
                           aria-label={sheetCollapsed ? "Show editing controls" : "Hide editing controls"}
                           onClick={() => setSheetCollapsed((value) => !value)}>
-                          <ChevronDown size={18} className={sheetCollapsed ? "rotate-180" : ""} />
+                          <ChevronDown size={18} aria-hidden="true" />
+                          {mobile && <span className="edit-hint">{sheetCollapsed ? "Show tools" : gestureHint}</span>}
                         </button>
                         <ActionHelp label="Editing controls">
                           Hide the tools to give your photo more room. Tap the arrow or a step to bring them back.
                         </ActionHelp>
                       </div>
-                      <span className="edit-hint">{sheetCollapsed && !desktopLayout ? "Show tools" : gestureHint}</span>
-                      <div className="edit-expand">
-                        <button type="button" data-testid="editor-fullscreen-toggle"
-                          aria-label="Open fullscreen preview" onClick={() => setImmersive(true)}>
-                          <Expand size={17} />
-                        </button>
-                        <ActionHelp label="Fullscreen preview">
-                          See your cropped photo with your edits and branding, without the grid. Tap the photo to return.
-                        </ActionHelp>
-                      </div>
+                      {!mobile && <span className="edit-hint">{sheetCollapsed && !desktopLayout ? "Show tools" : gestureHint}</span>}
+                      {!mobile && expandButton}
                     </div>
                     <div ref={controlsRef} data-testid="editor-controls" className="edit-controls">
                       {renderedTabPanel}
@@ -1628,7 +1650,7 @@ export function ImageEditor({
                   <div
                     data-testid="editor-progress"
                     className={cn(
-                      "shrink-0 border-t border-border/70 bg-[#0b0b0c] px-3 pt-2.5 sm:px-5",
+                      "edit-progress shrink-0 border-t border-border/70 bg-[#0b0b0c] px-3 pt-2.5 sm:px-5",
                       immersive && "hidden"
                     )}
                   >
@@ -1645,7 +1667,7 @@ export function ImageEditor({
                   (savingLocal || finalizingLocal || downloadingLocal) && (
                     <div
                       className={cn(
-                        "shrink-0 border-t border-border/70 bg-[#0b0b0c] px-3 pt-2.5 sm:px-5",
+                        "edit-progress shrink-0 border-t border-border/70 bg-[#0b0b0c] px-3 pt-2.5 sm:px-5",
                         immersive && "hidden"
                       )}
                     >

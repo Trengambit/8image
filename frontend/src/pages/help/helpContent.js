@@ -343,7 +343,7 @@ export const COMMUNITY_STEPS = [
   "Choose Edit & download, make any changes and select Finish → Save photo. For an already saved photo, choose Edit → Finish.",
   "Choose Share with Community or, if you already have a post, Update Community post.",
   "Read the terms. On approval, the original, enhanced 8K and your edit without branding become public. Add an optional display name and caption, then confirm consent.",
-  "Choose Share with Community or Update Community post. Keep the window open until you see a confirmation. The bar shows that the request is in progress, and the timer shows how long you’ve waited.",
+  "Choose Share with Community or Update Community post and keep the window open. The timer shows how long you’ve waited. Progress is an estimate until the server confirms receipt and the bar reaches 100%.",
   "Customer posts and updates stay hidden until an admin approves them.",
   "Each new customer post earns 0.25 Community credit on approval. Four approvals earn one token. Updates earn no extra credit.",
 ];
@@ -410,15 +410,15 @@ export const GALLERY_GUIDE = {
 
 export const MOBILE_GUIDE = {
   intro:
-    "Choose a tool below your photo and make changes directly on the preview. If an upload stalls in Brave on Android, try Chrome or Firefox.",
+    "Look for Crop, Adjust, Brand and Finish down the left or along the bottom. Your phone uses whichever layout gives the photo more room.",
   items: [
     {
-      title: "Four tabs at the bottom",
-      text: "Tap Crop, Adjust, Brand or Finish. Use × to close. Reset restores the full photo and clears the crop and adjustments while keeping your branding.",
+      title: "Find the controls",
+      text: "When the tabs are on the left, look on the right for close, fullscreen, help and reset. Tap × to close. Reset restores the full photo and clears adjustments while keeping your branding.",
     },
     {
       title: "Frame your subject",
-      text: "In Crop, choose an aspect ratio. Drag the photo under the frame or drag a corner to trim the edges. Pinch to zoom in Crop or Adjust. Spread two fingers to get closer and bring them together to zoom out.",
+      text: "In Crop, choose an aspect ratio. Drag the photo under the frame or pull a corner inward to trim the edges. Check Full resolution for the pixel dimensions. Pinch to zoom in Crop or Adjust without changing those dimensions.",
     },
     {
       title: "Straighten the photo",
@@ -434,7 +434,7 @@ export const MOBILE_GUIDE = {
     },
     {
       title: "See more of the preview",
-      text: "Tap the handle to hide the controls. Tap a tab to show them again. For fullscreen, tap the preview or use Open fullscreen preview. Tap the image again or use Exit fullscreen preview to return.",
+      text: "Tap the selected tab or the chevron above the tools to hide them. Tap either again to bring them back. For fullscreen, tap the photo or the expand button. Tap the photo again or choose Exit fullscreen preview to return.",
     },
     {
       title: "Save and download on a phone",
@@ -442,7 +442,7 @@ export const MOBILE_GUIDE = {
     },
     {
       title: "Large photos and HEIC",
-      text: "Tap the upload panel to choose from Photos or Files. 8image converts HEIC/HEIF on the server. If conversion fails, export a JPEG and try again. If the file is too large, save a smaller copy first.",
+      text: "Tap the upload panel to choose from Photos or Files. 8image converts HEIC/HEIF on the server. If conversion fails, try a JPEG. If the file is too large, save a smaller copy first. If an upload stalls in Brave on Android, try Chrome or Firefox.",
     },
   ],
 };
@@ -615,19 +615,19 @@ export function controlGroups(config = DEFAULT_CONFIG) {
       rows: [
         {
           control: "Editor tabs",
-          where: "Editor — left rail (desktop) / bottom rail (phone)",
-          what: "The four tabs are Crop → Adjust → Brand → Finish. With a tab focused, use the arrow keys to switch tabs. Home and End take you to the first and last tabs.",
+          where: "Left on desktop, left or bottom on a phone",
+          what: "The four tabs are Crop → Adjust → Brand → Finish. On a phone, tap the selected tab to hide or show its tools. With a tab focused, use the arrow keys to switch tabs. Home and End take you to the first and last tabs.",
           tags: ["desktop", "phone"],
         },
         {
           control: "Close editor (X)",
-          where: "Editor header",
+          where: "Top or right side of the editor",
           what: "Closes the editor and keeps your draft. Choose Edit & download to resume. Esc also closes the editor unless you’re typing in a field.",
           tags: ["desktop", "phone"],
         },
         {
           control: "Reset crop and adjustments (↺)",
-          where: "Editor header",
+          where: "Top or right side of the editor",
           what: "Restores the full photo and 1× zoom, and resets rotation and both perspective angles. Your branding stays in place. If the photo changes, choose Save photo again.",
           tags: ["desktop", "phone"],
         },
@@ -687,8 +687,8 @@ export function controlGroups(config = DEFAULT_CONFIG) {
         },
         {
           control: "Controls sheet handle",
-          where: "Phone — above the bottom tabs",
-          what: "Tap the chevron to hide the controls. Tap it again or select a tab to bring them back.",
+          where: "Phone, at the top of the tools panel",
+          what: "Tap the chevron beside the hint to hide the tools. Tap it again or choose any tab to bring them back. Tapping the selected tab also hides or shows the tools.",
           tags: ["phone"],
         },
         {
@@ -700,7 +700,7 @@ export function controlGroups(config = DEFAULT_CONFIG) {
         {
           control: "Share with Community / Update Community post",
           where: "Finish or Download complete in the editor",
-          what: "Review the three files that will be public. Confirm consent, add an optional display name and caption, then submit. Customer posts and updates stay hidden during review.",
+          what: "Review the three files that will be public. Confirm consent, add an optional display name and caption, then submit. At 100% the server has received your submission. Customer posts and updates stay hidden during review.",
           tags: ["desktop", "phone"],
         },
       ],
@@ -1370,7 +1370,7 @@ export const LETTERS = {
   mobile: {
     title: "On your phone",
     intro:
-      "Use the four tabs below your photo to frame it, correct perspective, add your mark and save your copy.",
+      "Use the four tabs on the left or along the bottom to frame your photo, correct perspective, add your mark and save your copy.",
   },
   pricing: {
     title: "Pricing & account",

@@ -963,7 +963,7 @@ def rec_mobile_editor(page, base: str, rec: Recorder) -> None:
     )
     pause(page, 700)
 
-    rec.beat("Hide the controls. Tap Adjust to reopen.")
+    rec.beat("Tap the chevron, then tap Adjust.")
     editor.get_by_test_id("editor-sheet-toggle").tap()
     pause(page, 1300)
     editor.get_by_test_id("editor-tab-adjust").tap()
@@ -1080,9 +1080,9 @@ def rec_submit_gallery(page, base: str, rec: Recorder) -> None:
 
     modal.get_by_test_id("showcase-submit").click()
     modal.get_by_role("progressbar").wait_for(state="visible", timeout=5000)
-    rec.beat("Keep the window open. The timer shows how long you’ve waited.")
-    # Allow up to 45 seconds for the public preview and moderation copy.
-    page.get_by_text("An admin will review it", exact=False).first.wait_for(timeout=45000)
+    rec.beat("Keep the window open. The timer shows elapsed time. The bar fills completely when the server confirms receipt.")
+    # Rendering full-size files while recording can exceed a minute on a laptop.
+    page.get_by_text("An admin will review it", exact=False).first.wait_for(timeout=180000)
     rec.beat("An admin reviews each customer post. Four approved posts earn one token.")
     pause(page, 1400)
     pause(page, 1300)
@@ -1120,7 +1120,7 @@ def rec_submit_gallery(page, base: str, rec: Recorder) -> None:
     consent2.click()
     pause(page, 550)
     modal2.get_by_test_id("showcase-submit").click()
-    page.get_by_text("pending admin review", exact=False).first.wait_for(timeout=45000)
+    page.get_by_text("pending admin review", exact=False).first.wait_for(timeout=180000)
     pause(page, 1600)
     rec.beat("Updates stay hidden during review and earn no extra credit.")
     pause(page, 1500)

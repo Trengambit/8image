@@ -132,17 +132,38 @@ def check_submission_progress(page, modal, label):
     """Hold one request so even a fast local render exercises the waiting state."""
     pending = []
     page.route("**/api/showcase/submissions", lambda route: pending.append(route), times=1)
+    page.emulate_media(reduced_motion="no-preference")
     modal.get_by_test_id("showcase-submit").click()
     bar = modal.get_by_role("progressbar", name=label)
     bar.wait_for(state="visible", timeout=5000)
+    measure = """el => {
+        const track = el.getBoundingClientRect();
+        const fill = el.firstElementChild;
+        const rect = fill.getBoundingClientRect();
+        return {
+            anchored: Math.abs(rect.left - track.left) < 1,
+            fraction: rect.width / track.width,
+            value: Number(el.getAttribute("aria-valuenow")),
+            shimmer: getComputedStyle(fill, "::after").animationName !== "none",
+            transition: getComputedStyle(fill).transitionDuration !== "0s",
+        };
+    }"""
+    start = bar.evaluate(measure)
     page.keyboard.press("Escape")
     modal.get_by_role("timer").filter(has_text=re.compile(r"[1-9]\d*s elapsed")).wait_for(
         timeout=5000
     )
+    progress = bar.evaluate(measure)
     check(
-        f"{label} keeps a full-width progress bar in view with a running timer",
+        f"{label} grows from the left with an elapsed timer and an explicit estimate",
         len(pending) == 1
-        and bar.get_attribute("aria-valuenow") is None
+        and start["anchored"] and progress["anchored"]
+        and 0 <= start["fraction"] < 0.25
+        and start["fraction"] < progress["fraction"] < 1
+        and 0 <= start["value"] < progress["value"] < 100
+        and progress["shimmer"] and progress["transition"]
+        and "estimate" in bar.get_attribute("aria-valuetext").lower()
+        and "estimate" in modal.get_by_role("status").inner_text().lower()
         and bar.evaluate("""el => {
             const rect = el.getBoundingClientRect();
             return rect.width >= el.closest("form").clientWidth * 0.8
@@ -150,7 +171,21 @@ def check_submission_progress(page, modal, label):
         }""")
         and modal.get_by_test_id("showcase-caption").is_disabled()
         and modal.get_by_test_id("showcase-submit").is_hidden(),
+        (start, progress),
     )
+    page.emulate_media(reduced_motion="reduce")
+    try:
+        page.wait_for_timeout(450)
+        reduced = bar.evaluate(measure)
+        check(
+            f"{label} still advances without shimmer or transitions under reduced motion",
+            reduced["anchored"] and not reduced["shimmer"] and not reduced["transition"]
+            and progress["fraction"] < reduced["fraction"] < 1
+            and progress["value"] <= reduced["value"] < 100,
+            (progress, reduced),
+        )
+    finally:
+        page.emulate_media(reduced_motion="no-preference")
     return pending[0]
 
 
@@ -2904,12 +2939,14 @@ def check_crop_dimensions(dialog, size, label):
     expected = f"{width} × {height} px"
     dimensions = {
         key: dialog.get_by_test_id(key).inner_text().replace(",", "")
-        for key in ("editor-target-dims", "editor-size-output", "editor-crop-target-dims")
+        for key in ("editor-size-output", "editor-crop-target-dims")
     }
     check(
         f"{label} keeps the pixels inside the frame at full resolution ({expected})",
         all(expected in text for text in dimensions.values())
-        and "full resolution" in dimensions["editor-size-output"].lower(),
+        and "full resolution" in dimensions["editor-size-output"].lower()
+        and (dialog.get_attribute("data-admin-crop") == "true"
+             or dialog.get_by_test_id("editor-target-dims").count() == 0),
         dimensions,
     )
 
@@ -4126,8 +4163,25 @@ def test_editor_preview_pipeline_and_branding(browser):
     viewport = page.viewport_size
     page.set_viewport_size({"width": 390, "height": 844})
     pending = check_submission_progress(page, submit_modal, "Submitting your photo")
-    pending.fulfill(status=503, json={"error": "Please try again."})
-    submit_modal.get_by_role("alert").wait_for(timeout=5000)
+    # Simulate a very slow server without delaying this suite by several minutes.
+    # Restore the monotonic clock only after the failed attempt has unmounted.
+    page.evaluate("""() => {
+        const now = performance.now.bind(performance);
+        performance.now = () => now() + 240000;
+    }""")
+    try:
+        submit_modal.get_by_text("taking longer than estimated", exact=False).wait_for(timeout=5000)
+        slow_bar = submit_modal.get_by_role("progressbar")
+        check(
+            "an overdue submission cannot report completion or fill the track",
+            85 <= int(slow_bar.get_attribute("aria-valuenow")) < 100
+            and slow_bar.evaluate("""el => el.firstElementChild.getBoundingClientRect().width
+                < el.getBoundingClientRect().width"""),
+        )
+        pending.fulfill(status=503, json={"error": "Please try again."})
+        submit_modal.get_by_role("alert").wait_for(timeout=5000)
+    finally:
+        page.evaluate("() => { delete performance.now; }")
     check(
         "failed sharing clears progress and preserves the form for retry",
         submit_modal.get_by_role("progressbar").count() == 0
@@ -4137,13 +4191,15 @@ def test_editor_preview_pipeline_and_branding(browser):
         and submit_modal.get_by_test_id("showcase-submit").is_enabled(),
     )
     page.set_viewport_size(viewport)
-    submit_modal.get_by_test_id("showcase-submit").click()
+    retry = check_submission_progress(page, submit_modal, "Submitting your photo")
+    retry.continue_()
     submit_modal.get_by_text("Your photo is live in the Community", exact=False).wait_for(
         timeout=40000
     )
     check(
-        "admin submission from Finish replaces progress with the live confirmation",
-        submit_modal.get_by_role("progressbar").count() == 0,
+        "retried admin submission completes only with the live confirmation",
+        submit_modal.get_by_role("progressbar").get_attribute("aria-valuenow") == "100"
+        and submit_modal.get_by_role("timer").count() == 0,
     )
     submit_modal.wait_for(state="detached", timeout=15000)
     status_pill = page.get_by_test_id("showcase-status")
@@ -4548,6 +4604,44 @@ def test_branding_edge_logo_only_and_touch_sliders(browser):
     check_editor_help(page, dialog, "Crop", "tap", "drag")
     check_editor_help(page, dialog, "Aspect ratio", "tap", "full resolution")
     check_crop_dimensions(dialog, master, "Reopened photo on mobile")
+    # The same 3:4 photo benefits from side controls on a short phone, then
+    # gains back the full width when the tools panel is collapsed.
+    viewport = page.viewport_size
+    rail = dialog.get_by_role("tablist", name="Editing steps")
+    check(
+        "tall phone preserves the full width of the crop between horizontal controls",
+        rail.get_attribute("aria-orientation") == "horizontal"
+        and frame.bounding_box()["width"] >= 380,
+    )
+    page.set_viewport_size({"width": 360, "height": 640})
+    page.wait_for_function("""() => {
+        const editor = document.querySelector('.photo-editor');
+        return editor.dataset.layout === 'sides' &&
+            editor.querySelector('[data-testid="editor-crop"]').getBoundingClientRect().width >= 259;
+    }""", timeout=6000)
+    small = frame.bounding_box()
+    check(
+        "short phone keeps the photo between vertical steps on the left and actions on the right",
+        rail.get_attribute("aria-orientation") == "vertical"
+        and rail.bounding_box()["width"] <= small["x"]
+        and dialog.get_by_test_id("editor-cancel").bounding_box()["x"] >= small["x"] + small["width"] - 1
+        and small["height"] >= 345,
+        small,
+    )
+    dialog.get_by_test_id("editor-tab-crop").tap()
+    dialog.get_by_test_id("editor-panel-crop").wait_for(state="hidden")
+    page.wait_for_function("""() => document.querySelector('[data-testid="editor-crop"]')
+        .getBoundingClientRect().width > 320""", timeout=5000)
+    dialog.get_by_test_id("editor-tab-crop").tap()
+    dialog.get_by_test_id("editor-panel-crop").wait_for(state="visible")
+    check(
+        "tapping the selected step enlarges the frame and reopens its tools",
+        dialog.get_by_test_id("editor-sheet-toggle").get_attribute("aria-expanded") == "true"
+        and dialog.get_by_test_id("editor-tab-crop").get_attribute("aria-selected") == "true",
+    )
+    page.set_viewport_size(viewport)
+    page.wait_for_function("""() => document.querySelector('[data-testid="editor-crop"]')
+        .getBoundingClientRect().width >= 380""", timeout=5000)
     page.touchscreen.tap(*centre_of(frame))
     exit_fullscreen = dialog.get_by_test_id("editor-fullscreen-exit")
     exit_fullscreen.wait_for(state="visible", timeout=4000)
@@ -5769,9 +5863,9 @@ def test_paid_generator_editor_and_history(browser):
             if (!document.querySelector('[data-testid="editor-crop-target-dims"]')) return;
             observer.disconnect();
             requestAnimationFrame(() => {
-                window.firstCropFrame = ['editor-target-dims', 'editor-crop-target-dims'].map(id =>
-                    document.querySelector('[data-testid="' + id + '"]')?.textContent || ''
-                );
+                window.firstCropFrame = document.querySelector(
+                    '[data-testid="editor-crop-target-dims"]'
+                )?.textContent || '';
             });
         });
         observer.observe(document.body, { childList: true, subtree: true });
@@ -5784,7 +5878,7 @@ def test_paid_generator_editor_and_history(browser):
     expected_size = f"{portrait_size[0]} × {portrait_size[1]} px"
     check(
         "My photos shows the saved dimensions on the first editor frame",
-        len(frame_dims) == 2 and all(value.replace(",", "") == expected_size for value in frame_dims),
+        frame_dims.replace(",", "") == expected_size,
         frame_dims,
     )
     page.wait_for_timeout(500)
@@ -7347,7 +7441,11 @@ def test_public_gallery_updates_and_ordering(browser):
     update_modal.get_by_test_id("showcase-consent").check()
     update_modal.get_by_test_id("showcase-submit").click()
     update_modal.get_by_text("Community post updated", exact=False).wait_for(timeout=40000)
-    check("admin update is live immediately", True)
+    check(
+        "admin update completes and is live immediately",
+        update_modal.get_by_role("progressbar").get_attribute("aria-valuenow") == "100"
+        and update_modal.get_by_role("timer").count() == 0,
+    )
     update_modal.wait_for(state="detached", timeout=15000)
 
     after_admin = public_items()
@@ -7474,8 +7572,9 @@ def test_public_gallery_updates_and_ordering(browser):
     pending.continue_()
     cust_modal.get_by_text("Update submitted for review", exact=False).wait_for(timeout=40000)
     check(
-        "customer update replaces progress with the review confirmation",
-        cust_modal.get_by_role("progressbar").count() == 0,
+        "customer update completes with the review confirmation",
+        cust_modal.get_by_role("progressbar").get_attribute("aria-valuenow") == "100"
+        and cust_modal.get_by_role("timer").count() == 0,
     )
     cust_modal.wait_for(state="detached", timeout=15000)
     page.get_by_role("heading", name="My photos", exact=True).wait_for(timeout=8000)
@@ -7871,7 +7970,7 @@ def test_mobile_responsive(browser):
     )
     ui.screenshot("05-mobile-account")
 
-    # Mobile normal editor (opened from a paid History card): bottom tab rail,
+    # Mobile normal editor (opened from a paid History card): responsive tabs,
     # large flexible stage, collapsible controls sheet, tap-to-fullscreen and
     # direct branding drag. No visitor/public Editing mode exists anymore.
     page.goto(BASE + "/history", wait_until="networkidle")
@@ -7906,6 +8005,10 @@ def test_mobile_responsive(browser):
                     stageArea: rect('[data-testid="editor-stage-area"]'),
                     controls: rect('[data-testid="editor-controls"]'),
                     sheetToggle: rect('[data-testid="editor-sheet-toggle"]'),
+                    layout: tablist.closest('.photo-editor').dataset.layout,
+                    orientation: tablist.getAttribute('aria-orientation'),
+                    actions: rect('.edit-header'),
+                    frame: rect('[data-testid="editor-crop"]'),
                     tablist: rect('[role="tablist"]'),
                     tabScroll: tablist ? { sw: tablist.scrollWidth, cw: tablist.clientWidth } : null,
                     tabs: tabs.map((tab) => {
@@ -7938,15 +8041,19 @@ def test_mobile_responsive(browser):
 
     geo = editor_geometry()
     check(
-        "mobile editor fits the viewport with a bottom tab rail and top actions",
+        "mobile editor fits the viewport with labelled steps and reachable actions",
         geo["overflow"]["sw"] <= geo["overflow"]["iw"] + 1
         and geo["tabScroll"]["sw"] <= geo["tabScroll"]["cw"] + 1
         and len(geo["tabs"]) == 4
         and [tab["label"] for tab in geo["tabs"]]
         == ["Crop", "Adjust", "Brand", "Finish"]
-        and all(
-            tab["w"] > 0 and tab["h"] >= 40 and tab["y"] > geo["controls"]["y"]
-            for tab in geo["tabs"]
+        and all(tab["w"] >= 44 and tab["h"] >= 44 for tab in geo["tabs"])
+        and geo["orientation"] == ("vertical" if geo["layout"] == "sides" else "horizontal")
+        and (
+            geo["tablist"]["x"] + geo["tablist"]["w"] <= geo["stageArea"]["x"]
+            and geo["actions"]["x"] >= geo["stageArea"]["x"] + geo["stageArea"]["w"]
+            if geo["layout"] == "sides"
+            else geo["tablist"]["y"] > geo["controls"]["y"] > geo["actions"]["y"]
         )
         and not geo["mobileDownload"]
         and not geo["desktopDownloadVisible"]
@@ -7957,7 +8064,7 @@ def test_mobile_responsive(browser):
     check(
         "mobile editor gives the preview most of the screen",
         geo["stageArea"]["h"] >= vp["h"] * 0.45
-        and geo["stageArea"]["w"] >= vp["w"] * 0.95
+        and geo["stageArea"]["w"] >= vp["w"] - (100 if geo["layout"] == "sides" else 8)
         and (
             geo["stage"]["h"] >= geo["stageArea"]["h"] * 0.9
             or geo["stage"]["w"] >= geo["stageArea"]["w"] * 0.9

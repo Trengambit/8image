@@ -212,10 +212,44 @@ a,
   }
 }
 
-/* Keep the one-third-width segment visible throughout a Community submission. */
-@keyframes submission-progress {
-  to {
-    transform: translateX(200%);
+/* Keep enough of the consent form visible when a phone is turned sideways. */
+@media (max-height: 480px) {
+  .submission-footer {
+    padding-block: 8px;
+    max-height: 54dvh;
+    overflow-y: auto;
+  }
+  .submission-actions {
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    align-items: center;
+  }
+}
+
+/* The Community submission fill stays anchored on the left. Only the
+   highlight moves across it. Reduced motion keeps the elapsed-time fill. */
+@media (prefers-reduced-motion: no-preference) {
+  .submission-fill {
+    transition: width 100ms linear;
+  }
+  [aria-valuenow="100"] > .submission-fill {
+    transition-duration: 240ms;
+  }
+  .submission-fill::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(110deg, transparent 30%, rgb(255 255 255 / 40%), transparent 70%);
+    animation: submission-shimmer 1.7s linear infinite;
+  }
+  [aria-valuenow="100"] > .submission-fill::after {
+    animation: none;
+    opacity: 0;
+  }
+  @keyframes submission-shimmer {
+    from { transform: translateX(-75%); }
+    to { transform: translateX(75%); }
   }
 }
 
