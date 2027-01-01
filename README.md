@@ -1798,7 +1798,7 @@ The [systemd unit](deploy/8image.service) runs as `8image` with `ProtectSystem=s
 and `ReadWritePaths=/srv/8image/instance`. Keep writable paths under that directory
 or adapt both the unit and the backup script.
 
-Install Git, Node.js, npm, Bash, curl, tar, rsync and Python with venv support. With
+Install Git, Node.js, npm, Bash, curl, cmp, tar, rsync and Python with venv support. With
 the directories and service account prepared, provision the test tools as the checkout
 owner so Playwright can find its browsers during deployment.
 
@@ -1827,15 +1827,15 @@ files alone.
 ### Deploy an update
 
 Take a backup before schema or data changes. From the clean checkout, run
-`bash deploy/deploy.sh`. If the incoming release changes the deploy script, use the new
-script before advancing the checkout so it can remember the previous commit for rollback.
-Review the incoming script first.
+`(umask 022; bash deploy/deploy.sh)`. If the incoming release changes the deploy script,
+review the new script first. Run it before advancing the checkout so it can remember
+the previous commit for rollback.
 
 ```bash
 cd /srv/8image/app
 git fetch origin main
 git diff HEAD FETCH_HEAD -- deploy/deploy.sh
-bash <(git show FETCH_HEAD:deploy/deploy.sh)
+(umask 022; bash <(git show FETCH_HEAD:deploy/deploy.sh))
 ```
 
 The script chooses `vsudo` if available, then `sudo`. Set `SUDO_CMD` to use a different
@@ -1850,6 +1850,40 @@ wrapper. A normal deployment proceeds as follows.
 4. Restart `8image.service`. After the local `/api/health` endpoint reports `status: ok`,
    move the tested frontend into `frontend/dist`. Verify the public health endpoint, the
    landing page, Help and sign-in. Enable TOTP under **Admin → Security** on first setup.
+
+The checkout owner builds the files, and the service account reads them. Use a creation
+mask such as `022` for the deployment. A restrictive mask like `077` can leave the public
+build readable only by the checkout owner. Use `mktemp` for a private log if needed.
+Keep the permissions on `.env`, the database and customer media separate.
+
+**Verify the published site** after the script finishes. A missing or unreadable
+`frontend/dist/index.html` can return a fallback page with HTTP 200 while
+`/api/health` still reports success. In Bash, adjust the public origin for your host.
+This checks the three pages against the published JavaScript filename, then compares
+the served file with the build on disk.
+
+```bash
+(
+  set -euo pipefail
+  cd /srv/8image/app
+  public=https://image.8thfloorhq.com
+  entry=$(grep -Eo '/assets/index-[[:alnum:]_-]+\.js' frontend/dist/index.html)
+  for origin in http://127.0.0.1:8230 "$public"; do
+    for route in / /login /help; do
+      html=$(curl -fsS --max-time 20 -H 'Cache-Control: no-cache' "$origin$route")
+      if [[ "$html" != *"$entry"* ]]; then
+        echo "Missing $entry on $origin$route" >&2
+        exit 1
+      fi
+    done
+    curl -fsS --max-time 30 "$origin$entry" | cmp - "frontend/dist$entry"
+    echo "Verified $origin with $entry"
+  done
+)
+```
+
+Open the public site in a fresh browser session as well. Drag the comparison, follow
+the trial button to signup and play a Help demo before announcing the release.
 
 **If a build or test fails**, the running process and published frontend stay in place.
 The checkout and Python environment may already have advanced. Investigate before manually
