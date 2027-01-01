@@ -2886,6 +2886,35 @@ def test_help_tutorial_page(browser):
             and geometry["cta"] <= height and geometry["gap"] > 0 and geometry["overflow"] <= 1,
             geometry,
         )
+    # A phone can have a large default font even at a familiar viewport width.
+    # Check actual button edges because mobile browsers can silently zoom out.
+    for width in (320, 390):
+        mobile_page.set_viewport_size({"width": width, "height": 720})
+        enlarged = mobile_page.evaluate(
+            """() => {
+                const root = document.documentElement;
+                const original = root.style.fontSize;
+                try {
+                    root.style.fontSize = '125%';
+                    const header = document.querySelector('header');
+                    const buttons = Array.from(header.querySelectorAll('button'))
+                        .filter(b => b.offsetWidth > 0);
+                    const last = buttons[buttons.length - 1];
+                    return {right: last.getBoundingClientRect().right,
+                            cta: last.textContent.trim(),
+                            menu: !!header.querySelector('[aria-controls="public-mobile-menu"]')?.offsetWidth};
+                } finally {
+                    root.style.fontSize = original;
+                }
+            }"""
+        )
+        check(
+            f"{width}px phone keeps navigation and the trial button on screen at 125% text",
+            enlarged["menu"] and enlarged["cta"] == "Try it free" and enlarged["right"] <= width,
+            enlarged,
+        )
+    mobile_page.set_viewport_size({"width": 390, "height": 844})
+    mobile_page.wait_for_timeout(150)
     # Native keyboard focus can leave a partly visible thumbnail covered by
     # a neighbouring arrow. Check the focused centre without Playwright auto-scroll.
     focused = mobile_page.locator('[aria-label="Choose a demo sample"]').evaluate(

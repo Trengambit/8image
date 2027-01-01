@@ -111,6 +111,29 @@ html {
   scroll-padding-top: 4.5rem;
 }
 
+/* Scale navigation with the reader's text size, including on wider phones.
+   Actions that no longer fit are also available in the navigation menu. */
+.public-header { container: public-nav / inline-size; }
+@container public-nav (width < 48rem) {
+  .public-header nav { display: none; }
+  .public-header .public-menu-trigger { display: inline-flex; }
+}
+@container public-nav (width < 34rem) {
+  .public-header .public-photos, .public-header .public-tagline { display: none; }
+  .public-header > div { gap: .5rem; padding-inline: .75rem; }
+  .public-header .public-primary { padding-inline: .75rem; }
+}
+@container public-nav (width < 22.5rem) {
+  .public-header .public-sign-in { display: none; }
+}
+@container public-nav (width < 19rem) {
+  .public-primary svg { display: none; }
+  .public-brand > :last-child { display: none; }
+}
+@container public-nav (width < 15rem) {
+  .public-header .public-primary { display: none; }
+}
+
 /* Allow keyboard focus and scrollIntoView to clear the mobile tab bar. */
 @media (max-width: 1023px) {
   html:has(nav[aria-label="Main navigation"]) {

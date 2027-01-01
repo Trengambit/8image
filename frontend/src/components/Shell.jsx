@@ -398,7 +398,7 @@ export function PublicHeader({ signedIn = false, onSection, hasFree = true }) {
 
   return (
     <>
-    <header className="sticky top-0 z-40 border-b border-border/60 bg-black/80 pt-[env(safe-area-inset-top)] backdrop-blur-xl">
+    <header className="public-header sticky top-0 z-40 border-b border-border/60 bg-black/80 pt-[env(safe-area-inset-top)] backdrop-blur-xl">
       <div className="flex h-14 w-full items-center justify-between gap-2 px-3 sm:h-16 sm:gap-3 sm:px-6 lg:px-8">
         <button
           type="button"
@@ -407,7 +407,7 @@ export function PublicHeader({ signedIn = false, onSection, hasFree = true }) {
           className="inline-flex min-h-11 cursor-pointer select-none items-center rounded-xl text-left outline-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60"
           aria-label="8image home"
         >
-          <BrandLockup size={32} subtitleClassName="hidden sm:block" />
+          <BrandLockup size={32} className="public-brand" subtitleClassName="public-tagline hidden sm:block" />
         </button>
         <nav
           aria-label="Public navigation"
@@ -453,7 +453,7 @@ export function PublicHeader({ signedIn = false, onSection, hasFree = true }) {
             aria-label="Open navigation menu"
             aria-expanded={menuOpen}
             aria-controls="public-mobile-menu"
-            className="inline-flex h-11 w-11 items-center justify-center rounded-full border border-border bg-card/60 text-muted-foreground transition-colors hover:border-orange-500/50 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60 lg:hidden"
+            className="public-menu-trigger inline-flex h-11 w-11 items-center justify-center rounded-full border border-border bg-card/60 text-muted-foreground transition-colors hover:border-orange-500/50 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60 lg:hidden"
           >
             <MenuIcon className="h-4 w-4" />
           </button>
@@ -462,7 +462,7 @@ export function PublicHeader({ signedIn = false, onSection, hasFree = true }) {
               <button
                 type="button"
                 onClick={() => navigate("/history")}
-                className="hidden h-11 items-center rounded-full px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-white/5 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60 sm:inline-flex sm:h-10 sm:px-3"
+                className="public-photos hidden h-11 items-center rounded-full px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-white/5 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60 sm:inline-flex sm:h-10 sm:px-3"
               >
                 Your photos
               </button>
@@ -470,7 +470,7 @@ export function PublicHeader({ signedIn = false, onSection, hasFree = true }) {
                 type="button"
                 size="sm"
                 onClick={() => navigate("/")}
-                className="h-11 rounded-full px-3 text-xs sm:h-10 sm:px-4"
+                className="public-primary h-11 rounded-full px-3 text-xs sm:h-10 sm:px-4"
               >
                 Enhance a photo
                 <ArrowRight className="h-3.5 w-3.5" />
@@ -481,7 +481,7 @@ export function PublicHeader({ signedIn = false, onSection, hasFree = true }) {
               <button
                 type="button"
                 onClick={() => navigate("/login")}
-                className="hidden h-11 items-center rounded-full px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-white/5 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60 min-[360px]:inline-flex sm:h-10 sm:px-3"
+                className="public-sign-in hidden h-11 items-center rounded-full px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-white/5 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60 min-[360px]:inline-flex sm:h-10 sm:px-3"
               >
                 Sign in
               </button>
@@ -489,7 +489,7 @@ export function PublicHeader({ signedIn = false, onSection, hasFree = true }) {
                 type="button"
                 size="sm"
                 onClick={() => navigate("/signup")}
-                className="h-11 rounded-full px-3 text-xs sm:h-10 sm:px-4"
+                className="public-primary h-11 rounded-full px-3 text-xs sm:h-10 sm:px-4"
               >
                 {hasFree ? "Try it free" : "Get started"}
                 <ArrowRight className="h-3.5 w-3.5" />
