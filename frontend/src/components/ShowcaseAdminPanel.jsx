@@ -147,7 +147,7 @@ function withVersion(url, version) {
 function buildAwardMessage(award, action) {
   const prefix = action === "Published" ? "Published" : "Approved";
   if (award?.token_awarded) {
-    return `${prefix} — 4th quarter credit converted to +1 token.`;
+    return `${prefix} — four approved photos earned the customer 1 free token.`;
   }
   if (award?.quarter_awarded) {
     const quarters = Number(award.quarters);
@@ -561,7 +561,7 @@ function EntryCard({
                     variant="outline"
                     onClick={() => onRestoreClean(entry)}
                     disabled={busy}
-                    title="Restore the clean generated master for the raw 8K image"
+                    title="Restore the unedited Enhanced 8K file"
                   >
                     {busyAction === "restore" ? (
                       <InlineProgress active estimateMs={1800} />
@@ -868,7 +868,7 @@ export function ShowcaseAdminPanel({ onPendingCountChange }) {
       if (data?.entry) applyEntry(data.entry);
       setMediaVersions((prev) => ({ ...prev, [entry.id]: Date.now() }));
       await load({ silent: true });
-      showNotice("success", "Raw 8K restored to the clean generated master.");
+      showNotice("success", "Restored the unedited Enhanced 8K file.");
     } catch (err) {
       showNotice("error", err.message || "Could not restore the clean generated master.");
     } finally {
@@ -1024,7 +1024,7 @@ export function ShowcaseAdminPanel({ onPendingCountChange }) {
       <PageHeading
         eyebrow="Community"
         title="Community moderation"
-        description="Approve customer submissions, edit display names and captions, and review reports. Community posts are ordered automatically newest-published-first — no feature or position controls. Each post displays the creator's final edit (without branding) over the original photo; optional crop/watermark marketing copies are kept separate and never replace the Community images."
+        description="Approve customer submissions, edit display names and captions, and review reports. Posts appear newest first and show the creator's final edit without branding alongside the original. Marketing copies stay separate."
         actions={
           <Button
             type="button"
@@ -1095,7 +1095,7 @@ export function ShowcaseAdminPanel({ onPendingCountChange }) {
                 tone="amber"
                 title="Pending approval"
                 count={pendingEntries.length}
-                hint="Review each before/after preview — the after image is the creator's final edit, shown without branding. Approving publishes the post (newest-published first) and awards Community credit automatically; rejecting permanently deletes the post and its files."
+                hint="Review the original and the creator's final edit without branding. Approval publishes the post. Each customer post earns 0.25 Community credit on first approval. Rejecting permanently deletes the post and its files."
               />
               {pendingEntries.map((entry) => renderCard(entry, true))}
             </section>
@@ -1115,9 +1115,9 @@ export function ShowcaseAdminPanel({ onPendingCountChange }) {
                 count={managedList.length}
                 hint={
                   filter === "published"
-                    ? "Live in the Community, ordered automatically newest-published-first. Review the creator's final edit; no feature or position controls are needed."
+                    ? "Live in the Community, with the most recently published posts first."
                     : filter === "unpublished"
-                    ? "Hidden from the Community. Publish to re-list; republishing does not award Community credit again."
+                    ? "Hidden from the Community. Choose Publish to list a post again. Republishing earns no additional credit."
                     : "Published and unpublished entries, newest-published first. Ordering is automatic — publishing an entry places it at the front of the Community."
                 }
               />
@@ -1319,14 +1319,14 @@ export function ShowcaseAdminPanel({ onPendingCountChange }) {
               <span>
                 {confirm.type === "reject" ? (
                   <>
-                    Rejecting permanently deletes this Community post and its original, raw
-                    8K and final-edit image files. This cannot be undone, and the customer will not
-                    receive Community credit.
+                    Rejecting permanently deletes this Community post and its original,
+                    enhanced 8K and final edit files. This cannot be undone. Rejecting awards
+                    no Community credit.
                   </>
                 ) : (
                   <>
-                    This permanently removes the Community post and its original, raw 8K and
-                    final-edit image files. If the post is published, it disappears from the
+                    This permanently removes the Community post and its original, enhanced 8K and
+                    final edit files. If the post is published, it disappears from the
                     Community immediately. Copies already downloaded or shared by visitors cannot be
                     recalled.
                   </>

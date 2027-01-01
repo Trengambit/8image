@@ -120,50 +120,26 @@ const DEFAULT_PIPELINE = {
 // synchronously avoids rendering the built-in fallback first (which briefly
 // showed "City street" on refresh before /api/landing/demo resolved).
 let cachedDemoItems = null;
-let cachedBootstrapPipeline = null;
+let initialDemo = null;
+
+function readBootstrap() {
+  if (initialDemo) return initialDemo;
+  try {
+    const raw = document.getElementById("landing-demo-bootstrap")?.textContent;
+    initialDemo = raw ? JSON.parse(raw) : {};
+  } catch {
+    // The development server can still fetch the public payload through the API.
+    initialDemo = {};
+  }
+  return initialDemo;
+}
 
 function readBootstrapDemoItems() {
-  if (cachedDemoItems !== null) return cachedDemoItems;
-  let items = [];
-  try {
-    if (typeof document !== "undefined") {
-      const node = document.getElementById("landing-demo-bootstrap");
-      const raw = node?.textContent?.trim();
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        items = normalizeDemoItems(parsed?.items || parsed);
-        if (parsed?.how_it_works) cachedBootstrapPipeline = parsed.how_it_works;
-      }
-    }
-  } catch {
-    items = [];
+  if (cachedDemoItems === null) {
+    const demo = readBootstrap();
+    cachedDemoItems = normalizeDemoItems(demo.items || demo);
   }
-  cachedDemoItems = items;
-  return items;
-}
-
-function readBootstrapPipeline() {
-  if (cachedBootstrapPipeline !== null) return cachedBootstrapPipeline;
-  let pipeline = null;
-  try {
-    if (typeof document !== "undefined") {
-      const raw = document
-        .getElementById("landing-demo-bootstrap")
-        ?.textContent?.trim();
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (parsed?.how_it_works) pipeline = parsed.how_it_works;
-      }
-    }
-  } catch {
-    pipeline = null;
-  }
-  cachedBootstrapPipeline = pipeline;
-  return pipeline;
-}
-
-function rememberDemoItems(items) {
-  cachedDemoItems = items;
+  return cachedDemoItems;
 }
 
 function builtinVariantPath(url, folder) {
@@ -235,18 +211,18 @@ function buildSteps({ maxUploadMb, pipeline }) {
       icon: Sparkles,
       tag: "Relit",
       title: "Nano Banana 3 relights it",
-      body: "Full-frame light, color and detail. Same face, same scene.",
+      body: "Compare the lighting, color and detail with your original. Check faces and text closely.",
       image: afterSrc,
       imageAlt: "Enhanced photo with richer light and detail",
       scan: true,
     },
     {
       icon: Download,
-      tag: "8K ready",
-      title: "Crop and take the 8K",
-      body: "Frame it for any platform, then save a true 8K PNG. Free trials are watermarked.",
+      tag: "PNG",
+      title: "Edit and download",
+      body: "Keep the full 8K photo or choose a crop. Your PNG keeps the resolution of the area inside the frame.",
       image: afterSrc,
-      imageAlt: "Enhanced photo ready to crop and download at 8K",
+      imageAlt: "Enhanced photo with a crop frame showing the selected area",
       crop: true,
       zoom: true,
     },
@@ -282,76 +258,6 @@ function buildProofStats({ retentionDays }) {
   ];
 }
 
-function buildFaqs({
-  freeCount,
-  hasFree,
-  emailVerificationRequired,
-  entryPrice,
-  entryTokens,
-  bestPrice,
-  retentionDays,
-}) {
-  const imagesWord = freeCount === 1 ? "image" : "images";
-  const verifyPhrase = emailVerificationRequired ? " after verifying your email" : "";
-  const trialStart = hasFree
-    ? `You get ${freeCount} free enhancement${freeCount === 1 ? "" : "s"} to start${verifyPhrase} — no credit card required — though free-trial availability is limited per account, device and network and isn't guaranteed.`
-    : "Free-trial capacity is limited per account, device and network and may not be available for your account.";
-  return [
-    {
-      q: "What does 8image do?",
-      a: "8image enhances a photo you upload with Nano Banana 3 so it looks like it was shot on a high-end full-frame camera, then delivers a true 8K PNG. Faces, objects and composition stay the same.",
-    },
-    {
-      q: "How much does it cost?",
-      a: `${trialStart} After that, each successful image costs 1 token. Prepaid packs start at ${entryPrice} for ${entryTokens} ${entryTokens === 1 ? "image" : "images"}, with lower per-image prices in larger packs (down to ${bestPrice} per image). There is no subscription. Approved customer Community entries also earn a quarter credit each, and 4 credits add 1 token to your account.`,
-    },
-    {
-      q: "Do the free trial images have a watermark?",
-      a: "Yes. Free trial results always include an image.8thfloorhq.com watermark. Paid and admin generations are always clean, unwatermarked 8K PNGs.",
-    },
-    {
-      q: "Is the free trial limited?",
-      a: `Yes.${emailVerificationRequired ? " Email verification is required to unlock the free trial." : ""} Free trial credits belong to your account, but the free trial is still capped per account, device and network to prevent abuse, and availability isn't guaranteed. If the free trial isn't available for your account, you can still enhance images from ${entryPrice}. Contact support if you think this is a mistake.`,
-    },
-    {
-      q: "What resolution and file format do I get?",
-      a: `8image enhances your photo to an 8K PNG. For a new paid or admin result, choose Edit & download. You can change the size, crop and branding or go straight to Finish. Choose Save photo, then Download. For ${retentionDays} days after enhancement, you can download the saved version directly from My photos or choose Edit to make changes. Free trials download a watermarked 8K image.`,
-    },
-    {
-      q: "Are the images displayed on the website full resolution?",
-      a: "No. Demo images and Community previews are smaller so the site loads quickly. In Community, Download gives you the creator's edit without branding. Open Other versions for the Original photo or the Enhanced 8K without edits. You can also find these versions in Finish after saving your own paid or admin photo.",
-    },
-    {
-      q: "Will 8image change my face or the scene?",
-      a: "No. The enhancement prompt is constrained to lighting, color, clarity and texture while preserving identity, objects, text and composition. AI output can still be imperfect, so always check your result before using it.",
-    },
-    {
-      q: "What is the Community?",
-      a: "It's a community of real 8image results that customers chose to share and our team approved. Each entry shows the creator's final edit (without branding) over the original photo. Successful paid or admin results can be shared while their full-resolution files are still available; free trial results aren't eligible. Approved customer entries earn a quarter Community credit, and 4 credits add 1 token to your account. Photographers can also see downloads and optional use notes on their posts under Community → Your Community posts. You can ask support to remove an entry: that stops future listing on 8image, but copies already downloaded can't be recalled.",
-    },
-    {
-      q: "Can I use images from the Community?",
-      a: "Yes. Approved Community photos are public and permanent: anyone can view, download the full-resolution original, enhanced 8K and final edit, share, modify and use them for any purpose including commercially, with no attribution. No credit is required — but you can copy a credit line from any post if you'd like to thank the photographer. Only submit photos you own or have the rights to use.",
-    },
-    {
-      q: "How long are my images kept?",
-      a: `Your photos stay in My photos for ${retentionDays} days. For paid and admin photos, we keep the original and the 8K enhancement for that period so you can edit and download again. Free trials only offer a watermarked download. Approved Community posts are kept separately under the Community terms.`,
-    },
-    {
-      q: "Is 8image private?",
-      a: `Your images stay private unless you choose to share them. Images are sent to Kie.ai for processing. Paid and admin full-resolution files are stored temporarily on 8image for ${retentionDays} days and deleted automatically; free trial results are not stored at full resolution. Files only become public if you share an eligible result with the Community and it is approved. Approved posts stay public permanently — removal via support stops future listing on 8image, but copies already downloaded can't be recalled. We use first-party, cookie-less analytics. Read the Privacy Policy for details.`,
-    },
-    {
-      q: emailVerificationRequired
-        ? "Do I need to verify my email for the free trial?"
-        : "How do I get started?",
-      a: emailVerificationRequired
-        ? `Yes. When you create an email/password account we send a verification link; confirm it to unlock the free trial. OAuth sign-ups are treated as verified. Up to ${freeCount} free watermarked ${imagesWord} are available subject to per-account, device and network limits, and you can buy tokens or use paid credits without verifying.`
-        : `Create an account, upload a photo, and run your first enhancement. Up to ${freeCount} free watermarked ${imagesWord} are available subject to per-account, device and network limits, and prepaid packs are available from ${entryPrice}.`,
-    },
-  ];
-}
-
 function normalizeResultEntries(items) {
   if (!Array.isArray(items)) return [];
   return items
@@ -379,7 +285,7 @@ export default function LandingPage({ auth }) {
   // if the shell had no bootstrap data); the API revalidates once loaded.
   const [demoItems, setDemoItems] = useState(initialDemoItems);
   const [pipeline, setPipeline] = useState(
-    () => readBootstrapPipeline() || DEFAULT_PIPELINE
+    () => readBootstrap().how_it_works || DEFAULT_PIPELINE
   );
   const [openFaq, setOpenFaq] = useState(0);
   const [heroViewerIndex, setHeroViewerIndex] = useState(null);
@@ -413,7 +319,6 @@ export default function LandingPage({ auth }) {
   const bestPrice = formatUnitPrice(auth?.bestUnitPriceUsd || bestNumeric);
   const entryPack = packs[0];
   const entryPrice = formatUsdAmount(entryPack?.amount_usd ?? 1);
-  const entryTokens = Number(entryPack?.tokens ?? 2);
   const popularPack =
     packs.find((p) => p.badge === "Most popular") || packs[Math.floor(packs.length / 2)] || entryPack;
   const trialCta = hasFree
@@ -425,33 +330,13 @@ export default function LandingPage({ auth }) {
     ? `No credit card required · up to ${freeCount} free ${
         freeCount === 1 ? "image" : "images"
       }${verifyPhrase} · then 1 token per image · free trial images are watermarked and limited per account, device and network (free trial isn't guaranteed). Free trial credits stay with your account across browsers and devices.`
-    : `No credit card required · 1 token per image · prepaid packs from ${entryPrice} with no subscription.`;
+    : `1 token per image · prepaid packs from ${entryPrice} with no subscription.`;
   const steps = useMemo(
     () => buildSteps({ maxUploadMb, pipeline }),
     [maxUploadMb, pipeline]
   );
   const proofStats = useMemo(() => buildProofStats({ retentionDays }), [retentionDays]);
-  const faqs = useMemo(
-    () =>
-      buildFaqs({
-        freeCount,
-        hasFree,
-        emailVerificationRequired,
-        entryPrice,
-        entryTokens,
-        bestPrice,
-        retentionDays,
-      }),
-    [
-      freeCount,
-      hasFree,
-      emailVerificationRequired,
-      entryPrice,
-      entryTokens,
-      bestPrice,
-      retentionDays,
-    ]
-  );
+  const [faqs, setFaqs] = useState(() => readBootstrap().faqs || []);
 
   const resultViewerEntries = useMemo(
     () => results.map((entry) => beforeAfterItemFromEntry(entry)).filter(Boolean),
@@ -480,12 +365,13 @@ export default function LandingPage({ auth }) {
     api("/api/landing/demo")
       .then((data) => {
         if (cancelled || !Array.isArray(data?.items)) return;
+        if (Array.isArray(data.faqs)) setFaqs(data.faqs);
         if (data?.how_it_works?.before?.src && data?.how_it_works?.after?.src) {
           setPipeline(data.how_it_works);
         }
         const nextItems = normalizeDemoItems(data.items);
         if (!nextItems.length) return;
-        rememberDemoItems(nextItems);
+        cachedDemoItems = nextItems;
         setDemoItems(nextItems);
         // Always start on the first curated demo image on a fresh page load,
         // even if a built-in sample id such as "street" exists later in the

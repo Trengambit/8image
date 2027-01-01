@@ -66,6 +66,8 @@ jobs:
       - name: Install frontend dependencies
         working-directory: frontend
         run: npm ci --no-audit --no-fund
+      - name: Verify Help recordings and written guide
+        run: node tools/help_media/export_guide.mjs --check
       - name: Build frontend
         working-directory: frontend
         run: npm run build
@@ -90,7 +92,7 @@ jobs:
             label: full Chromium
             e2e_only: ""
           - browser: firefox
-            label: targeted Firefox 361-check set
+            label: targeted Firefox
             e2e_only: "test_public_pages,test_editor_preview_pipeline_and_branding,test_paid_generator_editor_and_history,test_paid_marketing_watermark"
     steps:
       - uses: actions/checkout@v4

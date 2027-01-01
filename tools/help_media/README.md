@@ -32,9 +32,9 @@ poster. See [the capture report](capture_report.json) for the latest run.
 | `mobile-editor` | Pinch to zoom and drag to reframe. Collapse the controls, drag the **Rotate** ruler, swipe the photo with **Horizontal** selected and reposition it with **Zoom**. Try fullscreen, place branding and choose **Save photo → Download**. |
 | `submit-gallery` | On a saved photo, choose **Edit → Finish → Share with Community**. Confirm consent, submit, then use **Update Community post** to send a new caption for review. |
 
-All clips are **muted, no audio track**, never autoplay (`preload="none"` + a play button), loop,
-`playsinline`, and have a poster. The page shows live captions from the manifest's `captions[]`
-and the same text as a full static transcript in `helpMedia.js`.
+Each silent clip starts when the visitor presses play and loops inline. The player uses
+`preload="none"` and a poster. It overlays captions from `media-manifest.json` on the
+WebM. The transcript in `helpMedia.js` is also available with the GIF fallback.
 
 The built-in capture server sets `E2E_FULL_RES_RESULT=1`. Its mock provider uses a 6144 × 8192
 copy of the sample valley image for newly generated results. This exercises the full-size crop,
@@ -42,122 +42,127 @@ save and download paths. No provider is called. The normal browser test seed sta
 
 ## Requirements
 
-- Repo virtualenv: `.\\venv\\Scripts\\python.exe` with `playwright` (1.66.1), `Pillow`,
-  `requests`. Playwright's Chromium is already installed locally.
-- Bundled Playwright ffmpeg with **libvpx-vp9**:
-  `C:\\Users\\<you>\\AppData\\Local\\ms-playwright\\ffmpeg-1013\\ffmpeg-win64.exe`
-  (auto-discovered; override with `HELP_FFMPEG`). The minimal Playwright build has no ffprobe
-  and no GIF encoder, so durations come from ffmpeg's banner, frames are extracted as PNG and
-  Pillow writes the GIFs/posters.
-- Node + `frontend/node_modules` for the build and `export_guide.mjs`.
+- Install the project’s [development requirements](../../requirements-dev.txt) in a virtual
+  environment. The PowerShell examples assume `.\venv\Scripts\python.exe`.
+- Install Chromium for recording and Firefox for verification with
+  `.\venv\Scripts\python.exe -m playwright install chromium firefox`.
+- The recorder looks for Playwright’s ffmpeg with `libvpx-vp9`. Set `HELP_FFMPEG` to the
+  executable path to override discovery. It reads durations from the ffmpeg banner and
+  uses Pillow for GIFs and posters.
+- Install Node.js for `export_guide.mjs`. The frontend build also needs `npm ci --prefix frontend`.
 
-## Regenerating
+## Updating the text without new video
 
-From the repo root:
+For Help copy, edit `helpContent.js`. For demo titles, steps or transcripts, edit
+`helpMedia.js`. If the wording of a caption changes, use the same text in three places.
+
+1. The `rec.beat(...)` line in `capture.py` for future recordings.
+2. The corresponding `captions[].text` in `frontend/public/help/media-manifest.json` for live playback.
+3. The `transcript[].text` entry in `helpMedia.js` for the written version.
+
+Keep the times unchanged. Captions are separate from the video. Regenerate the guide
+with `node tools/help_media/export_guide.mjs` from the repository root. Re-record a clip
+if the action or a visible label in the video changes.
+
+## Recording and verifying the clips
+
+Run the commands below from the repository root. Choose a full run or one of the partial
+runs. On a fresh seed, record `enhance-desktop` before `editor-desktop` and
+`mobile-editor` before `submit-gallery` so each dependent clip has the right photo.
 
 ```powershell
 # All 7 clips: builds frontend, starts an isolated E2E server on :5573,
 # records, encodes WebM/GIF/posters, rewrites media-manifest.json + capture_report.json.
-.\\venv\\Scripts\\python.exe tools\\help_media\\capture.py
+.\venv\Scripts\python.exe tools\help_media\capture.py
 
-# Only some clips (other manifest entries are preserved):
-.\\venv\\Scripts\\python.exe tools\\help_media\\capture.py --only mobile-editor,editor-desktop
+# Alternatively, record only the selected clips in order. Other entries are preserved.
+.\venv\Scripts\python.exe tools\help_media\capture.py --only enhance-desktop,editor-desktop
+.\venv\Scripts\python.exe tools\help_media\capture.py --only mobile-editor,submit-gallery
 
-# See the clip ids; skip the build if dist is already current; attach to a server you started:
-.\\venv\\Scripts\\python.exe tools\\help_media\\capture.py --list
-.\\venv\\Scripts\\python.exe tools\\help_media\\capture.py --only download-history --skip-build
-.\\venv\\Scripts\\python.exe tools\\help_media\\capture.py --base-url http://127.0.0.1:5573 --only gallery-desktop
+# Other options include listing IDs, skipping a current build and using a local E2E server.
+.\venv\Scripts\python.exe tools\help_media\capture.py --list
+.\venv\Scripts\python.exe tools\help_media\capture.py --only download-history --skip-build
+.\venv\Scripts\python.exe tools\help_media\capture.py --base-url http://127.0.0.1:5573 --only gallery-desktop
 
-# After syncing helpMedia.js to the recorded captions and times:
-.\venv\Scripts\python.exe tools\help_media\contact_sheet.py --id branding-logo-edge
+# Review the clips, then sync helpMedia.js to the recorded captions and times.
+.\venv\Scripts\python.exe tools\help_media\contact_sheet.py
 node tools/help_media/export_guide.mjs
+# CI runs this check on the guide, timestamps, captions and media files.
+node tools/help_media/export_guide.mjs --check
 npm --prefix frontend run build
 
-# With a fresh E2E server on port 5573 serving the rebuilt frontend:
+# Start the rebuilt app in a separate PowerShell terminal. The test server clears
+# E2E_DATA_DIR at startup, so give it a dedicated disposable directory.
+$env:E2E_PORT = "5573"
+$env:E2E_DATA_DIR = Join-Path (Get-Location) "tools\.e2e-data-help"
+.\venv\Scripts\python.exe tests\e2e_server.py
+
+# In the first terminal, verify the built app on the same port.
 .\venv\Scripts\python.exe tools\help_media\screenshots.py --base http://127.0.0.1:5573
 .\venv\Scripts\python.exe tools\help_media\verify_help.py --base http://127.0.0.1:5573
 ```
 
-`--no-gif` skips the GIF fallback for a quick iteration; `--raw-dir` changes where the raw
-Playwright WebM (and `e2e-server.log`) are kept (default `%TEMP%\\8image-help-capture\\raw` —
-raw files are never committed). `--keep-server` leaves a self-started E2E server running for
-debugging (normally it is stopped on exit; a fresh server is always started per run, which
-also resets the seeded data).
+For quick iterations, `--no-gif` skips GIF encoding. Run again without it before publishing.
+Use `--raw-dir` to change the location of raw recordings and `e2e-server.log`
+from `%TEMP%\8image-help-capture\raw`. Keep raw files out of version control.
+The recorder stops its own server when finished unless you pass `--keep-server`.
 
 ### How recording works
 
-- **Isolated backend only.** Without `--base-url`, `capture.py` starts `tests/e2e_server.py`
-  with `E2E_PORT=5573` and a throwaway `E2E_DATA_DIR` (default
-  `%TEMP%\\8image-help-capture\\data`) — the same mocked Kie/Stripe/email server the UI E2E
-  suite uses. Nothing touches production or real providers. The sample
-  `samples/valley-before.webp` is uploaded; the E2E mock returns the clean valley result
-  (`valley-after`, 1200 × 1600) for UI-generated results. Never point it at a non-loopback
-  URL (the script refuses). If another E2E run owns `:5573`, pick `--port 5574` (avoid :5566
-  and the UI teammate's port).
-- **Signed-in state.** Logs in as the seeded paid user `pwuser@example.com` once; every clip
-  gets a fresh browser context with that `storage_state`.
-- **Token budget (important).** A freshly seeded server gives `pwuser` **4 usable paid
-  renders** (5 admin-granted test tokens minus the one the seed's pending generation spends;
-  after that enhancements silently switch to free-trial mode and are read-only). A full run
-  uses exactly 4:
-  - `enhance-desktop` creates result **A**; `editor-desktop` reuses the newest card (A).
+- **Isolated backend.** The recorder starts `tests/e2e_server.py` on port 5573 using
+  `%TEMP%\8image-help-capture\data` as disposable storage. Use `--port 5574` if 5573 is
+  busy. `--base-url` connects to an existing local test server and skips the build. Set
+  `E2E_FULL_RES_RESULT=1` before launching that server to match the recorded resolution.
+- **Signed-in state.** The recorder signs in once as the seeded paid user and reuses the
+  stored login in a fresh browser context for each signed-in clip.
+- **Token budget.** The seeded account starts with five test tokens. One is reserved for
+  a pending generation. A full capture uses the remaining four tokens.
+  - `enhance-desktop` creates result **A**. `editor-desktop` reuses it.
   - `branding-logo-edge`, `download-history`, `mobile-editor` each get a fresh prepared
     result (B, C, D) just before recording (`PREPARE_BEFORE` in `capture.py`).
   - `submit-gallery` reuses the saved photo D for sharing and updating a Community post.
     `gallery-desktop` runs signed out.
-  Do not insert extra `prepare_result` calls or dry-run clips against a seed you intend to
-  record on — start from a fresh data dir. (`--only` dry-runs against a long-lived server can
-  be topped up by updating `users.token_balance` in that isolated E2E DB.)
+  After a rehearsal, restart with fresh test data before recording the full sequence.
 - **Prepare step.** `prepare_result()` resets the branding profile, uploads
   `valley-before.webp` on New photo and waits for **Edit & download** on the paid result.
   The preparation happens before the recording starts.
 - **Help and file choices.** `_show_download_options()` hovers over **Help for Download** and
   waits for the tooltip. It opens **Other versions**, shows **Original photo** and **Enhanced
   8K**, then closes the choices. Both the editor and Community scenes use these caption beats.
-- **Video.** Chromium headless Playwright `record_video_dir`, desktop 1440×900; phone 390×844
-  with `is_mobile=True, has_touch=True` and CDP touch events (`touch_drag` and
-  `pinch_out`) so the editor receives one or two touch pointers.
-  Raw VP9 WebM is re-encoded with `libvpx-vp9` CRF 35 at 1280×800 (desktop; phone stays
-  390×844), 24 fps, `-an` (no audio). The phone clip really is narrowed to 390 CSS px — no
-  fake phone mockup.
+- **Video.** Playwright records Chromium at 1440 × 900 on desktop or 390 × 844 on
+  mobile. The phone context uses `is_mobile=True, has_touch=True` and CDP touch events
+  for `touch_drag` and `pinch_out`. The default encoder writes a silent VP9 WebM at
+  24 fps and CRF 35, downscaling only the desktop video to 1280 × 800.
 - **Crop dimensions.** The desktop and phone editor scenes call `choose_square()`. It reads
   the initial dimensions in **Full resolution** and checks that the 1:1 crop keeps the entire
-  shorter side. The mock 1200 × 1600 photo gives a 1200 × 1200 square. The same check works
-  with other master dimensions. Presets change only the aspect ratio.
+  shorter side. The built-in recorder’s 6144 × 8192 image gives a 6144 × 6144 square.
+  A standard test server’s 1200 × 1600 fixture gives a 1200 × 1200 square. Presets
+  change only the aspect ratio.
 - **Editor gestures.** Each scene selects an Adjust tool before using its ruler or angle
   buttons. `drag_ruler()` drags from the centre by a relative distance and checks that the
   selected value changed. The phone scene also checks that a swipe changed **Horizontal**
   and that the two-finger gesture in **Crop** increased **Zoom** beyond 1×.
-- **Community download prompt.** In `rec_gallery_desktop` a viewer download is clicked inside
-  `page.expect_download(...)` (the download itself is accepted by the context). The optional
-  prompt is a dialog labelled **“Using this photo?”** (`z-[110]`, above the viewer):
-  `community-use-type-personal` → `community-use-note` → `community-use-submit` →
-  `community-use-success` → `community-use-close`. `community-use-skip` (“No thanks”) and
-  `community-use-close` also close it; the viewer stays open underneath and Next/Esc resume.
-  The scene selects **Personal use or wallpaper**, types a short note, sends it, shows the
-  thank-you state and closes the prompt.
-- **Share / update modal.** Both are `Modal`s with `role="dialog"` named by their title:
-  `get_by_role("dialog", name="Share with Community")` and `name="Update Community post"`
-  (the editor is a separate dialog named “Edit and crop image”). Testids stay
-  `showcase-consent`, `showcase-display-name`, `showcase-caption`, `showcase-submit`; the
-  editor action stays `editor-gallery-submit` (“Share with Community” / “Update Community
-  post”). The share render is slow (5–15 s: final-edit preview + moderation copy), so the
-  scene waits up to 45 s for the success note; the modal auto-closes 2.2 s later (“Closing…”),
-  which is why the scene pauses on the success state before waiting for detach.
-- **GIF fallback.** 6 fps / 420 px wide / 48 colours for desktop; 5 fps / 220 px wide / 40
-  colours for phone. Deliberately small: the WebM is the primary clip, the GIF is the fallback.
-- **Posters.** Extracted from the encoded WebM at the clip's `poster_at` and saved as
-  progressive JPEG (960×600 desktop, native 390×844 phone).
-- **Captions.** Each scene calls `rec.beat("…")`; `build_captions()` aligns wall-clock beats to
-  the video timeline and writes `captions[]` (`start`, `end`, `text`) into the manifest. The
-  page overlays the caption while the video plays. `helpMedia.js`'s transcript lines carry the
-  **same text** as the manifest captions (checked 1:1 after recording); the scene text lives
-  beside the `rec.beat(...)` calls so the two can be diffed programmatically.
+- **Community downloads.** `rec_gallery_desktop` waits for the file with
+  `page.expect_download(...)`. In **Using this photo?** it selects **Personal use or
+  wallpaper**, enters a note, chooses **Send to photographer** and closes the thank-you
+  message. **No thanks** skips the note and leaves the viewer open.
+- **Community submission.** The editor’s accessible dialog name is **Edit and crop image**.
+  `editor-gallery-submit` opens **Share with Community** or **Update Community post**.
+  The scene confirms consent, fills the optional fields and submits. Each request waits
+  up to 45 seconds for the confirmation while the server prepares the preview and
+  moderation copy.
+- **GIF fallback.** Desktop uses 6 fps, a width of 420 pixels and 48 colours. The phone
+  clip uses 5 fps, a width of 220 pixels and 40 colours.
+- **Posters.** Extracted from the encoded WebM at `poster_at` and saved as progressive
+  JPEGs at 960 × 600 for desktop and 390 × 844 for phone.
+- **Captions.** `build_captions()` aligns the wall-clock time of each `rec.beat()` with
+  the video timeline and writes `start`, `end` and `text` to the manifest. The verifier
+  checks the caption text against the transcript.
 - **Durations.** The player, chapter chips and hero badges read `durationSec`
   from the manifest. After recording, sync the fallback durations and each transcript’s
   `at` labels in `helpMedia.js` with that manifest.
-- **Posters.** Check the frame selected by each `poster_at` in `DEMO_SPECS`. If a frame
-  lands mid-transition, adjust the timestamp and repeat that scene with `--only`.
+  Check the frame selected by each `poster_at` in `DEMO_SPECS`. If it lands mid-transition,
+  adjust the timestamp and repeat that scene with `--only`.
 
 ### Re-recording after UI changes
 
@@ -175,31 +180,19 @@ also resets the seeded data).
    the current flow copy (105 controls / 10 groups, 26 answers, Community/New photo/My photos
    wording), transcript↔manifest equality, all 7 clips, real playback, deep links, SPA meta,
    signed-in shell, 390 overflow and Firefox playback. Also run `screenshots.py`.
-6. For a final built-SPA check: `npm run build` in `frontend/`, then serve with
-   `E2E_PORT=5573 E2E_DATA_DIR=<temp> .\\venv\\Scripts\\python.exe tests\\e2e_server.py` and
-   confirm `/help` direct load, SPA nav, `/help/media-manifest.json`, `/help/*.webm|gif|jpg`
-   and `/help/8image-help-guide.txt` all return 200 from Flask (prefix `/help` is in
-   `KNOWN_ROUTES`/`PUBLIC_INDEX_PATHS`/`ROUTE_META`, and `/help` is in `sitemap.xml`).
+6. Check that Flask serves the rebuilt `/help` page directly and via in-app navigation.
+   Confirm that the manifest, WebM videos, GIFs, posters and guide load under `/help/`.
 
 ### Known limits / notes
 
-- The E2E mock returns the valley sample (`valley-after`, 1200 × 1600) for every
-  UI-generated result, so all clips use the valley photo consistently. Community seed entries
-  keep their six title photos (newest-published first: Museum facade, Sport sedan, Portrait,
-  Garden overlook, Misty valley, Golden Buddha). The new byline reads “Photo by {display_name}”,
-  so the seeded titles show as “Photo by Museum facade” etc. in the gallery clip — that is the
-  seeded E2E data, not a mockup. Signed-in owners with **published** posts also see “Your
-  Community posts” on `/showcase`; the seeded `pwuser` only has pending posts, so the
-  signed-out gallery clip shows the public grid/viewer without that panel.
+- New enhancements use the valley sample. The Community seed uses a different set of
+  six photos. The bylines use sample display names such as “Photo by Museum facade”.
+  The signed-out recording shows the public grid and viewer. **Your Community posts**
+  appears for signed-in owners with published photos.
 - The first recording can start with a brief blank frame before the app paints. Check the
   first caption and poster against the recording.
-- Clip durations are real-time recordings of the current UI: mock renders finish quickly, so
-  the enhance clip shows the progress card only briefly; the share/update render is slow
-  (5–15 s), so `submit-gallery` includes a real “Submitting…” wait before the success note.
-  Help copy states the real 30–90 s / 1–3 min render range.
-- Playwright video duration can differ slightly from wall time; captions are aligned using
-  the measured drift and then inspected with `contact_sheet.py`. Captions are written as
-  instructor lines (they often introduce the action that happens next).
-- `media-manifest.json` is generated. Edit `capture.py` for caption/poster changes, and
-  `helpMedia.js` for steps/transcript copy.
+- These are recorded interactions with a mock backend. Their timing differs from real
+  enhancements. The short progress card and the wait for submission are part of the recording.
+- Playwright’s video duration can differ slightly from wall time. Check the adjusted
+  timestamps against the action in each clip using `contact_sheet.py`.
 - Aim for 25–35 MiB of media across the seven clips. The UI suite checks the 45 MiB budget.

@@ -1,8 +1,8 @@
 # Contributing to 8image
 
-Thanks for taking a look at 8image! It's an open-source, self-hosted SaaS for
-turning everyday phone photos into DSLR-quality 8K PNGs. Bug reports, docs
-fixes, UI polish and well-scoped features are welcome.
+8image is a self-hosted app for enhancing photos to 8K and editing them at the
+full resolution of the selected crop. We welcome bug reports, documentation fixes,
+interface improvements and well-scoped features.
 
 ## Ground rules
 
@@ -26,121 +26,64 @@ fixes, UI polish and well-scoped features are welcome.
 
 ## Local development
 
-Requirements: Python 3.10+ (tested on 3.12/3.13), Node.js 18+, npm, and a
-[Kie.ai](https://kie.ai) API key with credits.
+Use Python 3.11 or newer and npm with Node.js 22. CI uses Python 3.12. The
+[quick start](README.md#quick-start) includes Bash and PowerShell commands for
+installing dependencies, configuring `.env` and building the React app. You only
+need a funded Kie.ai key to submit real enhancements.
 
-```bash
-# 1. Backend
-python -m venv venv
-# Windows PowerShell: .\venv\Scripts\Activate.ps1
-source venv/bin/activate
-pip install -r requirements.txt
+Run `python app.py` from the repository root with the virtual environment active.
+Waitress serves the built app on `http://127.0.0.1:5000` by default. For hot reload,
+run `npm --prefix frontend run dev` in another terminal. Vite normally listens on
+port 5173 and forwards backend requests to port 5000. Use `VITE_API_TARGET` to
+point it at a different local server.
 
-# 2. Configure
-cp .env.example .env
-# Set at least: KIE_API_KEY, SECRET_KEY, ADMIN_EMAIL, ADMIN_PASSWORD, SAAS_MODE=1
+### Environment and integrations
 
-# 3. Frontend (built to frontend/dist and served by Flask)
-cd frontend
-npm install
-npm run build
-cd ..
+[config.py](config.py) reads `.env` or the path set in `ENV_FILE` with
+`override=False`. Variables in the process environment take precedence.
+In normal `SAAS_MODE=1` startup, the app rejects missing, known placeholder or
+short `SECRET_KEY` values and checks the seeded admin for placeholder passwords.
+Use a random secret of at least 32 characters and a strong, unique admin password.
 
-# 4. Run (Waitress on http://127.0.0.1:5000)
-python app.py
-```
-
-For frontend hot reload, run `python app.py` and, in a second terminal,
-`cd frontend && npm run dev` (Vite on `:5173`, proxying `/api` and the other
-backend endpoints to `:5000`).
-
-### Environment and test isolation
-
-`config.py` loads `.env` with `override=False`, so variables already set in the
-process environment take precedence over `.env`. This is what lets the test
-suite run against an isolated temporary `DATA_DIR` even when a developer or
-production host has a `.env` that points at a real data directory. Never run
-tests against a production database or data directory; the backend suite sets
-`DATA_DIR` to a temporary directory before importing the app, and the
-`override=False` behavior keeps `.env` from overriding it.
-
-Production (`SAAS_MODE=1`) intentionally fails closed when `SECRET_KEY` is
-missing, a known placeholder or shorter than 32 characters, or when the seeded
-admin still uses a known placeholder `ADMIN_PASSWORD`; there is no password
-complexity check, so still use a long random secret and a strong, unique admin
-password in `.env`. Keep `.env` restricted (`root:8image` / `0640` on the
-reference deployment).
-
-Optional integrations are configured through `.env`:
-
-- **Stripe** — test keys (`sk_test_...`, `whsec_...`) work locally; use
-  `stripe listen --forward-to http://127.0.0.1:5000/api/stripe/webhook` for
-  webhooks.
-- **Resend/SMTP** — any SMTP provider works (`SMTP_HOST`, `SMTP_PORT`,
-  `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM`). When enabled, SMTP also sends
-  email verification, password reset, purchase receipts, generation lifecycle
-  emails (8K ready / expiry reminder) and contact-form notifications to support.
-- **Cloudflare Turnstile** — test keys are documented in `.env.example`.
-- **Contact / report abuse** (`CONTACT_EMAIL` if configured, otherwise the
-  default support address) — the public contact/report form stores submissions
-  in SQLite and forwards/notifies support; configure SMTP so notifications are
-  delivered.
+- [Stripe test mode](README.md#stripe-setup) supports local Checkout and webhooks.
+- `SMTP_HOST` and `SMTP_FROM` enable email. Support messages go to `CONTACT_EMAIL`,
+  then `ADMIN_EMAIL`, then `support@8thfloorhq.com` in order of preference.
+- Set both Turnstile keys to enable CAPTCHA. Consult the
+  [configuration reference](README.md#configuration-reference) for optional
+  moderation and [OAuth setup](README.md#oauth-setup) for social login.
 
 ## Tests
 
+Follow [Testing](README.md#testing) for the mock credentials, Playwright setup,
+full Chromium suite and targeted Firefox selection. Run commands from the
+repository root. The backend checks exercise the built SPA, so build it first.
+
 ```bash
-# One-time browser-test setup (Playwright is a dev dependency, not runtime)
-python -m pip install -r requirements-dev.txt
-python -m playwright install chromium firefox
-
-# Backend integration tests (mocked Kie, Stripe, email and OAuth; isolated temp DATA_DIR)
+npm --prefix frontend ci
+npm --prefix frontend run build
 python tests/test_saas_backend.py
-
-# Automated browser E2E (mocked Kie/email/Stripe/OAuth, isolated server on :5566)
-python tests/e2e_server.py   # terminal 1; start a fresh instance for every run
-python tests/ui_e2e.py       # terminal 2 (Chromium; E2E_BROWSER=firefox for Firefox)
 ```
 
-`tests/e2e_server.py` wipes `tools/.e2e-data` on startup, so stop the old
-instance and restart it before every full or targeted run. Use `E2E_ONLY` for
-comma-separated test sections (for example
-`test_public_pages,test_editor_preview_pipeline_and_branding`) and `E2E_BASE` to
-target another loopback server. The destructive suite refuses a non-loopback
-`E2E_BASE` unless `E2E_ALLOW_REMOTE=1` is explicitly set; only use that for a
-disposable, non-production target. `tests/desktop_walkthrough.py` is
-Windows-only. For isolated parallel runs, start `e2e_server.py` with
-`E2E_PORT` + `E2E_DATA_DIR=<disposable workspace dir>` and match it with
-`E2E_BASE`; the defaults (`:5566`, `tools/.e2e-data`) are unchanged. See the
-README Testing section for the full commands and the targeted Firefox set.
+Run `python tests/e2e_server.py` in one terminal and `python tests/ui_e2e.py` in a
+second. Start a fresh server before each run. Its default address is
+`http://127.0.0.1:5566`. To focus on one workflow, set `E2E_ONLY` to a test name
+such as `test_paid_generator_editor_and_history`. Use Chromium for touchscreen
+checks. The [Help recording guide](tools/help_media/README.md) covers the separate
+media workflow. After changing Help, run `node tools/help_media/export_guide.mjs`
+to rebuild the text download. Run `node tools/help_media/export_guide.mjs --check`
+to verify the guide and recorded media as CI does.
 
-The backend test suite makes **no real network calls** and needs no API keys. It
-covers auth/CSRF, admin guards, token accounting, Stripe checkout + webhooks,
-watermarking, email verification/reset, Turnstile gating, 2FA, analytics, SEO
-endpoints, account deletion, refunds, edit output caps, render/HEIC/font
-throttling and concurrency, retention/cleanup safety and migration atomicity,
-logo-only branding + visible-ink edge bounds/bakes, and `/help` route
-metadata/guide/media-manifest coverage. It also checks successful public
-downloads of all three Community versions (each file counts separately), use-report validation
-for the six use types with an optional trimmed ≤240-character note and the
-30/hour/IP limit, no IP/account/email storage, owner-only `/api/showcase/mine`
-receipts (`use_report_count`, newest-first notes capped at 100, published posts
-only), cleanup of notes with their post, and the pre-Community schema migration.
-Current local counts: **83 backend, 778 Chromium, 361 targeted Firefox** checks.
+**Keep the tests isolated.** The backend suite chooses a temporary `DATA_DIR`.
+The UI server deletes `E2E_DATA_DIR` on startup, usually `tools/.e2e-data`. For
+parallel runs, use a unique disposable directory and port for each server.
+Set `E2E_DATA_DIR` in both terminals and point the runner’s `E2E_BASE` at the
+matching `E2E_PORT`. Keep `MEDIA_DIR`, `LOG_FILE` and `FONT_CACHE_DIR` unset or
+isolated, including in the dotenv file. Never point tests at real application data.
 
-GitHub Actions (`.github/workflows/ci.yml`) runs the backend suite, the frontend
-build, and both UI suites (full Chromium + targeted Firefox, each with a fresh
-mocked `e2e_server.py`) on every push, PR and manual dispatch. The production
-deploy script (`deploy/deploy.sh`) builds a private candidate and runs the backend
-and both UI suites against it. The existing editor stays live until the new backend
-passes its health check. The browser gate requires Playwright and both browsers in
-the deploy environment. Missing tooling or a failed check stops the release before
-the service restarts. `SKIP_TESTS=1` / `SKIP_UI_TESTS=1` are
-explicit emergency overrides only — do not make them the default.
-
-Live Kie generations cost real money (~$0.09 for an 8K Nano Banana 3 image).
-If you add a feature that touches generation, prefer adding mocked coverage to
-`tests/test_saas_backend.py` and only run a manual smoke test with your own key
-when necessary.
+[GitHub Actions](.github/workflows/ci.yml) and the [deployment script](deploy/deploy.sh)
+both run the full Chromium and targeted Firefox suites against fresh mock servers.
+Use mocked Kie, Stripe and email flows for automated checks. The optional
+[real Kie test](tests/live_kie_smoke.py) incurs a provider charge.
 
 ## Project layout
 
@@ -148,22 +91,24 @@ when necessary.
 | --- | --- |
 | `app.py` | Module-level Flask app (`app` is created at import time), Waitress entry point, security headers, SEO routes |
 | `auth.py` | Accounts, sessions, CSRF, OAuth, email verification, 2FA login challenge |
-| `generation.py` | Kie submission, background polling, token/free-trial charging, local masters, watermark proxy, edits/render, lifecycle hooks |
+| `generation.py`, `kie_service.py` | Quota, background submission, provider polling, local masters, the trial watermark, edits and rendering |
+| `account.py` | Self-service data export and account deletion |
 | `rate_limit.py` | Bounded in-process rate limiters, concurrency gates and shared edit-output caps |
 | `billing.py` | Stripe Checkout, webhooks, Customer Portal, refunds, token packs |
 | `admin.py` | Admin API: users, generations, purchases, analytics, margin, 2FA, Community/landing demo controls |
 | `analytics.py` | First-party, cookie-less funnel events |
 | `showcase.py` | Community posts, permanent Community media, download counts, use reports/receipts, admin moderation, edited-copy bake, reports |
 | `branding.py` | Per-user Branding profile (including `logo_side`) and sanitized SVG logo storage/serving |
-| `landing_demo.py`, `landing_details.py`, `landing_pipeline.py` | Curated landing hero demo, Detail spotlights and How it works images |
+| `landing_demo.py`, `landing_details.py`, `landing_pipeline.py` | Landing carousel, shared FAQ, Detail spotlights and How it works images |
 | `watermark_fonts.py`, `font_api.py` | Branding font catalog (bundled + Fontsource), static font cache/serving (TTF preferred, WOFF2 fallback) and weight snapping |
 | `captcha.py`, `moderation.py`, `email_service.py`, `two_factor.py` | Abuse gates and integrations |
 | `config.py`, `db.py` | Environment config, pricing/margin math, SQLite schema + helpers |
 | `.github/` | CI workflow; bug-report and feature-request forms; PR template; the 1280×640 repository social preview card (`social-preview.png`) |
 | `frontend/` | React 18 + Vite + Tailwind UI (editorial landing, help hub, auth, generator/editor, My photos, account hub, admin, Community, legal) |
-| `frontend/public/help/` | Self-hosted help demo media (7× WebM + GIF + poster), `media-manifest.json`, written guide |
+| `frontend/public/help/` | Self-hosted WebM demos, GIF fallbacks, posters, `media-manifest.json` and the written guide |
 | `frontend/src/components/landing/`, `frontend/src/pages/help/` | Landing sections + Help hub content/player/reference |
-| `frontend/src/components/PhotoActions.jsx`, `PrivatePhotoActions.jsx` | Shared photo help, version chooser, result and My photos actions, and saved PNG downloads |
+| [PhotoActions](frontend/src/components/PhotoActions.jsx), [PrivatePhotoActions](frontend/src/components/PrivatePhotoActions.jsx) | Photo help, result and My photos actions, version chooser and saved PNG downloads |
+| [ImageEditor](frontend/src/components/ImageEditor.jsx), [editor components](frontend/src/components/editor), [editor math](frontend/src/lib/editor.js) | Draft and saved state, touch and keyboard input, preview rendering, framing and native dimensions |
 | `frontend/src/lib/community.js`, `frontend/src/components/CommunityUsePrompt.jsx` | Community use types/labels, Copy credit line + clipboard helper, post notices, and the optional post-download "Using this photo?" prompt |
 | `frontend/src/components/ui/TouchRange.jsx` | Range input with horizontal touch drags, vertical scrolling, mouse and keyboard support |
 | `deploy/` | Reference systemd unit, test- and UI-gated deploy script, backup script, monitor, logrotate config |
@@ -191,8 +136,12 @@ when necessary.
   `app.py` (`KNOWN_ROUTES`, `PUBLIC_INDEX_PATHS` and `ROUTE_META`). Public pages
   also belong in `sitemap.xml`; app pages stay `noindex`. `/help` is the
   reference implementation, including a self-hosted media manifest and written
-  guide; refresh recordings with `tools/help_media/capture.py` when editor/UI
-  interactions change (see `tools/help_media/README.md`).
+  guide. Refresh the [recordings and guide](tools/help_media/README.md) when
+  editor interactions change.
+- **Landing FAQ.** Edit the questions and answers in [landing_demo.py](landing_demo.py).
+  The page reads `faqs: [{q, a}]` from `landing-demo-bootstrap` and `GET /api/landing/demo`.
+  Verify that the visible answers match the `FAQPage` structured data. The Help page’s
+  longer troubleshooting content lives in [pages/help](frontend/src/pages/help).
 - **Database:** add the table/column to the initial schema in `db.py` and to the
   additive `_migrate`/`_ensure_column` path so existing SQLite databases upgrade
   in place. Add an old-database migration test.
@@ -207,15 +156,18 @@ when necessary.
   `frontend/src/lib/dialogA11y.js` so focus trapping, Escape ordering and scroll
   lock stay consistent.
 - **Editor and Branding:** keep the client/server math paired —
-  `frontend/src/lib/editor.js` with `showcase._edit_homography` /
-  `bake_edit_file`, and `frontend/src/lib/watermark.js` with
+  `frontend/src/lib/editor.js` with `showcase.native_crop_dimensions`,
+  `showcase._edit_homography` and `showcase.bake_edit_file`, and `frontend/src/lib/watermark.js` with
   `showcase.normalize_watermark_config` / the Pillow baker. Verify preview and
   exported output in both Chromium and the backend tests. Placement clamps must
   use visible-ink bounds (not invisible padding), keep visible pixels on-canvas,
   and allow logo-only (`text:""` + logo). Crop presets set only an aspect ratio.
   Verify that a 6144 × 8192 master yields a largest 4:5 crop of 6144 × 7680
   and a largest square of 6144 × 6144. A tighter frame should reduce the pixel
-  dimensions. Zoom and pan should preserve them. Exercise Crop presets, pinch zoom,
+  dimensions. Zoom, pan, rotation and perspective should preserve them.
+  Check a legacy edit with fixed output dimensions and confirm the renderer uses the
+  native crop. Test plain crop pixels and transformed framing separately.
+  Exercise Crop presets, pinch zoom,
   photo positioning, preview swipes and the selected Adjust ruler on touch screens.
   Verify that horizontal drags adjust a value, vertical swipes scroll the controls,
   and keyboard and mouse controls still work. Check that framing survives a save,
@@ -226,7 +178,7 @@ when necessary.
 
 ## Design invariants to keep
 
-A few behaviours are load-bearing for safety and margin; please preserve them:
+These behaviors affect customers, data retention and billing.
 
 - **Charge and refund are server-side.** Prices, pack sizes, token costs and
   free-trial limits come from `config.py`, never from the client. Failed or
@@ -244,7 +196,8 @@ A few behaviours are load-bearing for safety and margin; please preserve them:
 - **Downloading and saving are separate actions.** Paid/admin drafts open with
   **Edit & download**. In **Finish**, **Save photo** calls `/finalize`. The
   editor, the result and My photos all download the confirmed recipe via
-  `/render`. A later edit returns it to draft. Keep **Original photo** and
+  `/render`. The server reads geometry and branding from the saved edit and
+  resolves the current profile logo. A later edit returns the photo to draft. Keep **Original photo** and
   **Enhanced 8K** under **Other versions** in Finish and Community. Check the
   adjacent help controls with mouse, keyboard and touch.
 - **Community recognition stays owner-facing.** `showcase_entries.download_count`
@@ -279,9 +232,9 @@ A few behaviours are load-bearing for safety and margin; please preserve them:
 - **CSRF protection** applies to state-changing browser requests; cookies are
   `HttpOnly`/`SameSite` and secure in production. Public contact/report and
   client-log endpoints are rate-limited.
-- **Sign-up is not refused solely for abuse signals**; abuse limits may instead
-  grant zero free-trial credits or block free-trial generation. Paid tokens and
-  paid generations are never subject to free-trial limits.
+- **Trial limits apply to free credits.** A device or network over its allowance
+  can still register an account and use paid tokens. Preserve separate checks
+  for disposable or duplicate addresses, CAPTCHA and request rate limits.
 - **Secrets and internal economics never reach the public API.** `/api/auth/me`
   exposes only what the UI needs.
 - **Production fails closed on a weak/placeholder `SECRET_KEY` or a known
@@ -295,12 +248,11 @@ update tests. When behavior changes, update the matching legal pages in
 
 ## Pull requests
 
-1. Keep changes focused; one topic per PR. Fill in the PR template and link the
-   issue if there is one.
-2. Run `python tests/test_saas_backend.py` and `npm run build` inside
-   `frontend/` before pushing; run the targeted Playwright checks for UI changes
-   (CI runs the full 778 Chromium / 361 Firefox matrix on every push and PR).
-   `deploy/deploy.sh` also enforces the UI gate before restarting production.
+1. Keep each PR focused on one topic. Fill in the
+   [template](.github/pull_request_template.md) and link the issue if there is one.
+2. Run `npm --prefix frontend run build` followed by `python tests/test_saas_backend.py`
+   from the repository root before pushing. Run the relevant Playwright sections
+   for UI changes and report the commands and results.
 3. If you add or rename an environment variable, document it in `.env.example`
    and the README configuration table.
 4. If you change the schema, use the additive `_ensure_column(...)` pattern in

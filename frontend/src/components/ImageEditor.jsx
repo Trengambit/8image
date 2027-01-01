@@ -1148,7 +1148,7 @@ export function ImageEditor({
     }
   };
 
-  const modalTitle = title || (cropOnly ? "Crop image" : "Editing mode");
+  const modalTitle = title || (cropOnly ? "Crop image" : "Edit & download");
   const modalSubtitle =
     subtitle ||
     (cropOnly

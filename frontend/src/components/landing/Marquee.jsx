@@ -2,11 +2,11 @@ import { Infinity as InfinityIcon } from "lucide-react";
 
 const TICKER_ITEMS = [
   "True 8K PNG downloads",
-  "Same face. Same scene.",
+  "Compare before and after",
   "No subscription",
   "Nano Banana 3",
   "Real results, free to download",
-  "Faces & composition preserved",
+  "Full-resolution crops",
 ];
 
 function TickerRow() {
@@ -37,8 +37,8 @@ export function LandingMarquee() {
   return (
     <div className="relative overflow-hidden border-y border-black/25 bg-orange-500">
       <p className="sr-only">
-        True 8K PNG downloads. Same face, same scene. No subscription. Powered by Nano Banana 3.
-        Real results, free to download from the Community.
+        True 8K PNG downloads. Compare before and after. No subscription. Powered by Nano Banana 3.
+        Real results, free to download from the Community. Full-resolution crops.
       </p>
       <div
         aria-hidden="true"

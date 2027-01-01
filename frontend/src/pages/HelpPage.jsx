@@ -34,6 +34,7 @@ import { navigate } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import {
+  ACCOUNT_STEPS,
   BRANDING_RULES,
   BRANDING_STEPS,
   COMMUNITY_STEPS,
@@ -46,6 +47,7 @@ import {
   LETTERS,
   MOBILE_GUIDE,
   QUICK_TASKS,
+  RENDER_TIP,
   RESULT_ACTIONS,
   SUPPORT_LINKS,
   TOC,
@@ -56,6 +58,7 @@ import {
   pricingNotes,
   quickFacts,
   trialRows,
+  uploadTips,
 } from "./help/helpContent";
 import { DEMOS, formatClock } from "./help/helpMedia";
 import HelpDemoCard from "./help/HelpDemoCard";
@@ -316,9 +319,9 @@ function Hero({ signedIn, onStart, onGallery, manifest }) {
   const phoneCount = DEMOS.filter((demo) => demo.platform === "phone").length;
   const editorDemo = DEMOS.find((demo) => demo.id === "editor-desktop");
   const mobileDemo = DEMOS.find((demo) => demo.id === "mobile-editor");
-  const clockFor = (demo, fallback) => {
+  const clockFor = (demo) => {
     const seconds = manifest?.demos?.[demo?.id]?.durationSec;
-    return seconds ? formatClock(seconds) : demo?.duration || fallback;
+    return seconds ? formatClock(seconds) : demo?.duration;
   };
   return (
     <header className="relative overflow-hidden border-b border-white/[0.06]">
@@ -425,7 +428,7 @@ function Hero({ signedIn, onStart, onGallery, manifest }) {
               </span>
               <span className="absolute right-4 top-4 inline-flex items-center gap-1.5 rounded-full bg-orange-500 px-2.5 py-1 font-display text-[10px] font-bold tabular-nums text-black">
                 <Play className="h-2.5 w-2.5" fill="currentColor" aria-hidden="true" />
-                {clockFor(editorDemo, "0:28")}
+                {clockFor(editorDemo)}
               </span>
               <span className="absolute inset-x-3 bottom-4 flex items-end justify-between gap-2 pl-[92px] sm:inset-x-4 sm:gap-3 sm:pl-[112px]">
                 <span className="min-w-0">
@@ -467,7 +470,7 @@ function Hero({ signedIn, onStart, onGallery, manifest }) {
                 className="absolute inset-0 bg-gradient-to-t from-black via-transparent to-black/40"
               />
               <span className="absolute inset-x-0 bottom-0 p-2 pt-8 text-center font-display text-[9px] font-semibold uppercase tracking-[0.14em] text-orange-200">
-                Phone editor · {clockFor(mobileDemo, "0:30")}
+                Phone editor · {clockFor(mobileDemo)}
               </span>
               <span className="absolute left-1/2 top-1/2 flex h-9 w-9 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-orange-500 text-black shadow-lg transition-transform duration-200 group-hover:scale-110">
                 <Play className="ml-0.5 h-3.5 w-3.5" fill="currentColor" aria-hidden="true" />
@@ -655,7 +658,7 @@ function QuickStartSection({ config, signedIn, number }) {
             Free trial vs paid tokens
           </h3>
           <p className="text-[10.5px] text-muted-foreground">
-            No subscription. Tokens never expire. Failed renders are restored.
+            No subscription. Tokens never expire. Failed enhancements restore your token or free trial.
           </p>
         </div>
         <dl className="mt-2.5 overflow-hidden rounded-2xl border border-border/70">
@@ -747,12 +750,10 @@ function QuickStartSection({ config, signedIn, number }) {
         ) : (
           <div className="rounded-2xl border border-border/70 bg-white/[0.02] p-3">
             <p className="font-display text-sm font-bold text-white">
-              First time? Create an account in a minute.
+              First time? Create a free account.
             </p>
             <p className="mt-1 text-[12px] leading-relaxed text-muted-foreground">
-              Email + password, or continue with Google, GitHub, X or TikTok where shown. Verify
-              your email if we ask — it unlocks free-trial credits — then you land on Enhance a
-              photo.
+              {ACCOUNT_STEPS.join(" ")}
             </p>
             <div className="mt-2.5 flex flex-wrap items-center gap-2">
               <Button type="button" size="sm" className="min-h-10" onClick={() => navigate("/signup")}>
@@ -769,10 +770,10 @@ function QuickStartSection({ config, signedIn, number }) {
                 Sign in
               </Button>
               <InlineLink
-                href="/login"
+                href="/reset-password"
                 onClick={(event) => {
                   event.preventDefault();
-                  navigate("/login");
+                  navigate("/reset-password");
                 }}
                 className="inline-flex min-h-10 items-center px-1 text-xs"
               >
@@ -791,12 +792,7 @@ function QuickStartSection({ config, signedIn, number }) {
             />
           </summary>
           <ul className="space-y-1.5 border-t border-border/60 px-4 py-3">
-            {[
-              "Sharp, well-lit photos work best. Avoid screenshots, heavy filters and text overlays.",
-              `JPEG, PNG, WebP or HEIC/HEIF — up to ${config.maxUploadMb} MB. iPhone HEIC is converted on our server.`,
-              "Very large photos are optimised before upload; the result is still a full 8K PNG.",
-              "Faces, objects, text and composition stay the same; light, colour, clarity and texture improve. AI can still be imperfect — check your result.",
-            ].map((line, index) => (
+            {uploadTips(config).map((line, index) => (
               <li key={index} className="flex gap-2 text-[12px] leading-relaxed text-muted-foreground">
                 <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-orange-400" aria-hidden="true" />
                 <span>{line}</span>
@@ -807,11 +803,8 @@ function QuickStartSection({ config, signedIn, number }) {
       </div>
 
       <Callout className="mt-3.5" icon="zap" tone="orange">
-        <strong className="font-semibold text-orange-100">1–3 minutes, unattended.</strong> Most
-        renders finish in 30–90 seconds; closing or refreshing the tab is fine — it keeps rendering
-        and lands in My photos.{" "}
-        <strong className="font-semibold text-orange-100">Nothing is charged for a failed render</strong>{" "}
-        — the token or free-trial credit is restored automatically.
+        <strong className="font-semibold text-orange-100">Wait for the upload to finish.</strong>{" "}
+        {RENDER_TIP}
       </Callout>
 
       <p className="mt-3 text-[11.5px] leading-relaxed text-muted-foreground">
@@ -978,7 +971,7 @@ function DemoLibrary({ manifest, number }) {
           </div>
           <p role="status" aria-live="polite" className="text-[11px] text-muted-foreground">
             One clip at a time · {DEMOS.length} chapters
-            {totalSeconds > 0 ? ` · ${formatClock(totalSeconds)} total` : ""} · no audio · preload off
+            {totalSeconds > 0 ? ` · ${formatClock(totalSeconds)} total` : ""} · silent with captions
             until you press play
           </p>
         </div>
@@ -1019,9 +1012,8 @@ function DemoLibrary({ manifest, number }) {
         <p className="mt-2.5 flex items-start gap-1.5 text-[11px] leading-relaxed text-muted-foreground/80">
           <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-orange-400/80" aria-hidden="true" />
           <span>
-            Real recordings of the 8image UI against a local, mocked backend — no production data.
-            Use the Video / GIF switch on the player; steps and the full transcript sit under the
-            video. Every clip is reachable from the TOC and the “Watch …” links.
+            Press play for captions. If the video won’t play, choose GIF or read the steps and transcript below.
+            The demos use sample photos, so upload and rendering times can differ.
           </span>
         </p>
       </div>
@@ -1288,7 +1280,7 @@ function BrandingSection({ number }) {
       <Callout className="mt-3.5" icon="stamp" tone="orange">
         <strong className="font-semibold text-orange-100">Your branding is remembered.</strong>{" "}
         Save photo keeps your text, logo and style in your profile for next time. You can upload
-        an SVG logo up to 512 KB. The Finish preview shows the same layout as your downloaded PNG.
+        an SVG logo up to 512 KB. Check the placement in Finish before downloading your PNG.
         Other versions and Community posts leave out the branding.
       </Callout>
     </Chapter>
@@ -1352,7 +1344,7 @@ function DownloadSection({ number, config }) {
 
       <Callout className="mt-3.5" icon="clock" tone="orange">
         <strong className="font-semibold text-orange-100">
-          The {days}-day clock starts when the render succeeds.
+          Paid photos are available for {days} days after enhancement.
         </strong>{" "}
         Keep a copy on your device before the files expire. Saving another edit doesn’t
         extend this window. Published posts and receipts stay available in Community → Your
@@ -1405,10 +1397,10 @@ function GallerySection({ number }) {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="flex items-center gap-2 font-display text-sm font-bold tracking-tight text-white sm:text-base">
             <Sparkles className="h-4 w-4 text-orange-400" aria-hidden="true" />
-            Sharing your photo with the Community — and earning credits
+            Share a photo and earn Community credit
           </h3>
           <span className="rounded-full border border-orange-500/30 bg-black/30 px-2 py-0.5 font-display text-[9px] font-semibold text-orange-300">
-            0.25 Community credit per approved post
+            0.25 Community credit per approved customer post
           </span>
         </div>
         <ol className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -1611,7 +1603,7 @@ function PricingSection({ number, config, signedIn }) {
             <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
           </Button>
           <span className="text-[11px] text-muted-foreground">
-            Live prices on the{" "}
+            Check current prices in the{" "}
             <InlineLink
               href={signedIn ? "/landing#pricing" : "/#pricing"}
               onClick={(event) => {
@@ -1621,8 +1613,7 @@ function PricingSection({ number, config, signedIn }) {
             >
               Pricing section
             </InlineLink>{" "}
-            and in Account → Tokens &amp; billing are authoritative; this table shows the current
-            packs.
+            or in Account → Tokens &amp; billing before purchasing.
           </span>
         </div>
       </div>
@@ -1693,7 +1684,7 @@ function CtaBand({ config, signedIn }) {
                 id="help-cta-heading"
                 className="mt-1.5 font-display text-xl font-bold tracking-tight text-white sm:text-2xl"
               >
-                We&apos;re humans. Ask us anything.
+                Get help from the 8image team.
               </h2>
               <p className="mt-2 max-w-lg text-[12.5px] leading-relaxed text-muted-foreground">
                 If a button is not doing what this guide says, or you need a hand with billing, a
@@ -1729,9 +1720,7 @@ function CtaBand({ config, signedIn }) {
                 </a>
               </div>
               <p className="mt-3 text-[10.5px] leading-relaxed text-muted-foreground/70">
-                This guide describes the current editor and is updated when features change. Demo
-                clips are recorded against a local mocked backend with sample data and show the real
-                interface.
+                The written guide includes all seven transcripts, the control reference and answers to common questions.
               </p>
             </div>
             <nav
@@ -1761,8 +1750,10 @@ function CtaBand({ config, signedIn }) {
           <span aria-hidden="true">·</span>
           <span>
             {signedIn
-              ? `Signed in · files kept ${config.historyRetentionDays} days`
-              : `Free trial: up to ${config.freeGenerations} watermarked images`}
+              ? `Paid photos kept for ${config.historyRetentionDays} days`
+              : config.freeGenerations > 0
+                ? `Up to ${config.freeGenerations} free watermarked image${Number(config.freeGenerations) === 1 ? "" : "s"} if eligible`
+                : "Free trials currently unavailable"}
           </span>
           <span aria-hidden="true">·</span>
           <a

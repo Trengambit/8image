@@ -139,7 +139,7 @@ function GalleryTile({ entry, index, onOpen }) {
         </button>
         <span className="inline-flex items-center gap-1.5 text-[11px] text-muted-foreground/70">
           <Download className="h-3.5 w-3.5 text-orange-400/70" aria-hidden="true" />
-          Preview downscaled · 3 downloads in viewer
+          Open the preview to download or choose a version
         </span>
       </div>
     </article>
@@ -199,9 +199,9 @@ export function GallerySection({
           </div>
           <div className="lg:pb-1">
             <p className="text-[15px] leading-relaxed text-muted-foreground">
-              Photographers share eligible results for review, and every entry here was approved.
-              Each after image is the creator&apos;s final edit, shown without branding — anyone can
-              download the original, enhanced 8K and final edit, no account needed.
+              We review customer photos before publishing them. Each after image shows the
+              creator&apos;s final edit without added branding. Anyone can download the original,
+              enhanced 8K and final edit without an account.
             </p>
             <DownscaleNotice className="mt-4" />
             {results.length > 0 && (

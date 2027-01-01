@@ -629,15 +629,13 @@ KNOWN_ROUTES = {
 }
 
 _LANDING_DESCRIPTION = (
-    "Turn phone photos into DSLR-quality 8K PNGs with 8image. 2 free watermarked "
-    "enhancements (limited per account, device and network), no credit card, no "
-    "subscription — then prepaid packs from $1. Browse real before/after "
+    "Enhance phone photos to 8K. Crop, straighten and brand paid results, then "
+    "download a PNG at the full resolution of your crop. Browse real before/after "
     "photos in the Community and download full-resolution results."
 )
 _LANDING_OG_DESCRIPTION = (
-    "Upload a phone photo and get a DSLR-quality 8K PNG in minutes. 2 free "
-    "watermarked enhancements, no credit card, no subscription — prepaid packs "
-    "from $1. See real customer results in the Community."
+    "Enhance phone photos to 8K and download a full-resolution PNG. "
+    "Free trial results are watermarked. Paid photos include editing and optional branding."
 )
 
 ROUTE_META = {
@@ -794,162 +792,6 @@ def _content_security_policy(nonce: str | None = None) -> str:
     )
 
 
-def _faq_items() -> list[tuple[str, str]]:
-    """FAQ content kept in sync with the landing page, using live config values."""
-    free = int(config.FREE_GENERATIONS)
-    retention = int(config.HISTORY_RETENTION_DAYS)
-    email_required = bool(
-        config.EMAIL_ENABLED and config.EMAIL_VERIFICATION_REQUIRED_FOR_FREE_TRIAL
-    )
-    images_word = "image" if free == 1 else "images"
-    verify_phrase = " after verifying your email" if email_required else ""
-    if free > 0:
-        trial_start = (
-            f"You get {free} free enhancement{'s' if free != 1 else ''} to start"
-            f"{verify_phrase} — no credit card required — though free-trial availability "
-            "is limited per account, device and network and isn't guaranteed."
-        )
-    else:
-        trial_start = (
-            "Free-trial capacity is limited per account, device and network and may "
-            "not be available for your account."
-        )
-    packs = config.topup_packs()
-    if packs:
-        entry = packs[0]
-        entry_price = f"${entry['amount_usd']}"
-        entry_tokens = int(entry["tokens"])
-        entry_tokens_word = "image" if entry_tokens == 1 else "images"
-        best_price = config.token_price_display()
-        pricing = (
-            f"{trial_start} After that, each successful image costs 1 token. Prepaid "
-            f"packs start at {entry_price} for {entry_tokens} {entry_tokens_word}, with "
-            f"lower per-image prices in larger packs (down to {best_price} per image). "
-            "There is no subscription. Approved customer Community entries also earn a "
-            "quarter credit each, and 4 credits add 1 token to your account."
-        )
-    else:
-        entry_price = "$1"
-        best_price = config.token_price_display()
-        pricing = (
-            f"{trial_start} After that, each successful image costs 1 token. There is "
-            "no subscription."
-        )
-    if email_required:
-        trial_limit = (
-            "Yes. Email verification is required to unlock the free trial. Free trial "
-            "credits belong to your account, but the free trial is still capped per "
-            "account, device and network to prevent abuse, and availability isn't "
-            f"guaranteed. If the free trial isn't available for your account, you can "
-            f"still enhance images from {entry_price}. Contact support if you think this "
-            "is a mistake."
-        )
-        final_faq = (
-            "Do I need to verify my email for the free trial?",
-            "Yes. When you create an email/password account we send a verification link; "
-            "confirm it to unlock the free trial. OAuth sign-ups are treated as verified. "
-            f"Up to {free} free watermarked {images_word} are available subject to "
-            "per-account, device and network limits, and you can buy tokens or use paid "
-            "credits without verifying.",
-        )
-    else:
-        trial_limit = (
-            "Yes. Free trial credits belong to your account, but the free trial is still "
-            "capped per account, device and network to prevent abuse, and availability "
-            "isn't guaranteed. If the free trial isn't available for your account, you "
-            f"can still enhance images from {entry_price}. Contact support if you think "
-            "this is a mistake."
-        )
-        final_faq = (
-            "How do I get started?",
-            "Create an account, upload a photo, and run your first enhancement. "
-            f"Up to {free} free watermarked {images_word} are available subject to "
-            "per-account, device and network limits, and prepaid packs are available "
-            f"from {entry_price}.",
-        )
-    return [
-        (
-            "What does 8image do?",
-            "8image enhances a photo you upload with Nano Banana 3 so it looks like it "
-            "was shot on a high-end full-frame camera, then delivers a true 8K PNG. "
-            "Faces, objects and composition stay the same.",
-        ),
-        ("How much does it cost?", pricing),
-        (
-            "Do the free trial images have a watermark?",
-            "Yes. Free trial results include an image.8thfloorhq.com watermark. Paid "
-            "generations default to clean, unwatermarked 8K PNGs.",
-        ),
-        (
-            "Is the free trial limited?",
-            trial_limit,
-        ),
-        (
-            "What resolution and file format do I get?",
-            "8image enhances your photo to an 8K PNG. For a new paid or admin result, "
-            "choose Edit & download. You can change the size, crop and branding or go "
-            "straight to Finish. Choose Save photo, then Download. For "
-            f"{retention} days after enhancement, you can download the saved version directly from My photos "
-            "or choose Edit to make changes. Free trials download a watermarked 8K image.",
-        ),
-        (
-            "Are the images displayed on the website full resolution?",
-            "No. Demo images and Community previews are smaller so the site loads quickly. "
-            "In Community, Download gives you the creator's edit without branding. Open "
-            "Other versions for the Original photo or the Enhanced 8K without edits. "
-            "You can also find these versions in Finish after saving your own paid or admin photo.",
-        ),
-        (
-            "Will 8image change my face or the scene?",
-            "No. The enhancement prompt is constrained to lighting, color, clarity and "
-            "texture while preserving identity, objects, text and composition. AI output "
-            "can still be imperfect, so always check your result before using it.",
-        ),
-        (
-            "What is the Community?",
-            "It's a community of real 8image results that customers chose to share and our "
-            "team approved. Successful paid or admin results can be shared while their "
-            "full-resolution files are still available; free trial results aren't eligible. "
-            "Approved customer entries earn a quarter Community credit, and 4 credits add 1 "
-            "token to your account. Photographers can also see downloads and optional use "
-            "notes on their posts under Community → Your Community posts. You can ask support "
-            "to remove an entry: that stops future listing on 8image, but copies already "
-            "downloaded can't be recalled.",
-        ),
-        (
-            "Can I use images from the Community?",
-            "Yes. Approved Community photos are public and permanent: anyone can view, "
-            "download the full-resolution original, enhanced 8K and final edit, share, modify and "
-            "use them for any purpose including commercially, with no attribution. No credit "
-            "is required — but you can copy a credit line from any post if you'd like to thank "
-            "the photographer. Only submit photos you own or have the rights to use.",
-        ),
-        (
-            "How long are my images kept?",
-            f"Paid and admin results keep the full-resolution original and 8K PNG on 8image "
-            f"for {retention} days, so you can re-crop and download them in that window (free "
-            "trial results are not stored at full resolution). After that, those files are "
-            "deleted and can no longer be downloaded. Approved Community posts are "
-            "kept permanently under the Community terms.",
-        ),
-        (
-            "Is 8image private?",
-            "Your images stay private unless you choose to share them. Images are sent to "
-            "Kie.ai for processing. Paid and admin full-resolution files are stored temporarily "
-            f"on 8image for {retention} days and deleted automatically; free trial results are "
-            "not stored at full resolution. Files only become public if you share an eligible "
-            "result with the Community and it is approved. Approved posts stay public permanently "
-            "— removal via support stops future listing on 8image, but copies already downloaded "
-            "can't be recalled. We use first-party, cookie-less analytics. Read the Privacy "
-            "Policy for details.",
-        ),
-        final_faq,
-    ]
-
-
-FAQ_ITEMS = _faq_items()
-
-
 def _json_ld(
     base_url: str,
     path: str = "/",
@@ -975,8 +817,8 @@ def _json_ld(
                 "operatingSystem": "Web",
                 "url": f"{base_url}/",
                 "description": (
-                    "AI photo enhancement that turns everyday phone photos into "
-                    f"DSLR-quality 8K PNG images with {config.FREE_GENERATIONS} free enhancements."
+                    "Enhance phone photos to 8K. Crop, straighten and brand paid "
+                    "results, then download the full-resolution PNG."
                 ),
                 "offers": [
                     {
@@ -998,7 +840,7 @@ def _json_ld(
                         "name": question,
                         "acceptedAnswer": {"@type": "Answer", "text": answer},
                     }
-                    for question, answer in _faq_items()
+                    for question, answer in landing_demo.faq_items()
                 ],
             },
         ]
@@ -1100,15 +942,12 @@ def _landing_demo_bootstrap() -> str:
     """Serialize the public landing demo for the initial HTML render."""
     try:
         with db.db_connection() as conn:
-            items = landing_demo.public_items(conn)
-            pipeline = landing_pipeline.public_payload(conn)
+            demo = landing_demo.public_payload(conn)
     except Exception:
         logger.debug("Could not build landing demo bootstrap payload", exc_info=True)
         return ""
-    if not items:
-        return ""
     payload = json.dumps(
-        {"items": items, "how_it_works": pipeline},
+        demo,
         ensure_ascii=True,
         separators=(",", ":"),
     )

@@ -5,11 +5,11 @@
 <h1 align="center">8image</h1>
 
 <p align="center">
-  <strong>Turn everyday phone photos into 8K, DSLR-quality images — without changing what's in them.</strong>
+  <strong>Enhance a phone photo to 8K. Frame it, straighten it and download a full-resolution PNG.</strong>
 </p>
 
 <p align="center">
-  <img alt="Python" src="https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white" />
+  <img alt="Python" src="https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white" />
   <img alt="Flask" src="https://img.shields.io/badge/Flask-3.x-000000?logo=flask&logoColor=white" />
   <img alt="React" src="https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=black" />
   <img alt="Vite" src="https://img.shields.io/badge/Vite-6-646CFF?logo=vite&logoColor=white" />
@@ -28,8 +28,10 @@
 </p>
 
 <p align="center">
-  <a href="https://image.8thfloorhq.com"><strong>Try it live → image.8thfloorhq.com</strong></a>
-  &nbsp;·&nbsp; up to 2 free enhancements &nbsp;·&nbsp; no subscription &nbsp;·&nbsp; AGPL-3.0
+  <a href="https://image.8thfloorhq.com"><strong>Try 8image</strong></a>
+  &nbsp;·&nbsp; <a href="https://image.8thfloorhq.com/showcase">Community photos</a>
+  &nbsp;·&nbsp; <a href="https://image.8thfloorhq.com/help">Help &amp; tutorials</a>
+  &nbsp;·&nbsp; <a href="#quick-start">Run it locally</a>
 </p>
 
 ---
@@ -60,197 +62,73 @@
 
 ## Overview
 
-**8image** is a self-hosted SaaS for photo enhancement powered by
-[Kie.ai's Nano Banana 3](https://docs.kie.ai/market/google/nano-banana-3) (`nano-banana-3`)
-at **8K PNG**. Users create an account, may get **up to 2 free watermarked enhancements** (subject
-to email verification when email is enabled and per-account/device/network limits), then buy
-prepaid token packs with **Stripe Checkout** and generate clean images at **1 token per image**.
+8image is a self-hosted photo enhancement app for phones and desktops. It sends a photo
+to [Kie.ai](https://kie.ai/nano-banana-3) for enhancement with Nano Banana 3, then lets the
+photographer crop, straighten and brand the result. The browser previews each change.
+The server renders the download from the clean 8K PNG.
 
-Key product rules:
+- **Try it.** New accounts can get up to two free watermarked enhancements, subject to
+  [verification and trial limits](#token-free-trial--watermark-policy). The free result
+  has a direct **Download**. Prepaid packs start at $1 for two tokens. One paid enhancement
+  costs one token, with no subscription.
+- **Edit a paid or admin photo.** Choose **Edit & download**. In **Crop**, pick a shape,
+  drag the photo under the frame or pinch to zoom. **Full resolution** shows the pixels
+  you'll keep. A 6144 × 8192 image gives you a 6144 × 7680 portrait at 4:5. In **Adjust**,
+  drag the ruler to straighten the image or correct perspective. **Brand** adds optional
+  text or a logo. The [editor guide](#generator--editor) covers gestures and keyboard controls.
+- **Save and download.** Go straight to **Finish → Save photo → Download** to keep the
+  full image. Changes save as a draft. After **Save photo**, the result and **My photos**
+  both offer **Download** and **Edit**. In Finish, **Other versions** offers **Original
+  photo** and **Enhanced 8K**. Tap, hover over or focus a **?** for help with any of these actions.
+- **Keep or share.** Private photos are available for [14 days](#my-photos--retention).
+  [Community](#community) sharing is optional. Approved posts make the original, enhanced 8K
+  and unbranded final edit public for reuse. Every four approved customer posts earn one token.
+- **Host it.** Flask and Waitress serve a React app and a SQLite-backed API. Stripe Checkout
+  handles prepaid packs. SMTP, social sign-in, Turnstile and pre-upload moderation are optional.
+  Start with [local setup](#quick-start) or see [production deployment](#production-deployment).
 
-- **Volume token pricing:** $1 → 2, $5 → 15, $10 → 40, $20 → 90, $50 → 250,
-  $200 → 1,200 tokens. Bigger packs are cheaper per image; every tier is profitable
-  (see margin table below).
-- **Temporary full-resolution media for paid/admin generations; Kie-only for free trials.**
-  8image stores the uploaded original (EXIF/GPS stripped, orientation applied) and the generated
-  8K PNG for paid/admin generations in `DATA_DIR/media/temp/<generation-id>/` for **14 days**, so
-  My photos viewing and downloads stay fast and survive a slow Kie CDN. Free-trial uploads are
-  deleted after Kie accepts them and free results stay only at Kie.ai (watermarked with a
-  tiled/repeated watermark on the fly when downloaded, and not cropped, rotated or edited in the app).
-  Kie.ai also keeps media for **14 days**; My photos, viewing and downloads end after 14 days.
-  SQLite stores only task IDs, metadata, crop/rotation recipes and small preview thumbnail BLOBs.
-  Approved Community posts are copied into permanent Community storage.
-- **Downloading a photo.** On a new paid or admin result, choose **Edit & download**.
-  You can skip straight to **Finish → Save photo → Download**. Once saved, **Download**
-  works directly from the result or **My photos**. Choose **Edit** to make changes.
-  Free-trial photos have a direct **Download** for the watermarked 8K PNG.
-- **Choosing a version.** Download uses the saved crop, adjustments and optional
-  branding. Open **Other versions** in Finish for **Original photo** or **Enhanced 8K**.
-  Hover over, focus or tap the **?** beside an action to see what it does.
-- **Full-screen editor.** The four tabs are **Crop → Adjust → Brand → Finish**.
-  In Crop, choose an aspect ratio, drag the photo under the frame or pinch to zoom.
-  Presets set only the shape. Downloads keep the crop at full resolution. In Adjust, choose
-  **Rotate**, **Vertical**, **Horizontal** or **Zoom** and drag the ruler. Add optional text
-  or a logo in Brand and drag it to the edge. Finish shows the preview and **Save photo**.
-  Drafts save automatically. After a change, choose **Save photo** again before downloading
-  or sharing. Your original and enhanced 8K stay unchanged.
-- **Accounts & security:** email/password, optional password reset by email, Google/GitHub/
-  X/TikTok/Facebook/Instagram OAuth, change password, sign out other devices, CSRF protection, and an
-  admin role that cannot be claimed by registration, request fields or OAuth email matching.
-  When SMTP is configured, email/password sign-ups receive a verification link (free-trial
-  generations require verification; paid tokens and admin accounts never do).
-- **Abuse & moderation:** Cloudflare Turnstile CAPTCHA on sign-up and free-trial generations,
-  disposable-email blocking, canonical email matching (Gmail dots/plus-tags and `+tag` aliases),
-  browser device fingerprints, and persistent per-account/device/network free-trial limits.
-  Sign-up is not refused solely because of abuse signals: limits may instead grant zero free-trial
-  credits or block free-trial generations, while paid tokens and paid generations are never subject
-  to free-trial limits. Optional pre-upload OpenAI image moderation and Kie content-policy failure
-  classification with automatic refunds complete the moderation stack.
-- **Marketing site & growth basics:** a public landing page at `/` for logged-out
-  visitors, redesigned as an orange-on-black editorial issue with numbered chapters (01–07):
-  an eight-pick admin-curated before/after hero carousel of real user-generated results (the
-  ordered carousel is inlined into the SPA shell so the hero paints the first curated result
-  immediately instead of flashing the built-in fallback), a full-bleed orange ticker ribbon, admin-curated **Detail
-  spotlights** as a diptych wall (zoomed original-vs-enhanced crops, Tracking or Free crop boxes,
-  optional blank copy drafts), a visual three-step **How it works** pipeline using a Community
-  pair or admin-uploaded images, an orange proof band (8K / 14d / 0 subscriptions / ¼
-  Community credit), a justified wall of the latest **12 published results**
-  (newest-published-first), a
-  spacious six-row price list, a two-column sticky FAQ and a cinematic image-bleed final CTA. The
-  same data, actions, anchors (`#samples`, `#details`, `#how-it-works`, `#showcase`, `#pricing`,
-  `#faq`) and CTA tracking remain. Images use display-resolution previews with a conditional
-  fade-in/progress loader (no half-loaded frames and no rotating spinners on fast/cached images).
-  Open Graph/Twitter tags, a 1200×630 share image, canonical URLs, JSON-LD, `robots.txt`,
-  `sitemap.xml` and web manifest; privacy-friendly first-party analytics (cookie-less, no raw IPs,
-  Do Not Track respected); and public `/contact` + `/report-abuse` pages backed by a stored contact
-  form that notifies support by email when configured and confirms receipt in the UI (plus report
-  actions on Community posts). Signed-in visitors can reopen the same landing page at `/landing`
-  from the avatar menu's **Home page** item — the only signed-in page that keeps the public header
-  (where the right side becomes **Your photos** and **Enhance a photo**).
-- **Navigation:** the signed-in app header has the logo (→ `/`), tabs **New photo** (`/`),
-  **My photos** (`/history`) and **Community** (`/showcase`), then the token/free-trial balance
-  chip (→ `/account?tab=tokens`) and an avatar menu with **Account**, **Tokens & billing**,
-  **Help & tutorials**, **Home page**, **Admin** (admins only) and **Sign out**. The separate header
-  logout icon and the top-level Account / Add tokens nav items are gone. Mobile bottom nav is
-  **New photo / My photos / Community / Account**. The public header is
-  **How it works · Community · Pricing · Help**, with **Sign in** + **Try it free** for logged-out
-  visitors and **Your photos** + **Enhance a photo** when signed in; signed-in `/help` now uses the
-  app header. The balance chip shows tokens (with any free credits for paid accounts) or **N free
-  enhancement(s)** for a free-only account, and always opens Tokens & billing. The `/history` route
-  is unchanged while its heading is now **My photos**.
-- **Help & tutorials hub (`/help`):** a public, indexable field guide linked from the landing
-  header, hero, How it works, FAQ, final CTA and every footer. Eleven chapters cover Quick start,
-  a single-player **real-UI demo hub** (7 clips: 6 desktop + 1 touch-recorded phone; each with
-  muted/lazy WebM, an animated GIF fallback, poster, live captions, numbered steps and a full
-  transcript), Enhance, Inside the editor, Branding & exact edges, Download & My photos, Community
-  & rewards, On your phone, Pricing & account, a searchable/device-filterable **control
-  reference** (105 controls in 10 groups), and Troubleshooting & FAQ (26 answers). It also offers a
-  sticky table of contents, support links and a downloadable plain-text guide at
-  `/help/8image-help-guide.txt`. The seven clips, GIFs and posters are self-hosted under
-  `frontend/public/help/`. See [how to regenerate the help media](tools/help_media/README.md).
-- **Community & recognition loop:** `/showcase` (legacy `/testimonials` 301-redirects there) is
-  the **Community** page — heading **Community — real before & after results** — listing approved
-  **Community posts** **newest-published-first** in a larger two-column grid, showing each
-  creator's **final edit** (their geometry edits, never their branding) over the original photo.
-  Every card and viewer offers **Download** for that edit and **Other versions** for
-  **Original photo** and **Enhanced 8K**. All three are public permanently, free to download
-  without signing in and available for commercial use without attribution. Visitors can report a
-  photo but cannot edit a post. Cards show a
-  **Photo by {name}** byline (or "Shared with the 8image Community" when the display name is blank)
-  with an optional **Copy credit** button, and **Downloaded N times** once a post has downloads.
-  After a public download an optional **"Using this photo?"** prompt lets a visitor send the
-  photographer a use type — Personal use or wallpaper, Social media, Blog, article or newsletter,
-  School or research, Client or commercial project, or Something else — plus an optional note
-  (≤240 characters). No account or email is needed; the form is rate-limited to 30 notes/hour/IP
-  and stored in `showcase_use_reports`, shown only to the photographer. Eligible paid/admin results
-  can be shared from **Finish** after **Save photo**, or from **Download complete**.
-  Choose **Share with Community** for a new post or **Update Community post** for an existing
-  one. Saving or downloading alone keeps your photo private. Customer updates go back through
-  review (pending) while admin updates publish immediately, and an update never awards credit
-  again. Each approved customer post earns **0.25 Community credit**. Four approved posts add
-  1 token (ledger entry `showcase_reward`). Admin-generated entries publish immediately and earn no
-  credit. Signed-in owners with published posts see **Your Community posts** on the Community page — a summary
-  (N photos shared · X downloads · Y use notes) and a **View receipts** modal listing each post's
-  use notes (persistent there, not in My photos). Community posts keep the clean raw 8K master
-  untouched while the final edit is rendered unbranded from it; admins can still save a separate
-  cropped/branded **Edited copy** for any post without changing the Community final edit. Admins
-  moderate submissions from **Admin → Community**, edit display names/captions,
-  publish/unpublish, resolve reports, curate the landing hero carousel, choose Community images or
-  upload custom **How it works** images, and curate zoomed detail spotlights. Community order is
-  automatic — there are no feature/reorder controls in the admin UI.
-- **Admin panel:** tabs for **Overview** (live revenue/Kie cost/margin, per-tier margin table,
-  capacity/scaling ceiling), **Users** (tokens, enable/disable, ledger), **Generations**
-  (moderation filter), **Community** (moderation), **Landing demo**, **Detail spotlights**,
-  **Purchases** (Stripe refunds), **Analytics** (visitor → signup → generated → paid funnel,
-  sources and daily activity), and **Security** (TOTP 2FA with recovery codes).
-- **Account hub (`/account`):** one page with four items: **Profile & security** (default —
-  profile summary with token balance and free trial, change/set password, active sessions with
-  "Sign out other devices", and Your data: Download my data / Delete account), **Tokens & billing**
-  (token balance, free trial, best price, top-up packs, top-up history and the full token history
-  ledger), **Help** (shortcut cards to `/help`, `/help#pricing`, `/contact` and `/report-abuse`,
-  plus `support@8thfloorhq.com`) and **Sign out** (logs out and returns to the landing page).
-  `/account?tab=tokens` and `/account?tab=help` deep-link the tabs; legacy `/billing` links
-  normalise to `/account?tab=tokens` (preserving `?pack=`), and sign-up with a pack intent lands
-  on `/account?tab=tokens&pack=…`. The separate billing page and its top-level Add tokens nav
-  item are gone; the header balance chip (tokens, or **N free enhancements** for free-only
-  accounts) opens `/account?tab=tokens`, and the avatar menu links Account, Tokens & billing,
-  Help & tutorials, Home page and (for admins) Admin, plus Sign out.
-- **Account security & data:** self-service JSON data export and permanent account deletion,
-  password management, session revocation. Deletion is blocked while a recent pending Stripe
-  Checkout exists so a payment cannot land after the account is gone. Invalidating an account's
-  sessions is immediate on disable/password change; deletion removes account data, temporary media,
-  pending Community submissions and the use notes its Community posts received, while approved
-  posts remain public and anonymized purchase/token-ledger records are retained for legal,
-  accounting and refund reconciliation.
-- **Billing:** Stripe Checkout, Customer Portal ("Manage billing & invoices"), optional Stripe Tax,
-  admin-initiated full refunds with optional unused-token clawback, and refund webhook sync.
-- **Editor & My photos.** One editable recipe per photo stores the crop, rotation, zoom,
-  position, perspective, dimensions and branding. The same four-tab editor opens from
-  New photo and My photos. The admin **Edited copy** uses
-  a separate crop and branding flow. My photos previews the current recipe over a thumbnail.
-  A Community submission stores a separate unbranded final edit and keeps the original and
-  enhanced 8K unchanged. Per-user branding settings
-  (text, style, font, logo, logo side) are saved to the profile and prefilled next time, with a
-  built-in infinity placeholder logo or an uploaded SVG logo.
-  Thumbnails are generated in the browser after generation and stored in SQLite. Rendering shows
-  a time-based progress bar (estimated from recent render durations, reaching ~78% at the average
-  and 100% only after a long grace window) instead of a spinner; every asynchronous UI operation
-  uses a time-averaged progress bar rather than a rotating spinner.
-
-> **Cost basis (verified 2026-12-25):** Nano Banana 3 @ 8K costs **18 Kie credits**.
-> Kie credits are **≈ $0.005 each**, so our cost is **$0.09 per image**. Sources:
-> [Kie Nano Banana 3 pricing](https://kie.ai/nano-banana-3),
-> [Kie billing rules](https://docs.kie.ai/common-api/billing-and-failed-tasks),
-> [Kie media retention](https://docs.kie.ai/getting-started).
+The [Help hub](https://image.8thfloorhq.com/help) includes desktop and mobile walkthroughs,
+a searchable control reference and troubleshooting. The [plain-text guide](frontend/public/help/8image-help-guide.txt)
+and [recording instructions](tools/help_media/README.md) are in this repository.
 
 ---
 
 ## Demo
 
-Real Community results and the live site flow:
+### Crop and straighten on a phone
+
+<p align="center">
+  <a href="https://image.8thfloorhq.com/help#demo-mobile-editor"><img src="assets/readme/screenshot-crop.png" alt="Crop on a phone with a 4:5 portrait frame and a full-resolution output of 6144 × 7680 pixels" width="260" /></a>
+  &nbsp;
+  <a href="https://image.8thfloorhq.com/help#demo-mobile-editor"><img src="assets/readme/screenshot-adjust.png" alt="Adjust on a phone showing the ruler for straightening the photo" width="260" /></a>
+</p>
+
+Start with a 6144 × 8192 photo. Pick **4:5** and drag the photo under the frame to
+choose which 6144 × 7680 pixels to keep. Open **Adjust → Rotate** and slide the ruler
+to level the horizon. [Watch the phone walkthrough](https://image.8thfloorhq.com/help#demo-mobile-editor).
+
+### Explore the public site
+
+The public landing page lets visitors compare photos before and after enhancement,
+then open a Community post to inspect the creator’s edit.
 
 <p align="center">
   <picture>
     <source type="image/webp" srcset="assets/readme/workflow.webp" />
-    <img src="assets/readme/workflow.gif" alt="8image landing page, Community cards and fullscreen comparison with Download and Other versions" width="820" />
+    <img src="assets/readme/workflow.gif" alt="Browsing 8image from the landing page to a Community photo comparison" width="820" />
   </picture>
 </p>
 
 ### Before & after
 
-Real approved Community posts from the
-[live Community](https://image.8thfloorhq.com/showcase), shown as downscaled previews; the
-full-resolution original, enhanced 8K and final edit are free to download there with no login. The landing
-page's hero carousel, **How it works** images and **Detail spotlights** are curated in the admin
-panel; the nine built-in enhanced Unsplash samples remain available to add back or replace at any
-time. At the time of this update, production has **22 published Community posts**, curates
-**8 of them** for the hero carousel, uses the street-sedan Community pair for
-**How it works**, and shows **12 Detail spotlights** (all sourced from Community posts). The
-landing page's Community wall shows the latest **12** posts newest-published-first.
+These eight examples are a snapshot of the [Community](https://image.8thfloorhq.com/showcase).
+Each row pairs a downscaled original with the creator’s final edit, without personal branding.
+Open a post to download the full edit, original or enhanced 8K without signing in.
 
-The eight rows below are the landing carousel picks, in order, showing the original photo and the
-creator's **final edit** (their geometry edits, without branding); all 12 zoomed **Detail spotlight**
-crops are [below](#detail-spotlights). The raw enhanced 8K is also downloadable from the Community.
+Admins choose the landing carousel and [detail spotlights](#detail-spotlights) independently
+of the newest-first Community feed. The carousel can mix published posts with the nine
+[built-in samples](frontend/public/samples). The [admin guide](#admin-panel)
+explains how to change the selection.
 
 | Before | After (final edit) |
 | --- | --- |
@@ -265,7 +143,9 @@ crops are [below](#detail-spotlights). The raw enhanced 8K is also downloadable 
 
 ### Detail spotlights
 
-All **12 Detail spotlights** from the landing page's [Detail spotlight section](https://image.8thfloorhq.com/#details), in curated order: the same shot and objects, zoomed in on the original and final-edit crops side by side. The crops use display previews; choose **Download** for the final edit or **Other versions** for **Original photo** and **Enhanced 8K** in the [Community](https://image.8thfloorhq.com/showcase). Titles, descriptions and source handles are the live production copy at the time of writing.
+These twelve close-ups show the original on the left and the final edit on the right.
+They use downscaled previews like the [landing page](https://image.8thfloorhq.com/#details).
+The live selection can change as admins curate new posts.
 
 <table>
 <tr>
@@ -356,13 +236,18 @@ All **12 Detail spotlights** from the landing page's [Detail spotlight section](
 
 ### Screenshots
 
-| Landing page (redesigned) | Help & tutorials hub | Community final-edit viewer |
+| Landing page | Help & tutorials | Community viewer |
 | --- | --- | --- |
-| <img src="assets/readme/screenshot-landing.jpg" alt="Redesigned 8image landing page: editorial orange-on-black hero with the live before/after demo of the eight-pick carousel, chapter navigation, help links and CTAs" width="420" /> | <img src="assets/readme/screenshot-help.jpg" alt="8image Help & tutorials hub: the field-guide hero with desktop and phone demo collage, quick task cards and an on-this-page chapter list" width="420" /> | <img src="assets/readme/screenshot-showcase.jpg" alt="8image Community before/after viewer showing the creator's final edit with Download and Other versions" width="420" /> |
+| <img src="assets/readme/screenshot-landing.jpg" alt="Landing page with the before-and-after carousel and links to try 8image or open Help" width="420" /> | <img src="assets/readme/screenshot-help.jpg" alt="Help and tutorials with phone and desktop walkthroughs" width="420" /> | <img src="assets/readme/screenshot-showcase.jpg" alt="Community viewer comparing the original and the creator’s unbranded edit" width="420" /> |
 
 ---
 
 ## Pricing & unit economics
+
+These estimates use the default packs and cost assumptions in [config.py](config.py).
+Each image uses an estimated 18 Kie credits at $0.005 each, or $0.09. Check the
+[provider’s pricing](https://kie.ai/nano-banana-3) and [billing rules](https://docs.kie.ai/common-api/billing-and-failed-tasks)
+for your account before setting prices. The paid Trial pack is separate from the free trial.
 
 | Pack | Price | Tokens | $ / image | Savings vs Trial | Kie cost | Gross margin | Est. Stripe fee* | Net profit | Net margin† |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -373,41 +258,34 @@ All **12 Detail spotlights** from the landing page's [Detail spotlight section](
 | Pro | $50 | 250 | $0.200 | 60% | $22.50 | $27.50 (55.0%) | $1.75 | $25.75 | 51.5% |
 | Studio | $200 | 1,200 | $0.167 | 67% | $108.00 | $92.00 (46.0%) | $6.10 | $85.90 | 43.0% |
 
-\* Estimated Stripe processing fee for a US domestic card: **2.9% + $0.30 per checkout**
-(`STRIPE_FEE_PERCENT`, `STRIPE_FEE_FIXED_CENTS`). Actual fees vary by card, country, currency,
-Stripe Billing/Radar fees, disputes and tax.
-† Net profit as a share of what the customer pays (the admin panel also reports net margin on
-Stripe net revenue: 73.2%, 70.4%, 61.7%, 57.6%, 53.4%, 44.3%). Before hosting, refunds, tax and FX.
-**Every tier is profitable.** The thinnest margin is the $200 pack: after Stripe it still keeps about
-$85.90 per sale, and our cost could rise to about **$0.162/image** (+79%) before that pack breaks
-even. The $1 Trial pack has the smallest per-sale profit ($0.49) because of the fixed Stripe fee,
-but still clears ~49% after Stripe. If Kie changes pricing, update `KIE_CREDITS_PER_IMAGE`,
-`KIE_CREDIT_USD_VALUE` or `KIE_COST_PER_IMAGE_USD`; the admin table recomputes automatically.
+\* The model assumes a processing fee of 2.9% + $0.30 per checkout
+(`STRIPE_FEE_PERCENT` and `STRIPE_FEE_FIXED_CENTS`). Actual fees vary. Amounts in
+the table are rounded separately.
 
-Packs are defined server-side in `config.DEFAULT_TOKEN_PACKS` and can be overridden with
-`TOKEN_PACKS="1:2,5:15,10:40,20:90,50:250,200:1200"`. The $50 pack is labelled "Most popular" and
-the $200 pack "Lowest per image" in the UI; both are visually highlighted to steer bulk purchases.
-Prices and token quantities never come from the browser or from Stripe metadata.
+† The last column divides the estimated amount left after Kie and payment processing
+by the pack price. Admin also shows the margin as a share of revenue after payment
+processing. These estimates exclude hosting, free enhancements, Community rewards,
+refunds, tax and currency conversion.
+
+Override `KIE_CREDITS_PER_IMAGE` and `KIE_CREDIT_USD_VALUE`, or set
+`KIE_COST_PER_IMAGE_USD` directly, to update the admin estimates. Change the pack
+catalog with `TOKEN_PACKS="1:2,5:15,10:40,20:90,50:250,200:1200"`. The server
+determines each pack’s price and token count.
 
 ### Token, free-trial & watermark policy
 
-- New accounts may receive **up to 2 free generations** (`FREE_GENERATIONS_PER_USER=2`), subject
-  to email verification (when SMTP is configured), a valid browser device token, and
-  per-account/device/network limits. Sign-up is not refused solely because of abuse signals;
-  limits may instead result in **zero free-trial credits**.
-- **Free-trial abuse limits:** email aliases (`john+1@gmail.com`, `j.o.h.n@gmail.com`) are treated
-  as the same address; disposable domains, CAPTCHA/rate limits and per-IP/device/network caps
-  apply to free trials. Per-IP and per-device caps are rolling windows
-  (`ABUSE_ROLLING_WINDOW_DAYS=30` by default); `/24` IPv4 and `/48` IPv6 subnet caps are rolling
-  24h. Counters live in the persistent `abuse_events` table, survive account deletion and are
-  pruned after `ABUSE_EVENT_RETENTION_DAYS` (default 180); support can clear rows for a legitimate
-  user. Limits are env-configurable and `0` disables one. Sign-up is never refused for these
-  signals; an account over a cap receives zero free-trial credits. Paid tokens, paid generations
-  and admin generations never hit free-trial gates.
-- **Free trial generations always have the watermark on** — there is no pre-generation watermark
-  switch on the Generator; the backend forces a tiled/repeated `image.8thfloorhq.com` watermark for
-  free trials, and free-trial results cannot be cropped, rotated or edited in the app so the
-  watermark cannot be trivially cropped away.
+- New accounts can receive **up to two free enhancements** (`FREE_GENERATIONS_PER_USER=2`).
+  Email sign-up rejects disposable addresses, duplicate accounts (including Gmail aliases)
+  and, when Turnstile is enabled, failed CAPTCHA challenges. With SMTP configured,
+  email/password users must verify their address before spending free credits by default.
+- **Trial limits** apply when granting and spending credits. A missing device token or
+  an exhausted device or network allowance can leave a new account with zero credits.
+  The account can still buy and spend paid tokens. The default rolling window is 30 days
+  per IP and device, and 24 hours per subnet (/24 IPv4 or /48 IPv6). SQLite keeps the
+  counters in `abuse_events` across account deletion and prunes them after 180 days by
+  default. See the [configuration reference](#configuration-reference) for individual limits.
+- **Free downloads** have a tiled `image.8thfloorhq.com` watermark. The in-app editor
+  is unavailable for these photos.
 - **Paid tokens are used before remaining free credits.** Paid and admin generations are always
   clean/unwatermarked (the backend ignores any legacy watermark flag); optional branding is added
   after generation inside the editor.
@@ -420,6 +298,25 @@ Prices and token quantities never come from the browser or from Stripe metadata.
 ---
 
 ## What's included
+
+### Navigation and Help
+
+The public landing page shows the before-and-after carousel, detail spotlights,
+**Three steps to 8K**, the newest Community posts, pricing and an FAQ.
+[landing_demo.py](landing_demo.py) supplies the carousel and FAQ data for both the
+initial page and the API. The visible FAQ and the `FAQPage` structured data share the
+same questions and answers. [Help & tutorials](https://image.8thfloorhq.com/help)
+has its own detailed guides.
+
+| Destination | Where to find it |
+| --- | --- |
+| New photo | The signed-in app logo and `/` open the generator. Visitors see the landing page there. |
+| My photos | `/history` shows the last 14 days of private generations. |
+| Community | `/showcase` is public. Signed-in photographers can also view their posts and receipts here. |
+| Account | Open the avatar menu or the mobile **Account** tab. `/account` opens **Profile & security**, and `/account?tab=help` links to guides and support. |
+| Tokens & billing | The balance at the top opens `/account?tab=tokens`. Legacy `/billing` links open this tab and retain the chosen pack. |
+| Home page | The avatar menu opens `/landing` with the public navigation and signed-in actions. |
+| Help & tutorials | Visit `/help` for desktop and phone demonstrations with captions, transcripts and GIF fallbacks, a searchable control reference and troubleshooting. |
 
 ### Accounts, auth & security
 - **Email + password** (scrypt via Werkzeug), 30-day signed HttpOnly SameSite=Lax session cookie,
@@ -475,17 +372,11 @@ Prices and token quantities never come from the browser or from Stripe metadata.
   show subtotal, tax and total paid when Stripe Tax is used. Without `SMTP_HOST`/`SMTP_FROM`, no
   email is sent and the app keeps working.
 - Login/sign-up/password-reset rate limiting by IP (and email for resets).
-- **CAPTCHA & free-trial abuse controls:** when `TURNSTILE_SITE_KEY` + `TURNSTILE_SECRET_KEY` are
-  set, sign-up and free-trial generations require a Cloudflare Turnstile token (paid generations
-  never do). Built-in disposable-email domains are blocked (`DISPOSABLE_EMAIL_DOMAINS`) and emails
-  are canonicalized for duplicate detection. Sign-ups and free-trial usage are tracked in SQLite
-  (`abuse_events`) per account, per device fingerprint (HMAC of a browser-computed canvas/WebGL/UA
-  digest) and per IP/subnet. **Account creation is no longer refused solely for abuse signals**:
-  when a device/network limit applies, the account is still created but free-trial credits may be
-  granted as zero and free-trial generation may be blocked. Paid tokens/purchases are never
-  blocked. OAuth sign-ups go through the same checks and record `signup_ip` + `signup_device`.
-  Admin → Users shows each account's sign-up IP, whether it is shared, and device uniqueness.
-  Anti-abuse records are retained for a limited period and pruned (see retention settings).
+- **CAPTCHA and trial limits.** Configure both `TURNSTILE_SITE_KEY` and
+  `TURNSTILE_SECRET_KEY` to challenge email sign-up and free generations. Paid
+  generations skip the challenge. OAuth and email users share the same
+  [trial limits](#token-free-trial--watermark-policy). Admin → Users shows each
+  account’s sign-up IP and whether other accounts share its IP or device.
 - **Admin two-factor authentication:** admins enable TOTP (RFC 6238) from **Admin → Security**.
   Setup shows a QR code and setup key; enabling returns 8 single-use recovery codes (hashed at
   rest). Admin login then requires a TOTP or recovery code; TOTP replay within the same 30s step
@@ -512,7 +403,7 @@ Prices and token quantities never come from the browser or from Stripe metadata.
   as content rejections (generic message, full refund, `moderation_status=rejected`, visible to
   admins with a filter). Kie's own safety filter remains the second layer.
 
-### Asynchronous generation pipeline (temporary local masters for paid/admin; Kie-only for free)
+### Asynchronous generation pipeline
 1. `POST /api/enhance` validates auth, image format/size (JPEG/PNG/WebP/**HEIC/HEIF**, 50 MB
    default) and image dimensions from headers before decoding (max 20,000 px per side and 80 MP,
    with decompression-bomb protection), plus optional pre-upload moderation. It checks CAPTCHA
@@ -523,17 +414,14 @@ Prices and token quantities never come from the browser or from Stripe metadata.
    4096 px), so HEIC works identically in Chrome, Firefox, Safari and mobile browsers without a
    client-side WASM decoder. If a HEIC/HEIF file reaches `/api/enhance` directly, the server
    converts it to PNG for Kie as well.
-2. The upload is stored temporarily as `media/temp/<id>/original.<ext>` with EXIF/GPS metadata
-   stripped and orientation baked in, then uploaded to Kie. A Nano Banana 3 task is created using
-   a paced submission limiter (**18 submissions / 10s**) with jittered retries for Kie
-   `429/500/455`. Only the returned **task ID** and local media paths are stored (Kie input/output
-   URLs are not persisted). Free-trial uploads are deleted immediately after submission succeeds.
-3. A background worker (started with the app) polls `recordInfo` for every processing task. On
-   success it marks the row successful and stores Kie's reported credits/cost. For paid/admin
-   generations it also streams the full-resolution result into
-   `media/temp/<id>/result.png`; free results remain at Kie only. Kie policy refusals are
-   classified into a generic content-policy error with a full refund and
-   `moderation_status='rejected'`.
+2. The server stores the original in `media/temp/<id>/original.<ext>` with orientation applied
+   and EXIF/GPS metadata stripped. It returns `202` with a processing generation. The request
+   can finish before the background worker uploads the photo to Kie or obtains a task ID.
+3. The worker submits the stored photo, pacing `createTask` calls at 18 per 10 seconds by
+   default and retrying certain provider errors. It saves the task ID, discards the free-trial
+   original after submission and polls `recordInfo`. On success it records reported credits
+   and cost. Paid/admin results are also saved as `media/temp/<id>/result.png`. Free results
+   stay with Kie. A policy refusal sets `moderation_status='rejected'` and refunds the quota.
 4. When an authenticated owner (or admin) opens or downloads an image, `GET
    /api/generations/<id>/file` serves the stored local master when present (applying the watermark
    **on the fly** in memory if needed, using a tiled/repeated watermark for free-trial results)
@@ -544,26 +432,26 @@ Prices and token quantities never come from the browser or from Stripe metadata.
    master or `/file`). No full-resolution bytes are stored in SQLite, and Kie input/output URLs are
    never persisted in the database.
    Free-trial results cannot be cropped or rotated in the app.
-5. Rows orphaned before a task ID was saved are failed and refunded. Tasks exceeding
-   `GENERATION_TIMEOUT_SECONDS` (default 480s) are failed and refunded. Restarts resume polling
-   rows that already have a task ID.
+5. On restart, the worker can submit a processing row that still has its original and no
+   task ID. It resumes polling rows that have a task ID. An interrupted submission with no
+   original is eligible for failure and refund after a 30-second grace period. Tasks that
+   exceed `GENERATION_TIMEOUT_SECONDS` (480 seconds by default) also fail and refund.
 
-### My photos & retention (14 days = Kie.ai retention)
-- **Kie keeps generated media for 14 days** (task logs/metadata for up to 2 months).
+### My photos & retention
+- The app uses a fixed **14-day** window for private photos. See the
+  [Kie.ai documentation](https://docs.kie.ai/getting-started) for provider retention terms.
 - 8image stores paid/admin full-resolution originals and 8K results in `DATA_DIR/media/temp` for
   **14 days** (deleted on failure, expiry, or account deletion), plus the Kie task ID, metadata,
   saved crop/rotation recipes, and a small preview thumbnail (JPEG, ≤`THUMBNAIL_MAX_DIM` = 1,280
   px) in SQLite. Free-trial media is not kept at full resolution by 8image. Approved Community
-  posts are copied into permanent `media/showcase` storage. `HISTORY_RETENTION_DAYS` is fixed at
-  **14**, matching Kie; it is not configurable to a longer period.
+  posts use separate `media/showcase` storage and remain public after the private copies expire.
 - **Thumbnails:** after a clean paid/admin generation finishes, the browser generates a 1,280 px
   JPEG preview and uploads it to `POST /api/generations/<id>/thumb` (stored as a BLOB in
   `generation_thumbnails`, no EXIF, no disk files); watermarked free-trial previews are generated
-  server-side so a clean image never replaces the tiled preview. My photos cards and the lightbox use
-  `/thumb` (`Cache-Control: private, max-age=86400`, ETag/304), so the grid never downloads 120 MB
-  PNGs. If a thumbnail is missing (e.g. the tab was closed early), the first request with
-  `?generate=1` builds and caches it from Kie, and subsequent requests are fast. Thumbnails are
-  deleted on expiry and account deletion.
+  server-side to preserve the tiled watermark. My photos cards and the lightbox use
+  `/thumb` (`Cache-Control: private, max-age=86400`, ETag/304). If the browser closed before
+  it could upload the thumbnail, My photos retries with `?generate=1` so the server can build
+  and cache one from Kie. Expiry and account deletion remove the stored thumbnails.
 - **Original & compare:** paid/admin generations also keep the EXIF-stripped source original; the
   owner (or an admin) can view/download it at `GET /api/generations/<id>/original` and My photos'
   **Compare** button opens the before/after viewer with the original and the enhanced result.
@@ -579,7 +467,9 @@ Prices and token quantities never come from the browser or from Stripe metadata.
   image. A preset supplies only the aspect ratio. The server reads the master header on save.
   Legacy output dimensions are optional hints, required only when an older result has no
   local master. The renderer always derives the final dimensions from the actual file.
-  A crop with no rotation, tilt or zoom copies the retained pixels without resampling.
+  The renderer rounds each retained extent to the nearest pixel, rounding half pixels up.
+  Rotation, zoom, pan and perspective preserve that pixel count. With no rotation, tilt
+  or zoom, the crop copies the retained pixels without resampling.
   Existing Community files remain as published until the creator updates the post.
   Optional `pan_x` and `pan_y` store the position of
   a zoomed photo as a fraction of the available margin on each axis, from −1 to 1. Positive
@@ -589,9 +479,9 @@ Prices and token quantities never come from the browser or from Stripe metadata.
   that recipe without storing image bytes. `POST /api/generations/<id>/render` renders the
   **final** PNG from the clean full-resolution master. Adjustments use a single projective
   transform for rotation, zoom, pan and both perspective corrections, followed by Pillow branding
-  (including the built-in infinity placeholder when `logo` is on without an uploaded logo); it
-  rejects unfinalized edits with `409 edit_not_finalized`, so exports stay full-quality and never
-  have black corners. My photos previews render the current recipe over the thumbnail. Free-trial
+  using the current profile logo or the built-in infinity mark. A download request can choose
+  the file format. It cannot change the confirmed recipe. Without a saved photo the endpoint
+  returns `409 edit_not_finalized`. My photos renders the recipe over a thumbnail. Free-trial
   results cannot be cropped, rotated or edited and do not expose edit recipes.
 - `/history` (**My photos**) lists the last 14 days newest-first with previews, status, mode,
   watermark badge, duration, refunds, Community status and a lightbox. Paid/admin cards and
@@ -606,8 +496,9 @@ Prices and token quantities never come from the browser or from Stripe metadata.
   and contact-notification emails. The 14-day expiry is also shown in My photos.
 - Image endpoints return `410 image_expired` after 14 days or when Kie reports the task gone;
   transient Kie CDN errors return `502` and do **not** permanently expire a fresh paid result.
-- Files are private: only the owner or an admin may fetch a generation. Image responses use
-  `Cache-Control: private, max-age=600`; all other API responses are `no-store`.
+- Only the owner or an admin can fetch private generation files. Original and enhanced files
+  use `Cache-Control: private, max-age=600`. Thumbnails use a one-day private cache and edited
+  downloads use `no-store`. Published Community files have a separate cache policy.
 - The editor and direct saved-photo **Download** use `/render` with the confirmed settings.
   **Original photo** uses `/original` and **Enhanced 8K** uses `/file?download=1`.
   Free-trial downloads go through `/file` for the tiled watermark. Community downloads of the
@@ -646,8 +537,10 @@ Prices and token quantities never come from the browser or from Stripe metadata.
   shows "Payments are temporarily unavailable" and top-up buttons are disabled. Admins cannot top
   up.
 
-### Admin panel (`/admin`)
-Only `is_admin` accounts can load admin APIs; everyone else sees "Admins only".
+### Admin panel
+
+Open **Admin** from the account menu or visit `/admin` with an admin account.
+
 - **Overview:** users, paid customers, images, revenue, Kie cost, gross margin, active slots,
   unredeemed-token/free-trial liabilities, **Token economics** with the full per-pack margin table
   (Kie cost, gross margin, estimated Stripe fee, net profit, net margin, savings vs Trial,
@@ -693,19 +586,14 @@ Only `is_admin` accounts can load admin APIs; everyone else sees "Admins only".
   edge when no background box is shown, while a visible background box stays fully inside;
   logo-only branding is allowed by turning Show logo on and clearing the text. Server-side baking
   uses matching Pillow layout and clamps the composed layer's alpha bounds inside the image.
-- **Landing demo:** curate the ordered landing-page hero carousel: choose a position number to move
-  items directly (items shift down instead of stepping with arrows), remove items (without deleting
-  the source built-in sample or Community post), edit each item's label/note, and add removed
-  built-in samples back or add any published Community post. Production currently runs
-  **8 owner-picked carousel images** (listed in order in [Before & after](#before--after)); the
-  carousel's after side shows each entry's final edit. For the **How it works** (“Three taps to
-  8K”) pipeline, pick any published Community post to use its original → enhanced pair (or
-  pick one side from the Community), apply immediately with no upload, or upload your own
-  original + enhanced image pair (optimized to 1600 px WebP); reset to the built-in default sample
-  any time. Use your own or client photos rather than stock images.
-  Unpublished Community posts are hidden from the Community until republished; deleting/rejecting a post
-  automatically removes its demo link. The panel shows demo / Community / built-in counts and the
-  built-in/Community catalogs.
+- **Landing demo** controls the ordered hero carousel and the **How it works** section.
+  Move an item by choosing its new position. Edit its label or note, remove it from the
+  carousel, or add a built-in sample or published Community post. Removing a carousel item
+  leaves the source in place. The Community examples use the creator’s unbranded final edit.
+  For **Three steps to 8K**, choose a Community pair, replace either side or upload your
+  own images (up to 25 MiB each, converted to WebP at up to 1600 px). Reset restores the
+  default pair. The steps are **Drop in a photo**, **Nano Banana 3 relights it** and
+  **Edit and download**.
 - **Detail spotlights:** curate zoomed side-by-side detail crops for the landing page. Pick a
   built-in sample or published Community post, drag/zoom crop boxes (square / 4:3 / 3:2 / 16:9) over
   the original or final-edit image, see a live original-vs-final crop preview, and add a title +
@@ -749,8 +637,8 @@ Only `is_admin` accounts can load admin APIs; everyone else sees "Admins only".
      crop and angle adjustments. While dragging, the editor transforms a cached image layer.
      After release it renders a detailed preview using the same geometry as the download.
      The grid and alignment guides appear only in the editor.
-     Full-resolution downloads use a server-side projective transform and Pillow bicubic
-     resampling.
+     The server applies these adjustments in one projective transform with bicubic
+     resampling. A simple, unadjusted crop copies the original pixels directly.
   3. **Brand** — choose **Add branding**, then switch between **Text**, **Logo**, **Font**,
      **Style** and **Layout**. Text starts with the user's last branding text or
      `image.8thfloorhq.com` and renders as typed. **Remove branding** is under Text.
@@ -768,7 +656,7 @@ Only `is_admin` accounts can load admin APIs; everyone else sees "Admins only".
      is clamped using the rotated visible bounds. The preview keeps the crop and Adjust settings
      live into Branding. Branding settings (text, style, colors, outline, background box, position,
      size, font, logo side) are saved per user and prefilled next time. Fonts are chosen from the
-     single searchable, paged Fontsource catalog (3,000+ families, including the bundled fonts),
+     searchable, paged catalog of bundled and Fontsource families,
      with curated style categories (Headlines, Condensed, Elegant, Modern, Vintage, Tech, Minimal)
      sorted by popularity within each category.
   4. **Finish** — review the main preview, crop dimensions, adjustments and branding. Choose
@@ -789,28 +677,23 @@ Only `is_admin` accounts can load admin APIs; everyone else sees "Admins only".
   **Edit & download** or **Download** and **Edit** controls as the result page. In the paid
   photo preview, **Compare** opens the viewer without download controls. Trial cards and
   previews offer just **Download** for the watermarked image.
-- **Progress bars everywhere:** every asynchronous operation uses a time-averaged progress bar
-  instead of a rotating spinner. Bars aim to be slightly conservative (holding around 70–85% until
-  the operation finishes, only reaching 100% when an operation runs longer than expected) instead
-  of hitting 100% early. Render progress uses a rolling average of recent durations; HEIC
-  conversion, uploads, saving and downloading, admin Edited-copy renders, font loading, admin actions
-  and auth actions all use progress bars.
-- **Wide desktop layout:** the app shell, Generator, My photos and Community use the full
-  viewport width with larger images and bigger controls instead of narrow centered columns; the
-  landing page's editorial sections sit in a centred 1440px shell, and the editor takes the whole
-  viewport on desktop and mobile.
-- When Turnstile is configured, the Generator shows a human check for free-trial generations only.
-- Responsive layouts on desktop and mobile with no horizontal overflow.
+- **Progress.** Generation and download indicators use recent durations to estimate
+  progress. Actual completion comes from the operation’s result.
+- **Trial verification.** When Turnstile is configured, the generator requests a human
+  check for free-trial generations.
 
 ### Server-side resource limits & throttling
 
 Heavy image/media endpoints are bounded in-process (suitable for the single-Waitress-process
 deployment; counters reset on restart and are not shared across instances):
 
-- **Edit/export caps:** output sides are capped at `EDIT_MAX_OUTPUT_DIMENSION` (default 10,880 px)
-  and total area at `EDIT_MAX_OUTPUT_PIXELS` (default 67,108,864 = 8192²). Applies to saved edit
-  recipes, `POST /api/generations/<id>/render`, and Community `marketing-copy` bakes. Oversized
-  requests get `400 invalid_edit` before the master is opened/transformed.
+- **Edit and render limits.** A crop may be at most `EDIT_MAX_OUTPUT_DIMENSION`
+  (10,880 px) on either side and `EDIT_MAX_OUTPUT_PIXELS` (67,108,864 pixels) in total
+  by default. Both limits apply. A native 10,880 × 6120 landscape and an 8192 × 8192
+  square both fit. Saves and renders validate the crop against the enhanced image when
+  available. The renderer reads the master header before decoding. A smaller legacy
+  output hint cannot reduce the cost of the actual crop. Invalid dimensions return
+  `400 invalid_edit`.
 - **Signed-in edit renders:** `POST /api/generations/<id>/render` allows **20 requests / 10 minutes
   per user**, and **1 concurrent render per user / 2 globally**; excess gets `429 rate_limited`
   with `Retry-After`.
@@ -895,7 +778,7 @@ deployment; counters reset on restart and are not shared across instances):
   update succeeds. Pending submissions older than the fixed 14-day retention window (or whose temp
   files expired) are cleaned up automatically.
 - **Credits & moderation:** the first approval of a non-admin customer submission awards
-  **0.25 Community credit** to its owner; four credits add 1 token to the balance
+  **0.25 Community credit** to its owner. Four approved posts add one token to the balance
   (`showcase_reward` ledger entry; the token history labels it **Community credit**). My photos
   shows the credit progress badge (`showcase_credit` / `showcase_approved_total`), and approved
   posts remain public if the account is later deleted. Admin-generated entries are
@@ -911,50 +794,30 @@ deployment; counters reset on restart and are not shared across instances):
   ≥1280px, two at ≥768px, one on phones) in the same newest-first server order — feature flags no
   longer affect ordering. The hero carousel is curated separately in
   **Admin → Landing demo** (see above) and is inlined into the SPA shell so the first curated image
-  paints synchronously. Production's demo and landing Community surfaces both use real
-  published Community results; the built-in enhanced samples remain available in the admin
-  catalog.
+  can load without waiting for a second request. The admin catalog also includes the
+  built-in samples.
 - **Detail spotlight** section on the landing page (`#details`, just after the hero ticker): admin-curated
   zoomed crops of the original and final-edit image, shown side by side with title and description.
   Tracking mode uses the same normalized crop on both; Free mode stores separate crops per side
   (the display trims both panes to the final-edit crop’s aspect ratio so they align cleanly). Loaded
   from `GET /api/landing/details` (hidden when no items are available; blank-title drafts are
-  omitted; all active spotlights are rendered, with no six-item cap). The current 12 detail
-  spotlight images are owner-curated; title/description copy is maintained by the admin.
+  omitted). All active spotlights appear in the order chosen in **Admin → Detail spotlights**.
 - Reporting/removal: Community reports are stored with the post, resolved by admins, and deleted with
   the post; support can remove a listed post, which stops future listing but cannot recall copies
   already downloaded.
 
-### Legal pages & compliance scaffolding
-- Public pages: `/terms`, `/privacy`, `/refunds`, `/acceptable-use`, plus `/contact` and
-  `/report-abuse`, linked from the footer and landing page. They reflect the real product behavior:
-  free-trial tiled watermarking and Kie-only full-resolution media, temporary 14-day
-  full-resolution storage for paid/admin generations, permanent Community copies of the
-  original, raw 8K and unbranded final edit (with submission consent, reporting, admin metadata
-  editing, 0.25-credit rewards, public download counts and optional use notes), lifecycle emails,
-  small preview thumbnails and edit recipes in the DB, Kie.ai 14-day media retention, Stripe
-  processing + tax + refunds, token packs,
-  Cloudflare/Kie.ai/SMTP/OAuth/Turnstile processors, 2FA, email verification, first-party
-  cookie-less analytics, anonymized financial records after account deletion, governing law and
-  data-controller/rights sections, and self-service export/delete/report abuse.
-- `/` is a public landing page for logged-out visitors (admin-curated before/after hero demo,
-  admin-curated detail spotlights, a visual three-step pipeline and 8K/proof stats band, large
-  Community grid, live pricing from the server pack catalog, FAQ, final CTA); signed-in users get
-  the Generator at `/` with the app header, while `/landing` still renders the public landing page
-  and is the only signed-in page that keeps the public header (with **Your photos** and
-  **Enhance a photo** on the right). `/showcase` is the Community (`/testimonials` redirects
-  there); its signed-out view and `/help` for visitors use the public header, while signed-in
-  `/showcase` and `/help` use the app header. `/login` and `/signup` host the auth screens.
-  `/contact` and `/report-abuse` submit through the server-side contact form (stored in SQLite and
-  forwarded/notified to support when email is configured, with UI confirmation) as well as
-  offering the support email `support@8thfloorhq.com`. The Terms, Privacy Policy and Acceptable
-  Use Policy call the feature the 8image Community and note that it is also called the "public
-  gallery"; they describe use notes (voluntary, no account/email, shown to the photographer,
-  rate-limited, deleted with the post) and public download counts.
-- **These policies are complete plain-English drafts, but the operator must still fill in the
-  registered business address, company registration details and governing-law jurisdiction, and
-  have a qualified lawyer review them (and complete Google/Meta app review where applicable)
-  before public paid launch.** The LegalPage header comment marks the exact owner inputs.
+### Public policies and support
+
+[LegalPage.jsx](frontend/src/pages/LegalPage.jsx) supplies `/terms`, `/privacy`,
+`/refunds` and `/acceptable-use`. The file header lists the operator details to complete
+before a paid launch. Fill in the legal entity, registered address, registration number
+and jurisdiction, then have counsel review the drafts. Keep the policies in sync with
+the configured providers, retention rules, trial limits and Community permissions.
+
+The footer also links to `/contact` and `/report-abuse`. Submissions go to SQLite and,
+when SMTP is configured, trigger a support email. The default support address is
+`support@8thfloorhq.com`. Reports on individual Community posts use a separate
+[moderation workflow](#community).
 
 ### Branding
 - Logo generated with **Nano Banana 3** via `tools/generate_logo.py` (orange infinity loop +
@@ -978,8 +841,8 @@ deployment; counters reset on restart and are not shared across instances):
 - Inter for body and **Space Grotesk** for display text; both are self-hosted (no third-party web
   font requests). The Branding font picker bundles seven variable fonts under `assets/fonts/` and
   `frontend/public/fonts/` (Space Grotesk, Inter, Oswald, Playfair Display, Montserrat, Caveat and
-  JetBrains Mono) and exposes a searchable, paginated Fontsource catalog (3,000+ open-source
-  families) through the public JSON API; visible catalog fonts lazily preview in their own
+  JetBrains Mono) and exposes a searchable, paginated Fontsource catalog through the public
+  JSON API. Visible catalog fonts lazily preview in their own
   typeface, infinite scroll loads further pages, chosen font files are downloaded and cached
   server-side under `FONT_CACHE_DIR`, and they are served same-origin for preview/export parity.
   Fontsource metadata commonly lists WOFF2 only: the server derives and tries the matching TTF
@@ -990,37 +853,28 @@ deployment; counters reset on restart and are not shared across instances):
 
 ## Kie.ai limits, concurrency & scaling
 
-Confirmed from Kie's official docs on 2026-12-25
-([rate limits & concurrency](https://docs.kie.ai/common-api/rate-limits-and-concurrency),
-[getting started](https://docs.kie.ai/getting-started),
-[zero-charge billing](https://docs.kie.ai/common-api/billing-and-failed-tasks)):
+8image controls how many photos it accepts, how quickly it submits them and how often
+it polls for results. The following defaults come from [config.py](config.py). Check
+[Kie’s limits](https://docs.kie.ai/common-api/rate-limits-and-concurrency) and
+[billing rules](https://docs.kie.ai/common-api/billing-and-failed-tasks) for your account.
 
-| Limit | Kie default | What 8image does |
-| --- | --- | --- |
-| `createTask` | **20 requests / 10s per account** (~120/min) | Paces at **18 / 10s** (~108/min); retries `429/500/455` with jittered exponential backoff |
-| Running tasks | **No hard cap**; Kie says default supports **100+ concurrent** | `MAX_ACTIVE_GENERATIONS=100`, `MAX_ACTIVE_PER_USER=2`; excess gets a clear retry message and is not charged |
-| `recordInfo` | **10 req/s per taskId** | Worker polls each task every 2.5s; file lookups use a short in-memory URL cache |
-| Large uploads | **30 / 60s per account** | One upload per generation |
-| `429` | Rejected, not queued, not charged | We never create a task for a rejected request; quota is refunded if start fails |
-| Failed tasks | Zero net credits | User token/free credit is refunded automatically |
-| NB3 8K latency | **P50 38s / P90 103s** (7-day) | 480s timeout with refund; frontend polls up to 9 minutes |
-| Media retention | **14 days** (logs 2 months) | Kie media is fetched on demand; paid/admin originals and 8K results are also stored temporarily on 8image for 14 days, and approved Community copies are kept permanently |
+| Operation | Default behavior |
+| --- | --- |
+| Accept a generation | At most 100 processing requests across the instance and two per regular user. Admins share the global limit. A capacity rejection occurs before quota reservation. |
+| Submit to Kie | The worker paces `createTask` at 18 submissions per 10 seconds, with backoff for retryable errors. |
+| Fetch results | Eight polling workers check processing tasks at a configured interval of 2.5 seconds. The app briefly caches resolved URLs in memory. |
+| Time out | Unfinished tasks time out after 480 seconds by default. Failed generations refund the reserved token or trial credit. |
+| Save or download a photo | [Separate limits](#server-side-resource-limits--throttling) apply to image dimensions, downloads and rendering. |
 
-**Practical ceiling:** at ~108 paced submissions/minute and ~103s P90 render time, a single Kie
-account sustains roughly **100–180 concurrent renders**. The app's `MAX_ACTIVE_GENERATIONS=100`
-is the first ceiling; Kie's 20/10s submission limit is the second.
+**Admin → Overview** shows capacity and provider costs. Watch the active slot count,
+long-running tasks, memory and `429` responses before increasing concurrency. At the
+default pacing, at most 108 submissions fit in six full windows. End-to-end throughput
+also depends on upload time, provider latency, polling and the number of active slots.
+Configure spend limits and low-balance alerts with the provider.
 
-**When to scale:**
-1. Watch the admin Capacity panel (`active/max`, submission limiter, 429 warnings in
-   `DATA_DIR/8image-log.txt`).
-2. Raise `MAX_ACTIVE_GENERATIONS` (and `WAITRESS_THREADS` if uploads/image streaming are heavy)
-   within Kie's ~100+ comfort zone. With on-demand proxying, each image view/download holds a
-   Waitress thread while streaming from Kie, so size threads accordingly.
-3. If you sustain Kie 429s or need >120 new tasks/min, request a custom rate limit from Kie
-   support and raise `KIE_SUBMIT_LIMIT` / `KIE_SUBMIT_WINDOW_SECONDS` as well.
-4. Set Kie API-key hourly/daily/total spend caps and low-balance alerts.
-5. For multiple app instances, move to Kie `callBackUrl` webhooks, Redis/RQ or similar, Postgres
-   and object storage rather than SQLite + in-process polling.
+Submission pacing, the worker and several rate limiters run in the application process.
+Coordinate task ownership, limits, database writes and media storage before adding
+more processes or hosts.
 
 ---
 
@@ -1106,7 +960,7 @@ preview thumbnail BLOBs).
 ├── billing.py              # Checkout, Customers, Tax, Portal, refunds, webhook, fulfilment, transactions
 ├── admin.py                # stats/economics/analytics/users/tokens/status/generations/purchases/refunds/2FA/ledger/showcase/landing-demo/landing-details/landing-pipeline/font-catalog/reports
 ├── showcase.py             # Community (newest-first, final-edit media + 3 downloads, download counts, use reports/receipts), submissions/owner updates, 0.25-credit rewards, permanent media, reports, admin meta edit, edited-copy/branding bake (incl. built-in infinity mark + logo_side, logo-only, visible-ink edge clamp) + clean restore
-├── landing_demo.py         # curated landing-page 8-pick hero carousel + public /api/landing/demo
+├── landing_demo.py         # curated hero carousel, shared landing FAQ and public /api/landing/demo
 ├── landing_details.py      # curated landing-page zoomed detail spotlights (final-edit after side) + public /api/landing/details
 ├── landing_pipeline.py     # Community-chosen or admin-uploaded How it works images + public /api/landing/how-it-works
 ├── watermark_fonts.py      # bundled fonts + Fontsource catalog metadata/cached static font files (TTF, WOFF2 fallback)
@@ -1115,7 +969,7 @@ preview thumbnail BLOBs).
 ├── tools/generate_landing_samples.py  # enhanced real landing samples via Kie (one-off)
 ├── tools/build_readme_gallery.py  # fetches the eight landing-carousel pairs + 12 Detail spotlights from production into assets/readme/
 ├── tools/build_readme_assets.py  # rebuilds the eight-pair README hero GIF/WebP and stitches workflow GIF/WebP
-├── tools/help_media/       # re-runnable real-UI recorder/encoder + QA for the 7 /help demo clips (see its README)
+├── tools/help_media/       # Help recording, encoding, written guide and QA (see its README)
 ├── tools/make_og_image.py  # builds frontend/public/og-image.png (1200×630 share image)
 ├── tools/make_repo_social_preview.py  # builds .github/social-preview.png (1280×640 GitHub repo link card)
 ├── make_icon.py            # derives .ico/.png/favicons from assets/logo.png
@@ -1142,7 +996,7 @@ preview thumbnail BLOBs).
 │       ├── lib/community.js # Community use types/labels, credit line + clipboard copy, post notices + legacy-message guard
 │       ├── lib/showcase.js  # shared Community-entry helpers: final-edit fallback, dimensions, download URLs
 │       ├── lib/watermark.js # shared branding/watermark config (incl. logo_side/logo-only), visible-ink bounds/position limits, canvas renderer + built-in infinity mark (preview/export parity)
-│       ├── components/     # PhotoActions, PrivatePhotoActions, ImageEditor, editor/{CropControls,AdjustControls,EditorPreview,FinalizePanel}, account/{ProfileSecurityPanel,TokensBillingPanel,TokenHistoryCard,AccountHelpPanel}, BeforeAfterViewer (+ CopyCreditButton), CommunityUsePrompt, ShowcaseCreditBadge, ShowcaseSubmitModal, BrandingPanel, TouchRange, landing/* (editorial landing sections), DetailSpotlightSection/Admin, ShowcaseAdminPanel, ProgressBar, Shell, Modal, ui primitives, …
+│       ├── components/     # PhotoActions, PrivatePhotoActions, ImageEditor, editor/{CropControls,AdjustControls,PhotoStage,EditorPreview,FinalizePanel}, account/{ProfileSecurityPanel,TokensBillingPanel,TokenHistoryCard,AccountHelpPanel}, BeforeAfterViewer (+ CopyCreditButton), CommunityUsePrompt, ShowcaseCreditBadge, ShowcaseSubmitModal, BrandingPanel, TouchRange, landing/* (editorial landing sections), DetailSpotlightSection/Admin, ShowcaseAdminPanel, ProgressBar, Shell, Modal, ui primitives, …
 │       ├── components/landing/ # HeroSection, CompareFrame, Marquee, PipelineSection, ProofBand, GallerySection, PricingSection, FaqSection, FinalCta, primitives
 │       └── pages/          # Landing, Help, pages/help/* (content, media catalog, demo player, control reference, FAQ), Auth, VerifyEmail, Contact, Generator, My photos (HistoryPage.jsx), Account (hub: Profile & security, Tokens & billing, Help; legacy /billing alias), Admin, Legal, ResetPassword, TestimonialsPage (Community page at /showcase)
 ├── .env.example
@@ -1155,60 +1009,65 @@ preview thumbnail BLOBs).
 
 ## Requirements
 
-- Python 3.10+ (tested on 3.12 and 3.13)
-- Node.js 18+ and npm (to build the frontend)
-- A Kie.ai account with credits and API key — <https://kie.ai/api-key>
-- Optional: SMTP provider (email verification, password reset + receipts)
-- Optional: Stripe account (test or live keys + webhook secret)
-- Optional: OAuth apps for the providers you enable
-
----
+- Python 3.11 or newer. [CI](.github/workflows/ci.yml) uses Python 3.12. The pinned
+  Pillow and pillow-heif releases require at least 3.11.
+- Node.js and npm. Use Node.js 22 to match CI. The locked Vite release supports
+  18.x, 20.x and 22 or later.
+- A [Kie.ai API key](https://kie.ai/api-key) with credits for real enhancements.
+  The [mocked tests](#testing) work without provider credentials.
+- Optional integrations include [Stripe](#stripe-setup), [social sign-in](#oauth-setup),
+  SMTP, Turnstile and pre-upload moderation.
 
 ## Quick start
 
-### 1. Install & configure
+### 1. Install from the repository root
+
+On macOS or Linux, use Bash with Python 3.11+ available as `python3`.
 
 ```bash
-cp .env.example .env        # skip if .env already exists
-# edit .env: KIE_API_KEY, SECRET_KEY, ADMIN_EMAIL, ADMIN_PASSWORD, SAAS_MODE
-python -m venv venv
-# Windows PowerShell: .\venv\Scripts\Activate.ps1
-source venv/bin/activate    # macOS / Linux
-pip install -r requirements.txt
-cd frontend && npm install && npm run build && cd ..
+python3 -m venv venv
+source venv/bin/activate
+python -m pip install -r requirements.txt
+npm --prefix frontend ci
+npm --prefix frontend run build
+if [ ! -e .env ]; then cp .env.example .env; fi
 ```
 
-The first launch creates `instance/8image.db`, seeds the admin account from `.env`, and serves
-the built SPA from `frontend/dist`.
+On Windows, use PowerShell. These commands call the virtual environment directly.
 
-### 2. Run
-
-```bash
-python app.py               # serves http://127.0.0.1:5000 with Waitress
+```powershell
+py -3.12 -m venv venv
+.\venv\Scripts\python.exe -m pip install -r requirements.txt
+npm.cmd --prefix frontend ci
+npm.cmd --prefix frontend run build
+if (-not (Test-Path -LiteralPath .env)) { Copy-Item -LiteralPath .env.example -Destination .env }
 ```
 
-or use `start.bat` / `launch.vbs` (Windows), `./start.sh` (Linux), or `start.command` (macOS).
-Launchers install missing Python deps, build the frontend if `frontend/dist/index.html` is
-missing, and start the server. Set `OPEN_BROWSER=0` to stop local browser auto-open.
+### 2. Configure and run
 
-Frontend development with hot reload:
+Edit `.env` using [the example](.env.example). Set `SECRET_KEY` to a fresh random value
+of at least 32 characters. Choose `ADMIN_EMAIL` and a strong, unique `ADMIN_PASSWORD`.
+Replace the `KIE_API_KEY` placeholder before generating real photos. Keep `SAAS_MODE=1`
+to let background tasks finish after you close the browser. Never commit `.env`.
 
-```bash
-python app.py               # backend on :5000
-cd frontend && npm run dev  # Vite on :5173, proxies /api, /heartbeat, /bye, /client-log
-```
+Start the server with `python app.py` in the activated environment or
+`.\venv\Scripts\python.exe app.py` in PowerShell. The first launch initializes
+`instance/8image.db`, seeds the configured admin and serves the built app at
+[127.0.0.1:5000](http://127.0.0.1:5000). Set `OPEN_BROWSER=0` to disable automatic
+browser launch. Platform launchers include `start.bat` and `launch.vbs` for Windows,
+`start.sh` for Linux and `start.command` for macOS.
 
 ### 3. Sign in
 
-- **Admin:** seeded from `ADMIN_EMAIL` / `ADMIN_PASSWORD`; **change the password before
-  production** and restart. See `ADMIN_PASSWORD` sync behavior in the config table. `/admin` is
-  admin-only (everyone else sees "Admins only") and every admin API checks the database role.
-- **Regular users:** visitors see the public landing page at `/`; register at `/signup` with
-  email/password, or use an OAuth provider once its client id/secret are configured. Signed-in
-  users see the Generator at `/`; clicking the 8image logo opens the landing page at `/landing`.
+Sign in with the configured admin email and password to open **Admin**. For a regular
+account, choose **Try it free** or open `/signup`. After sign-in, the app logo opens
+**New photo** at `/`. Choose **Home page** from the avatar menu to revisit the public
+landing page at `/landing`.
 
-> `.env` is git-ignored. Never commit real keys or admin passwords. Rotate any leaked key at the
-> provider immediately.
+For frontend hot reload, leave the Python server running and run `npm --prefix frontend run dev`
+in a second terminal. Vite normally listens on port 5173 and proxies `/api`, `/heartbeat`,
+`/bye` and `/client-log` to `http://127.0.0.1:5000`. Override `VITE_API_TARGET` to use
+another local backend. Rebuild `frontend/dist` before testing the Flask-served site.
 
 ---
 
@@ -1216,7 +1075,7 @@ cd frontend && npm run dev  # Vite on :5173, proxies /api, /heartbeat, /bye, /cl
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `KIE_API_KEY` | _(required)_ | Kie.ai API key. Missing key blocks generation with a clear error. |
+| `KIE_API_KEY` | — | Required for real enhancements. The app and mocked tests can start without a live key. |
 | `KIE_RESOLUTION` | `8K` | Resolution requested from Kie for Nano Banana 3 generations. |
 | `SECRET_KEY` | dev fallback | Signs Flask session cookies/CSRF tokens. Use a long random value (32+ chars); in `SAAS_MODE=1` production fails startup if it is missing, a placeholder, or shorter than 32 characters. |
 | `PUBLIC_BASE_URL` | request host | Public origin used for OAuth callback URLs, verification/reset links, Stripe redirects, canonical URLs, `robots.txt`, `sitemap.xml` and social share images. **Set this in production** (e.g. `https://8image.example.com`). |
@@ -1269,10 +1128,10 @@ cd frontend && npm run dev  # Vite on :5173, proxies /api, /heartbeat, /bye, /cl
 | `THUMBNAIL_MAX_DIM` | `1280` | Long-edge limit for stored My photos preview thumbnails. |
 | `SHOWCASE_DISPLAY_MAX_DIM` | `2560` | Long-edge limit for WebP Community display previews. |
 | `SHOWCASE_THUMB_MAX_DIM` | `800` | Long-edge limit for WebP Community card thumbnails. |
-| `MAX_UPLOAD_MB` | `50` | Upload size limit (Kie accepts up to 50 MB per reference image). Images are also limited to 20,000 px per side and 80 MP (checked from headers before decoding). |
+| `MAX_UPLOAD_MB` | `50` | Per-image upload limit in MiB. Images are also limited to 20,000 px per side and 80 MP (checked from headers before decoding). |
 | `MAX_ACTIVE_GENERATIONS` | `100` | Global in-flight generation ceiling. |
 | `MAX_ACTIVE_PER_USER` | `2` | Per-user in-flight ceiling (admins bypass per-user, not global). |
-| `KIE_SUBMIT_LIMIT` / `KIE_SUBMIT_WINDOW_SECONDS` | `18` / `10` | App-side createTask pacing (Kie limit is 20/10s). |
+| `KIE_SUBMIT_LIMIT` / `KIE_SUBMIT_WINDOW_SECONDS` | `18` / `10` | Maximum `createTask` submissions per window, in seconds, from a single application process. |
 | `GENERATION_TIMEOUT_SECONDS` | `480` | Task timeout before failing and refunding. |
 | `POLL_INTERVAL_SECONDS` / `POLL_WORKERS` | `2.5` / `8` | Background poller cadence and pool size. |
 | `EDIT_MAX_OUTPUT_DIMENSION` / `EDIT_MAX_OUTPUT_PIXELS` | `10880` / `67108864` | Per-side and total-pixel caps for edit/render outputs. These limits accommodate native 10880×6120, 9984×6656 and 8192×8192 images. Oversized payloads get `400 invalid_edit`. |
@@ -1293,12 +1152,14 @@ cd frontend && npm run dev  # Vite on :5173, proxies /api, /heartbeat, /bye, /cl
 | `OPEN_BROWSER` | `1` | Set `0` to stop local browser auto-open. |
 | `SESSION_DAYS` | `30` | Session cookie lifetime. |
 
-**My photos visibility and temporary media** are fixed at **14 days** to match Kie's media retention;
-there is no `HISTORY_RETENTION_DAYS` override. Temporary paid/admin media, pending Community
-submission cleanup and My photos expiry all share that one clock. `MEDIA_RETENTION_DAYS` is kept as
-a deprecated compatibility alias only: any value other than 14 logs a warning and is ignored.
-The rate/concurrency limits are in-process and reset on restart (no shared store); a rate limit of
-`0` disables that window and concurrency values clamp to at least 1.
+**Private media retention is fixed at 14 days.** My photos, temporary paid/admin media
+and pending Community submissions share that window. `HISTORY_RETENTION_DAYS` has no
+environment override. The deprecated `MEDIA_RETENTION_DAYS` setting logs a warning
+and ignores values other than 14.
+
+The [media rate and concurrency limits](#server-side-resource-limits--throttling) reset
+when the process restarts. A rate limit of `0` disables its window. Concurrency has a minimum
+of one. The separate trial limits use persistent SQLite counters.
 
 ---
 
@@ -1310,7 +1171,8 @@ Email/password works out of the box. For each provider, create an OAuth/OIDC app
 <PUBLIC_BASE_URL>/api/auth/oauth/<provider>/callback
 ```
 
-Local examples (`PUBLIC_BASE_URL=http://127.0.0.1:5000`):
+The local routes below use `PUBLIC_BASE_URL=http://127.0.0.1:5000`. Use an HTTPS
+development origin for providers that require one.
 
 ```text
 http://127.0.0.1:5000/api/auth/oauth/google/callback
@@ -1324,8 +1186,6 @@ http://127.0.0.1:5000/api/auth/oauth/instagram/callback
 Then put the client id/secret in `.env` and restart. Buttons are shown only for configured,
 enabled providers. To temporarily hide providers without deleting their credentials or code,
 set `OAUTH_DISABLED_PROVIDERS=facebook,instagram` (or any comma-separated provider keys).
-**Current production setup:** Google, GitHub, X and TikTok are enabled; Facebook and Instagram
-are disabled.
 
 - **Google** — Google Cloud Console → APIs & Services → Credentials → OAuth client ID (Web
   application). Scopes: `openid email profile`. Only `email_verified: true` addresses are treated
@@ -1348,11 +1208,8 @@ are disabled.
   lowercase hex SHA-256 challenge (its S256 variant; X uses the standard base64url form). The
   authorize URL includes `disable_auto_auth=1`, so the consent page is always shown (even for
   already-authorized Sandbox target users) and the requested scope is visible to reviewers.
-  Verify website, privacy and terms URLs as URL properties in the portal; this deployment's
-  production verification token is kept in
-  `frontend/public/tiktokzJkElf6Q4uBWSETzInzccqTszByvJ3d4.txt` so frontend builds keep serving
-  it. Test with target users in the app's **Sandbox** before public launch; production requires
-  TikTok App Review. Sandbox and production apps mint different `open_id`s, so switching from
+  If the provider uses a URL verification file, keep your own file in `frontend/public/`
+  so frontend rebuilds preserve it. Test with the app's **Sandbox** before public launch. Sandbox and production apps mint different `open_id`s, so switching from
   Sandbox to production credentials creates a separate linked 8image account.
 - **Facebook** — developers.facebook.com → Create App → Facebook Login → Settings; add the
   redirect URI. Scopes: `email public_profile`. Outside testers, Meta requires App Review/Live
@@ -1445,9 +1302,19 @@ return `429 {"error": "...", "code": "rate_limited"}` with an integer `Retry-Aft
 | GET | `/api/auth/oauth/<provider>/callback` | Validates state, exchanges code, links/creates non-admin user. |
 
 ### Generations & My photos
+
+A crop uses normalized `x`, `y`, `w` and `h`. The renderer computes
+`round(master_width × w)` by `round(master_height × h)`, rounding half pixels up.
+The editor sends `export_mode: "max"`. Existing clients may include `out_w` and `out_h`
+as a pair. The server validates these hints, derives the saved dimensions from the local
+master when available, and always renders at the native crop dimensions. Old results
+without a local master need dimension hints when saving. The API accepts zoom from 1× to
+4× and perspective from −45° to +45° for compatibility. The editor offers up to 3× and
+±30° respectively.
+
 | Method | Path | Purpose |
 | --- | --- | --- |
-| POST | `/api/convert-heic` | Authenticated raw/multipart HEIC/HEIF upload (max upload size) → `image/jpeg` (EXIF orientation applied, max edge 4096 px) for the Generator preview/upload; works identically in Firefox/Chrome/Safari/mobile. Rejects non-HEIC with `400 not_heic`. Throttled per user (20/10 min, 1 concurrent/user, 2 global; `429 rate_limited` + `Retry-After`). |
+| POST | `/api/convert-heic` | Authenticated raw/multipart HEIC/HEIF upload (max upload size) → `image/jpeg` (EXIF orientation applied, max edge 4096 px) for the generator preview and upload. Rejects non-HEIC with `400 not_heic`. Throttled per user (20/10 min, 1 concurrent/user, 2 global; `429 rate_limited` + `Retry-After`). |
 | POST | `/api/enhance` | Accepts multipart `image`, a raw binary body, or JSON `{image_base64, filename?, ...}`, plus `device_token` (+ `captcha_token` for free trial when configured; the legacy `watermark` flag is ignored because mode determines it). Returns `202 {generation, user}`. Supports HEIC/HEIF up to 50 MB, max 20,000 px per side / 80 MP, and optional moderation pre-check. Free-trial results are always tiled-watermarked and cannot be edited; paid/admin results are always clean. Paid generations ignore free-trial gates. |
 | GET | `/api/generations/<id>` | Owner/admin status incl. `file_available`, `thumb_url`, `direct_available`, `original_url`, `original_download_url`, `compare_available`, `edits` (with `pan_x`, `pan_y`, `tilt_side`, `finalized`, `finalized_at`), `expires_at`, refund, `moderation_status`, `showcase` eligibility/status (existing entry: `status`, `entry_id`, `can_update`, owner `display_name`/`caption`). |
 | GET | `/api/generations/<id>/file` | Owner/admin image: serves the stored local master when present (applying the tiled watermark on the fly for free trials) or streams from Kie (`?download=1` attachment). `410 image_expired` after 14 days. |
@@ -1457,7 +1324,7 @@ return `429 {"error": "...", "code": "rate_limited"}` with an integer `Retry-Aft
 | POST | `/api/generations/<id>/thumb` | Owner/admin uploads a small JPEG/PNG/WebP preview (≤2 MB); server re-encodes to ≤1,280 px JPEG in SQLite. |
 | POST | `/api/generations/<id>/edits` | Save/update the single current non-destructive **draft** edit recipe `{label, preset_id, rotation, zoom, pan_x, pan_y, tilt, tilt_side, crop{x,y,w,h}, export_mode, out_w, out_h, watermark}` (paid/admin only; branding `watermark` config includes text/font/logo/`logo_side`/etc.). Output dimensions must fit the shared caps (≤10,880 px/side and ≤67,108,864 px total); oversized recipes get `400 invalid_edit`. Saves in place on repeat calls, deletes older legacy rows, and clears any previous finalization. Free-trial results return `403 free_trial_no_edit`. |
 | POST | `/api/generations/<id>/finalize` | **Save photo** in **Finish** validates the recipe and marks the edit finalized (`200 {edit, finalized: true}`, with `finalized_at`). Final downloads and Community submissions/updates require a finalized current edit; ownership, mode and validation guards match `/edits`. |
-| POST | `/api/generations/<id>/render` | **Download** from Finish, My photos or the result renders the **finalized** current recipe from the clean full-resolution master server-side (Pillow projective crop/rotation/zoom/pan/lean/side-to-side tilt + branding/logo; `format` png/jpg/webp) and returns it as an attachment with `Cache-Control: no-store`. Rejects a missing/unfinalized edit with `409 edit_not_finalized`. Uses the user's saved profile logo when `watermark.logo` is on, or the built-in infinity mark when no logo is uploaded, on `logo_side`. Same output caps (`400 invalid_edit`); throttled per user (20/10 min, 1 concurrent/user, 2 global; `429 rate_limited` + `Retry-After`). |
+| POST | `/api/generations/<id>/render` | **Download** renders the **finalized** current recipe from the enhanced master. The only request field used is `format` (`png`, `jpg` or `webp`). A plain crop copies pixels directly. Adjustments use a single projective transform followed by any branding. The result is an attachment with `Cache-Control: no-store`. Rejects a missing/unfinalized edit with `409 edit_not_finalized`. Uses the user's saved profile logo when `watermark.logo` is on, or the built-in infinity mark when no logo is uploaded, on `logo_side`. Same output caps (`400 invalid_edit`); throttled per user (20/10 min, 1 concurrent/user, 2 global; `429 rate_limited` + `Retry-After`). |
 | DELETE | `/api/generations/<id>/edits/<edit_id>` | Delete a saved edit recipe (compatibility helper). |
 | GET | `/api/history?limit=24&offset=0` | Current user's last-14-days generations newest-first, including `edits`, original/compare URLs and Community eligibility/status. |
 | GET | `/api/account/export` | Download a JSON export of the current user's profile, OAuth links, Community posts (`showcase_entries`), generations, edits, purchases and token ledger. Community use notes are not included — they live with the post and appear in the owner's Community receipts. |
@@ -1466,7 +1333,7 @@ return `429 {"error": "...", "code": "rate_limited"}` with an integer `Retry-Aft
 ### Community, branding, contact & reports
 | Method | Path | Purpose |
 | --- | --- | --- |
-| GET | `/api/landing/demo` | Public admin-curated landing hero carousel: `{items, total, how_it_works}` with built-in and published Community pairs, display/thumbnail URLs and the current pipeline image pair. The after image/thumbnail URLs point at each entry's final edit (raw fallback for legacy rows). `Cache-Control: no-store`; the same payload is inlined into the SPA HTML as `<script id="landing-demo-bootstrap">`. Production currently runs **8 owner-picked Community pairs** in the order listed in [Before & after](#before--after); the built-in catalog remains available to admins. |
+| GET | `/api/landing/demo` | Returns `{items, total, how_it_works, faqs}`. Carousel items use built-in samples or published Community pairs with the creator’s final edit. `faqs` is a list of `{q, a}` objects. The page embeds the same payload in `landing-demo-bootstrap` and uses the same FAQ for `FAQPage` JSON-LD. The endpoint sends `Cache-Control: no-store`. |
 | GET | `/api/landing/how-it-works` | Public current “How it works” pipeline image pair: `{before, after, custom}` with `src`, dimensions, `source` (`showcase`/`upload`/`default`) and URL versioning; Community sources point at the published entry’s display media and fall back to the built-in sample if the entry is unpublished/deleted (`showcase_unavailable: true`). `Cache-Control: no-store`. |
 | GET | `/api/landing/how-it-works/media/<before\|after>` | Serves the uploaded optimized WebP pipeline image (public, long-lived cache with `?v=`, 404 when not custom). |
 | GET | `/api/landing/details` | Public admin-curated detail spotlights: `{items, total}` with title, description, `kind`, `source_label`, `crop_mode` (`tracking`/`free`), normalized `crop`/`before_crop` and `after_crop` rectangles `{x,y,w,h}`, source dimensions and display URLs for the original/final-edit pair (`after` points at the final-edit display, with legacy raw fallback). `Cache-Control: no-store`; items whose Community source is unpublished/deleted or whose title is blank are omitted. |
@@ -1627,15 +1494,13 @@ SQLite `instance/8image.db` (WAL, foreign keys on, `BEGIN IMMEDIATE` for writes)
   and they are not included in the account JSON export.
 - `landing_demo_items` — curated landing hero demo: `kind` (`builtin`/`showcase`), `sample_id` or
   `showcase_entry_id`, label, note and sort order; seeded once with the nine built-in samples,
-  managed from **Admin → Landing demo**, and currently curated in production as **8 hand-picked
-  published Community posts** (the carousel order shown in [Before & after](#before--after)).
+  managed from **Admin → Landing demo**. The [examples](#before--after) show one possible selection.
 - `landing_detail_items` — curated landing-page **Detail spotlights**: `kind` (`builtin`/`showcase`),
   `sample_id` or `showcase_entry_id`, title, description, `crop_mode` (`tracking`/`free`), normalized
   before crop (`crop_x`/`crop_y`/`crop_w`/`crop_h`), optional independent after crop
   (`after_crop_x`/`after_crop_y`/`after_crop_w`/`after_crop_h`, falling back to the before crop) and
-  sort order; seeded once with two built-in examples, managed from **Admin → Detail spotlights**,
-  and currently curated in production as 12 Community-backed spotlights (the after side uses
-  the entry's final edit).
+  sort order. Seeded once with two built-in examples and managed from **Admin → Detail spotlights**.
+  The after side uses the Community post’s final edit when available.
 - `contact_messages` — contact/report-abuse form submissions: name, email, topic, message, IP,
   `email_sent` flag and timestamps.
 - `abuse_events` — persistent free-trial/sign-up counters (kind, scope, hashed key, amount, user
@@ -1675,177 +1540,94 @@ media directory instead.
 
 ## Testing
 
+[CI](.github/workflows/ci.yml) builds `frontend/dist` once and uses that build for the
+backend tests, full Chromium suite and targeted Firefox suite. The browser jobs upload logs
+and screenshots, including on failure. The [deployment script](deploy/deploy.sh) runs the
+same suites against a private build before restarting the app.
+
+### Prepare a local test checkout
+
+Start from the repository root with the [virtual environment](#quick-start) active. The
+backend tests include SPA and Help checks, so build the frontend first. For Linux CI hosts,
+use `python -m playwright install --with-deps chromium firefox` if browser libraries are missing.
+
 ```bash
-# One-time Playwright setup for the browser suites (not a runtime dependency)
 python -m pip install -r requirements-dev.txt
 python -m playwright install chromium firefox
-
-# Backend integration tests (mocked Kie/Stripe/email/OAuth; isolated temp DATA_DIR)
-python tests/test_saas_backend.py
-# Windows: .\venv\Scripts\python.exe tests\test_saas_backend.py
-
-# Automated browser E2E (mocked Kie/email/Stripe/OAuth, isolated server on :5566)
-# Start a FRESH e2e_server.py for every full or targeted run: it wipes tools/.e2e-data.
-python tests/e2e_server.py          # terminal 1, leave running
-python tests/ui_e2e.py              # terminal 2 (Chromium; E2E_BROWSER=firefox for Firefox)
-
-# Targeted Firefox run used for the 361 checks (bash syntax; in PowerShell set the
-# same names with $env:E2E_BROWSER and $env:E2E_ONLY).
-E2E_BROWSER=firefox E2E_ONLY=test_public_pages,test_editor_preview_pipeline_and_branding,test_paid_generator_editor_and_history,test_paid_marketing_watermark python tests/ui_e2e.py
-
-# Headed desktop walkthrough in the 2/3 browser + 1/3 panel layout (CURRENT STEP banner; Windows-only)
-python tests/desktop_walkthrough.py # terminal 2, with e2e_server.py running
-
-# Opt-in real Kie smoke test (spends ~$0.09 on one real 8K generation)
-$env:LIVE_KIE_SMOKE = "1"; python tests/live_kie_smoke.py  # Windows PowerShell
+npm --prefix frontend ci
+npm --prefix frontend run build
 ```
 
-`tests/e2e_server.py` deletes `tools/.e2e-data` on startup, so stop any previous instance and
-start a fresh one before each full or targeted run (a second copy would wipe the running server's
-data and fail to bind). The destructive UI suite refuses a non-loopback `E2E_BASE` unless
-`E2E_ALLOW_REMOTE=1` is explicitly set; use that only for a disposable, non-production target.
-`E2E_ONLY` accepts comma-separated full or short test names (for example
-`test_public_pages`); `E2E_BASE` overrides the default `http://127.0.0.1:5566`.
-For isolated parallel runs, set `E2E_PORT` + `E2E_DATA_DIR` (a disposable workspace directory) when
-starting `tests/e2e_server.py`, and `E2E_BASE` for `ui_e2e.py`; `tools/help_media/capture.py`
-uses its own `:5573` server/data dir. The Vite dev proxy targets `http://127.0.0.1:5000` by
-default; set `VITE_API_TARGET` to point it at an isolated backend. The defaults remain `:5566`
-and `tools/.e2e-data`.
-`tests/desktop_walkthrough.py` is Windows-only (Win32 window positioning + tkinter).
+Use a clean shell for each terminal. The following **test-only** values follow the isolated
+CI setup. Set them in both terminals so the app and UI runner use the same test admin.
+Use an empty environment file and leave `MEDIA_DIR`, `FONT_CACHE_DIR` and `LOG_FILE`
+unset so the test data directory owns those paths. Existing process variables win over
+dotenv values.
 
-**CI and the deploy UI gate:** [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on
-every push, pull request and manual dispatch: backend tests (Python 3.12, currently **83**),
-frontend build (Node 22, **2013** modules), and a UI matrix with a fresh mocked server per job —
-full Chromium (**778** checks) and the targeted Firefox set (**361** checks). UI jobs upload server
-and browser logs plus screenshots even on failure. The deploy script builds a private copy
-of the tracked release files and runs the backend and both browser suites against it. The
-previous frontend stays live until the replacement backend passes its health check.
-Missing Playwright tooling, browsers, OS libraries or a failing test stop the deployment
-before restart. Provision the deploy host
-once with `pip install -r requirements-dev.txt`, `python -m playwright install chromium firefox`
-and (if system libraries are missing) `playwright install-deps chromium firefox`; the live VPS is
-provisioned. `SKIP_UI_TESTS=1` is an explicit emergency override only.
+```bash
+export ENV_FILE=/dev/null
+export KIE_API_KEY=test-kie-key
+export ADMIN_EMAIL=admin@8image.app
+export ADMIN_PASSWORD='Temporary-UI-fixture-8image'
+```
 
-**The backend test suite** covers: config/pack pricing, CSRF, registration/login/logout, public
-catalog without internal economics, admin spoofing (reserved admin email, `@oauth.local`,
-mass-assignment, session flag injection, forged cookie, all admin endpoints, OAuth admin claim)
-and admin guard, per-pack margin math, user management + ledgers, generation/watermark/refund/
-expiry flow (paid/admin temporary media, local `/file` serving and 14-day cleanup), HEIC upload
-conversion, password change + session revocation, password policy and branded emails, email
-password reset (mocked), Google/GitHub/Facebook/Instagram/X/TikTok OAuth flows, PKCE, state and
-placeholder/admin-claim guards, Stripe checkout/confirm/signed webhook idempotency +
-metadata/amount-mismatch rejection + receipt once, disposable-domain/canonical-email/IP/device/
-subnet abuse controls, failed free-trial counter release + OAuth verified-email linking guards,
-auth rate limits, security headers and API `Cache-Control: no-store`, Turnstile CAPTCHA on
-sign-up/free trial (not paid), admin 2FA setup/enable/login/replay rejection/recovery codes/
-regenerate/disable/non-admin denial, thumbnails (upload, ETag/304, Kie fallback), saved edit
-recipes + single-current-recipe upsert/ownership, draft `/edits` clearing finalization and
-`/finalize` re-arming it, zoom position and `tilt_side` validation + both-tilt geometry/render + `409
-edit_not_finalized` render gating, HEIC `/api/convert-heic` conversion, per-user branding profile + sanitized SVG/PNG logo upload/serving + built-in infinity placeholder logo with left/right placement, server-side `/api/generations/<id>/render` (crop/rotation/zoom/lean + both tilts + logo branding), Community edited-copy render with recipe/logo while the entry stays clean, logo-only branding normalization/profile/edit-recipe/Pillow-bake coverage, visible-ink edge bounds (huge padding reaches the edge, rotation ±30/45 not clipped, visible background box stays inside), public brand/bake parity, help route metadata/JSON-LD/sitemap, the downloadable written guide, the 7-clip media manifest + all 21 WebM/GIF/poster assets, direct-CDN source URLs for clean images, account JSON export +
-self-delete guard, moderation pre-check + Kie policy failure classification/filter/stats,
-Stripe Customer/Tax/Portal/admin refund + token clawback + idempotent refund record, public
-landing SEO meta/JSON-LD/robots/sitemap/OG assets + inlined landing-demo bootstrap (JSON and CSP
-nonce), landing demo + How it works Community picker/upload/reset + detail spotlight admin controls
-and public `/api/landing/details` + `/api/landing/how-it-works`, spotlight tracking/free crop modes and blank
-copy drafts, featured-flag API compatibility (multiple featured rows; Community ordering ignores it),
-Community final-edit files rendered unbranded from the creator's finalized recipe (raw after
-preserved, branding stripped, legacy raw fallback, `before`/`after`/`edited` downloads),
-newest-published-first ordering, owner update flow (`can_update`, customer update → `pending`,
-admin update → published, credit preserved, `update: true` submissions), public Fontsource font catalog search/paging +
-public font metadata/file serving (TTF preferred, WOFF2 fallback) + dynamic font bake with weight snapping, full Community flow (submission,
-approval, 0.25-credit rewards/`showcase_reward` ledger, metadata editing, reports, clean-master
-preview, separate edited copy bake/crop/enable-disable, public edited-copy PNG render/validation/
-recipe/logo, legacy clean restore, permanent
-downloads and deletion), Community recognition loop (public `download_count` increments only for
-successfully served published full-file downloads — original, enhanced 8K and final edit each count,
-no dedupe, no count for pending/unpublished/304/failed requests; use-report validation for the six
-use types, trimmed optional ≤240-char note, 30/hour/IP limit and storage without IP/user/email
-columns; owner-only `/api/showcase/mine` receipts (`401` anonymous, published posts only,
-newest-first per-post notes capped at 100, `use_report_count`, `download_count`); use notes
-deleted with the post and deletion/tolerance when the table is missing; pre-Community database
-migration adding `download_count` and `showcase_use_reports`), stored-original downloads, first-party analytics
-events + admin funnel/source/daily aggregation + analytics disable switch, email verification
-(gate, resend invalidation, single-use token, unlock), pending-checkout deletion guard and
-tax-inclusive receipt formatting, edit output caps + render/marketing-copy/HEIC/font rate and
-concurrency limits (429 + `Retry-After`, concurrency guards and font cache-hit exemptions),
-shared retention-clock semantics, safe cleanup on unhealthy/unmounted media storage and published
-entry protection/grace, legacy repair retry, and transactional/duplicate-safe migration backfill.
-The suite sets an isolated temporary `DATA_DIR` before importing
-the app, and `config.py` loads `.env` without overriding process environment variables so tests
-stay isolated.
+In PowerShell, use `$env:ENV_FILE = 'NUL'` and set the other values with the same
+`$env:NAME = 'value'` syntax. The test scripts disable normal worker startup and use
+disposable databases. Keep real credentials and production storage out of these shells.
 
-**Automated Playwright E2E (`tests/ui_e2e.py`)** runs against `tests/e2e_server.py`, which uses an
-isolated temp DB, mocked Kie responses, captured email (no real SMTP), fake Stripe checkout/portal
-redirects, and fake OAuth credentials. The full suite runs in Chromium covering:
-public/legal/contact/report-abuse pages, copy-email, the **Help & tutorials hub** (direct + SPA
-metadata/canonical/JSON-LD, TOC anchors, one-at-a-time Desktop/Phone demo playlist, WebM playback +
-GIF fallback + posters, manifest/assets, searchable/device-filterable control reference,
-troubleshooting FAQs, mobile overflow), landing help links and phone CTA placement, generic
-password-reset messaging, invalid verification links, OAuth provider buttons and start redirect,
-Do Not Track analytics suppression, landing hero-carousel ordering/thumbnails and delayed-demo API
-no-flash behavior, landing **Detail spotlights** + admin crop editor (Tracking/Free modes,
-blank-copy drafts, position numbers), the Community nav pass (app header logo → `/`, **New photo /
-My photos / Community**, token chip, avatar menu with Account / Tokens & billing / Help & tutorials
-/ Home page / Admin / Sign out, mobile bottom nav, public header links + CTAs, signed-in `/help`
-app header and `/landing` as the only signed-in page with the public header), latest-12 landing
-Community grid in newest-published-first order, three-step visual pipeline and 8K/proof stats
-band, How it works Community picker/upload/reset, landing-demo position reordering,
-Community API/media/viewer behavior (**original + creator's final-edit display, newest-first
-cards, **Download** and **Other versions** for the three files with distinct dimensions, no-login
-downloads, fullscreen viewer, Report, **Photo by** byline, **Copy credit**, **Downloaded N
-times**, optional **"Using this photo?"** prompt with six use types + optional note and the
-owner **Your Community posts** summary/**View receipts** panel), admin approval putting the new
-post at the top, admin
-**Edited copy**, and the removal of **Feature/Move** controls, sign-up validation, email
-verification banner + resend + single-use verify link + free-trial unlock and automatic watermark
-enforcement (no generator watermark toggle, unverified free-trial blocking, free-trial direct
-watermarked 8K download, no editor/branding for free trials), HEIC upload conversion to a JPEG
-preview, full password reset (weak/mismatch/single-use/old-password-rejected/new-password-login),
-paid generation (forced clean, no toggle), new-result **Edit & download** and **Compare**,
-direct **Download** and **Edit** after saving, the **four-tab editor** (Crop → Adjust → Brand →
-Finish, aspect ratio presets and full-resolution crop dimensions, interactive framing, live canvas preview,
-one ruler for the selected Adjust tool, 0.1° angle changes, relative angle buttons and reset, auto-saved
-non-finalized drafts, branding prefill/font previews/logo-only/quick positions/exact-edge drag and
-rotation bounds, Finish summary and **Save photo** before downloads or sharing, full-resolution
-server-rendered crop with branding and no black corners, success view Done / Keep editing /
-Share with Community, return to draft after further edits, `tilt_side` payload and bake), phone editor
-(bottom tabs, collapsible sheet, fullscreen, pinch zoom, photo positioning, preview swipes,
-direct ruler and branding drags), My photos cards and previews for drafts, saved photos and free
-trials, help on hover, focus and tap, thumbnail-only My photos loading, branding persistence
-across Generator and My photos, the Account hub (Profile & security, Tokens & billing, Help and
-Sign out, deep links and the legacy `/billing` redirect), Tokens & billing pack
-cards/checkout/portal/cancel notice/top-up + token history,
-landing pack-intent highlight, admin overview/users/add-tokens/ledger/generations/purchases/
-analytics/Community moderation + Edited-copy editor + 2FA enable/challenge/recovery/disable,
-owner **Update Community post** flow (admin update live, customer update pending), Community
-rename copy (heading, statuses, CTA labels, admin tab, legal/contact wording), mobile overflow/
-app-shell checks, accessible dialog focus traps, editor/viewer tab keyboard navigation and
-`aria-controls`, Escape while editing text, `/showcase` SPA canonical/OG/Twitter metadata, the
-footer AGPL source link, and basic alt-text/accessible-name checks including `/help`. The full
-Chromium run covers **778 checks** across 16 sections; the targeted Firefox pass covers **361
-checks** across the four CI sections.
-`tests/desktop_walkthrough.py`
-additionally runs a headed Firefox walkthrough in the 2/3-screen layout with a `CURRENT STEP`
-banner in the 1/3 panel.
+### Run the checks
 
-**Real Kie smoke test** (`tests/live_kie_smoke.py`, opt-in): a live paid clean generation on an
-isolated temp DATA_DIR completed in **152.9s** with a **76,648,546-byte, 9984×6656 PNG**.
-All 26 checks passed: token reserved before Kie call, paid/unwatermarked result, EXIF-stripped
-original + full-size result stored under `media/temp`, 14-day media expiry, local `/file` serving
-matched Content-Length and PNG dimensions, `/source` returned a signed Kie CDN URL that served
-PNG bytes, `/history` listed it, and no loose image files sat at the data root. An earlier live run
-also verified the free tiled-watermark proxy path (93s render; 127 MB 9984×6656 PNG). Live Kie tests
-cost ~$0.09 per image.
+1. Run `python tests/test_saas_backend.py`. It creates a temporary data directory and
+   checks the API, accounts, authorization, generation, billing, media, editing, Community,
+   migrations, cleanup and public pages with mocked providers.
+2. Run `python tests/e2e_server.py` in terminal one. Wait for `E2E_SERVER_READY`.
+   The server listens on `http://127.0.0.1:5566` and **deletes its data directory on
+   startup**, normally `tools/.e2e-data`. It seeds sample photos and users, captures
+   outgoing mail locally and provides fake checkout and portal redirects.
+3. Run `python tests/ui_e2e.py` in terminal two for Chromium. The suite exercises the
+   public site, Help, accounts, billing, generation, touch gestures, keyboard navigation,
+   native crop dimensions, branded downloads, Community publishing and admin tools.
+4. Stop the test server, start it fresh, then run the same Firefox selection as CI from
+   terminal two. The mobile multi-touch checks use Chromium’s DevTools protocol.
+
+```bash
+E2E_BROWSER=firefox \
+E2E_ONLY=test_public_pages,test_editor_preview_pipeline_and_branding,test_paid_generator_editor_and_history,test_paid_marketing_watermark \
+python tests/ui_e2e.py
+```
+
+For a focused run, set `E2E_ONLY` to comma-separated section names from
+[tests/ui_e2e.py](tests/ui_e2e.py). Start a fresh server before each run. To run suites
+in parallel, give each server a unique `E2E_PORT` and disposable `E2E_DATA_DIR`. Set the
+same `E2E_DATA_DIR` on its runner so it can find the captured emails, and point `E2E_BASE`
+to that server’s loopback URL. Leave `E2E_FULL_RES_RESULT` unset for the standard browser
+suite, which expects the default test image sizes. The suite changes data and rejects
+remote targets by default.
+
+The frontend CI job also runs `node tools/help_media/export_guide.mjs --check`.
+It verifies that the written guide matches the current Help content and checks
+the recording files, durations, captions and transcript timestamps against the manifest.
+See the [Help media instructions](tools/help_media/README.md) to update the recordings.
+
+### Optional checks
+
+- [Desktop walkthrough](tests/desktop_walkthrough.py) opens a headed Firefox session
+  and a separate step panel on Windows. It also needs a fresh test server.
+- Run the [Help playback checks](tools/help_media/README.md) to test videos, GIF
+  fallbacks, navigation and responsive layouts in the browser.
+- [Live Kie smoke test](tests/live_kie_smoke.py) submits **one billable enhancement**.
+  Run it separately from the mocked tests with isolated local settings, a real Kie key
+  and test admin credentials. Opt in with `LIVE_KIE_SMOKE=1 python tests/live_kie_smoke.py`
+  in Bash. It checks quota, storage of the original and result, downloads and history.
 
 ---
 
 ## Privacy & security notes
 
-- **Temporary full-resolution media for paid/admin generations; Kie-only for free trials.** Source
-  photos and generated results are processed and hosted by Kie.ai (media 14 days, logs up to 2
-  months). For paid/admin generations, 8image also stores the EXIF/GPS-stripped original and the
-  raw 8K PNG in `DATA_DIR/media/temp` for 14 days, then deletes them automatically; failed
-  generations are deleted immediately and free-trial uploads are deleted once Kie accepts them.
+- **Photo storage.** Kie.ai processes uploaded photos. For paid/admin generations, 8image
+  keeps the EXIF/GPS-stripped original and raw 8K PNG under `DATA_DIR/media/temp` for
+  14 days. Failed generations retain accounting metadata, and the app removes their temporary
+  media. The worker deletes free-trial uploads after submission to Kie succeeds.
   Free-trial results carry a tiled/repeated watermark and cannot be cropped or rotated in the app.
   8image keeps Kie task IDs, metadata, saved edit recipes, and a small JPEG preview thumbnail BLOB
   in SQLite. Community posts are submitted or updated with an explicit consent checkbox
@@ -1867,10 +1649,10 @@ cost ~$0.09 per image.
   photographer who owns the post — through `GET /api/showcase/mine` and the **Your Community
   posts → View receipts** panel — are not exposed to admins or the public API, and are deleted
   with the post or when the photographer deletes their account (published posts remain public).
-  They are not included in the account JSON export. Unpublishing keeps notes until
-  the post is deleted or republished.
-- **My photos ends after 14 days**, matching Kie. Users are told to download anything they want to
-  keep. Thumbnails are deleted on expiry; saved edit recipes become unusable with the source.
+  The account JSON export omits these notes. Unpublishing hides the notes and republishing
+  makes them visible to the photographer again.
+- **Private photos expire after 14 days.** Download any photos you want to keep before then.
+  Expiry deletes thumbnails and makes saved edits unusable without the source image.
   Deleting an account removes account data, temporary media, thumbnails, saved edits, pending
   Community submissions and the use notes its Community posts received; approved Community posts
   remain public, and purchase/token-ledger rows are preserved with `user_id` set to NULL
@@ -1896,348 +1678,184 @@ cost ~$0.09 per image.
   is TOTP-based; login and step-up actions (disable 2FA / regenerate recovery codes) reject replayed
   TOTP steps and are rate-limited; recovery codes are stored as keyed HMAC-SHA256 hashes. (TOTP
   secret is stored in the local SQLite DB — protect DB backups.)
-- Free-trial abuse protections: Turnstile on sign-up/free trial, disposable-domain block, canonical
-  email dedupe, persistent rolling-window caps (`ABUSE_ROLLING_WINDOW_DAYS=30`) of **2 sign-ups and
-  2 free-trial images per IP** and **2 sign-ups and 2 free-trial images per device**, rolling 24h
-  per-subnet velocity caps, and a browser device fingerprint (canvas/WebGL/UA digest hashed
-  in-browser and again with `SECRET_KEY` server-side; client-supplied values are never trusted for
-  anything except this counter, and the fingerprint is required for free credits). Account creation
-  is never refused for these signals; accounts over a cap receive zero free-trial credits.
-  `abuse_events` keeps counters across account deletion so limits cannot be reset by
-  re-registering, and is pruned after `ABUSE_EVENT_RETENTION_DAYS` (default 180). CAPTCHA tokens are
-  verified server-side with Cloudflare and fail closed. When SMTP is configured, email/password
-  accounts must verify their email before spending free-trial credits (verification tokens are
-  hashed and single-use). Paid tokens, paid generations and admin generations bypass all
-  free-trial gates. Optional OpenAI moderation receives a downscaled copy of uploads; provider
-  failures fall through to Kie's safety filter.
+- The [trial limits](#token-free-trial--watermark-policy) use a browser-generated
+  digest of canvas, WebGL and user-agent data. The server hashes this value with
+  `SECRET_KEY` and uses it only for trial checks. Keep these records separate from
+  analytics. Turnstile verification runs on the server and fails closed when enabled.
+- Optional OpenAI moderation receives a downscaled copy of uploads. If that check is
+  unavailable, generation proceeds to Kie's safety filter.
 - **Analytics privacy:** first-party and cookie-less. The browser stores a random visitor ID and
   first-touch campaign parameters in `localStorage` (no cookies); events store page path,
   event name, referrer host, UTM values and an optional user id — never the IP address or any
-  device fingerprint (the device hash used for free-trial limits lives only in the user/abuse
-  tables, never in analytics). Do Not Track browsers are not tracked, and `analytics_events.user_id` is set
+  device fingerprint. Device hashes used for trial limits are kept separate from analytics. Do Not Track browsers are not tracked, and `analytics_events.user_id` is set
   to NULL when an account is deleted. Analytics rows are pruned after
   `ANALYTICS_EVENT_RETENTION_DAYS` (default 730). UI fonts are self-hosted (no Google Fonts
   requests); the branding font catalog is fetched server-side from Fontsource and cached
   under `FONT_CACHE_DIR`, and browsers load visible preview/export files through the public
-  same-origin `/api/watermark/fonts/...` endpoints. There are no third-party scripts, pixels or ad
-  trackers.
+  same-origin `/api/watermark/fonts/...` endpoints. Analytics uses no third-party scripts
+  or advertising pixels. When enabled, Cloudflare Turnstile loads a separate CAPTCHA script.
 - **Contact and reports:** the contact/report form stores submissions in `contact_messages`
   (name, email, topic, message, IP, support-notification status, timestamp) and forwards/notifies
   support by email when SMTP is configured; Community reports are stored in
   `showcase_reports` with a resolution flag so admins can review/resolve them (reports are removed
   when the post is deleted; use notes are a separate table and are never exposed to admins).
   Contact, report and use-report endpoints are rate-limited and sanitized.
-- Legal pages are complete plain-English drafts (Terms, Privacy, Refunds, Acceptable Use), but the
-  operator must fill in the registered business address, company registration details and
-  governing-law jurisdiction and have counsel review them before paid launch.
 - `.env`, `instance/`, `frontend/dist/`, `venv/`, `results/` and logs are git-ignored.
-- Tests force an isolated temp `DATA_DIR` and `.env` is loaded with `override=False`; `deploy/`
-  restore instructions remove stale SQLite `-wal`/`-shm` files.
+- The [test setup](#testing) uses an isolated data directory. The [restore procedure](#back-up-and-restore)
+  explains how to keep stale SQLite `-wal` and `-shm` files out of a restored database.
 - Admin APIs never expose password hashes or OAuth tokens.
 
 ---
 
 ## Launch readiness
 
-Implemented and deployed:
+Use this checklist for each installation. The automated tests mock external services,
+so they cannot confirm that a provider account or webhook is ready.
 
-- **Public landing page** at `/` for logged-out visitors, redesigned as an editorial orange/black
-  issue with numbered chapters: an admin-curated before/after hero carousel (currently **8** owner-picked
-  Community posts out of 22 published; the nine built-in enhanced Unsplash samples remain
-  available in the admin catalog), server-inlined into the SPA shell so refresh never flashes the
-  built-in fallback; a full-bleed orange ticker; admin-curated **Detail spotlights** as a diptych
-  wall (currently 12); a visual three-step **How it works** pipeline using the original street-sedan
-  Community pair (or an uploaded custom pair); an orange 8K/proof band;
-  a justified wall of the latest 12 Community posts (newest-published-first) with
-  before/final-edit compare frames and fullscreen viewer; a
-  six-row price list with pack CTAs that carry the chosen pack through sign-up to Account →
-  Tokens & billing; a
-  two-column sticky FAQ; an image-bleed final CTA; and footer links to Community / Help /
-  Contact / Report abuse / legal pages.
-- **Help & tutorials hub** at `/help`: indexable, linked from the landing header/hero/How it works/
-  FAQ/CTA and every footer; 11 chapters, a single-player 7-clip real-UI demo hub (WebM + animated
-  GIF fallback + poster + live captions + steps + transcript), searchable/device-filterable control
-  reference (105 controls in 10 groups), 26 troubleshooting/common-question FAQs and a downloadable
-  written guide. The mobile layout includes a sticky jump bar for moving between chapters.
-- **Account hub** at `/account`: one page with four items — Profile & security (default),
-  Tokens & billing, Help and Sign out. Tokens & billing merges the former billing page with
-  top-up packs, top-up history and the full token history; legacy `/billing` links open
-  `/account?tab=tokens`. The header/bottom navigation no longer has an Add tokens or Account tab:
-  the balance chip opens Tokens & billing (`/account?tab=tokens`) and the avatar menu links
-  Account, Tokens & billing, Help & tutorials, Home page, Admin (admins) and Sign out.
-- **Community + recognition loop:** public gallery is now the **Community** across the product
-  (route `/showcase`, API paths and `showcase_*` names unchanged; legal text defines the 8image
-  Community as also called the "public gallery"). The signed-in header is **New photo / My photos /
-  Community** with logo → `/`, the balance chip → Tokens & billing and an avatar menu (Account,
-  Tokens & billing, Help & tutorials, Home page, Admin, Sign out); mobile bottom nav is
-  **New photo / My photos / Community / Account**. My photos replaces the History heading. The
-  public header is **How it works · Community · Pricing · Help**; `/landing` is the only signed-in
-  page that uses it, and signed-in `/help` uses the app header. Community posts show **Photo by
-  {name}** + **Copy credit** and **Downloaded N times** (every served original, enhanced 8K or final-edit
-  download counts); after a download an optional **"Using this photo?"** prompt sends a use type
-  + optional ≤240-character note (no login/email, 30/hour/IP) to the photographer's persistent
-  **Your Community posts → View receipts** panel (not My photos). **Share with Community** /
-  **Update Community post** and the **Shared with Community** / **Community — pending review**
-  statuses replace the old gallery labels; 0.25 credit is **Community credit** (including the
-  token-history ledger label). Admins moderate from **Admin → Community** and pick **From
-  Community** / **Published Community** in the landing pickers. See [Community](#community).
-- **SEO & social basics:** server-rendered per-route titles, descriptions, OG/Twitter metadata and
-  JSON-LD (`WebSite`, `SoftwareApplication` + pack offers, `FAQPage`), 1200×630 share image
-  (`/og-image.png`), route-aware canonical URLs, `noindex` for app/unknown routes with a real 404
-  status for unknown paths, `/robots.txt`, `/sitemap.xml` and `/site.webmanifest`.
-- **Landing performance & metadata:** self-hosted UI fonts (Google Fonts removed), lightweight
-  ~1280px display and ~480px thumbnail derivatives for built-in samples, high-priority eager hero
-  images with lazy thumbnails, conditional fade-in/loading placeholders so partial frames are never
-  shown (and no spinner for cached/fast images), larger display derivatives in the bigger Community/landing grids, lazy-loaded/cached branding fonts, and client-side route meta updates
-  for SPA navigation.
-- **Privacy-friendly analytics:** first-party, cookie-less events with first-touch UTM/referrer
-  capture; server-side signup/generation/checkout/purchase events; Admin → Analytics funnel,
-  daily chart, sources and top pages; Do Not Track respected.
-- **Email verification:** verification emails + `/verify-email` page + resend/refresh banner;
-  free trial gated until verified when SMTP is configured (paid tokens/admin never gated).
-- **Contact/report abuse:** public `/contact` and `/report-abuse` pages submit through a
-  rate-limited server-side form stored in SQLite and forwarded/notified to support when SMTP is
-  configured (the form confirms receipt in the UI); Community posts also have a public Report
-  action. Admins can edit post display names/captions and review reports. Footer links
-  everywhere.
-- **Editing, branding & Community.** Free trials offer a watermarked download. Paid and admin
-  photos open in the same **Crop → Adjust → Brand → Finish** editor from New photo and My photos.
-  The editor saves one draft per generation, supports touch gestures and precise keyboard
-  adjustments, and keeps text and logo settings for reuse. The server renders the saved recipe
-  from the clean 8K image. Admins can also make a separate **Edited copy**. Paid/admin
-  results start with **Edit & download**. Saving adds a direct **Download** and a separate
-  **Edit** action on the result and in My photos. Free trials keep a watermarked download.
-  Community shows the newest posts first. **Download** gets the creator’s unbranded final edit.
-  **Other versions** reveals **Original photo** and **Enhanced 8K**. Owners can share or update
-  their post from Finish (customer updates return to review, admin updates publish immediately)
-  with optional display name/caption and explicit consent; approved non-admin posts earn 0.25
-  Community credit (four credits = 1 token, `showcase_reward` ledger), shown as progress in
-  My photos. Admins curate the landing hero carousel (8 picks; position-number reorder/remove/
-  edit/add built-in or published Community items), **How it works** images and **Detail spotlights**
-  (Tracking or Free crop boxes, optional blank copy drafts) from **Admin → Landing demo** /
-  **Detail spotlights**; Community feature/reorder controls are gone from the admin UI.
-- **Progress & responsive UI:** all asynchronous operations use time-averaged progress bars; desktop
-  app layouts use the full viewport width (the landing uses a centred 1440px editorial shell) and
-  the editor is full-screen on desktop and mobile.
-- **Accessibility & editor state:** shared dialog focus trap/restore and dialog semantics for
-  My photos, Admin and Generator lightboxes; WAI-ARIA tablists with Arrow/Home/End keyboard
-  navigation and `aria-controls`/`tabpanel` in the editor and before/after viewer; Escape no longer
-  closes the editor while typing; post-download **Keep editing** preserves the active tab; and
-  `/showcase` and `/help` client navigation refreshes canonical/OG/Twitter metadata; the Help hub
-  has a single h1, native details/summary accordions, named controls, alt text, reduced-motion
-  handling and sticky section navigation.
-- **Lifecycle & retention:** optional email readiness/expiry notifications when SMTP is
-  configured; retention pruning for abuse/analytics events and expired tokens, plus anonymized
-  purchase/token-ledger retention after account deletion. Temporary media, pending submissions and
-  My photos share one fixed 14-day clock; cleanup guards against unhealthy/unmounted media storage,
-  protects published posts and retries failed legacy repairs.
-- **Security & deploy hardening:** production fails closed on a weak/placeholder `SECRET_KEY` or a known placeholder admin password; security
-  headers add HSTS and CSP; admin 2FA step-up actions reject replay and are rate-limited; account
-  disable revokes sessions; tests run against an isolated temp `DATA_DIR`; contact/client-log
-  endpoints are rate-limited; edit/render/HEIC/font resources are capped and throttled; the
-  database migration batch and backfills are transactional/idempotent; `deploy/deploy.sh` gates on
-  the frontend build, backend tests against the fresh build, then the full Playwright UI suites;
-  it restores the previous build on gate failure and rolls back a failed restart. GitHub Actions CI runs the same backend/build/UI
-  matrix on every push and PR.
-- **Operational edges:** account deletion is blocked while a recent Stripe Checkout is pending;
-  receipt emails include subtotal, tax and total paid when Stripe Tax is on.
-- Earlier passes: CAPTCHA + disposable-domain + IP free-trial controls, admin TOTP 2FA with
-  recovery codes, Stripe Customer Portal + Tax + admin refunds/clawback/webhook sync, self-service
-  export/delete, saved edit recipes, OpenAI moderation + Kie policy classification, SQLite
-  preview thumbnails and local-master / Kie CDN clean downloads.
-
-**Still needed before/around launch (keep it small — the goal is the first paid customer):**
-
-1. **Live provider verification (manual/human-input items):** Production already has Stripe,
-   SMTP, Turnstile and Google/GitHub/X/TikTok OAuth configured (Facebook/Instagram are disabled).
-   Verified so far: live Kie generation on an isolated run, live TikTok production login,
-   production read-only health/SEO/asset/security checks, production browser smoke checks
-   (landing, auth screens, OAuth buttons, Turnstile widget, mobile layout), and the mocked
-   Stripe/SMTP/Google/GitHub/X/Facebook/Instagram paths. Still require human input: a real Stripe
-   checkout + webhook + Customer Portal + refund (including `charge.refunded`), real SMTP
-   verification/reset/receipt delivery, and real Google/GitHub/X OAuth logins. Configure
-   Facebook/Instagram OAuth only if wanted. Admin TOTP 2FA is enabled on the production admin
-   account; keep its recovery codes safe.
-2. **Legal/business paperwork (must):** lawyer review of Terms/Privacy/Refunds/Acceptable Use,
-   fill in the registered legal entity name, business address, company registration details and
-   governing-law jurisdiction (the legal pages currently say these are available on request and
-   must be finalized), confirm refund/tax wording, complete Stripe account business verification,
-   and keep a monitored support inbox receiving `support@8thfloorhq.com` (the server-side contact
-   form stores submissions, notifies support by email when SMTP is configured, and confirms
-   receipt in the UI).
-3. **Deployment basics (must):** the production host runs behind Cloudflare Tunnel with systemd,
-   HTTPS and the daily local backup job (`deploy/8image-backup` snapshots the DB, `.env`,
-   temporary paid/admin media and permanent Community media; `deploy/8image-monitor` checks service,
-   health and logs). Still needed: an **offsite copy** of backups (rclone/Borg/restic or provider
-   snapshots), an **external synthetic uptime monitor** (the host-local cron cannot alert when the
-   whole VPS/network is down), and a **tested restore** following the restore steps in this README
-   (including removing stale SQLite `-wal`/`-shm` files). A single process on one VPS is enough.
-4. **Search & social launch checks (cheap, 10 minutes):** verify the domain in Google Search
-   Console and submit `https://your-domain.com/sitemap.xml`; run the live URL through Facebook
-   Sharing Debugger / LinkedIn Post Inspector / X card validator; confirm the canonical/OG URLs
-   show your production domain (they come from `PUBLIC_BASE_URL`). Share UTM-tagged links
-   (`?utm_source=...&utm_medium=...&utm_campaign=...`) so Admin → Analytics shows which channel
-   produces signups and payments.
-5. **First-customer conversion assets (should, cheap):** the landing page already supports a
-   curated 8-pick hero carousel and How it works pair from published Community posts, and
-   this README features the eight carousel pairs plus 12 Detail spotlight previews. Keep curating
-   stronger real entries via
-   **Admin → Landing demo**; add short testimonials as genuine quotes become available and publish
-   2–3 short before/after clips or a launch post; consider a simple share button on the landing
-   page. Don't fabricate testimonials or usage counts.
-6. **Only if the funnel shows demand:** launch promo codes/coupons (Checkout currently
-   `allow_promotion_codes=False` because fulfilment validates the pack subtotal), email-capture
-   list, referral credits, paid ads. Check Admin → Analytics first to see visitor → signup →
-   generated → paid conversion.
-7. **Operations polish (should):** reconcile interrupted/pending Stripe purchases from the
-   Purchases tab, handle Stripe disputes/chargebacks, and monitor SMTP bounce/complaint rates.
-   Admin password still changes via `.env` + restart (which revokes sessions); no admin password UI
-   is planned until needed.
-8. **Deliberately deferred (only after revenue):** Postgres/Redis/queue/multi-instance,
-   Kie `callBackUrl` webhooks, object storage/CDN for originals, saved edited-results as actual
-   image files for My photos (recipe-based edits remain; Community final edits are stored),
-   thumbnails beyond SQLite, full CRM,
-   subscriptions, localisation, advanced accessibility audit, admin demotion/multi-admin roles,
-   full PWA/offline support.
+- **Customer journey.** Check sign-up, verification, each enabled social login, a
+  watermarked trial and paid photo editing on a phone and desktop. Confirm the
+  downloaded dimensions match **Full resolution** and the saved crop reopens in
+  **My photos**. Verify that sharing requires separate consent.
+- **Payments.** Exercise Checkout, signed webhook delivery, receipts, the Customer
+  Portal and refunds in Stripe test mode. Check credit changes in **Admin → Purchases**
+  and the user ledger. Verify tax and payment settings for your installation.
+- **Messages and policies.** Test verification, password reset and support delivery.
+  Review the [public policies](#public-policies-and-support), business identity,
+  contact details and refund process before accepting payments.
+- **Site and content.** Check the public origin, canonical links, social sharing image and
+  `/sitemap.xml`. Review **Admin → Landing demo** and **Detail spotlights** on desktop
+  and mobile. Verify the [Help guide](frontend/public/help/8image-help-guide.txt)
+  and its walkthroughs match the deployed controls.
+- **Operations.** Enable admin TOTP, store recovery codes securely, verify the host and
+  external uptime monitors, and rehearse a restore from an off-host backup. Review error
+  notifications, usage limits and provider spend in the admin dashboard and provider accounts.
 
 ---
 
 ## Production deployment
 
-The live instance runs at **https://image.8thfloorhq.com** behind Cloudflare
-(proxied DNS + Cloudflare Tunnel). The Flask/Waitress app binds
-`127.0.0.1:8230`; there is no public inbound port on the origin. `deploy/` holds
-the reference files used on that box — adapt paths and user names for your
-host:
+The [reference deployment](deploy) uses a single Waitress process listening on
+`127.0.0.1:8230`, behind an HTTPS reverse proxy or Cloudflare Tunnel. The scripts use
+absolute paths. Adapt them together if you change the service user, checkout, virtual
+environment, data directory or port.
 
-| File | Purpose |
+### Provision the host
+
+| Path | Purpose |
 | --- | --- |
-| `deploy/8image.service` | systemd unit: dedicated `8image` user, loopback-only port, sandbox (`ProtectSystem=strict`, `ProtectHome=yes`, write access only to the data dir, which holds the DB + log, `MemoryMax=6G`, `UMask=0077`) |
-| `deploy/deploy.sh` | Refuses a dirty checkout and pulls fast-forward. Builds a private candidate from `git archive`, runs backend tests and both browser suites, then restarts the backend and verifies `/api/health`. Publishes the tested frontend only after the backend is ready. A failed restart triggers a code rollback. Database and media recovery are separate. |
-| `deploy/8image-backup` | daily root-only SQLite online backup, `.env` copy and incremental hardlinked media snapshot (temporary masters + permanent Community files); keeps the 14 newest of each |
-| `deploy/8image-monitor` + `.cron` | host-local cron monitor (every 5 minutes): service/health checks and error-log scan with SMTP alerts; state updates are retried/preserved so a temporary SMTP failure does not silently drop alerts |
-| `deploy/logrotate-8image` | daily app-log rotation, 14 compressed copies |
+| `/srv/8image/app` | Clean Git checkout on the intended tracking branch, normally `main`. Run deployments as the checkout owner. |
+| `/srv/8image/venv` | Python virtual environment with runtime and test dependencies. |
+| `/srv/8image/app/.env` | Private service configuration. The reference permissions are `root:8image` and `0640`. |
+| `/srv/8image/instance` | Writable data directory owned by `8image:8image` for SQLite, photos, cached fonts and logs. |
+| `/var/backups/8image` | Root-only backup directory. Store a second copy off the host. |
 
-The reference layout is `/srv/8image/app` (checkout), `/srv/8image/venv`
-(Python 3.12), `/srv/8image/instance` (`DATA_DIR`), and
-`/srv/8image/app/.env` (`root:8image` `0640`, never committed). On the live box
-the backup script runs from `/usr/local/sbin/8image-backup` via
-`/etc/cron.d/8image-backup` and writes to `/var/backups/8image/`.
-
-`deploy/deploy.sh` deploys application code and the frontend only; it does **not** install or refresh
-`/etc/systemd/system/8image.service`, `/etc/cron.d/8image-*`, `/etc/logrotate.d/8image`, or the
-scripts under `/usr/local/sbin/` (`8image-backup`, `8image-monitor`). After changing those host
-files, copy them into place (or rerun your provisioning step), preserve executable modes, compare
-`sha256sum` with the repository copy, and run `8image-monitor --dry-run`. A stale installed monitor
-can silently drop SMTP alerts. The live monitor was synced from this repository during the
-2026-12-30 readiness pass.
-
-The deploy UI gate uses `/srv/8image/venv` and runs **778 Chromium + 361 targeted Firefox** checks
-after the build and before restarting `8image.service`; each suite gets a fresh
-`tests/e2e_server.py` on `127.0.0.1:5566` and a throwaway data dir. Provision the host once:
-`/srv/8image/venv/bin/pip install -r requirements-dev.txt`,
-`/srv/8image/venv/bin/python -m playwright install chromium firefox`, and if system libraries are
-missing, `vsudo /srv/8image/venv/bin/python -m playwright install-deps chromium firefox`. The live
-VPS is provisioned (Chromium/Firefox launch successfully). Missing tooling fails closed before
-build/restart with the exact commands. A UI-gate failure stops its test servers, keeps the logs and
-leaves the running service and `frontend/dist` in place. `SKIP_UI_TESTS=1` is an
-explicit emergency override only. The same backend/build/UI matrix also runs in GitHub Actions CI
-on every push/PR. When the deployment script changes, run the incoming script with Bash
-from a clean production checkout using
-`git fetch origin main && bash <(git show FETCH_HEAD:deploy/deploy.sh)`. This preserves
-the previous checkout for the script's rollback logic before it does its own fast-forward.
-
-Key production env values behind a single trusted proxy:
+Start with [the example configuration](.env.example). Set strong admin credentials,
+a random `SECRET_KEY` and your provider credentials. The example below assumes exactly
+one trusted proxy and traffic arriving exclusively through Cloudflare. Replace the
+hostname with your public origin. Route the proxy to `http://127.0.0.1:8230` and configure
+it to supply the original host, scheme and client IP.
 
 ```dotenv
-PUBLIC_BASE_URL=https://image.8thfloorhq.com
+PUBLIC_BASE_URL=https://photos.example.com
 SAAS_MODE=1
 HOST=127.0.0.1
 PORT=8230
 TRUST_PROXY=1
-# Explicit for Cloudflare Tunnel; defaults to true whenever TRUST_PROXY=1.
 TRUST_CLOUDFLARE_IP=1
 COOKIE_SECURE=1
 DATA_DIR=/srv/8image/instance
 ```
 
-Keep the origin off the public internet (Cloudflare Tunnel, or Nginx/Caddy on
-loopback) and forward the original `Host` / `X-Forwarded-*` headers so canonical
-URLs, OAuth redirects, Stripe return URLs and email links use the public origin.
-`TRUST_CLOUDFLARE_IP` defaults to true whenever `TRUST_PROXY=1` and makes the app
-prefer Cloudflare's `CF-Connecting-IP` header for the client IP used by rate
-limits and free-trial counters. That is correct behind Cloudflare Tunnel, which
-overwrites the header, but if you use a non-Cloudflare reverse proxy
-(Nginx/Caddy) **set `TRUST_CLOUDFLARE_IP=0`** (or strip any client-supplied
-`CF-Connecting-IP`) so clients cannot spoof their IP through the proxy.
-Point a proxied DNS name at the tunnel (or reverse proxy) and map it to
-`http://127.0.0.1:8230`.
+`TRUST_CLOUDFLARE_IP` defaults to enabled with `TRUST_PROXY=1`. For a different proxy,
+set `TRUST_CLOUDFLARE_IP=0` and configure the proxy to overwrite forwarding headers.
+The [systemd unit](deploy/8image.service) runs as `8image` with `ProtectSystem=strict`
+and `ReadWritePaths=/srv/8image/instance`. Keep writable paths under that directory
+or adapt both the unit and the backup script.
 
-Operational notes:
+Install Git, Node.js, npm, Bash, curl, tar, rsync and Python with venv support. With
+the directories and service account prepared, provision the test tools as the checkout
+owner so Playwright can find its browsers during deployment.
 
-- The admin account is seeded from `.env` (`ADMIN_EMAIL` / `ADMIN_PASSWORD`);
-  change the password, keep `.env` restricted, and enable TOTP 2FA in
-  **Admin → Security** immediately after first login (production currently has
-  TOTP 2FA enabled). Production startup refuses a missing/placeholder/short
-  `SECRET_KEY` or a seeded admin still using a known placeholder `ADMIN_PASSWORD`
-  in `SAAS_MODE=1`; use a long random secret and a strong unique admin password.
-- **TikTok Login Kit is approved and live** for the production app **8image** (live since
-  Dec 28, 2026). The production `TIKTOK_CLIENT_KEY` / `TIKTOK_CLIENT_SECRET` live only in
-  `/srv/8image/app/.env` (never commit them). When rotating them, back up `.env`, update both
-  values, restart `8image.service`, and verify `/api/auth/oauth/tiktok/start` redirects with the
-  production client key and `disable_auto_auth=1`. Keep TikTok's URL-prefix verification file in
-  `frontend/public/` so frontend rebuilds preserve it.
-- Cloudflare proxies wait up to **100 s** for an origin response. Free-trial
-  (watermarked) results are fetched from Kie and watermarked before the first
-  byte is returned; a live test took 34.6 s to first byte (67 s render, 65.5 MB
-  PNG, 190 s total download). If Kie's CDN is slow this can hit Cloudflare's
-  100 s limit — watch the app log for slow fetches. Clean (paid) downloads use
-  the signed Kie CDN URL directly when available (falling back to the stored
-  local master) and bypass the watermark proxy.
-- Configure SMTP, Turnstile and Stripe keys to activate email verification,
-  CAPTCHA, payments and lifecycle/contact emails; until Stripe is configured the
-  Account → Tokens & billing shows "Payments are temporarily unavailable". Back up the SQLite DB, `.env`
-  and the media directory (the backup script snapshots all three; permanent
-  Community media lives in `instance/media/showcase`). The daily backup usually
-  runs at 03:30 server time; run `$SUDO_CMD /usr/local/sbin/8image-backup`
-  manually before a risky deploy if you want a fresh restore point. Also keep an
-  **offsite** copy (rclone/Borg/restic or provider snapshots) — `/var/backups`
-  is on the same VPS.
-- **Restore procedure (tested restore still required):**
-  1. Stop the service: `$SUDO_CMD systemctl stop 8image.service`.
-  2. Copy the chosen DB backup over `instance/8image.db`, then **remove stale
-     SQLite WAL/SHM files**: `rm -f instance/8image.db-wal instance/8image.db-shm`.
-  3. If restoring media, replace `instance/media` from the matching
-     `media-<stamp>/` snapshot (for example with `rsync -a --delete`).
-  4. Fix ownership/permissions (`chown -R 8image:8image /srv/8image/instance`,
-     directory permissions `0700`, files readable only by the service/root) and
-     start the service: `$SUDO_CMD systemctl start 8image.service`.
-  5. Check `curl -fsS https://image.8thfloorhq.com/api/health`, sign in, open
-     My photos and a Community post, and confirm the restored DB/media match.
-  A tested restore on a staging directory/VPS is still recommended before relying
-  on backups; the restore script is intentionally manual.
-- `deploy/deploy.sh` uses `vsudo` when present and falls back to `sudo`;
-  override with `SUDO_CMD` if your host needs something else. It refuses to run
-  with a dirty working tree, rebuilds the frontend, runs the backend tests against
-  that fresh build unless `SKIP_TESTS=1`, runs the Playwright UI gate unless
-  `SKIP_UI_TESTS=1`, and on a failed health check
-  rolls back the previous application commit and
-  frontend build **only**. It does not revert database migrations/data or media,
-  and it does not take a production backup. The failed commit also remains on
-  `origin/main`, so push a revert or fix before running the script again;
-  otherwise the next `git pull --ff-only` re-applies it. Take a fresh backup
-  before risky schema/data changes and restore it if needed. If rollback also
-  fails, the script prints the previous commit, the `journalctl` command and
-  the location of any preserved frontend backup.
-- `deploy.sh` does not install host provisioning files (systemd unit, cron jobs,
-  logrotate config, `/usr/local/sbin/8image-{backup,monitor}`); sync those
-  manually from `deploy/` and verify the installed monitor matches the repo.
-  Otherwise alert-state fixes in the repo never reach production.
-- The host-local `8image-monitor` cron cannot alert when the VPS or its network
-  is down and email delivery shares the same host; configure an external
-  synthetic monitor (for example UptimeRobot/Better Stack/Cloudflare
-  Notifications) against `https://image.8thfloorhq.com/api/health` as a second
-  layer.
+```bash
+cd /srv/8image/app
+python3.12 -m venv /srv/8image/venv
+/srv/8image/venv/bin/python -m pip install -r requirements-dev.txt
+/srv/8image/venv/bin/python -m playwright install chromium firefox
+```
+
+If browser system libraries are missing, run
+`/srv/8image/venv/bin/python -m playwright install-deps chromium firefox` with the host's
+privilege wrapper. Repeat the browser installation after Playwright version changes.
+
+Install the following host files separately. [deploy/deploy.sh](deploy/deploy.sh) updates
+the app and frontend. It leaves installed service, cron, backup, monitoring and log rotation
+files alone.
+
+| Repository file | Install location and action |
+| --- | --- |
+| [8image.service](deploy/8image.service) | `/etc/systemd/system/8image.service`. Reload systemd after changes and enable the unit for startup. |
+| [8image-backup](deploy/8image-backup) | `/usr/local/sbin/8image-backup`, executable by root. Schedule daily, for example in `/etc/cron.d/8image-backup`, with output to `/var/log/8image-backup.log`. |
+| [8image-monitor](deploy/8image-monitor) and [monitor cron](deploy/8image-monitor.cron) | `/usr/local/sbin/8image-monitor` and `/etc/cron.d/8image-monitor`. The cron runs every five minutes. Set `MONITOR_PUBLIC_URL` to your public `/api/health` URL in the cron environment and the test shell. Check SMTP settings and run `8image-monitor --dry-run` as root. |
+| [logrotate-8image](deploy/logrotate-8image) | `/etc/logrotate.d/8image`. Rotates the app and backup logs daily, keeping 14 rotations. |
+
+### Deploy an update
+
+Take a backup before schema or data changes. From the clean checkout, run
+`bash deploy/deploy.sh`. If the incoming release changes the deploy script, use the new
+script before advancing the checkout so it can remember the previous commit for rollback.
+Review the incoming script first.
+
+```bash
+cd /srv/8image/app
+git fetch origin main
+git diff HEAD FETCH_HEAD -- deploy/deploy.sh
+bash <(git show FETCH_HEAD:deploy/deploy.sh)
+```
+
+The script chooses `vsudo` if available, then `sudo`. Set `SUDO_CMD` to use a different
+wrapper. A normal deployment proceeds as follows.
+
+1. Refuse a dirty tree, remember `HEAD`, fast-forward the tracked branch and install
+   runtime Python dependencies in the shared virtual environment.
+2. Check that Playwright can launch both browsers. Extract the tracked files from the
+   new commit with `git archive`, run `npm ci` and build a private frontend.
+3. Run backend checks against that build, then full Chromium and targeted Firefox.
+   Each browser run uses a fresh mock server on `127.0.0.1:5566`. Leave that port free.
+4. Restart `8image.service`. After the local `/api/health` endpoint reports `status: ok`,
+   move the tested frontend into `frontend/dist`. Verify the public health endpoint, the
+   landing page, Help and sign-in. Enable TOTP under **Admin → Security** on first setup.
+
+**If a build or test fails**, the running process and published frontend stay in place.
+The checkout and Python environment may already have advanced. Investigate before manually
+restarting the service. When a UI suite fails, the script prints the directory holding its
+logs. `SKIP_TESTS=1` and `SKIP_UI_TESTS=1` bypass the backend and browser checks respectively.
+Reserve those overrides for emergencies.
+
+**If a restart, health check or frontend activation fails**, the script attempts to restore
+the previous code, dependencies and frontend, then restart and verify the service. Changes to
+tracked files during deployment can block automatic rollback. Check the reported commit,
+service journal and any retained frontend backup. Database migrations and media changes are
+outside this rollback. Push a fix or revert before retrying a failed release.
+
+### Back up and restore
+
+The backup job uses SQLite’s online backup API, copies `.env` when present and takes an
+incremental media snapshot using hard links to unchanged files. It retains the newest 14
+of each in `/var/backups/8image`. Check the job output and off-host copies regularly.
+Rehearse the following on an isolated host.
+
+1. Choose a matching `8image-<stamp>.db`, `media-<stamp>/` and, if needed, `env-<stamp>.bak`.
+   Stop the service and preserve the current files separately.
+2. Restore the database to `/srv/8image/instance/8image.db`. Move aside stale `8image.db-wal`
+   and `8image.db-shm` files before opening the restored database.
+3. Restore the matching media snapshot to `/srv/8image/instance/media`, including temporary
+   masters, public Community files and uploaded landing assets. Restore configuration only if
+   needed. Verify owner, permissions and configured paths before starting the service.
+4. Start the service. Check local and public health, log in, open **My photos** and inspect a
+   Community post and its downloads. Confirm the restored database and files match.
+
+The host monitor checks systemd, health endpoints and application errors. An external
+uptime monitor can still alert you when the host or its network is unreachable.
 
 ---
 
@@ -2255,8 +1873,8 @@ Operational notes:
   metadata and static font files on demand (TTF when available, otherwise WOFF2); ensure outbound
   HTTPS access and a writable `FONT_CACHE_DIR`, then check `DATA_DIR/8image-log.txt` for `font_api`
   warnings.
-- **"This image has expired" (410)** — images are only available for 14 days (Kie retention).
-  Download anything you want to keep before then.
+- **"This image has expired" (410)** — the 14-day private photo window has ended or
+  the provider no longer has the file. Download private photos before expiry.
 - **"Could not download this image from Kie.ai right now" (502)** — transient Kie CDN issue; retry.
   The generation is not marked expired by this error.
 - **Generation timed out** — exceeded `GENERATION_TIMEOUT_SECONDS` (480s); token/free credit is
@@ -2283,11 +1901,11 @@ Operational notes:
   auto-shutdown, `1` = SaaS mode (stays running).
 - **Port 5000 already in use** — stop the old process (`stop.bat` or your process manager) or set
   `PORT`.
-- **Frontend build not found** — `cd frontend && npm install && npm run build`.
+- **Frontend build missing** — run `npm --prefix frontend ci` and `npm --prefix frontend run build` from the repository root.
 - **SQLite `database is locked`** — usually a long manual transaction; WAL + 15s busy timeout are
   enabled. Don't run two server processes against the same `DATA_DIR`.
-- **Upload too large** — default limit is 50 MB (`MAX_UPLOAD_MB`), matching Kie's per-reference
-  limit.
+- **Upload too large** — the default limit is 50 MiB (`MAX_UPLOAD_MB`). Also check
+  the 20,000 px per-side and 80-megapixel limits, including after HEIC conversion.
 
 ---
 
@@ -2308,10 +1926,8 @@ Operational notes:
   JetBrains Mono — are included under the SIL Open Font License 1.1. Their license notices
   (`assets/fonts/OFL*.txt`) are copied into `frontend/public/fonts/` alongside the font files.
 - Logo artwork generated with Nano Banana 3 via `tools/generate_logo.py`.
-- Built-in landing sample source photos are from Unsplash and were enhanced with 8image; the
-  README before/after pairs (the 8 carousel picks, original vs creator's final edit) and the 12
-  Detail spotlight previews show real approved Community posts (crops come from the Community display previews; the full-resolution files are download-only), and the
-  screenshots and workflow animation are captures of the live production site. The repository
-  social preview card (`.github/social-preview.png`) is built from a snapshot of the street-sedan
-  Community pair; its source snapshots live in `assets/github/`.
+- Built-in landing examples use Unsplash photos enhanced with 8image. The README pairs
+  and close-ups use previews of approved Community posts. The screenshots and workflow
+  animation show the phone editor and public site. The [repository social preview](.github/social-preview.png)
+  uses a street-sedan Community pair saved in [assets/github](assets/github).
 - Brand: [8thfloorhq.com](https://8thfloorhq.com).

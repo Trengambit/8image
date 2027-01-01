@@ -18,7 +18,7 @@ import {
 
 const HERO_CHECKS = [
   "Nano Banana 3 engine",
-  "Faces and composition preserved",
+  "Compare before and after",
   "True 8K PNG downloads",
   "Usually ready in 1–3 minutes",
 ];
@@ -81,10 +81,10 @@ export function HeroSection({
               rebuilt at <span className="text-orange-500">8K.</span>
             </h1>
             <p className="mt-5 max-w-xl text-[15px] leading-relaxed text-muted-foreground sm:mt-6 sm:text-base">
-              Upload an everyday shot and get DSLR-quality lighting, color and detail — with every
-              face, object and detail exactly where you left it. Clean 8K PNG downloads on paid
-              packs, no subscription, plus a Community where approved customer results are free
-              to view and download in full resolution.
+              Upload an everyday shot for DSLR-quality lighting, color and detail. Compare it
+              with your original before downloading. Paid packs include clean 8K PNGs with
+              no subscription. Browse the Community for full-resolution photos you can download
+              for free.
             </p>
           </div>
 

@@ -382,56 +382,46 @@ def send_generation_ready_email(
     history_url = f"{_base_url()}/history"
     greeting = f"Hi {name}," if name else "Hi,"
     ref = str(generation_id or "")[:8]
-    trial_line = (
-        "This is a free-trial image and includes the 8image watermark."
-        if watermarked
-        else ""
+    instructions = (
+        "Open My photos and choose Download to save your watermarked 8K PNG. "
+        "Free trial photos can’t be edited."
+        if mode == "free" or watermarked
+        else "In My photos, choose Edit & download. To keep the whole photo, go straight "
+        "to Finish. Choose Save photo, then Download. If you already saved your edits, "
+        "choose Download in My photos."
     )
-    subject = f"Your 8K image is ready — download within {retention} days"
+    window = f"{retention} day" if retention == 1 else f"{retention} days"
+    deadline = f"Download your PNG within {window} of enhancement, before the link expires."
+    subject = f"Your 8K image is ready — download within {window}"
     text_lines = [
         greeting,
         "",
         "Your 8K enhancement is ready.",
+        instructions,
+        history_url,
+        "",
+        deadline,
+        "",
     ]
-    if trial_line:
-        text_lines.append(trial_line)
-    text_lines.extend(
-        [
-            "",
-            "Open your History to view, crop and download it:",
-            history_url,
-            "",
-            f"Full-resolution files are kept for {retention} days and then permanently "
-            "deleted, so download the PNG you want to keep before then.",
-            "",
-        ]
-    )
     if ref:
         text_lines.append(f"Generation reference: #{ref}")
     html_paragraphs = [
         _escape(greeting),
         "Your 8K enhancement is ready.",
-        (
-            "Open your <strong>History</strong> to view, crop and download it. "
-            f"Full-resolution files are kept for <strong>{retention} days</strong> "
-            "and then permanently deleted, so download anything you want to keep "
-            "before then."
-        ),
+        _escape(instructions),
+        deadline,
     ]
-    if trial_line:
-        html_paragraphs.append(_escape(trial_line))
     if ref:
         html_paragraphs.append(
             f'<span style="font-size:12px;color:#a1a1aa;">Generation reference: '
             f"#{_escape(ref)}</span>"
         )
     html_body = branded_html(
-        preheader=f"Your 8K image is ready — download it within {retention} days.",
+        preheader=deadline,
         heading="Your 8K image is ready",
         paragraphs=html_paragraphs,
-        cta_label="Open History",
+        cta_label="Open My photos",
         cta_url=history_url,
-        footer_note=f"Images are automatically deleted after {retention} days.",
     )
     return send_email(to_email, subject, "\n".join(text_lines), html_body)
 
@@ -451,6 +441,7 @@ def send_expiry_reminder_email(
         else config.HISTORY_RETENTION_DAYS
     )
     retention = max(1, retention)
+    window = f"{retention} day" if retention == 1 else f"{retention} days"
     hours = max(1, int(hours_left or 1))
     hour_label = "hour" if hours == 1 else "hours"
     history_url = f"{_base_url()}/history"
@@ -460,24 +451,20 @@ def send_expiry_reminder_email(
     text_lines = [
         greeting,
         "",
-        f"Your 8K enhancement will expire in about {hours} {hour_label} "
-        f"(retention is {retention} days).",
+        f"Your 8K enhancement will expire in about {hours} {hour_label}.",
         "",
-        "Download the full-resolution PNG you want to keep from your History:",
+        "Open My photos to download the full-resolution PNG you want to keep.",
         history_url,
         "",
-        "After it expires, 8image deletes its copy and it can no longer be downloaded.",
+        f"Private files are removed from My photos after {window}.",
         "",
     ]
     if ref:
         text_lines.append(f"Generation reference: #{ref}")
     html_paragraphs = [
         _escape(greeting),
-        f"Your 8K enhancement will expire in about <strong>{hours} {hour_label}</strong> "
-        f"(retention is {retention} days).",
-        "Open your <strong>History</strong> to download the full-resolution PNG you "
-        "want to keep. After it expires, 8image deletes its copy and it can no "
-        "longer be downloaded.",
+        f"Your 8K enhancement will expire in about <strong>{hours} {hour_label}</strong>.",
+        "Open <strong>My photos</strong> to download the full-resolution PNG you want to keep.",
     ]
     if ref:
         html_paragraphs.append(
@@ -488,8 +475,8 @@ def send_expiry_reminder_email(
         preheader=f"Your 8K image expires in about {hours} {hour_label}.",
         heading="Your 8K image expires soon",
         paragraphs=html_paragraphs,
-        cta_label="Download before it expires",
+        cta_label="Open My photos",
         cta_url=history_url,
-        footer_note=f"Images are automatically deleted after {retention} days.",
+        footer_note=f"Private files are removed from My photos after {window}.",
     )
     return send_email(to_email, subject, "\n".join(text_lines), html_body)

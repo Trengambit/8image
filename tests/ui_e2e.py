@@ -436,6 +436,14 @@ def test_public_pages(browser):
         and landing_meta["title"] == "8image — Turn phone photos into DSLR-quality 8K images",
         landing_meta,
     )
+    landing_faqs = page.request.get(BASE + "/api/landing/demo").json()["faqs"]
+    check(
+        "the landing FAQ renders the current answers from the same source as search previews",
+        len(landing_faqs) > 0
+        and page.locator('#faq [id^="faq-trigger-"]').count() == len(landing_faqs)
+        and page.locator("#faq-panel-0 p").inner_text() == landing_faqs[0]["a"],
+        page.locator('#faq [id^="faq-trigger-"]').count(),
+    )
     meta_ui = UI(browser)
     meta_page = meta_ui.page
     meta_page.route(
@@ -1844,9 +1852,11 @@ def test_public_pages(browser):
     # OAuth start buttons are rendered and send the browser to the provider start URL.
     page.goto(BASE + "/login", wait_until="networkidle")
     check(
-        "auth page storage copy matches temporary paid/admin media policy",
+        "sign-in explains full-resolution crops, retention and watermarked trials",
         page.get_by_text("we never keep a copy", exact=False).count() == 0
-        and page.get_by_text("Paid and admin results keep the full-resolution original", exact=False).count() >= 1,
+        and page.get_by_text("full resolution of the selected area", exact=False).count() >= 1
+        and page.get_by_text(re.compile(r"We keep the original and the 8K photo for \d+ days")).count() >= 1
+        and page.get_by_text("Free trial photos stay on Kie.ai and include a watermark", exact=False).count() >= 1,
     )
     for provider in ("Google", "GitHub", "X", "TikTok", "Facebook", "Instagram"):
         check(
@@ -3317,7 +3327,7 @@ def test_editor_preview_pipeline_and_branding(browser):
         wide,
     )
     check_crop_dimensions(dialog, (1200, 675), "16:9")
-    mouse_drag(page, frame.locator('[aria-label^="Resize crop from se"]'), -80, -45)
+    mouse_drag(page, frame.locator('[data-handle="se"]'), -80, -45)
     dialog.get_by_test_id("editor-stage").evaluate(
         "el => Promise.allSettled(el.getAnimations().map(anim => anim.finished))"
     )
@@ -3391,7 +3401,7 @@ def test_editor_preview_pipeline_and_branding(browser):
     shifted = crop_geometry(dialog)
     frame.press("Alt+Shift+ArrowLeft")
     shrunk = crop_geometry(dialog)
-    se = frame.locator('[aria-label^="Resize crop from se"]')
+    se = frame.locator('[data-handle="se"]')
     se.press("Shift+ArrowRight")
     grown = crop_geometry(dialog)
     check(
@@ -5708,10 +5718,32 @@ def test_paid_generator_editor_and_history(browser):
         page.request.get(BASE + "/api/auth/me").json()["user"]["token_balance"] == before_tokens - 1,
     )
 
-    # Edit from My photos restores the same recipe and saved state.
+    # Sample the first frame, before the usual wait for the settled preview.
+    # Waiting for the final text alone would miss a flash of the master size.
+    page.evaluate("""() => {
+        window.firstCropFrame = null;
+        const observer = new MutationObserver(() => {
+            if (!document.querySelector('[data-testid="editor-crop-target-dims"]')) return;
+            observer.disconnect();
+            requestAnimationFrame(() => {
+                window.firstCropFrame = ['editor-target-dims', 'editor-crop-target-dims'].map(id =>
+                    document.querySelector('[data-testid="' + id + '"]')?.textContent || ''
+                );
+            });
+        });
+        observer.observe(document.body, { childList: true, subtree: true });
+    }""")
     latest_card.get_by_test_id("history-editing-mode").click()
     history_editor = page.get_by_role("dialog", name="Edit and crop image")
     history_editor.wait_for(state="visible", timeout=8000)
+    page.wait_for_function("() => window.firstCropFrame !== null", timeout=5000)
+    frame_dims = page.evaluate("() => window.firstCropFrame")
+    expected_size = f"{portrait_size[0]} × {portrait_size[1]} px"
+    check(
+        "My photos shows the saved dimensions on the first editor frame",
+        len(frame_dims) == 2 and all(value.replace(",", "") == expected_size for value in frame_dims),
+        frame_dims,
+    )
     page.wait_for_timeout(500)
     check_crop_dimensions(history_editor, portrait_size, "Saved portrait in My photos")
     history_editor.get_by_test_id("editor-tab-adjust").click()
@@ -6855,7 +6887,7 @@ def test_admin_ui(browser):
         "Community admin removes Feature/Unfeature and Move/reorder controls",
         page.get_by_role("button", name=re.compile("^(Feature|Unfeature)$")).count() == 0
         and page.locator('select[aria-label^="Move "][aria-label$="to position"]').count() == 0
-        and "newest-published-first" in page.locator("main").inner_text(),
+        and "Posts appear newest first" in page.locator("main").inner_text(),
         {
             "feature_buttons": page.get_by_role(
                 "button", name=re.compile("^(Feature|Unfeature)$")
@@ -6911,7 +6943,11 @@ def test_admin_ui(browser):
             editor.get_by_test_id("watermark-text").input_value() == "E2E Promo",
         )
         editor.get_by_test_id("branding-font-section").locator("button").first.click()
-        check("Brand includes a font catalog", editor.get_by_test_id("watermark-font-catalog").is_visible())
+        # The catalog is mounted before its asynchronous font request completes.
+        catalog = editor.get_by_test_id("watermark-font-catalog")
+        option = catalog.get_by_role("button", name=re.compile("^Use font ")).first
+        option.wait_for(state="visible", timeout=8000)
+        check("Brand includes a font catalog", catalog.is_visible() and option.is_enabled())
         editor.get_by_test_id("branding-style-section").locator("button").first.click()
         check(
             "Style offers outline settings",

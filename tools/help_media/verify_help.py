@@ -191,7 +191,12 @@ def run_http(base: str) -> None:
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     check("manifest has all 7 demos", set(manifest["demos"]) == {d[0] for d in DEMOS}, list(manifest["demos"]))
     r = s.get(base + "/help/media-manifest.json", timeout=20)
-    check("GET /help/media-manifest.json → 200 JSON", r.status_code == 200 and "json" in r.headers.get("Content-Type", "") and len(r.json().get("demos", {})) == 7)
+    check(
+        "served demo manifest matches the recorded clips and captions",
+        r.status_code == 200
+        and "json" in r.headers.get("Content-Type", "")
+        and r.json().get("demos") == manifest["demos"],
+    )
     mime_expected = {"webm": "video/webm", "gif": "image/gif", "jpg": "image/jpeg"}
     for demo_id, _platform, _label in DEMOS:
         entry = manifest["demos"].get(demo_id) or {}
@@ -210,7 +215,14 @@ def run_http(base: str) -> None:
         caps = entry.get("captions") or []
         check(f"{demo_id} manifest has captions + duration", len(caps) >= 5 and caps[0]["start"] == 0 and entry.get("durationSec", 0) > 10, (len(caps), entry.get("durationSec")))
     guide = s.get(base + "/help/8image-help-guide.txt", timeout=30)
-    check("written guide served at /help/8image-help-guide.txt", guide.status_code == 200 and "text/plain" in guide.headers.get("Content-Type", "") and len(guide.text) > 50000, (guide.status_code, len(guide.text)))
+    check(
+        "current written guide served at /help/8image-help-guide.txt",
+        guide.status_code == 200
+        and "text/plain" in guide.headers.get("Content-Type", "")
+        and len(guide.text) > 50000
+        and guide.text.splitlines() == (OUT_HELP / "8image-help-guide.txt").read_text(encoding="utf-8").splitlines(),
+        (guide.status_code, len(guide.text)),
+    )
     guide_copy = " ".join(guide.text.split())
     check(
         "guide covers quick start, demos, controls, FAQ and saved downloads",
@@ -242,7 +254,7 @@ def run_http(base: str) -> None:
     check(
         "guide documents the Account hub instead of the old separate pages",
         all(
-            k in guide.text
+            k in guide_copy
             for k in [
                 "Account hub",
                 "Profile & security",
@@ -253,7 +265,7 @@ def run_http(base: str) -> None:
             ]
         )
         and not any(
-            k in guide.text
+            k in guide_copy
             for k in [
                 "Add tokens page",
                 "Billing page",
@@ -272,9 +284,9 @@ def run_http(base: str) -> None:
         ),
     )
     check(
-        "guide documents the Community, use notes, credit and receipts",
+        "guide explains Community credit per approval, use notes and receipts",
         all(
-            k in guide.text
+            k in guide_copy
             for k in [
                 "New photo",
                 "My photos",
@@ -285,9 +297,11 @@ def run_http(base: str) -> None:
                 "View receipts",
                 "Share with Community",
                 "Update Community post",
-                "Community credit",
+                "0.25 Community credit",
+                "Four approvals reach 1.00 credit and add 1 token automatically",
             ]
-        ),
+        )
+        and "4 credits add 1 token" not in guide_copy,
     )
 
 
@@ -353,6 +367,7 @@ def run_browsers(base: str) -> None:
                 "Share with Community",
                 "Update Community post",
                 "Community credit",
+                "Four approvals reach 1.00 credit and add 1 token automatically",
                 "Edit & download",
                 "Finish",
                 "Save photo",

@@ -485,8 +485,8 @@ export default function TokensBillingPanel({ user, config, refreshUser }) {
               },
               {
                 icon: Stamp,
-                title: "Watermark off after top-up",
-                body: "Paid generations default to no watermark. You can switch it back on before enhancing any image.",
+                title: "Clean 8K photos",
+                body: "New paid photos come without the 8image watermark. Use Brand in the editor to add your own text or logo.",
               },
               {
                 icon: CheckCircle2,

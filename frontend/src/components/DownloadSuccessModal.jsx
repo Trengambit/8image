@@ -4,8 +4,7 @@ import { Modal } from "@/components/Modal";
 import { Button } from "@/components/ui/button";
 
 /**
- * Post-download success sheet. Shown after a clean 8K download so the user
- * clearly sees the file details and what they can do next.
+ * Post-download sheet with the file details and next steps.
  */
 export function DownloadSuccessModal({
   open,
@@ -15,7 +14,7 @@ export function DownloadSuccessModal({
   meta = "",
   onClose,
   onEdit = null,
-  editLabel = "Editing mode",
+  editLabel = "Edit",
   onSubmitToGallery = null,
   submitLabel = "Share with Community",
 }) {

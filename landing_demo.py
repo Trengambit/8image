@@ -17,6 +17,7 @@ import uuid
 
 from flask import Blueprint, jsonify
 
+import config
 import db
 import landing_pipeline
 
@@ -553,16 +554,130 @@ def remove_for_showcase_entry(entry_id: str) -> None:
 
 
 # ── Public route ──────────────────────────────────────────────────────
+def faq_items() -> list[tuple[str, str]]:
+    """One set of answers for the landing accordion and FAQ structured data."""
+    free = int(config.FREE_GENERATIONS)
+    days = int(config.HISTORY_RETENTION_DAYS)
+    window = "1 day" if days == 1 else f"{days} days"
+    verify = config.EMAIL_ENABLED and config.EMAIL_VERIFICATION_REQUIRED_FOR_FREE_TRIAL
+    trial = (
+        f"Eligible accounts can try up to {free} watermarked "
+        f"{'enhancement' if free == 1 else 'enhancements'} without a credit card. "
+        if free > 0 else "The free trial is currently unavailable. "
+    )
+    packs = config.topup_packs()
+    pricing = trial + "Each successful paid enhancement costs 1 token. There is no subscription."
+    if packs:
+        entry = min(packs, key=lambda pack: pack["amount_usd"])
+        tokens = entry["tokens"]
+        pricing += (
+            f" Prepaid packs start at ${entry['amount_usd']} for {tokens} "
+            f"{'image' if tokens == 1 else 'images'}. "
+            f"The lowest price per image is {config.token_price_display()}."
+        )
+    pricing += " Every four photos approved in the Community earn 1 free token."
+    limits = (
+        "Yes. Free trials depend on your account, device and network. "
+        "Signing in on another device does not reset your allowance. "
+        "If you think your account was limited by mistake, contact support."
+        if free > 0 else trial.strip()
+    )
+    if verify and free > 0:
+        last_faq = (
+            "Do I need to verify my email for the free trial?",
+            "Yes. If you sign up with an email and password, follow the link we send you. "
+            "Social sign-ins count as verified. You can buy and use paid tokens without "
+            "verifying your email. Free trial limits still apply.",
+        )
+    else:
+        last_faq = (
+            "How do I get started?",
+            "Create an account, upload a photo and choose Enhance to 8K. " + trial.strip(),
+        )
+
+    return [
+        (
+            "What does 8image do?",
+            "8image uses Nano Banana 3 to enhance a photo and deliver an 8K PNG. "
+            "It aims to improve lighting, color, clarity and texture while preserving the scene.",
+        ),
+        ("How much does it cost?", pricing),
+        (
+            "Do the free trial images have a watermark?",
+            "Yes. Free trial downloads include the 8image watermark. Paid and admin "
+            "photos start without a watermark. You can add your own branding in the editor.",
+        ),
+        ("Is the free trial limited?", limits),
+        (
+            "What resolution and file format do I get?",
+            "You get an 8K PNG. Free trials include a watermark. For a paid or admin "
+            "photo, choose Edit & download. Keep the whole photo or choose a crop ratio. "
+            "A cropped PNG keeps the resolution of the selected area. In Finish, choose "
+            f"Save photo, then Download. For {window} after enhancement, you can download "
+            "the saved version directly from My photos or choose Edit to make changes.",
+        ),
+        (
+            "Are the images displayed on the website full resolution?",
+            "No. Demo images and Community previews are smaller so the site loads quickly. "
+            "In Community, Download gives you the creator's edit without branding. Open "
+            "Other versions for the Original photo or the Enhanced 8K without edits. "
+            "You can also find these versions in Finish after saving your own paid or admin photo.",
+        ),
+        (
+            "Will 8image change my face or the scene?",
+            "The AI is asked to preserve faces, objects, text and composition. It can "
+            "still change details. Compare the result with your original before using it.",
+        ),
+        (
+            "What is the Community?",
+            "The Community shows original photos alongside the creator's saved edit without "
+            "branding. You can share paid or admin photos while their full-resolution files "
+            "are available. Free trials aren't eligible. We review customer posts before "
+            "publishing. Each photo earns 0.25 Community credit on first approval, so "
+            "four approvals earn 1 free token. Under Community → Your Community posts, "
+            "you can see downloads and optional use notes. Support can remove a post "
+            "from 8image, but copies already downloaded can't be recalled.",
+        ),
+        (
+            "Can I use images from the Community?",
+            "Yes. Anyone can view, download, share, modify and use published Community "
+            "photos, including commercially, without attribution. A credit line is available "
+            "if you want to thank the photographer. Only submit photos you own or have "
+            "the rights to share under these terms.",
+        ),
+        (
+            "How long are my images kept?",
+            f"Download your photos within {window} of enhancement. For paid and admin photos, "
+            "8image keeps the original and the 8K enhancement for that period so you can "
+            "edit and download again. Free trials only offer a watermarked download. "
+            "Approved Community posts are stored separately under the Community terms.",
+        ),
+        (
+            "Is 8image private?",
+            "Your photos stay private unless you submit them for Community publication "
+            "and they are approved. Kie.ai processes your images. "
+            f"8image deletes private full-resolution files after {window} and does not "
+            "store free trial results at full resolution. Published Community photos "
+            "remain available after private files expire. We use first-party, cookie-less "
+            "analytics. Read the Privacy Policy for details.",
+        ),
+        last_faq,
+    ]
+
+
+def public_payload(conn) -> dict:
+    """Match the first paint to the response used during client navigation."""
+    items = public_items(conn)
+    return {
+        "items": items,
+        "total": len(items),
+        "how_it_works": landing_pipeline.public_payload(conn),
+        "faqs": [{"q": q, "a": a} for q, a in faq_items()],
+    }
+
+
 @landing_demo_bp.get("/demo")
 def public_landing_demo():
-    conn = db.get_db()
-    items = public_items(conn)
-    response = jsonify(
-        {
-            "items": items,
-            "total": len(items),
-            "how_it_works": landing_pipeline.public_payload(conn),
-        }
-    )
+    response = jsonify(public_payload(db.get_db()))
     response.headers["Cache-Control"] = "no-store"
     return response

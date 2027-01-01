@@ -4,6 +4,7 @@
  * drift. Run: node tools/help_media/export_guide.mjs
  */
 import {
+  ACCOUNT_STEPS,
   BRANDING_RULES,
   BRANDING_STEPS,
   COMMUNITY_STEPS,
@@ -15,6 +16,7 @@ import {
   HELP_UPDATED,
   LETTERS,
   MOBILE_GUIDE,
+  RENDER_TIP,
   RESULT_ACTIONS,
   SUPPORT_LINKS,
   WORKFLOW_STEPS,
@@ -24,6 +26,7 @@ import {
   pricingNotes,
   quickFacts,
   trialRows,
+  uploadTips,
 } from "./helpContent.js";
 import { DEMOS, DEMO_PLATFORM_LABEL } from "./helpMedia.js";
 
@@ -59,28 +62,16 @@ function wrap(text, indent = "", width = WIDTH) {
   return lines.join("\n");
 }
 
-function bullets(items, marker = "-") {
-  return items
-    .map((item) => {
-      const text = String(item);
-      return `${marker} ${wrap(text, "  ")}`;
-    })
-    .join("\n");
+function withPrefix(prefix, text) {
+  return prefix + wrap(text, " ".repeat(prefix.length)).trimStart();
+}
+
+function bullets(items) {
+  return items.map((item) => withPrefix("- ", item)).join("\n");
 }
 
 function numbered(items) {
-  return items
-    .map((item, index) => {
-      const prefix = `${index + 1}. `;
-      return `${prefix}${wrap(String(item), " ".repeat(prefix.length))}`;
-    })
-    .join("\n");
-}
-
-function keyValue(pairs) {
-  return pairs
-    .map(([key, value]) => `${key}:\n${wrap(value, "    ")}`)
-    .join("\n");
+  return items.map((item, index) => withPrefix(`${index + 1}. `, item)).join("\n");
 }
 
 export function buildGuideText(config = DEFAULT_CONFIG) {
@@ -95,9 +86,7 @@ export function buildGuideText(config = DEFAULT_CONFIG) {
   out.push(LETTERS.hero.title);
   out.push(wrap(LETTERS.hero.intro));
   out.push("");
-  out.push("This file mirrors the public help page: the same quick start, walkthroughs,");
-  out.push("demo transcripts, control reference and FAQ. Demo clips (WebM + GIF) live at");
-  out.push("/help/ on the website; the text below is their complete alternative.");
+  out.push(wrap("Watch the seven demos on the Help page or read their transcripts below. This guide also includes the control reference and answers to common questions."));
   out.push("");
 
   // ── Contents ──────────────────────────────────────────────────────────
@@ -125,7 +114,7 @@ export function buildGuideText(config = DEFAULT_CONFIG) {
   out.push(heading("01  Quick start"));
   out.push(wrap(LETTERS.quickStart.intro));
   out.push("");
-  out.push(subheading("The loop in four steps"));
+  out.push(subheading("Your first photo in four steps"));
   out.push(
     numbered(WORKFLOW_STEPS.map((step) => `${step.title} — ${step.text}`))
   );
@@ -139,34 +128,17 @@ export function buildGuideText(config = DEFAULT_CONFIG) {
   out.push(subheading("Free trial vs paid tokens"));
   for (const row of trialRows(c)) {
     out.push(`${row.label}`);
-    out.push(wrap(row.trial, "    Free trial: "));
-    out.push(wrap(row.paid, "    Paid tokens: "));
+    out.push(withPrefix("    Free trial: ", row.trial));
+    out.push(withPrefix("    Paid tokens: ", row.paid));
   }
   out.push("");
   out.push(subheading("Create an account"));
-  out.push(
-    numbered([
-      "Create a free account with email and password — or continue with Google, GitHub, X or TikTok where shown.",
-      "Verify your email if we ask; verifying unlocks your free-trial credits.",
-      "You land on Enhance a photo (the New photo tab). Upload a picture and follow the walkthrough below.",
-    ])
-  );
+  out.push(numbered(ACCOUNT_STEPS));
   out.push("");
   out.push(subheading("What makes a good upload?"));
-  out.push(
-    bullets([
-      "Sharp, well-lit photos work best. Avoid screenshots, heavy filters and text overlays.",
-      `JPEG, PNG, WebP or HEIC/HEIF — up to ${c.maxUploadMb} MB. iPhone HEIC is converted on our server.`,
-      "Very large photos are optimised before upload; the result is still a full 8K PNG.",
-      "8image keeps faces, objects, text and composition the same and improves light, colour, clarity and texture. AI can still be imperfect — check your result.",
-    ])
-  );
+  out.push(bullets(uploadTips(c)));
   out.push("");
-  out.push(
-    wrap(
-      "Rendering usually takes 30–90 seconds (1–3 minutes for larger photos) and continues if you close or refresh the tab. The result appears in My photos, and we email you when it is ready if email notifications are on. Failed or interrupted renders restore your token or free-trial credit automatically."
-    )
-  );
+  out.push(wrap(`Wait for the upload to finish. ${RENDER_TIP}`));
   out.push("");
 
   // ── Demos ─────────────────────────────────────────────────────────────
@@ -175,7 +147,7 @@ export function buildGuideText(config = DEFAULT_CONFIG) {
   out.push("");
   out.push(
     wrap(
-      "Every clip is a real recording of the 8image UI against a local mocked backend: muted, no audio track, WebM video with a GIF fallback and a poster image. Each clip has a play button and never autoplays. Timings below are from the recording; captions appear on the video while it plays."
+      "Times refer to the recordings. Your own uploads and enhancements may take longer. If a video won’t play, choose GIF or follow the steps here."
     )
   );
   out.push("");
@@ -186,7 +158,7 @@ export function buildGuideText(config = DEFAULT_CONFIG) {
     out.push(numbered(demo.steps));
     out.push("Transcript:");
     for (const line of demo.transcript) {
-      out.push(`  ${line.at}  ${wrap(line.text, "       ").trimStart()}`);
+      out.push(withPrefix(`  ${line.at}  `, line.text));
     }
     out.push("");
   }
@@ -199,7 +171,7 @@ export function buildGuideText(config = DEFAULT_CONFIG) {
   out.push("");
   out.push(subheading("The result actions"));
   RESULT_ACTIONS.forEach((action, index) => {
-    out.push(`${index + 1}. ${action.label} — ${action.summary}`);
+    out.push(withPrefix(`${index + 1}. `, `${action.label} — ${action.summary}`));
     out.push(wrap(action.detail, "   "));
   });
   out.push("");
@@ -249,7 +221,7 @@ export function buildGuideText(config = DEFAULT_CONFIG) {
   out.push("");
   out.push(
     wrap(
-      "Save photo keeps your text, logo and style in your profile for next time. You can upload an SVG logo up to 512 KB. The Finish preview shows the same layout as your downloaded PNG. Other versions and Community posts leave out the branding."
+      "Save photo keeps your text, logo and style in your profile for next time. You can upload an SVG logo up to 512 KB. Check the placement in Finish before downloading your PNG. Other versions and Community posts leave out the branding."
     )
   );
   out.push("");
@@ -269,6 +241,8 @@ export function buildGuideText(config = DEFAULT_CONFIG) {
     out.push(wrap(item.text));
     out.push("");
   }
+  out.push(wrap(`Paid photos are available for ${c.historyRetentionDays} days after enhancement. Download trial files promptly.`));
+  out.push("");
 
   // ── Gallery ───────────────────────────────────────────────────────────
   out.push(heading("07  Community & rewards"));
@@ -279,7 +253,7 @@ export function buildGuideText(config = DEFAULT_CONFIG) {
     out.push(wrap(item.text));
     out.push("");
   }
-  out.push(subheading("Sharing a photo with the Community — and earning credits"));
+  out.push(subheading("Share a photo and earn Community credit"));
   out.push(numbered(COMMUNITY_STEPS));
   out.push("");
   out.push(subheading("Rights, privacy and removal"));
@@ -311,14 +285,14 @@ export function buildGuideText(config = DEFAULT_CONFIG) {
     const perImage = Number(pack.amount_usd) / Math.max(1, Number(pack.tokens));
     const label = String(pack.label || "Top-up").padEnd(9, " ");
     const price = `$${pack.amount_usd}`.padEnd(7, " ");
-    const tokens = `${Number(pack.tokens).toLocaleString()} tokens`.padEnd(10, " ");
+    const tokens = Number(pack.tokens).toLocaleString("en-US").padEnd(10, " ");
     const per = `$${perImage.toFixed(perImage < 0.1 ? 3 : 2)}`.padEnd(13, " ");
-    out.push(`  ${label} ${price} ${tokens} ${per} ${pack.badge || ""}`);
+    out.push(`  ${label} ${price} ${tokens} ${per} ${pack.badge || ""}`.trimEnd());
   }
   out.push("");
   out.push(
     wrap(
-      "The live prices on the landing page Pricing section and in Account → Tokens & billing are authoritative. Payments are handled by Stripe. Tokens never expire and are only consumed when an image is delivered."
+      "Check current prices in the Pricing section or in Account → Tokens & billing before purchasing."
     )
   );
   out.push("");
@@ -333,7 +307,7 @@ export function buildGuideText(config = DEFAULT_CONFIG) {
     for (const row of group.rows) {
       const where = row.where ? ` [${row.where}]` : "";
       const tags = row.tags?.length ? ` (${row.tags.join(" + ")})` : "";
-      out.push(`- ${row.control}${where}${tags}`);
+      out.push(withPrefix("- ", `${row.control}${where}${tags}`));
       out.push(wrap(row.what, "    "));
     }
     out.push("");
@@ -346,29 +320,26 @@ export function buildGuideText(config = DEFAULT_CONFIG) {
   for (const group of faqGroups(c)) {
     out.push(subheading(group.title));
     for (const item of group.items) {
-      out.push(`Q: ${item.q}`);
-      out.push(`A: ${wrap(item.a, "   ").trimStart()}`);
+      out.push(withPrefix("Q: ", item.q));
+      out.push(withPrefix("A: ", item.a));
       out.push("");
     }
   }
 
   // ── Support ───────────────────────────────────────────────────────────
-  out.push(heading("Getting help"));
+  out.push(heading("12  Getting help"));
   out.push(
     wrap(
-      "If a button is not doing what this guide says, or you need a hand with billing, a submission or your data, send a message and include your account email and the approximate time. Account → Help in the Account hub also collects shortcuts to this guide, pricing help, Contact support and Report abuse. Reports about Community content go through Report abuse."
+      "For help with billing, a photo or your account, contact support. Include your account email, what happened and the approximate time. To flag a Community post, choose Report abuse."
     )
   );
   out.push("");
-  out.push("Contact support:   /contact");
-  out.push("Report abuse:      /report-abuse");
-  out.push("");
   for (const link of SUPPORT_LINKS) {
-    out.push(`${link.label.padEnd(18, " ")} ${link.href}  — ${link.hint}`);
+    out.push(`${link.label} — ${link.hint}`);
+    out.push(`    https://image.8thfloorhq.com${link.href}`);
   }
   out.push("");
-  out.push("Demo media: https://image.8thfloorhq.com/help/");
-  out.push("This guide is generated from the same content as the help page.");
+  out.push("Watch the demos at https://image.8thfloorhq.com/help#demos");
   out.push("");
 
   return out.join("\n");

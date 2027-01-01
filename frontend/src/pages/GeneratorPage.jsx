@@ -1754,8 +1754,8 @@ export default function GeneratorPage({ user, refreshUser, config }) {
             Enhance a photo
           </h1>
           <p className="mt-1.5 max-w-2xl text-sm text-muted-foreground">
-            Upload a phone photo and get a DSLR-quality 8K PNG — same composition, better
-            light, color and detail.
+            Upload a photo to enhance the light, color and detail in an 8K PNG.
+            AI can change small details. Compare the result with your original before using it.
           </p>
         </div>
         <div className="hidden items-center gap-2 rounded-full border border-border bg-card/60 px-3 py-1.5 font-display text-[11px] text-muted-foreground sm:flex">
@@ -1973,8 +1973,8 @@ export default function GeneratorPage({ user, refreshUser, config }) {
                 {emailVerificationPending
                   ? "Verify your email address to unlock them. "
                   : ""}
-                Free trial images include a watermark and can&apos;t be edited;
-                top up for clean 8K images you can crop, straighten and brand.
+                Free trial images include a watermark and can&apos;t be edited.
+                Top up for clean 8K images you can crop, straighten and brand.
               </p>
             )}
             {quotaMode === "free" && freeBlocked && (
@@ -1992,14 +1992,13 @@ export default function GeneratorPage({ user, refreshUser, config }) {
                 <strong className="font-semibold text-foreground">
                   {tokenBalance} token{tokenBalance === 1 ? "" : "s"}
                 </strong>{" "}
-                available · 1 token per image · Clean 8K results, ready to edit, crop and
-                brand for Instagram and branding.
+                available · 1 token per image · Crop, straighten and brand your clean 8K photo.
               </p>
             )}
             {quotaMode === "admin" && (
               <p>
-                <strong className="font-semibold text-foreground">Admin account</strong> —
-                unlimited tokens · clean 8K results, ready to edit, crop and brand.
+                <strong className="font-semibold text-foreground">Admin account</strong>{" "}
+                · Unlimited tokens · Crop, straighten and brand your clean 8K photo.
               </p>
             )}
             {quotaMode === "none" && (
@@ -2231,7 +2230,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
                 data-testid="showcase-status"
                 title={
                   showcaseCanUpdate
-                    ? "Open Finish in the editor and choose Update Community post."
+                    ? "Open Finish, save any changes and choose Update Community post."
                     : undefined
                 }
                 className="inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded-lg border border-orange-500/30 bg-orange-500/10 px-3 py-2 text-[11px] font-medium text-orange-300 sm:w-auto"
@@ -2331,7 +2330,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
           <CardHeader className="flex-wrap gap-1">
             <CardTitle className="flex items-center gap-2">
               <Sparkles className="h-3.5 w-3.5 text-orange-500" /> Enhanced
-              (8K PNG)
+              {edit?.crop?.w < 1 || edit?.crop?.h < 1 ? "(PNG)" : "(8K PNG)"}
             </CardTitle>
             <div className="flex items-center gap-1.5">
               <span className="text-xs text-muted-foreground">
@@ -2450,11 +2449,11 @@ export default function GeneratorPage({ user, refreshUser, config }) {
                   {editedDims.w} × {editedDims.h} px
                 </span>
                 <span className="inline-flex flex-wrap items-center gap-1.5">
-                  {edit.rotation ? `${Number(edit.rotation).toFixed(1)}°` : null}
-                  {Number(edit.zoom || 1) !== 1 ? `${Number(edit.zoom).toFixed(2)}× zoom` : null}
-                  {Number(edit.tilt || 0) !== 0 ? `${Number(edit.tilt).toFixed(1)}° tilt` : null}
+                  {edit.rotation ? `Rotate ${Number(edit.rotation).toFixed(1)}°` : null}
+                  {Number(edit.zoom || 1) !== 1 ? `Zoom ${Number(edit.zoom).toFixed(2)}×` : null}
+                  {Number(edit.tilt || 0) !== 0 ? `Vertical ${Number(edit.tilt).toFixed(1)}°` : null}
                   {Number(edit.tiltSide || 0) !== 0
-                    ? `${Number(edit.tiltSide).toFixed(1)}° side tilt`
+                    ? `Horizontal ${Number(edit.tiltSide).toFixed(1)}°`
                     : null}
                   {promoActive ? "Branding on" : null}
                   {edit.finalized ? "Saved" : hasEdits || currentGeneration?.edits?.length ? "Draft" : "No edits yet"}

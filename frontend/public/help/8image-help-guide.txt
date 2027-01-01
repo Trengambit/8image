@@ -7,9 +7,8 @@ The 8image field guide.
 Turn a phone photo into an 8K image, save your edits and download a copy.
 Follow the steps on your computer or phone.
 
-This file mirrors the public help page: the same quick start, walkthroughs,
-demo transcripts, control reference and FAQ. Demo clips (WebM + GIF) live at
-/help/ on the website; the text below is their complete alternative.
+Watch the seven demos on the Help page or read their transcripts below. This
+guide also includes the control reference and answers to common questions.
 
 CONTENTS
 ==============================================================================
@@ -31,24 +30,23 @@ CONTENTS
 Upload a photo, enhance it and choose the version you want to keep. You can
 skip editing or add a crop, adjustments and branding.
 
-The loop in four steps
+Your first photo in four steps
 ------------------------------------------------------------------------------
-1.    Upload a photo — JPEG, PNG, WebP or HEIC — up to 50 MB. Drop it in or pick
-   it from your phone.
-2.    Enhance to 8K — One click, one token per successful image. Usually ready in
-   1–3 minutes.
-3.    Edit & download — Make any changes you want, or go straight to Finish and
-   choose Save photo.
-4.    Download your copy — Choose Download for your saved photo or watermarked
+1. Upload a photo — Choose a JPEG, PNG, WebP or HEIC/HEIF file from your phone
+   or computer.
+2. Enhance to 8K — Use one token or an available free trial. Wait for the
+   upload to finish.
+3. Edit & download — For paid photos, make any changes or go straight to
+   Finish → Save photo. On a free trial, skip this step.
+4. Download your copy — Choose Download for your saved photo or watermarked
    free trial. Sharing is optional.
 
 Quick facts
 ------------------------------------------------------------------------------
 Bring: 50 MB
-    JPEG, PNG, WebP or HEIC. Sharp, well-lit photos work best — avoid
-    screenshots.
-Wait: 1–3 min
-    Most renders finish in 30–90 seconds. Close the tab and it keeps going.
+    Choose a sharp, well-lit JPEG, PNG, WebP or HEIC/HEIF photo.
+Wait: 30–90 sec
+    Typical rendering time after upload. Some photos take longer.
 Keep: 14 days
     My photos keeps your paid originals, enhanced 8K files and edit settings
     for this long.
@@ -59,290 +57,270 @@ Earn: 0.25 credit
 Free trial vs paid tokens
 ------------------------------------------------------------------------------
 What it costs
-    Free trial: Free — up to 2 watermarked images, limited per account, device
-    Free trial: and network; email verification may be required.
-    Paid tokens: 1 token per successful 8K image. Packs from $1, no
-    Paid tokens: subscription; tokens never expire.
+    Free trial: Eligible users can enhance up to 2 images for free with a
+                watermark. Limits apply per account, device and network. You
+                may need to verify your email.
+    Paid tokens: One token per successful enhancement. Tokens never expire. No
+                 subscription.
 Watermark
     Free trial: An image.8thfloorhq.com watermark is included.
     Paid tokens: Clean, unwatermarked 8K PNG. Branding you add is optional and
-    Paid tokens: goes only into your final image.
+                 goes only into your final image.
 Editing
     Free trial: Choose Download for a watermarked 8K copy. Trial photos are
-    Free trial: read-only.
+                read-only.
     Paid tokens: Choose Edit & download to open Crop → Adjust → Brand →
-    Paid tokens: Finish. Drafts save automatically.
+                 Finish. Drafts save automatically.
 Files kept
-    Free trial: Not stored at full resolution.
+    Free trial: Download your watermarked copy promptly. 8image does not keep
+                a full-resolution trial file.
     Paid tokens: My photos keeps the original, enhanced 8K and edit settings
-    Paid tokens: for 14 days after enhancement.
+                 for 14 days after enhancement.
 Community
     Free trial: Not eligible to share.
     Paid tokens: From Finish, share or update a saved photo. Four approved
-    Paid tokens: customer posts earn one token.
+                 customer posts earn one token.
 
 Create an account
 ------------------------------------------------------------------------------
-1.    Create a free account with email and password — or continue with Google,
-   GitHub, X or TikTok where shown.
-2.    Verify your email if we ask; verifying unlocks your free-trial credits.
-3.    You land on Enhance a photo (the New photo tab). Upload a picture and
-   follow the walkthrough below.
+1. Create an account with email and password, or choose a sign-in provider
+   shown on the page.
+2. Verify your email if prompted. Free trials also depend on device and
+   network limits.
+3. Choose New photo to upload your first picture.
 
 What makes a good upload?
 ------------------------------------------------------------------------------
--   Sharp, well-lit photos work best. Avoid screenshots, heavy filters and text
-  overlays.
--   JPEG, PNG, WebP or HEIC/HEIF — up to 50 MB. iPhone HEIC is converted on our
-  server.
--   Very large photos are optimised before upload; the result is still a full 8K
+- Start with a sharp, well-lit photo. Avoid screenshots, heavy filters and
+  text overlays.
+- Choose a JPEG, PNG, WebP or HEIC/HEIF file up to 50 MB. 8image converts
+  HEIC/HEIF on the server.
+- Very large photos may be optimised before upload. The enhanced file is an 8K
   PNG.
--   8image keeps faces, objects, text and composition the same and improves
-  light, colour, clarity and texture. AI can still be imperfect — check your
-  result.
+- AI can change fine details. Check faces, lettering and other important
+  features in Compare.
 
-Rendering usually takes 30–90 seconds (1–3 minutes for larger photos) and
-continues if you close or refresh the tab. The result appears in My photos,
-and we email you when it is ready if email notifications are on. Failed or
-interrupted renders restore your token or free-trial credit automatically.
+Wait for the upload to finish. Once you see Queued, you can close the tab.
+Rendering usually takes 30–90 seconds and can take longer. Check My photos for
+the result. If the enhancement fails, your token or free trial is restored
+automatically.
 
 02  WATCH THE DEMOS
 ==============================================================================
-Seven clips recorded on the real 8image interface — no mockups. Pick a
-chapter, press play: every clip has a poster, a GIF fallback, exact steps and
-a transcript you can read without pressing play.
+These seven silent clips show the 8image interface with sample photos and
+simulated results. Pick a clip to watch with captions, or read the steps and
+transcript below it.
 
-Every clip is a real recording of the 8image UI against a local mocked
-backend: muted, no audio track, WebM video with a GIF fallback and a poster
-image. Each clip has a play button and never autoplays. Timings below are from
-the recording; captions appear on the video while it plays.
+Times refer to the recordings. Your own uploads and enhancements may take
+longer. If a video won’t play, choose GIF or follow the steps here.
 
-Enhance a photo and compare the result  (Desktop · 0:17)
+Enhance a photo and compare the result  (Desktop · 0:16)
 ------------------------------------------------------------------------------
 Follow a phone photo from upload to an 8K result. Compare the two images
 before deciding what to edit.
 Steps:
-1.    Open New photo (signed in) and choose the valley sample photo.
-2.    Wait for “Photo ready ✓”, then click Enhance to 8K.
-3.    Wait for the enhanced photo to appear.
-4.    Choose Edit & download to prepare your copy, or Compare to check the result
+1. Sign in and select New photo to open Enhance a photo. Choose a picture from
+   your device. This demo uses a valley landscape.
+2. Wait for “Photo ready ✓”, then click Enhance to 8K.
+3. Wait for the enhanced photo to appear.
+4. Choose Edit & download to prepare your copy, or Compare to check the result
    first.
-5.    Open Compare to see both images side by side. Press Esc to return.
+5. Open Compare to see both images side by side. Press Esc to return.
 Transcript:
-  0:00  Enhance a photo — upload a phone photo and get a DSLR-quality 8K PNG.
-  0:02  Choose a photo — JPEG, PNG, WebP or HEIC, up to 50 MB. Here, the valley
-       sample.
-  0:04  Click Enhance to 8K. If the enhancement fails, you get your token back.
-  0:11  Choose Edit & download to prepare your photo, or Compare to check the
-       result first.
-  0:13  Compare checks the original against the enhanced photo side by side.
-       Esc closes it.
+  0:00  Open New photo to get started.
+  0:02  Choose a photo from your device.
+  0:04  Click Enhance to 8K. If the enhancement fails, you get your token
+        back.
+  0:10  Choose Edit & download or Compare.
+  0:12  Compare shows both images side by side. Press Esc to return.
 
-The four editor tabs from Crop to Finish  (Desktop · 0:38)
+The four editor tabs from Crop to Finish  (Desktop · 0:36)
 ------------------------------------------------------------------------------
 Prepare a square photo for Instagram, adjust its perspective, place your logo
 and save the result.
 Steps:
-1.    In My photos, choose Edit & download on a new paid photo.
-2.    In Crop, choose Square for a 1:1 frame. Check Full resolution and drag the
+1. In My photos, choose Edit & download on a new paid photo.
+2. In Crop, choose Square for a 1:1 frame. Check Full resolution and drag the
    photo into position.
-3.    Open Adjust, choose Rotate and drag the ruler. Use Vertical and Horizontal
+3. Open Adjust, choose Rotate and drag the ruler. Use Vertical and Horizontal
    to correct the perspective.
-4.    Try a +1° or +0.1° change. Select Zoom to bring the subject closer.
-5.    In Brand, choose Add branding. Turn on Show logo in Logo, then choose the
+4. Try a +1° or +0.1° change. Select Zoom to bring the subject closer.
+5. In Brand, choose Add branding. Turn on Show logo in Logo, then choose the
    bottom-left position in Layout.
-6.    In Finish, check the preview and choose Save photo.
-7.    Choose Download for a private copy. Sharing with Community is optional.
+6. In Finish, check the preview and choose Save photo.
+7. Choose Download for a private copy. Sharing with Community is optional.
 Transcript:
   0:00  Open My photos and choose Edit & download on a new paid result.
-  0:04  Crop opens first. Choose a shape or open Aspect ratio for more options.
-  0:06  Choose Square for a 1:1 crop. Full resolution shows how many pixels
-       you’ll keep.
+  0:04  In Crop, choose an aspect ratio.
+  0:06  Choose Square for a 1:1 crop at full resolution.
   0:08  Drag the photo under the frame. Use the grid to line up your shot.
   0:12  In Adjust, choose Rotate and drag the ruler to straighten the photo.
-  0:15  Choose Vertical or Horizontal for perspective. Use the buttons to
-       fine-tune each angle.
+  0:15  Try Vertical and Horizontal. Use the angle buttons to fine-tune.
   0:19  Choose Zoom and drag the ruler for a closer view.
-  0:24  In Brand, add your logo. Open Layout to place it at the bottom left.
-  0:31  In Finish, check the crop dimensions, adjustments and branding.
-  0:33  Choose Save photo to confirm your edits.
-  0:35  Download saves a copy to your device. Share with Community is a
-       separate choice.
+  0:23  In Brand, add your logo. Open Layout to place it at the bottom left.
+  0:30  Check the preview in Finish.
+  0:32  Choose Save photo to confirm your edits.
+  0:34  Choose Download. Sharing is optional.
 
-Logo-only branding & exact edges  (Desktop · 0:30)
+Logo-only branding & exact edges  (Desktop · 0:26)
 ------------------------------------------------------------------------------
 Make a logo-only mark, drag it to the edge of the photo and see how a
 background box changes its position.
 Steps:
-1.    Choose My photos → Edit & download → Brand → Add branding.
-2.    Turn on Show logo in Logo. Open Text and clear the wording to keep only the
+1. Choose My photos → Edit & download → Brand → Add branding.
+2. Turn on Show logo in Logo. Open Text and clear the wording to keep only the
    logo.
-3.    Under Layout, reduce Size to about 24%.
-4.    Choose the bottom-left Quick position. This leaves a small margin around
+3. Under Layout, reduce Size to about 24%.
+4. Choose the bottom-left Quick position. This leaves a small margin around
    the mark.
-5.    Drag the mark to the bottom-left corner until the visible ink touches the
+5. Drag the mark to the bottom-left corner until the visible ink touches the
    edge.
-6.    In Style, choose a black Background box. Drag again to see how the whole
+6. In Style, choose a black Background box. Drag again to see how the whole
    box stays inside the image.
-7.    Open Finish and choose Save photo. Only your own Download includes the
+7. Open Finish and choose Save photo. Only your own Download includes the
    branding.
 Transcript:
   0:00  From My photos, choose Edit & download.
   0:04  Open Brand and click Add branding.
-  0:06  Logo → Show logo adds the built-in infinity mark beside the text.
-  0:08  Open Text and clear the wording to keep just the logo.
-  0:11  Open Layout and reduce Size to make the logo smaller.
-  0:15  Quick position bottom-left aligns the block about 4% inside the corner.
-  0:17  Drag the logo until its edge touches the corner of the photo.
-  0:20  Add a Background box. Now the box is the visible block and stays fully
-       inside.
-  0:25  Open Finish to preview the logo and choose Save photo.
-  0:28  Download includes your branding. Other versions and Community posts
-       leave it out.
+  0:05  In Logo, turn on Show logo for the infinity mark.
+  0:07  Open Text and clear the wording to keep just the logo.
+  0:10  Open Layout and reduce Size to make the logo smaller.
+  0:12  Choose the bottom left.
+  0:14  Drag the logo until its edge touches the corner of the photo.
+  0:16  Try a Background box. The whole box stays inside the photo.
+  0:20  Open Finish to preview the logo and choose Save photo.
+  0:24  Only your Download includes branding.
 
-Save a photo and download it again  (Desktop · 0:32)
+Save a photo and download it again  (Desktop · 0:28)
 ------------------------------------------------------------------------------
 See how to save a photo without making any edits, find the original and
 download the saved version directly from My photos.
 Steps:
-1.    In My photos, choose Edit & download on a new paid result.
-2.    Go straight to Finish and choose Save photo to keep the current settings.
-3.    Hover over the question mark next to Download to see which version you’ll
+1. In My photos, choose Edit & download on a new paid result.
+2. Go straight to Finish and choose Save photo to keep the current settings.
+3. Hover over the question mark next to Download to see which version you’ll
    get.
-4.    Open Other versions to find Original photo and Enhanced 8K. Close it to
+4. Open Other versions to find Original photo and Enhanced 8K. Close it to
    return to the main action.
-5.    Choose Download. The confirmation shows the file name, dimensions and size.
-6.    Choose Keep editing, then close the editor with ×. Your saved photo now has
+5. Choose Download. The confirmation shows the file name, dimensions and size.
+6. Choose Keep editing, then close the editor with ×. Your saved photo now has
    a Download button in My photos.
 Transcript:
   0:00  In My photos, choose Edit & download on a new paid photo.
-  0:05  Happy with the photo as it is? Go straight to Finish and choose Save
-       photo.
-  0:08  Hover over the question mark to see what Download gives you. On a
-       phone, tap it.
-  0:11  Open Other versions for the Original photo or the Enhanced 8K without
-       edits.
-  0:14  Choose Download for your saved photo, including any edits and branding.
-  0:25  Download complete shows the file name, dimensions and size. Choose Keep
-       editing to return.
-  0:28  Use the tabs to make changes or close the editor with ×.
-  0:30  Next time, choose Download right from My photos. Choose Edit to make
-       changes.
+  0:04  To skip editing, choose Finish → Save photo.
+  0:07  Hover over or tap the ? beside Download for help.
+  0:10  Open Other versions for Original photo or Enhanced 8K.
+  0:13  Choose Download for your saved photo, including any edits and
+        branding.
+  0:21  Check the file details. Choose Keep editing to return.
+  0:24  Use a tab to edit or × to close.
+  0:26  Now choose Download or Edit in My photos.
 
-Download photos from the Community  (Desktop · 0:37)
+Download photos from the Community  (Desktop · 0:38)
 ------------------------------------------------------------------------------
 Compare the original with the creator’s edit, choose a version and see how to
 send the photographer an optional note. All three downloads are free.
 Steps:
-1.    Browse Community without signing in. The newest posts appear first.
-2.    Hover over a card to reveal the original. If the photographer added a name,
+1. Browse Community without signing in. The newest posts appear first.
+2. Hover over a card to reveal the original. If the photographer added a name,
    Copy credit copies their byline.
-3.    Click a card to open the fullscreen viewer and drag the comparison handle.
-4.    Switch between Before, After and Both, then choose Side by side.
-5.    Hover over the question mark next to Download. Open Other versions to find
+3. Click a card to open the fullscreen viewer and drag the comparison handle.
+4. Switch between Before, After and Both, then choose Side by side.
+5. Hover over the question mark next to Download. Open Other versions to find
    Original photo and Enhanced 8K.
-6.    Choose Download for the creator’s edit without branding. You can send a
+6. Choose Download for the creator’s edit without branding. You can send a
    note about how you’ll use it or skip the prompt.
-7.    Use Next to browse more photos. Esc returns to the grid.
+7. Use Next to browse more photos. Esc returns to the grid.
 Transcript:
-  0:00  The Community shows approved photos newest first — here, the creator's
-       final edit, with a Photo by byline and Copy credit.
-  0:06  Hover a card to peek at the original Before photo.
-  0:08  Drag the handle to compare the original photo with the creator's edit.
-  0:15  Switch Before, After and Both — then choose Side by side.
-  0:19  Hover over the question mark to see what Download gives you. On a
-       phone, tap it.
-  0:21  Open Other versions for the Original photo or the Enhanced 8K without
-       edits.
-  0:24  Download gives you the creator's edit without branding. All three
-       versions are free.
-  0:28  A download can open an optional “Using this photo?” prompt — pick a use
-       type, add a note, or skip.
-  0:33  The arrows browse other photos. Esc or the close button returns to the
-       grid.
+  0:00  Community shows the newest posts first. Look for Photo by and Copy
+        credit on the card.
+  0:06  Hover to see the original photo.
+  0:08  Drag the handle to compare the original photo with the creator’s edit.
+  0:17  Try Before, After and Both, then choose Side by side.
+  0:20  Hover over or tap the ? beside Download for help.
+  0:23  Open Other versions for Original photo or Enhanced 8K.
+  0:26  Download saves the creator’s edit without branding.
+  0:29  In “Using this photo?”, send a note or skip with No thanks.
+  0:35  Use the arrows to browse. Press Esc to return to the grid.
 
-Pinch, swipe and drag in the phone editor  (Phone · 0:50)
+Pinch, swipe and drag in the phone editor  (Phone · 0:58)
 ------------------------------------------------------------------------------
 Frame a square photo, straighten it and place a logo with your fingers. Check
 the preview in fullscreen, then save and download your photo.
 Steps:
-1.    In My photos on a phone, tap Edit & download.
-2.    In Crop, tap Square for a 1:1 frame at full resolution. Pinch to zoom and
+1. In My photos on a phone, tap Edit & download.
+2. In Crop, tap Square for a 1:1 frame at full resolution. Pinch to zoom and
    drag to line up the photo.
-3.    Tap the handle to collapse the controls, then tap Adjust to reopen them.
-4.    Choose Rotate and drag the ruler. Tap −0.1° for a small correction.
-5.    Select Horizontal and swipe across the preview. Switch to Zoom to move the
+3. Tap the handle to collapse the controls, then tap Adjust to reopen them.
+4. Choose Rotate and drag the ruler. Tap −0.1° for a small correction.
+5. Select Horizontal and swipe across the preview. Switch to Zoom to move the
    photo.
-6.    Tap the preview to enter fullscreen and tap again to exit.
-7.    In Brand, choose Add branding → Logo → Show logo. Pick a position in Layout
+6. Tap the preview to enter fullscreen and tap again to exit.
+7. In Brand, choose Add branding → Logo → Show logo. Pick a position in Layout
    and drag the mark to the edge.
-8.    In Finish, check the preview, choose Save photo and tap Download.
+8. In Finish, check the preview, choose Save photo and tap Download.
 Transcript:
   0:00  On a phone, open My photos and tap Edit & download.
-  0:03  In Crop, tap Square for a full-resolution 1:1 crop.
+  0:04  In Crop, tap Square for a full-resolution 1:1 crop.
   0:06  Pinch to zoom. Spread two fingers to get closer, then drag the photo
-       under the frame.
-  0:10  Tap the handle to hide the controls. Tap Adjust to bring them back.
-  0:12  Choose Rotate and drag the ruler sideways. Tap the angle buttons for
-       small changes.
-  0:16  Choose Horizontal and swipe across the photo to correct its
-       perspective.
-  0:18  Choose Zoom to check the magnification and drag the photo to reframe
-       it.
-  0:21  Tap the preview for fullscreen. Tap again to return.
-  0:24  In Brand, turn on Show logo. Pick a corner in Layout, then drag the
-       mark to the edge.
-  0:31  Open Finish, review the preview and tap Save photo.
-  0:34  Tap Download for the saved photo with your edits and branding.
-  0:48  Choose Done to close. If you make more edits, choose Save photo again.
+        under the frame.
+  0:11  Hide the controls. Tap Adjust to reopen.
+  0:13  Choose Rotate and drag the ruler. Tap −0.1° to fine-tune.
+  0:17  Choose Horizontal and swipe across the photo.
+  0:20  Choose Zoom and drag the photo to reframe it.
+  0:22  Tap the preview for fullscreen. Tap again to return.
+  0:25  In Brand, turn on Show logo. Pick a corner in Layout, then drag the
+        mark to the edge.
+  0:32  Open Finish, review the preview and tap Save photo.
+  0:36  Tap Download for the saved photo with your edits and branding.
+  0:56  Tap Done to close.
 
-Share & update a Community post  (Desktop · 0:59)
+Share & update a Community post  (Desktop · 1:13)
 ------------------------------------------------------------------------------
 Start from a saved photo, review which files will be public and send the post
 for review. Then update the caption on the same post.
 Steps:
-1.    Choose Edit on your saved photo, then Finish → Share with Community.
-2.    Read the terms. The original, enhanced 8K and your edit without branding
+1. Choose Edit on your saved photo, then Finish → Share with Community.
+2. Read the terms. The original, enhanced 8K and your edit without branding
    become public when approved.
-3.    Confirm consent, add an optional display name and caption, then submit for
+3. Confirm consent, add an optional display name and caption, then submit for
    review.
-4.    Each approved customer post earns 0.25 Community credit. Four approvals
+4. Each approved customer post earns 0.25 Community credit. Four approvals
    earn one token.
-5.    To update the same post, choose Edit → Finish → Update Community post.
-6.    Change your caption, confirm consent and submit again. Customer updates
+5. To update the same post, choose Edit → Finish → Update Community post.
+6. Change your caption, confirm consent and submit again. Customer updates
    return to review without earning extra credit.
 Transcript:
   0:00  To share a saved photo, open My photos and choose Edit.
-  0:06  Open Finish, then choose Share with Community.
-  0:10  Read the terms. The original, enhanced 8K and your edit without
-       branding become public.
-  0:14  Tick consent, add an optional display name and caption, then submit.
-  0:15  An admin reviews each post. Four approved customer posts earn one
-       token.
-  0:36  To update your post, choose Edit, then Finish and Update Community
-       post.
-  0:41  Change your caption, confirm the terms and send the update for review.
-  0:56  Customer updates are hidden until an admin re-approves — and no extra
-       credit is awarded.
+  0:07  Open Finish, then choose Share with Community.
+  0:11  On approval, the original, enhanced 8K and unbranded edit become
+        public.
+  0:15  Confirm consent and submit.
+  0:16  An admin reviews each customer post. Four approved posts earn one
+        token.
+  0:45  To update your post, choose Edit, then Finish and Update Community
+        post.
+  0:50  Change your caption, confirm the terms and send the update for review.
+  1:10  Updates stay hidden during review and earn no extra credit.
 
 03  ENHANCE A PHOTO
 ==============================================================================
 Choose a photo, enhance it and check the result. Free trials download
 directly. Paid and admin photos let you choose your edits first.
 
-1.    Open New photo — Sign in or create an account; you land on Enhance a photo
-   — the New photo tab.
-2.    Add your photo — Click the upload panel (or drag & drop) and pick a JPEG,
-   PNG, WebP or HEIC up to 50 MB. On a phone, tap to open Photos or Files.
-3.    Check “Photo ready ✓” — Confirm the thumbnail, name and dimensions. Not the
+1. Open New photo — Sign in or create an account. Choose New photo to open
+   Enhance a photo.
+2. Add your photo — Choose a JPEG, PNG, WebP or HEIC/HEIF file up to 50 MB.
+   Drag it onto the upload panel or tap the panel to browse your files.
+3. Check “Photo ready ✓” — Confirm the thumbnail, name and dimensions. Not the
    right shot? Use Change photo before you spend a token.
-4.    Click Enhance to 8K — One token is reserved (or a free-trial credit).
-   Upload, render and fetch stages show in the progress card. Close the tab if
-   you like — it keeps rendering and lands in My photos.
-5.    Prepare a paid or admin photo — Choose Edit & download. To use the result
+4. Click Enhance to 8K — Wait for the upload to finish. Once you see Queued,
+   you can close the tab and check My photos later. If the enhancement fails,
+   your token or free trial is restored.
+5. Prepare a paid or admin photo — Choose Edit & download. To use the result
    as it is, go straight to Finish and choose Save photo, then Download. You
    can also adjust it first.
-6.    Download a free trial — Choose Download for the watermarked 8K PNG. Use
+6. Download a free trial — Choose Download for the watermarked 8K PNG. Use
    Compare on the result page to see the original and the enhancement
    together.
 
@@ -352,9 +330,9 @@ The result actions
    Start in Crop and visit any tabs you need. Finish → Save photo confirms the
    version you want. Next time you’ll see Download and a separate Edit button.
 2. Compare — Check the enhancement before saving.
-   Compare the original and enhanced images side by side. In My photos, a paid
-   photo’s preview also opens the Before / After / Both viewer. Press Esc or
-   choose × to return.
+   Compare the original and enhanced images side by side. In My photos, open a
+   paid photo and choose Compare to switch between Before, After and Both.
+   Press Esc or choose × to return.
 
 For help with a photo action, hover over the question mark next to it, focus
 it with your keyboard or tap it. You’ll see what the button does before you
@@ -368,56 +346,56 @@ stay unchanged.
 
 How to open the editor
 ------------------------------------------------------------------------------
--   Choose Edit & download on a new paid or admin result or in My photos to
+- Choose Edit & download on a new paid or admin result or in My photos to
   start editing or continue a draft.
--   On a saved photo, choose Edit to reopen the settings or Download to get
+- On a saved photo, choose Edit to reopen the settings or Download to get
   another copy.
--   Visitors can view and download Community photos. To edit your own image,
+- Visitors can view and download Community photos. To edit your own image,
   open it in My photos.
 
 1. Crop — Choose a shape and keep the crop at full resolution.
 ------------------------------------------------------------------------------
--   Keep Original for the photo’s shape, or choose Square, Portrait, Story or
+- Keep Original for the photo’s shape, or choose Square, Portrait, Story or
   Wide. Open Aspect ratio for more shapes. An older edit may show Saved crop
   to preserve its proportions.
--   Presets set only the shape. Full resolution shows how many pixels you’ll
+- Presets set only the shape. Full resolution shows how many pixels you’ll
   keep. On a 6144 × 8192 photo, the largest Portrait (4:5) crop is 6144 × 7680
   px. Square (1:1) keeps 6144 × 6144 px.
--   Drag the photo under the frame. Pull a corner inward to keep a smaller area
+- Drag the photo under the frame. Pull a corner inward to keep a smaller area
   with fewer pixels. Pinch to zoom without changing the crop dimensions.
--   With the frame focused, use the arrow keys to move the photo or Alt + arrow
+- With the frame focused, use the arrow keys to move the photo or Alt + arrow
   keys to resize the crop. Hold Shift for larger steps.
 
 2. Adjust — Straighten the photo and correct perspective.
 ------------------------------------------------------------------------------
--   Choose a tool and drag the ruler left or right. Use Rotate to level a
+- Choose a tool and drag the ruler left or right. Use Rotate to level a
   horizon, Vertical to straighten a building photographed from below and
   Horizontal to correct a view from one side.
--   Tap −1°, −0.1°, +0.1° or +1° for a small change. Tap 0° to reset just that
+- Tap −1°, −0.1°, +0.1° or +1° for a small change. Tap 0° to reset just that
   angle. Switching tools keeps your other adjustments.
--   You can also swipe across the preview to change the selected angle. Switch
+- You can also swipe across the preview to change the selected angle. Switch
   to Zoom to get closer (1× to 3×) and drag to reposition the photo. The
   preview automatically fills the corners as you rotate or tilt.
 
 3. Brand — Add text, logo and style once — then reuse it.
 ------------------------------------------------------------------------------
--   Choose Add branding to use your saved text, logo and style. Save photo
+- Choose Add branding to use your saved text, logo and style. Save photo
   remembers your settings for next time.
--   Use Text and Logo to choose what appears. Change the lettering in Font, add
+- Use Text and Logo to choose what appears. Change the lettering in Font, add
   a background in Style, then open Layout to size and position the mark.
--   Check the overlay in Brand and Finish. Download includes it when enabled.
+- Check the overlay in Brand and Finish. Download includes it when enabled.
   Other versions and Community posts leave it out.
 
 4. Finish — Check the preview and save your photo.
 ------------------------------------------------------------------------------
--   Check the dimensions under Crop, then review the adjustments and branding.
+- Check the dimensions under Crop, then review the adjustments and branding.
   If you like the original enhancement, skip straight to this tab.
--   Drafts save automatically as you work. Choose Save photo to confirm your
+- Drafts save automatically as you work. Choose Save photo to confirm your
   current settings. The status changes to Saved.
--   Download gives you the saved photo with your edits. Open Other versions for
+- Download gives you the saved photo with your edits. Open Other versions for
   the Original photo or Enhanced 8K. Use Share with Community or Update
   Community post only if you want to publish.
--   Use the tabs to change anything, then choose Save photo again. Close with ×
+- Use the tabs to change anything, then choose Save photo again. Close with ×
   when you’re done. You can download the saved version directly from My
   photos.
 
@@ -433,18 +411,15 @@ the edge. Your branding appears only on your own edited download.
 
 Logo-only branding
 ------------------------------------------------------------------------------
-Turn Show logo on and clear the text field to get a mark with no wording. The
-built-in infinity mark is used until you upload your own SVG; it inherits your
-text colour and scales with the text. With text and logo both off, the default
-image.8thfloorhq.com appears so Add branding always shows something.
+Open Logo and turn on Show logo. Under Text, clear the wording. The built-in
+infinity mark uses your text colour until you upload an SVG. If you turn the
+logo off with no text, the default image.8thfloorhq.com wording returns.
 
 Drag to the exact image edge
 ------------------------------------------------------------------------------
-Without a background box, the visible ink — glyphs, logo or mark, outline — is
-positioned. Invisible padding no longer stops it, so it reaches any edge and
-never extends past the image. With a background box on, the box is the visible
-block and stays fully inside. Quick-position cells sit about 4% inside the
-corner.
+To place the visible ink of your text, outline or logo against the edge, set
+Background box to None. With a background, the whole box stays inside the
+image. Quick position leaves about a 4% margin at the corners.
 
 Snap, sliders and touch
 ------------------------------------------------------------------------------
@@ -462,19 +437,19 @@ edge.
 
 Put a logo-only mark in the exact corner — step by step
 ------------------------------------------------------------------------------
-1.    Choose Edit & download on a new photo or Edit on a saved one. Open Brand →
+1. Choose Edit & download on a new photo or Edit on a saved one. Open Brand →
    Add branding.
-2.    Turn on Show logo in Logo. Open Text and clear the wording so only the mark
+2. Turn on Show logo in Logo. Open Text and clear the wording so only the mark
    remains.
-3.    Open Layout, reduce Size to about 24% and choose the bottom-left Quick
+3. Open Layout, reduce Size to about 24% and choose the bottom-left Quick
    position.
-4.    Drag the mark to the corner until the visible ink touches the edge.
-5.    Try a Background box under Style. The entire box stays inside the photo.
-6.    Choose Finish → Save photo → Download for the version with branding.
+4. Drag the mark to the corner until the visible ink touches the edge.
+5. Try a Background box under Style. The entire box stays inside the photo.
+6. Choose Finish → Save photo → Download for the version with branding.
 
 Save photo keeps your text, logo and style in your profile for next time. You
-can upload an SVG logo up to 512 KB. The Finish preview shows the same layout
-as your downloaded PNG. Other versions and Community posts leave out the
+can upload an SVG logo up to 512 KB. Check the placement in Finish before
+downloading your PNG. Other versions and Community posts leave out the
 branding.
 
 06  DOWNLOAD & MY PHOTOS
@@ -513,9 +488,9 @@ or tap the ? next to an action for help.
 
 Find your file
 ------------------------------------------------------------------------------
-The edited PNG includes the crop dimensions in its name, for example
-valley-before-8image-edited-6144x7680.png. The Download complete screen shows
-the file details. Choose Done to close it or Keep editing to return.
+Look in your browser’s downloads. The edited PNG name includes the crop
+dimensions, such as valley-before-8image-edited-6144x7680.png. After
+downloading from the editor, choose Done to close or Keep editing to return.
 
 Pick up where you left off
 ------------------------------------------------------------------------------
@@ -525,10 +500,12 @@ Choose Save photo again when you’re ready to download or share.
 
 Keep a copy before expiry
 ------------------------------------------------------------------------------
-My photos lists recent results first. Keep any files you need on your device
-within 14 days of enhancement. Saving an edit leaves the expiry date
-unchanged. After expiry you can still find published posts and their receipts
-under Community → Your Community posts.
+Check the expiry date in My photos and download your files before then. Saving
+an edit keeps the same expiry date. Published posts and receipts stay
+available in Community → Your Community posts.
+
+Paid photos are available for 14 days after enhancement. Download trial files
+promptly.
 
 07  COMMUNITY & REWARDS
 ==============================================================================
@@ -539,11 +516,10 @@ allowed and credit is optional.
 
 Browse newest first
 ------------------------------------------------------------------------------
-Cards preview the creator's final edit; hover or focus reveals the Before
-image. The newest published posts lead — there is no featured, pinned or sort
-control. Each card shows a byline (“Photo by {name}”, or “Shared with the
-8image Community”) and a “Downloaded N times” count once a photo has
-downloads.
+Cards show the creator’s final edit. Hover over a photo or focus it with your
+keyboard to see the original. Look for “Photo by” and the photographer’s name,
+or “Shared with the 8image Community” for an unnamed post. The “Downloaded N
+times” count appears after the first download.
 
 The viewer
 ------------------------------------------------------------------------------
@@ -558,7 +534,7 @@ On the card or in the viewer, choose Download for the creator’s edit without
 branding. Open Other versions for the full-resolution Original photo or the
 unedited Enhanced 8K. Each file counts separately toward “Downloaded N times”.
 
-Credit and the “Using this photo?” use note
+Copy credit or send a note
 ------------------------------------------------------------------------------
 Choose Copy credit for a ready-to-paste byline. When a download starts, “Using
 this photo?” can appear once per photo per visit. Pick a use, add an optional
@@ -570,49 +546,47 @@ Your Community posts and receipts
 ------------------------------------------------------------------------------
 Sign in and open Community → Your Community posts → View receipts to see
 downloads and the newest 100 use notes per published photo. Only you can see
-your notes. They outlast the 14-day My photos window and are removed if you
-delete your account or the post is deleted.
+your notes. They stay after the photo leaves My photos. Deleting your account
+or the post removes the notes.
 
 Report or request removal
 ------------------------------------------------------------------------------
-Report on a card flags copyright / trademark, privacy or personal safety, or
-another concern. To remove your own post, contact support: future listing
-stops, but copies already downloaded cannot be recalled.
+Choose Report on a card to flag a concern about rights, privacy or safety. To
+request removal of your own post, contact support. Removing a post stops
+future listings. Copies already downloaded cannot be recalled.
 
-Sharing a photo with the Community — and earning credits
+Share a photo and earn Community credit
 ------------------------------------------------------------------------------
-1.    Choose a paid or admin photo within 14 days of enhancement. Trial photos
-   are ineligible.
-2.    Choose Edit & download, make any changes and select Finish → Save photo.
+1. Choose a paid or admin photo before its expiry date in My photos. Free
+   trials cannot be shared.
+2. Choose Edit & download, make any changes and select Finish → Save photo.
    For an already saved photo, choose Edit → Finish.
-3.    Choose Share with Community or, if you already have a post, Update
+3. Choose Share with Community or, if you already have a post, Update
    Community post.
-4.    Read the terms. The original, enhanced 8K and your edit without branding
-   will be public permanently. Confirm consent and optionally add a display
-   name and caption.
-5.    Submit for review. Customer posts and updates stay hidden until an admin
-   approves them.
-6.    Your first approval for each customer post earns 0.25 Community credit.
-   Four approvals earn one token. Updates earn no extra credit.
+4. Read the terms. On approval, the original, enhanced 8K and your edit
+   without branding become public. Add an optional display name and caption,
+   then confirm consent.
+5. Choose Share with Community or Update Community post to submit. Customer
+   posts and updates stay hidden until an admin approves them.
+6. Each new customer post earns 0.25 Community credit on approval. Four
+   approvals earn one token. Updates earn no extra credit.
 
 Rights, privacy and removal
 ------------------------------------------------------------------------------
--   Approved photos are public and permanent. Anyone may use all three versions,
-  including commercially, without credit or attribution.
--   Share only photos you own or have permission to publish. The Original photo,
+- Anyone may use all three versions, including commercially, without credit.
+  Approved posts stay public after account deletion unless removed. Permission
+  to use copies already downloaded is permanent.
+- Share only photos you own or have permission to publish. The Original photo,
   Enhanced 8K and your saved edit all become public.
--   The public edit uses your full-resolution crop, tilt, rotation and zoom. It
+- The public edit uses your full-resolution crop, tilt, rotation and zoom. It
   excludes any branding you added in the editor.
--   Share paid or admin photos within 14 days of enhancement. Customer posts and
-  updates stay hidden until approved. Each approved customer post earns 0.25
-  Community credit. Four approvals earn one token. Admin posts and updates
-  earn no extra credit.
+- Share before the photo expires in My photos. Customer posts and updates stay
+  hidden during review. Admin posts and updates earn no extra credit.
 
 08  ON YOUR PHONE
 ==============================================================================
-Choose a tool below your photo and make changes directly on the preview. Use
-Chrome, Safari, Firefox or Edge. On Brave for Android, turn Shields off for
-this site if uploads stall.
+Choose a tool below your photo and make changes directly on the preview. If an
+upload stalls in Brave on Android, try Chrome or Firefox.
 
 Four tabs at the bottom
 ------------------------------------------------------------------------------
@@ -644,9 +618,9 @@ and down to scroll.
 
 See more of the preview
 ------------------------------------------------------------------------------
-Tap the handle to hide the controls, then tap a tab to show them. For
-fullscreen, tap the preview or the expand button. Tap the image again or use
-the exit button to return.
+Tap the handle to hide the controls. Tap a tab to show them again. For
+fullscreen, tap the preview or use Open fullscreen preview. Tap the image
+again or use Exit fullscreen preview to return.
 
 Save and download on a phone
 ------------------------------------------------------------------------------
@@ -656,68 +630,60 @@ an action for help. If you change a setting, choose Save photo again.
 
 Large photos and HEIC
 ------------------------------------------------------------------------------
-Tap the upload panel to pick from Photos or Files. iPhone HEIC/HEIF is
-converted on our server. Too-large photos are caught before upload — export a
-JPEG from Photos and retry.
+Tap the upload panel to choose from Photos or Files. 8image converts HEIC/HEIF
+on the server. If conversion fails, export a JPEG and try again. If the file
+is too large, save a smaller copy first.
 
 09  PRICING & ACCOUNT
 ==============================================================================
-A token is one image. Packs are prepaid and never expire. Free trials are
-limited, watermarked and read-only. That is the whole model — the rest is
-account housekeeping: Account → Tokens & billing for top-ups, receipts and
-token history, and Account → Profile & security for password, sessions and
-data.
+Paid enhancements use prepaid tokens. Check your balance, top up or find
+receipts in Account → Tokens & billing. Open Account → Profile & security for
+passwords, sessions and your data.
 
 Tokens are simple
 ------------------------------------------------------------------------------
-1 token = 1 successful 8K enhancement. Prepaid, never expire, consumed only
-when an image is delivered — failed renders restore the token. No
-subscription, no auto-renewal.
+One token covers one successful 8K enhancement. 8image uses a token when you
+start and restores it if the enhancement fails. Available tokens are used
+before free trials. Tokens never expire and there’s no subscription.
 
 Free trial
 ------------------------------------------------------------------------------
-Up to 2 free watermarked enhancements per account, limited per account, device
-and network and not guaranteed. Email verification may be required. Free-trial
-results are read-only (direct watermarked download only) and not eligible for
-the Community.
+Eligible users can enhance up to 2 images for free with a watermark. Limits
+apply per account, device and network. You may need to verify your email.
+Trial results can’t be edited or shared with the Community. The $1 Trial pack
+is a paid top-up. In Tokens & billing it appears as Starter pack.
 
-Packs & Community credit
+Community credit
 ------------------------------------------------------------------------------
-Packs are one-off purchases; bigger packs cost less per image. Approved
-customer Community posts earn 0.25 Community credit and 4 credits add 1 token
-automatically. Admin posts and updates to an existing post don't earn extra
-credit.
+Each approved customer post earns 0.25 Community credit. Four approvals reach
+1.00 credit and add 1 token automatically. Admin posts and updates earn no
+extra credit.
 
 Receipts, refunds & billing
 ------------------------------------------------------------------------------
-Stripe handles checkout; tokens are added after payment confirms. Go to
-Account → Tokens & billing → Manage billing & invoices for receipts, invoices
-and payment methods. Refund rules are in the Refund Policy.
+Stripe handles checkout. Tokens appear once payment is confirmed. Open Account
+→ Tokens & billing → Manage billing & invoices for receipts, invoices and
+payment methods. See the Refund Policy for refund rules.
 
 Your Account hub
 ------------------------------------------------------------------------------
-Account is one hub with four items: Profile & security (default), Tokens &
-billing, Help and Sign out. Profile & security holds your profile summary,
-change or set password, active sessions, Download my data and Delete account.
-Tokens & billing holds token balance, free trial, top-up packs, top-up history
-and the full token history. Help collects shortcuts to this guide, pricing
-help, contact and report abuse. Sign out logs you out and returns to the
-landing page. Approved Community posts stay public — ask support to remove one
-from future listing.
+The Account hub has four items. Open Profile & security to manage your
+password, sessions and data. Tokens & billing shows your balance, packs and
+history. Account → Help links to tutorials, pricing, support and abuse
+reports. Choose Sign out to return to the home page.
 
 Prepaid token packs (current defaults)
 ------------------------------------------------------------------------------
   Pack      Price   Tokens     ≈ per image   Badge
-  Trial     $1      2 tokens   $0.50         
-  Starter   $5      15 tokens  $0.33         
-  Creator   $10     40 tokens  $0.25         
-  Growth    $20     90 tokens  $0.22         
-  Pro       $50     250 tokens $0.20         Most popular
-  Studio    $200    1,200 tokens $0.17         Lowest per image
+  Trial     $1      2          $0.50
+  Starter   $5      15         $0.33
+  Creator   $10     40         $0.25
+  Growth    $20     90         $0.22
+  Pro       $50     250        $0.20         Most popular
+  Studio    $200    1,200      $0.17         Lowest per image
 
-The live prices on the landing page Pricing section and in Account → Tokens &
-billing are authoritative. Payments are handled by Stripe. Tokens never expire
-and are only consumed when an image is delivered.
+Check current prices in the Pricing section or in Account → Tokens & billing
+before purchasing.
 
 10  EVERY BUTTON, EXPLAINED
 ==============================================================================
@@ -726,8 +692,7 @@ Search for a button or filter by device. Try “Save photo”, “Other versions
 
 Navigation & upload
 ------------------------------------------------------------------------------
-The signed-in app shell (New photo / My photos / Community), the avatar menu,
-and the first step on Enhance a photo.
+Find your photos, account settings and upload controls.
 - New photo [Header / bottom navigation] (desktop + phone)
     Opens Enhance a photo — upload a new photo and see your latest result.
 - My photos [Header / bottom navigation] (desktop + phone)
@@ -739,39 +704,32 @@ and the first step on Enhance a photo.
     Other versions. You can copy a byline or tell the photographer how you’ll
     use their image without signing in.
 - Token balance chip [Header] (desktop + phone)
-    Shows your token balance (and remaining free trials); tapping it opens
-    Account → Tokens & billing.
+    Shows your balance. Select it to open Account → Tokens & billing.
 - Avatar menu [Header — avatar button] (desktop + phone)
-    Opens the account menu: Account, Tokens & billing, Help & tutorials, Home
-    page, Admin (admin accounts only) and Sign out. The separate header
-    sign-out icon is gone — sign out here. The mobile bottom nav keeps Account
-    (no Admin tab); Admin is in this menu.
+    Choose Account, Tokens & billing, Help & tutorials, Home page or Sign out.
+    Administrators can also open Admin here.
 - Account [Avatar menu / mobile bottom navigation] (desktop + phone)
-    Opens the Account hub (“Your account”) with four items: Profile & security
-    (default) — profile summary, change or set password, active sessions with
-    Sign out other devices, Download my data and Delete account; Tokens &
-    billing — token balance, free trial, top-up packs, top-up history, token
-    history and Manage billing & invoices; Help — shortcuts to /help, pricing
-    help, /contact and /report-abuse; and Sign out — logs you out and returns
-    to the landing page. Account is also the fourth tab on the mobile bottom
-    nav.
-- Tokens & billing [Account hub → Tokens & billing / avatar menu] (desktop + phone)
-    Opens the Account hub on its Tokens & billing tab: token balance,
-    free-trial left, best price per image, top-up packs (“Top up $X”), info
-    cards, Top-up history, the full Token history ledger and Manage billing &
-    invoices. It is also a direct item in the avatar menu. Old /billing links
-    open this same tab.
-- Upload a photo / Change photo [Enhance a photo — upload panel] (desktop + phone)
+    Open the Account hub from the avatar menu or the Account tab on your
+    phone. The four items are Profile & security, Tokens & billing, Help and
+    Sign out. Use Profile & security to manage your password and sessions,
+    download your data or delete your account.
+- Tokens & billing [Account hub → Tokens & billing / avatar menu] (desktop +
+  phone)
+    Opens Account → Tokens & billing. Check your balance, free trials, Top-up
+    history and Token history. Choose a pack to top up or Manage billing &
+    invoices for receipts.
+- Upload a photo / Change photo [Enhance a photo — upload panel] (desktop +
+  phone)
     Click or tap to choose a photo, or drag & drop one onto the panel. Accepts
     JPEG, PNG, WebP, HEIC/HEIF up to 50 MB. Change photo swaps the file before
     you enhance.
 - Enhance to 8K [Enhance a photo] (desktop + phone)
-    Starts the render. Reserves 1 token (paid), 1 free-trial credit, or
-    nothing for admins. Failed or interrupted renders restore the credit
-    automatically.
+    Starts the upload and enhancement. A paid photo uses one token. A free
+    trial uses one trial credit. A failed enhancement restores the token or
+    credit.
 - Photo ready ✓ [Enhance a photo — upload panel] (desktop + phone)
-    Confirms the chosen file with its thumbnail, name, size and pixel
-    dimensions. Very large photos are optimised before upload.
+    Check the thumbnail, file name, size and dimensions before enhancing.
+    Large photos may be optimised before upload.
 - My photos → Refresh / Load more [My photos page] (desktop + phone)
     Refresh reloads results from the server. Load more appears when there are
     more results than the page has loaded.
@@ -780,18 +738,21 @@ Result actions & downloads
 ------------------------------------------------------------------------------
 Prepare your first download, get another copy or check which version a button
 gives you.
-- Edit & download [Result actions / My photos card / My photos preview] (desktop + phone)
+- Edit & download [Result actions / My photos card / My photos preview]
+  (desktop + phone)
     Opens a new paid or admin photo or restores a draft. Edit if you like,
     then choose Finish → Save photo → Download.
 - Compare [Result actions / My photos preview] (desktop + phone)
     On the result page, see the original and the enhancement together. Paid
     and admin previews in My photos also offer Before / After / Both. Close
     the comparison to get back to the photo actions.
-- ? (action help) [Next to photo actions and editor controls] (desktop + phone)
+- ? (action help) [Next to photo actions and editor controls] (desktop +
+  phone)
     Hover over the question mark, focus it with the keyboard or tap it. Each
     tip explains the nearby control, from the shape of a crop to the version
     you’ll download.
-- Download (free trial) [Result actions / My photos card / My photos preview] (desktop + phone)
+- Download (free trial) [Result actions / My photos card / My photos preview]
+  (desktop + phone)
     Downloads the watermarked 8K PNG directly. Free trials are read-only and
     have no other versions or Community sharing options.
 - Maximize enhanced image [Result preview] (desktop + phone)
@@ -808,7 +769,8 @@ gives you.
 Editor tabs, saving & downloads
 ------------------------------------------------------------------------------
 Choose the edits you want, save your changes and pick a file.
-- Editor tabs [Editor — left rail (desktop) / bottom rail (phone)] (desktop + phone)
+- Editor tabs [Editor — left rail (desktop) / bottom rail (phone)] (desktop +
+  phone)
     The four tabs are Crop → Adjust → Brand → Finish. With a tab focused, use
     the arrow keys to switch tabs. Home and End take you to the first and last
     tabs.
@@ -828,12 +790,13 @@ Choose the edits you want, save your changes and pick a file.
     download or share.
 - Save photo [Finish] (desktop + phone)
     Confirms your current edit. When the status reads Saved, you can download
-    a copy, find Other versions or choose Share with Community or Update
-    Community post. Saving alone keeps your photo private.
+    a copy, find Other versions or share the photo. Saving alone doesn’t
+    publish or update a Community post.
 - Preview and summary [Finish] (desktop + phone)
     Review the crop, adjustments and branding. If you change a saved photo, it
     returns to Draft until you choose Save photo again.
-- Download [Finish, the result or My photos after Save photo] (desktop + phone)
+- Download [Finish, the result or My photos after Save photo] (desktop +
+  phone)
     Creates a PNG at the full resolution of your crop with the saved tilt,
     rotation, zoom and branding. From My photos, you can download again
     without opening the editor.
@@ -847,17 +810,21 @@ Choose the edits you want, save your changes and pick a file.
     Reveals Original photo and Enhanced 8K. Choose Other versions again to
     hide both options.
 - Done / Keep editing [Download complete] (desktop + phone)
-    Done closes the confirmation. Keep editing returns to your photo. If you
-    make changes, choose Save photo again.
+    In the editor, Done closes the editor and Keep editing returns to your
+    photo. If you make changes, choose Save photo again. A direct download
+    from My photos offers Done.
 - Controls sheet handle [Phone — above the bottom tabs] (phone)
-    Shows the active tab name and a chevron. Tap to collapse or expand the
-    controls sheet; tapping any tab reopens it.
-- Expand / Exit fullscreen [Phone — sheet header / fullscreen overlay] (phone)
-    Hides tabs and controls so the preview fills the screen. Tap the image
-    again or use the exit button to return.
-- Non-destructive · original stays clean [Editor rail (desktop)] (desktop)
-    Your settings are stored separately. Download creates an edited file while
-    your original photo and enhanced 8K remain unchanged.
+    Tap the chevron to hide the controls. Tap it again or select a tab to
+    bring them back.
+- Expand / Exit fullscreen [Open fullscreen preview / Exit fullscreen preview]
+  (phone)
+    Tap the photo or the expand button to hide the controls. Tap again or
+    choose Exit fullscreen preview to return.
+- Share with Community / Update Community post [Finish or Download complete in
+  the editor] (desktop + phone)
+    Review the three files that will be public. Confirm consent, add an
+    optional display name and caption, then submit. Customer posts and updates
+    stay hidden during review.
 
 Crop — aspect ratio and resolution
 ------------------------------------------------------------------------------
@@ -917,14 +884,16 @@ Choose one tool at a time. Your other settings stay applied while you work.
 - Zoom [Adjust] (desktop + phone)
     Move closer to the subject, from 1× to 3× in 0.01× steps. Drag the photo
     to change what’s in view.
-- Angle buttons (−1° / −0.1° / 0° / +0.1° / +1°) [Adjust → Rotate, Vertical or Horizontal] (desktop + phone)
+- Angle buttons (−1° / −0.1° / 0° / +0.1° / +1°) [Adjust → Rotate, Vertical or
+  Horizontal] (desktop + phone)
     Tap a plus or minus button to change the current angle by that amount. Tap
     0° to reset just the selected angle.
 - Adjustment ruler [Adjust] (desktop + phone)
     Choose a tool, then drag the ruler sideways. The angle or zoom level
     updates as you move. With the ruler focused, use the arrow keys to make
     small changes.
-- Swipe across the preview [Adjust → Rotate, Vertical or Horizontal] (desktop + phone)
+- Swipe across the preview [Adjust → Rotate, Vertical or Horizontal] (desktop
+  + phone)
     Drag left or right on the photo to change the selected angle. The grid
     helps you straighten lines. The preview fills the corners automatically.
 - Reset zoom to 1× [Adjust → Zoom] (desktop + phone)
@@ -940,39 +909,37 @@ final image.
     branding. Your mark appears in Finish and your saved download. Other
     versions and the public Community edit exclude branding.
 - Branding text [Text] (desktop + phone)
-    Text appears exactly as typed, up to 200 characters and six lines. First
-    use prefills image.8thfloorhq.com. Clear it while Show logo is on for a
-    logo-only mark; with text and logo both off, the default domain returns.
+    Enter up to 200 characters on six lines. Clear the text with Show logo on
+    for a logo-only mark. If both text and logo are off, the default
+    image.8thfloorhq.com wording returns.
 - Show logo [Logo] (desktop + phone)
     Adds the built-in infinity mark (takes the text colour and scales with the
     text) or your uploaded SVG. With the text empty, this gives you a
     logo-only watermark.
 - Upload SVG logo / Replace SVG logo [Logo] (desktop + phone)
-    Upload your own SVG (only SVG, max 512 KB; a transparent background works
-    best). Signed-in logos are saved to your profile and reused next time.
+    Choose an SVG up to 512 KB. A transparent background works best. Your
+    uploaded logo is saved to your profile for reuse.
 - Logo position [Logo] (desktop + phone)
     Left of text or Right of text. The logo aligns and scales with the
     branding block.
 - Search fonts / categories / font list [Font] (desktop + phone)
-    Search thousands of open-source fonts by name, filter by category (Sans,
-    Serif, Display, Script, Mono, Headlines, Condensed, Elegant, Modern,
-    Vintage, Tech, Minimal), and click a font to apply it. “Load more fonts”
-    pages the list.
+    Search by font name or choose a category. Select a font to preview it on
+    the photo. Scroll or choose Load more fonts to see more choices.
 - Text color [Style] (desktop + phone)
     Eleven quick swatches (White, Black, Orange, Red, Amber, Yellow, Green,
     Teal, Blue, Violet, Pink) or a custom hex value.
 - Text outline / thickness [Style] (desktop + phone)
-    Turns on a stroke around glyphs for contrast on busy photos. Choose the
-    outline colour and thickness (0–35% of the font size).
+    Outline the letters to help them stand out. Choose the outline colour and
+    set the thickness to 0–35% of the font size.
 - Background box [Style] (desktop + phone)
-    None, Black, Orange, White or a custom hex colour. With a background on,
-    the whole box — including padding and radius — is kept inside the image;
-    without one, the visible ink can reach the exact edge.
-- Background opacity / Corner radius / Box padding X & Y [Style] (desktop + phone)
-    Opacity 0–100%, corner radius 0–150%, horizontal and vertical padding
-    0–150% of the font size. Padding enlarges the visible box when a
-    background is on; it never blocks edge placement when the background is
-    off.
+    Choose None, Black, Orange, White or a custom colour. With a background,
+    the whole box stays inside the image. Choose None to drag the visible ink
+    to the edge.
+- Background opacity / Corner radius / Box padding X & Y [Style] (desktop +
+  phone)
+    Set opacity from 0–100%. Corner radius and horizontal and vertical padding
+    range from 0–150% of the font size. Padding affects placement only when a
+    background is on.
 - Text alignment in box [Style] (desktop + phone)
     Left, Center or Right — controls multi-line text alignment inside a
     background box.
@@ -984,40 +951,38 @@ final image.
     together. Reset style restores the default size, position, font and
     colours while keeping your text and logo.
 - Letter spacing / Line height [Layout] (desktop + phone)
-    Letter spacing from −8% to +50%; line height from 80% to 200% for
+    Set letter spacing from −8% to +50% and line height from 80% to 200% for
     multi-line text.
 - Opacity / Rotation [Layout] (desktop + phone)
-    Overall branding opacity 5–100%, and rotation −180° to +180°. The visible
-    ink is clamped so rotated branding never leaves the image.
+    Change the opacity of the whole mark from 5–100% or rotate it from −180°
+    to +180°. The mark stays inside the image.
 - Quick position (3 × 3) [Layout] (desktop + phone)
-    Nine cells: top / middle / bottom × left / centre / right. The whole block
-    (text + logo) is aligned about 4% inside the corner; the column also sets
-    text alignment.
+    Choose one of nine positions. Corner positions leave about a 4% margin.
+    The column also sets text alignment.
 - Snap to guides [Layout] (desktop + phone)
-    While dragging, magnetises the block to the image centre and thirds. Hold
-    Alt while dragging to bypass snapping.
+    As you drag, the mark snaps to the centre and thirds of the image. Hold
+    Alt to bypass snapping.
 - Horizontal / Vertical position [Layout] (desktop + phone)
     Position the centre of your mark using the 0–100% sliders. On a phone,
     drag sideways to adjust a slider or swipe up and down to scroll.
 - Branding block on the preview [Editor preview — Brand tab] (desktop + phone)
-    Drag the dashed orange block (or the logo-only mark) to position it.
-    Visible ink can reach any image edge and never extends outside; a
-    background box stays fully inside. Focused block: arrow keys nudge 1%
-    (Shift = 5%).
+    Drag your text or logo-only mark to position it. Without a Background box,
+    the visible ink can reach any edge. Focus the mark and use the arrow keys
+    to move it 1% at a time, or hold Shift to move it 5%.
 
 My photos
 ------------------------------------------------------------------------------
 Your photo library, drafts and saved edits. Community download counts and use
 notes live in Community → Your Community posts.
 - My photos card [My photos] (desktop + phone)
-    Shows the preview, status, file name, duration, expiry date, Community
-    status and creation time. Files are available for 14 days after
-    enhancement.
+    Shows a preview, file name, status and expiry date. Download paid files
+    within 14 days of enhancement. Save trial copies promptly.
 - Edit [Saved paid/admin result or My photos card / preview] (desktop + phone)
     Reopens your saved settings. You can go to Finish to find Other versions
     or share the photo. If you make changes, choose Save photo again before
     downloading.
-- Maximize image (My photos preview) [My photos card preview] (desktop + phone)
+- Maximize image (My photos preview) [My photos card preview] (desktop +
+  phone)
     Opens the photo and its details. Paid and admin previews include Compare
     and the same actions as the card. Trial previews offer Download. Press Esc
     to close.
@@ -1026,13 +991,11 @@ notes live in Community → Your Community posts.
     copy immediately and Edit reopens the settings.
 - Free-trial card [My photos card / preview] (desktop + phone)
     Download gives you a watermarked 8K copy. Compare is available on the
-    original result page. In My photos, trial photos have just one download
-    and no editor.
+    original result page. Trial cards in My photos offer Download only.
 - Expired / refunded states [My photos card] (desktop + phone)
-    Expired cards show “Expired — images are kept for 14 days” and lose their
-    actions. Failed generations show “Token refunded” or “Free credit
-    restored”. Community download counts and use notes stay on the Community
-    page.
+    After 14 days, paid photos expire and their files are no longer available
+    from My photos. A failed enhancement may show “Token refunded” or “Free
+    credit restored”.
 - Community status pill [My photos card / preview] (desktop + phone)
     Shows whether your Community post is pending review, published or
     unpublished. To update a saved photo, choose Edit → Finish → Update
@@ -1043,23 +1006,20 @@ Community
 Browse the latest photos, choose one of three free versions or send the
 photographer a note.
 - Newest first [Community grid] (desktop + phone)
-    Photos are ordered newest-published first. There is no featured, pinned or
-    sort control in the Community — the latest approvals lead.
+    The most recently published Community photos appear first.
 - Community card preview [Community grid] (desktop + phone)
     Click or tap to open the fullscreen before/after viewer. Hover (or
     keyboard focus) reveals the original Before photo behind the creator's
     final edit.
 - Photo by [Community card / viewer] (desktop + phone)
-    The maker's byline. A post with a display name reads “Photo by {name}”; a
-    post shared without one reads “Shared with the 8image Community” on cards
-    (the viewer title is “Community photo”). The display name is optional and
-    set when sharing.
-- Copy credit [Community card / viewer / “Using this photo?” prompt] (desktop + phone)
-    Copies a ready-to-paste credit line: “Photo by {name} — 8image Community ·
-    <origin>/showcase” (or “Shared with the 8image Community ·
-    <origin>/showcase” when no display name was given). The label switches to
-    “Copied”. Credit is optional — no attribution is required to use a
-    Community photo.
+    The byline shows “Photo by” and the name the photographer chose when
+    sharing. If they left the name blank, the card says “Shared with the
+    8image Community”.
+- Copy credit [Community card / viewer / “Using this photo?” prompt] (desktop
+  + phone)
+    Copies a credit line with the photographer’s name when available and a
+    link to the Community. The label changes to Copied. Giving credit is
+    optional.
 - Final edit (the After image) [Community card / viewer] (desktop + phone)
     After shows the creator’s saved crop, dimensions, tilt, rotation and zoom
     without branding. Older photos without a saved edit show the enhanced 8K
@@ -1073,24 +1033,22 @@ photographer a note.
 - Download (Community) [Community card / viewer] (desktop + phone)
     Gives you the creator’s final edit without branding. The preview on the
     page is smaller than the full file.
-- Downloaded N times [Community card / viewer / Your Community receipts] (desktop + phone)
+- Downloaded N times [Community card / viewer / Your Community receipts]
+  (desktop + phone)
     Appears after the first download. Each of the three versions counts
     separately. Photographers can check the count in Your Community posts →
     View receipts.
-- Using this photo? [After any Community download — card, viewer or landing result viewer] (desktop + phone)
-    An optional use note prompt that opens after a download starts (the
-    download is never blocked; it appears at most once per photo per visit).
-    Pick what you're using the photo for — Personal use or wallpaper, Social
-    media, Blog, article or newsletter, School or research, Client or
-    commercial project or Something else — add an optional note (up to 240
-    characters), optionally Copy credit, then Send to photographer or No
-    thanks. No login or email is needed; the note goes only to the
-    photographer, and skipping is fine. A thank-you state confirms the send.
-- Your Community posts [Community page — signed in, with published posts] (desktop + phone)
-    A panel for owners with published Community posts, showing “N photos
-    shared · X downloads · Y use notes” and the note “Receipts stay here after
-    photos leave My photos.” Choose View receipts for the per-post detail.
-    Hidden when you have no published posts or are signed out.
+- Using this photo? [After any Community download — card, viewer or landing
+  result viewer] (desktop + phone)
+    When the download starts, you can choose how you’ll use the photo and add
+    a note of up to 240 characters. Choose Send to photographer or skip with
+    No thanks. Only the photographer sees your note. The prompt appears at
+    most once per photo per visit.
+- Your Community posts [Community page — signed in, with published posts]
+  (desktop + phone)
+    Sign in to see totals for your published photos, downloads and use notes.
+    Choose View receipts for each photo’s details. This panel appears once you
+    have a published post.
 - View receipts [Community → Your Community posts] (desktop + phone)
     Only you can see your receipts. Each published photo lists its publication
     date, download count, total use notes and up to 100 of the newest notes.
@@ -1100,16 +1058,14 @@ photographer a note.
     Shows Original photo and Enhanced 8K. All three downloads are free without
     signing in. Visitors cannot edit the post.
 - Report [Community card] (desktop + phone)
-    Opens the report dialog (“Report this Community image”) with three reasons
-    — Copyright or trademark, Privacy or personal safety, Other concern — plus
-    optional details. Reports are reviewed by the team; you can also use
-    /report-abuse.
+    Choose a reason in Report this Community image and add details if you
+    like. You can also use Report abuse.
 - View mode: Before / After / Both [Viewer top bar] (desktop + phone)
-    Switch the viewer between the original, the creator's final edit preview
-    and the comparison. In Both, use the Slider layout (drag the orange handle
-    or the hidden range) or Side by side.
+    Before shows the original and After shows the creator’s edit. In Both,
+    drag the orange handle to compare them or choose Side by side.
 - Previous / Next result [Viewer stage] (desktop + phone)
-    Browse other Community photos without leaving the viewer. Keyboard: ← / →.
+    Browse other photos without leaving the viewer. You can also use the left
+    and right arrow keys.
 - Close viewer [Viewer top-right] (desktop + phone)
     Closes the viewer (Esc also works). The dialog keeps keyboard focus until
     it closes.
@@ -1121,18 +1077,19 @@ Account hub, billing & support
 ------------------------------------------------------------------------------
 The Account hub tabs, tokens, receipts, password, your data and getting help.
 - Sign in / Create account [Public header / login / signup] (desktop + phone)
-    Email + password, or continue with Google, GitHub, X or TikTok where
-    enabled. Creating an account may send a verification email; verifying
-    unlocks free-trial credits when required.
+    Use email and password or a sign-in provider shown on the page. Verify
+    your email if prompted. Free trials are subject to account, device and
+    network limits.
 - Forgot password / Reset password [Sign in] (desktop + phone)
-    Sends a reset link to your email address if it is registered. Reset links
-    expire; you can request a new one.
+    Enter the email you used to sign up. If it’s registered, you’ll receive a
+    reset link. Request a new one if it expires.
 - Top up $X [Account → Tokens & billing] (desktop + phone)
-    Starts a secure Stripe Checkout for that pack. Tokens are added after
-    payment is confirmed; larger packs have a lower price per image.
+    Opens Stripe Checkout for the selected pack. Tokens appear after payment
+    is confirmed.
 - Manage billing & invoices [Account → Tokens & billing] (desktop + phone)
-    Opens the Stripe Customer Portal for receipts, invoices and payment
-    methods. It sits at the top of the Tokens & billing tab.
+    When Stripe billing is available, this button at the top of Tokens &
+    billing opens the Stripe portal for receipts, invoices and payment
+    methods.
 - Change / Set password [Account → Profile & security] (desktop + phone)
     Change your password, or set one if you have only used a linked sign-in.
     Changing it signs out every other browser.
@@ -1145,7 +1102,8 @@ The Account hub tabs, tokens, receipts, password, your data and getting help.
     Deletes your profile, linked sign-ins, generation history, saved edits and
     remaining tokens. Approved Community posts stay public unless support
     removes them.
-- Contact / Report abuse [Footer, FAQ, Account → Help, /contact and /report-abuse] (desktop + phone)
+- Contact / Report abuse [Footer, FAQ, Account → Help, /contact and
+  /report-abuse] (desktop + phone)
     Reach the team about enhancements, billing, accounts, privacy or Community
     abuse. Include your account email and any relevant result details.
 
@@ -1181,11 +1139,10 @@ A: Open Adjust and choose a tool. For Rotate, Vertical or Horizontal, drag the
    move the photo, open Crop or select Zoom in Adjust.
 
 Q: I can't upload my photo — it's rejected or nothing happens.
-A: Check the format (JPEG, PNG, WebP or HEIC/HEIF) and size (up to 50 MB).
-   iPhone HEIC photos are converted on our server; if that fails, export it as
-   JPEG from Photos. Very large images are optimised automatically. On Brave
-   for Android, turn Shields off for image.8thfloorhq.com — Shields can block
-   uploads before they reach us — or open the site in Chrome or Firefox.
+A: Check the format (JPEG, PNG, WebP or HEIC/HEIF) and size (up to 50 MB). If
+   an iPhone photo fails to convert, export it as a JPEG and try again. If
+   uploads stall in Brave for Android, try opening the site in Chrome or
+   Firefox.
 
 Q: Why can't I edit my free-trial result?
 A: Free trials include a watermarked 8K PNG. Choose Download from the result
@@ -1207,10 +1164,10 @@ A: Choose Edit on your saved photo. If you change the image, go to Finish and
    extra credit.
 
 Q: My image says Expired — can I get it back?
-A: Download your copies within 14 days of enhancement. After that, the files
-   expire and you can no longer download them or update their Community posts.
-   Published posts and receipts stay available in Community → Your Community
-   posts.
+A: Download your copies within 14 days of enhancement. After expiry you can no
+   longer download from My photos or update an existing Community post. If you
+   shared the photo, its published versions and receipts are still available
+   in Community.
 
 Q: The preview looks softer than my download (or vice versa).
 A: The site displays smaller previews so pages load quickly. Download renders
@@ -1227,37 +1184,30 @@ A: A logo-only mark needs Show logo turned on in Brand and the text field
    image.8thfloorhq.com watermark so Add branding always shows something.
 
 Q: Why does my branding stop before the image edge?
-A: Check whether a Background box is on: the box is the visible block and
-   stays fully inside the image, so padding and corner radius keep it off the
-   edge. With Background set to None, the visible ink (glyphs, logo and
-   outline) can be dragged right up to the edge — invisible padding no longer
-   blocks it, and nothing can go outside the image. Quick-position cells
-   intentionally sit about 4% inside the corner.
+A: Check whether a Background box is on. Its padding keeps the mark away from
+   the edge. In Brand → Style, set Background box to None and drag the visible
+   ink of the text, outline or logo to the edge. Quick position leaves about a
+   4% margin in the corners.
 
 Q: I can't find a font, or the font list is empty.
-A: Use the search box in Brand → Font or clear the category filter back to
-   All. The catalog loads in pages, so scroll the list or press “Load more
-   fonts” until you find the family. A connection problem shows an inline
-   message — retry when you're back online. If a font preview fails, the text
-   falls back to a readable font; choosing a built-in family such as Space
-   Grotesk always works offline.
+A: Open Brand → Font, choose All and search by name. Scroll the list or choose
+   Load more fonts. If the list won’t load, check your connection and try
+   again. If a preview is missing, try a built-in font such as Space Grotesk.
 
 Common questions
 ------------------------------------------------------------------------------
 Q: What does 8image do?
-A: 8image enhances a photo you upload with Nano Banana 3 so it looks like it
-   was shot on a high-end full-frame camera, then delivers a true 8K PNG.
-   Light, colour, clarity and texture are improved while faces, objects and
-   composition stay the same. Use Crop to frame the shot, Adjust to straighten
-   the photo and Brand to add an optional mark. AI output can still be
-   imperfect — always check your result before using it.
+A: 8image enhances a photo with Nano Banana 3 and produces an 8K PNG. The
+   enhancement focuses on lighting, colour, clarity and texture. Use Compare
+   to check the result against your original. On paid photos you can crop,
+   straighten or add your own branding before downloading.
 
 Q: How much does it cost?
-A: Up to 2 free watermarked enhancements are available subject to per-account,
-   device and network limits. After that, each successful image costs 1 token.
-   Prepaid packs start at $1; larger packs are cheaper per image. There is no
-   subscription and tokens never expire. Failed renders restore the token
-   automatically. Top up under Account → Tokens & billing.
+A: Each successful paid enhancement costs one token. Prepaid tokens never
+   expire. Check prices in Account → Tokens & billing. Available tokens are
+   used before free trials. Eligible users can enhance up to 2 images for free
+   with a watermark. Limits apply per account, device and network. You may
+   need to verify your email.
 
 Q: What resolution and file format do I get?
 A: Download saves a PNG at the full resolution of your crop. Presets set only
@@ -1273,9 +1223,9 @@ A: Yes. Download gives you a watermarked 8K PNG. Paid enhancements start with
    free of added branding.
 
 Q: Will 8image change my face or the scene?
-A: No. The enhancement prompt is constrained to lighting, colour, clarity and
-   texture while preserving identity, objects, text and composition. AI output
-   can still be imperfect, so check the result before you rely on it.
+A: It can. The enhancement aims to preserve faces, objects, text and
+   composition, but AI can change details. Open Compare and check important
+   features, especially faces and lettering, before using the photo.
 
 Q: What is the Community, and how do rewards work?
 A: Community shows approved photos newest first. Download gives visitors the
@@ -1285,49 +1235,38 @@ A: Community shows approved photos newest first. Download gives visitors the
    approvals earn one token. Admin posts and updates earn no extra credit.
 
 Q: Can I use images from the Community?
-A: Yes. Approved Community photos are public and permanent. You can download,
-   share, modify and use any of the three versions, including commercially,
-   without attribution. To thank the photographer, choose Copy credit or send
-   a note after downloading. Only share photos you own or have the rights to
-   publish. Report a concern on the card or at /report-abuse.
+A: Yes. You can download, share, modify and use any of the three versions,
+   including commercially, without attribution. To thank the photographer,
+   choose Copy credit or send a note after downloading. Report a concern on
+   the card or at /report-abuse.
 
 Q: How private are my images?
-A: Your images stay private unless you choose to share them with the Community
-   and they are approved. Images are sent to Kie.ai for processing. Paid and
-   admin full-resolution files are stored temporarily on 8image for 14 days
-   and deleted automatically; free-trial results are not stored at full
-   resolution. Approved Community posts stay public permanently; removal via
-   support stops future listing, but copies already downloaded cannot be
-   recalled. Analytics are first-party and cookie-less — see the Privacy
-   Policy.
+A: 8image sends photos to Kie.ai for processing. Your photos are private
+   unless you share them with the Community and they are approved. Paid and
+   admin files stay in My photos for 14 days. 8image does not store
+   full-resolution trial results. Approved posts stay public after account
+   deletion. Support can remove a listing, but copies already downloaded
+   cannot be recalled.
 
 Q: How do I delete my account or export my data?
 A: Open Account → Profile & security → Download my data for a JSON copy of
    your account, history, saved edits, Community posts, purchases and token
-   history. Account → Profile & security → Delete account removes your
-   profile, linked sign-ins, generation history and saved edits. Approved
-   Community posts are permanent under the Community terms; contact support if
-   you want one removed from future listing.
+   history. Delete account removes your profile, linked sign-ins, generation
+   history and saved edits. Approved Community posts stay public unless
+   removed. Contact support to request removal.
 
 Q: How do I get help with billing or a bug?
-A: Use Contact support and include your account email, the approximate time,
-   what you expected and what happened. For billing, Account → Tokens &
-   billing → Manage billing & invoices handles receipts, invoices and payment
-   methods. Account → Help collects shortcuts to this guide, Contact support
-   and Report abuse. Refund rules are in the Refund Policy; report abusive or
-   infringing Community content at /report-abuse.
+A: Choose Contact support. Include your account email, the approximate time,
+   what you expected and what happened. Find receipts and payment methods in
+   Account → Tokens & billing → Manage billing & invoices. Account → Help
+   links to support and Report abuse.
 
 Q: What is the “Using this photo?” prompt?
-A: After you download any Community file — from a card, the viewer or the
-   landing page's result viewer — an optional “Using this photo?” prompt opens
-   while the download starts. It never blocks the download and appears at most
-   once per photo per visit. Pick what you're using it for (Personal use or
-   wallpaper, Social media, Blog, article or newsletter, School or research,
-   Client or commercial project or Something else), add an optional note (up
-   to 240 characters), optionally Copy credit, then choose Send to
-   photographer or No thanks. No account or email is needed; the note goes
-   only to the photographer, and No thanks (or closing the prompt) skips it.
-   After sending, a thank-you state confirms it.
+A: This optional prompt appears at most once per photo per visit. Your
+   download has already started. Choose how you’ll use the photo, add an
+   optional note of up to 240 characters and choose Send to photographer. Only
+   the photographer sees your note. No account or email is needed. You can
+   also choose Copy credit or skip the prompt with No thanks.
 
 Q: Where can I see downloads and use notes for my Community posts?
 A: Sign in and open Community → Your Community posts → View receipts. For each
@@ -1342,25 +1281,27 @@ A: Use New photo to enhance an image. My photos keeps your recent results and
    shared by their creators. Find your account settings and billing in the
    avatar menu or the Account tab on your phone.
 
-GETTING HELP
+12  GETTING HELP
 ==============================================================================
-If a button is not doing what this guide says, or you need a hand with
-billing, a submission or your data, send a message and include your account
-email and the approximate time. Account → Help in the Account hub also
-collects shortcuts to this guide, pricing help, Contact support and Report
-abuse. Reports about Community content go through Report abuse.
+For help with billing, a photo or your account, contact support. Include your
+account email, what happened and the approximate time. To flag a Community
+post, choose Report abuse.
 
-Contact support:   /contact
-Report abuse:      /report-abuse
+Contact support — Billing, accounts, bugs, privacy
+    https://image.8thfloorhq.com/contact
+Report abuse — Infringing or unsafe content
+    https://image.8thfloorhq.com/report-abuse
+Community — Browse real photos, free to use
+    https://image.8thfloorhq.com/showcase
+Your account — Profile & security, tokens & billing, help
+    https://image.8thfloorhq.com/account
+Terms of Service — The rules of the service
+    https://image.8thfloorhq.com/terms
+Privacy Policy — Data, images and processors
+    https://image.8thfloorhq.com/privacy
+Refund Policy — Token packs and trial credits
+    https://image.8thfloorhq.com/refunds
+Acceptable Use — What you can upload
+    https://image.8thfloorhq.com/acceptable-use
 
-Contact support    /contact  — Billing, accounts, bugs, privacy
-Report abuse       /report-abuse  — Infringing or unsafe content
-Community          /showcase  — Browse real photos, free to use
-Your account       /account  — Profile & security, tokens & billing, help
-Terms of Service   /terms  — The rules of the service
-Privacy Policy     /privacy  — Data, images and processors
-Refund Policy      /refunds  — Token packs and trial credits
-Acceptable Use     /acceptable-use  — What you can upload
-
-Demo media: https://image.8thfloorhq.com/help/
-This guide is generated from the same content as the help page.
+Watch the demos at https://image.8thfloorhq.com/help#demos

@@ -62,13 +62,13 @@ const FEATURES = [
   {
     icon: Camera,
     title: "DSLR-grade enhancement",
-    body: "Rebalanced lighting, film-like color and crisp micro-contrast — with zero changes to faces, objects or composition.",
+    body: "Improve the lighting, color and detail in your photo. Compare it with the original to check faces, objects and composition.",
   },
   {
     icon: InfinityIcon,
-    title: "True 8K PNG downloads",
+    title: "8K photos and full-resolution crops",
     body: (freeCount, retentionDays) =>
-      `Crop for any platform, rotate without black edges and compare before saving. Website previews are downscaled for fast loading — downloads are full-resolution 8K PNGs. Paid and admin results keep the full-resolution original and 8K PNG for ${retentionDays} days; free trial results stay on Kie.ai and are watermarked.`,
+      `Download a paid photo as an 8K PNG or crop it at the full resolution of the selected area. We keep the original and the 8K photo for ${retentionDays} days. Free trial photos stay on Kie.ai and include a watermark.`,
   },
   {
     icon: Zap,
@@ -338,8 +338,7 @@ export default function AuthPage({ auth, initialMode = "login", nextPath = "/", 
                 rebuilt at <span className="text-orange-500">8K.</span>
               </h1>
               <p className="mt-4 max-w-md text-[15px] leading-relaxed text-muted-foreground">
-                8image turns everyday shots into full-frame camera quality while keeping
-                every face, object and detail exactly where it was.
+                Turn an everyday shot into an 8K photo with AI lighting and color adjustments.
               </p>
             </div>
           </div>

@@ -517,7 +517,7 @@ export default function App() {
                 ? `Account created! We sent a verification link to ${email} — verify it to unlock your free trial enhancements.`
                 : `Account created! We sent a verification link to ${email}.${
                     noTrial
-                      ? " The free trial isn't available for this network or device, but you can top up from $1 in Account → Tokens & billing."
+                      ? " The free trial isn't available for this account. You can buy tokens in Account → Tokens & billing."
                       : ""
                   }`,
           });
@@ -525,7 +525,7 @@ export default function App() {
           setNotice({
             type: "info",
             message:
-              "Account created — the free trial isn't available for this network or device. You can top up from $1 in Account → Tokens & billing.",
+              "Account created. The free trial isn't available for this account. You can buy tokens in Account → Tokens & billing.",
           });
         }
       }

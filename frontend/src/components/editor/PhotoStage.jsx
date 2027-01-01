@@ -3,6 +3,8 @@ import { adjustmentValue, swipeValue } from "./AdjustControls";
 import { EditorPreview } from "./EditorPreview";
 import { FULL_CROP, reframe, resizeCrop } from "@/lib/editor";
 
+const CROP_CORNERS = { nw: "top left", ne: "top right", sw: "bottom left", se: "bottom right" };
+
 function Grid({ precise }) {
   return (
     <div className="edit-grid" data-testid="editor-grid" aria-hidden="true" data-precise={precise}>
@@ -206,16 +208,16 @@ export function PhotoStage({
             moving={dragging || rulerMoving} watermark={watermark} logoImage={logoImage} onLayout={onLayout} />
           {cropping && (
             <div className="edit-frame" data-testid="editor-crop" role="group" tabIndex={0}
-              aria-label="Crop frame. Move the photo with arrow keys. Use Alt and arrows to resize."
+              aria-label="Crop frame. Move the photo with the arrow keys. Hold Alt and use the arrow keys to resize the frame."
               onKeyDown={(e) => keyDown(e)}
               style={{
                 left: `${crop.x * 100}%`, top: `${crop.y * 100}%`,
                 width: `${crop.w * 100}%`, height: `${crop.h * 100}%`,
               }}>
               <Grid precise={dragging} />
-              {["nw", "ne", "sw", "se"].map((pos) => (
+              {Object.entries(CROP_CORNERS).map(([pos, corner]) => (
                 <button key={pos} type="button" role="button" tabIndex={0}
-                  aria-label={`Resize crop from ${pos} corner — arrow keys resize`}
+                  aria-label={`Resize crop from ${corner} corner with the arrow keys.`}
                   data-handle={pos} onKeyDown={(e) => keyDown(e, pos)} />
               ))}
             </div>

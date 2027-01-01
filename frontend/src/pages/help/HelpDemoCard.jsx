@@ -305,12 +305,12 @@ export default function HelpDemoCard({ demo, manifest }) {
           <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground/80">
             <span className="inline-flex items-center gap-1.5">
               <Sparkles className="h-3 w-3 text-orange-400" aria-hidden="true" />
-              Recorded on the real UI
+              Recorded in 8image with sample photos
             </span>
             <span className="text-muted-foreground/40" aria-hidden="true">
               ·
             </span>
-            <span>No audio — captions on playback, full text below</span>
+            <span>{mode === "gif" ? "Read the transcript below" : "Silent video with captions"}</span>
             {mode === "gif" && !gifError && (
               <>
                 <span className="text-muted-foreground/40" aria-hidden="true">
@@ -368,9 +368,7 @@ export default function HelpDemoCard({ demo, manifest }) {
                 ))}
               </ul>
               <p className="mt-3 text-[10px] leading-relaxed text-muted-foreground/70">
-                Recorded length {duration}. The clip is muted and has no audio track;
-                timestamps are approximate. Captions appear on the video while it
-                plays, and this page is the complete text alternative.
+                Recorded length {duration}. Transcript times are rounded to the nearest second.
               </p>
             </div>
           </details>

@@ -4,8 +4,8 @@ import { cn } from "@/lib/utils";
 import { HelpLink, LANDING_SHELL, SectionKicker } from "./primitives";
 
 /**
- * "Three taps to 8K." — the three real pipeline frames (original → relit →
- * cropped 8K) as a triptych of tall photographs, connected by arrow markers
+ * "Three steps to 8K." — the three pipeline frames (original → relit →
+ * cropped) as a triptych of tall photographs, connected by arrow markers
  * and the soft orange scan sweep on the enhanced frame.
  */
 export function PipelineSection({ steps, onHelp }) {
@@ -19,13 +19,13 @@ export function PipelineSection({ steps, onHelp }) {
           <div>
             <SectionKicker index="03">How it works</SectionKicker>
             <h2 className="mt-5 font-display text-4xl font-bold leading-[1] tracking-[-0.03em] text-white sm:text-5xl lg:text-[3.6rem]">
-              Three taps to 8K.
+              Three steps to 8K.
             </h2>
           </div>
           <div className="flex flex-col items-start gap-1.5 lg:items-end lg:pb-1 lg:text-right">
             <p className="max-w-sm text-[15px] leading-relaxed text-muted-foreground">
-              No presets, no sliders, no editing skills. Drop a photo in, let Nano Banana 3 do the
-              lighting, then crop and take the 8K.
+              Nano Banana 3 adjusts the light for you. On paid photos, you can also straighten
+              the horizon, choose a crop and add your logo before downloading.
             </p>
             <HelpLink onClick={onHelp}>Open the help guide</HelpLink>
           </div>
@@ -96,7 +96,7 @@ export function PipelineSection({ steps, onHelp }) {
                       </div>
                       <span className="absolute bottom-3 right-3 z-10 inline-flex items-center gap-1.5 rounded-full bg-orange-500 px-2.5 py-1 font-display text-[10px] font-bold uppercase tracking-[0.14em] text-black">
                         <Download className="h-3 w-3" aria-hidden="true" />
-                        8K PNG
+                        PNG
                       </span>
                     </>
                   )}
@@ -132,11 +132,11 @@ export function PipelineSection({ steps, onHelp }) {
           <span aria-hidden="true" className="text-orange-500/70">
             ∞
           </span>
-          <span>Nano Banana 3 relight, no scene rewrite</span>
+          <span>Nano Banana 3 lighting and color adjustments</span>
           <span aria-hidden="true" className="text-orange-500/70">
             ∞
           </span>
-          <span>Free trials are watermarked · paid packs are clean 8K PNG</span>
+          <span>Free trials include a watermark · paid photos start with a clean 8K PNG</span>
         </p>
       </div>
     </section>

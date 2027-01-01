@@ -69,7 +69,6 @@ SAMPLE = FRONTEND / "public" / "samples" / "valley-before.webp"
 PW_EMAIL = "pwuser@example.com"
 PW_PASSWORD = "TestPass1!"
 DEFAULT_PORT = 5573
-DEFAULT_BASE = f"http://127.0.0.1:{DEFAULT_PORT}"
 DESKTOP = {"width": 1440, "height": 900}
 PHONE = {"width": 390, "height": 844}
 
@@ -582,14 +581,14 @@ def _show_download_options(page, panel, rec: Recorder, prefix: str) -> None:
     help_button = panel.get_by_role("button", name="Help for Download", exact=True)
     help_button.hover()
     page.get_by_role("tooltip").first.wait_for(state="visible", timeout=5000)
-    rec.beat("Hover over the question mark to see what Download gives you. On a phone, tap it.")
+    rec.beat("Hover over or tap the ? beside Download for help.")
     pause(page, 2400)
     toggle = panel.get_by_test_id(f"{prefix}-versions-toggle")
     toggle.click()
     enhanced = panel.get_by_test_id(f"{prefix}-download-raw")
     enhanced.wait_for(state="visible", timeout=5000)
     enhanced.scroll_into_view_if_needed()
-    rec.beat("Open Other versions for the Original photo or the Enhanced 8K without edits.")
+    rec.beat("Open Other versions for Original photo or Enhanced 8K.")
     pause(page, 2400)
     toggle.click()
     pause(page, 450)
@@ -598,11 +597,11 @@ def _show_download_options(page, panel, rec: Recorder, prefix: str) -> None:
 def rec_enhance_desktop(page, base: str, rec: Recorder) -> None:
     page.goto(base + "/", wait_until="domcontentloaded")
     page.get_by_role("heading", name="Enhance a photo").wait_for(timeout=20000)
-    rec.beat("Enhance a photo — upload a phone photo and get a DSLR-quality 8K PNG.")
+    rec.beat("Open New photo to get started.")
     pause(page, 900)
     page.locator('input[type="file"]').set_input_files(str(SAMPLE))
     page.get_by_text("Photo ready ✓").wait_for(timeout=20000)
-    rec.beat("Choose a photo — JPEG, PNG, WebP or HEIC, up to 50 MB. Here, the valley sample.")
+    rec.beat("Choose a photo from your device.")
     pause(page, 1700)
     page.get_by_role("button", name="Enhance to 8K", exact=True).click()
     rec.beat("Click Enhance to 8K. If the enhancement fails, you get your token back.")
@@ -612,12 +611,12 @@ def rec_enhance_desktop(page, base: str, rec: Recorder) -> None:
     dismiss_notice(page)
     page.get_by_test_id("result-actions").scroll_into_view_if_needed()
     pause(page, 800)
-    rec.beat("Choose Edit & download to prepare your photo, or Compare to check the result first.")
+    rec.beat("Choose Edit & download or Compare.")
     pause(page, 2100)
     page.get_by_test_id("compare-button").click()
     compare = page.get_by_role("dialog", name="Compare original and enhanced images")
     compare.wait_for(state="visible", timeout=6000)
-    rec.beat("Compare checks the original against the enhanced photo side by side. Esc closes it.")
+    rec.beat("Compare shows both images side by side. Press Esc to return.")
     pause(page, 2000)
     page.keyboard.press("Escape")
     compare.wait_for(state="detached", timeout=5000)
@@ -657,11 +656,11 @@ def rec_editor_desktop(page, base: str, rec: Recorder) -> None:
     dialog = page.get_by_role("dialog", name="Edit and crop image")
     dialog.wait_for(state="visible", timeout=20000)
     pause(page, 1400)
-    rec.beat("Crop opens first. Choose a shape or open Aspect ratio for more options.")
+    rec.beat("In Crop, choose an aspect ratio.")
     pause(page, 1700)
 
     choose_square(dialog)
-    rec.beat("Choose Square for a 1:1 crop. Full resolution shows how many pixels you’ll keep.")
+    rec.beat("Choose Square for a 1:1 crop at full resolution.")
     pause(page, 2200)
     rec.beat("Drag the photo under the frame. Use the grid to line up your shot.")
     pause(page, 700)
@@ -680,7 +679,7 @@ def rec_editor_desktop(page, base: str, rec: Recorder) -> None:
     pause(page, 650)
     drag_ruler(page, "#editor-rotation", 22)
     pause(page, 600)
-    rec.beat("Choose Vertical or Horizontal for perspective. Use the buttons to fine-tune each angle.")
+    rec.beat("Try Vertical and Horizontal. Use the angle buttons to fine-tune.")
     for tool in ("tilt", "tilt-side"):
         dialog.get_by_test_id(f"editor-tool-{tool}").click()
         pause(page, 650)
@@ -717,13 +716,13 @@ def rec_editor_desktop(page, base: str, rec: Recorder) -> None:
 
     dialog.get_by_test_id("editor-tab-finalize").click()
     pause(page, 850)
-    rec.beat("In Finish, check the crop dimensions, adjustments and branding.")
+    rec.beat("Check the preview in Finish.")
     pause(page, 2000)
     rec.beat("Choose Save photo to confirm your edits.")
     pause(page, 550)
     _save_photo_and_wait(page, dialog)
     pause(page, 800)
-    rec.beat("Download saves a copy to your device. Share with Community is a separate choice.")
+    rec.beat("Choose Download. Sharing is optional.")
     pause(page, 2100)
 
 
@@ -741,7 +740,7 @@ def rec_branding_logo_edge(page, base: str, rec: Recorder) -> None:
     dialog.get_by_test_id("branding-add").click()
     pause(page, 1350)
 
-    rec.beat("Logo → Show logo adds the built-in infinity mark beside the text.")
+    rec.beat("In Logo, turn on Show logo for the infinity mark.")
     dialog.get_by_test_id("branding-logo-section").locator("button").first.click()
     pause(page, 600)
     toggle = dialog.get_by_role("switch", name="Show logo with branding")
@@ -770,7 +769,7 @@ def rec_branding_logo_edge(page, base: str, rec: Recorder) -> None:
     drag_range(page, "#watermark-scale", 0.05, 0.95, 0.24)
     pause(page, 1000)
 
-    rec.beat("Quick position bottom-left aligns the block about 4% inside the corner.")
+    rec.beat("Choose the bottom left.")
     quick = dialog.get_by_test_id("quick-position-2-0")
     quick.scroll_into_view_if_needed()
     pause(page, 250)
@@ -789,7 +788,7 @@ def rec_branding_logo_edge(page, base: str, rec: Recorder) -> None:
     page.mouse.up()
     pause(page, 1600)
 
-    rec.beat("Add a Background box. Now the box is the visible block and stays fully inside.")
+    rec.beat("Try a Background box. The whole box stays inside the photo.")
     dialog.get_by_test_id("branding-style-section").locator("button").first.click()
     pause(page, 600)
     background = dialog.get_by_test_id("watermark-background")
@@ -810,7 +809,7 @@ def rec_branding_logo_edge(page, base: str, rec: Recorder) -> None:
     pause(page, 900)
     _save_photo_and_wait(page, dialog)
     pause(page, 900)
-    rec.beat("Download includes your branding. Other versions and Community posts leave it out.")
+    rec.beat("Only your Download includes branding.")
     pause(page, 2000)
 
 
@@ -824,7 +823,7 @@ def rec_download_history(page, base: str, rec: Recorder) -> None:
     pause(page, 1000)
     dialog.get_by_test_id("editor-tab-finalize").click()
     pause(page, 900)
-    rec.beat("Happy with the photo as it is? Go straight to Finish and choose Save photo.")
+    rec.beat("To skip editing, choose Finish → Save photo.")
     pause(page, 1500)
     _save_photo_and_wait(page, dialog)
     pause(page, 700)
@@ -836,18 +835,18 @@ def rec_download_history(page, base: str, rec: Recorder) -> None:
     info.value
     dialog.get_by_test_id("editor-success").wait_for(state="visible", timeout=45000)
     pause(page, 1100)
-    rec.beat("Download complete shows the file name, dimensions and size. Choose Keep editing to return.")
+    rec.beat("Check the file details. Choose Keep editing to return.")
     pause(page, 2100)
     dialog.get_by_test_id("editor-success-keep-editing").click()
     pause(page, 1000)
-    rec.beat("Use the tabs to make changes or close the editor with ×.")
+    rec.beat("Use a tab to edit or × to close.")
     pause(page, 1700)
     dialog.get_by_role("button", name="Close editor", exact=True).click()
     dialog.wait_for(state="detached", timeout=10000)
     saved_download = page.get_by_test_id("history-download-final").first
     saved_download.wait_for(state="visible", timeout=10000)
     saved_download.hover()
-    rec.beat("Next time, choose Download right from My photos. Choose Edit to make changes.")
+    rec.beat("Now choose Download or Edit in My photos.")
     pause(page, 2600)
 
 
@@ -857,20 +856,20 @@ def rec_gallery_desktop(page, base: str, rec: Recorder) -> None:
     card = page.locator('button[aria-label^="Open fullscreen before and after viewer"]').first
     card.wait_for(state="visible", timeout=25000)
     pause(page, 1200)
-    rec.beat("The Community shows approved photos newest first — here, the creator's final edit, with a Photo by byline and Copy credit.")
+    rec.beat("Community shows the newest posts first. Look for Photo by and Copy credit on the card.")
     pause(page, 2500)
     card.scroll_into_view_if_needed()
     pause(page, 400)
     card.hover()
     pause(page, 1400)
-    rec.beat("Hover a card to peek at the original Before photo.")
+    rec.beat("Hover to see the original photo.")
     pause(page, 900)
 
     card.click()
     viewer = page.locator('[role="dialog"][aria-modal="true"]').last
     viewer.wait_for(state="visible", timeout=10000)
     pause(page, 1300)
-    rec.beat("Drag the handle to compare the original photo with the creator's edit.")
+    rec.beat("Drag the handle to compare the original photo with the creator’s edit.")
     pause(page, 1500)
     slider_input = viewer.locator('input[aria-label="Reveal before and after"]')
     frame = slider_input.locator("xpath=..")
@@ -887,7 +886,7 @@ def rec_gallery_desktop(page, base: str, rec: Recorder) -> None:
     page.mouse.up()
     pause(page, 1100)
 
-    rec.beat("Switch Before, After and Both — then choose Side by side.")
+    rec.beat("Try Before, After and Both, then choose Side by side.")
     viewer.get_by_role("tab", name="Before", exact=True).click()
     pause(page, 800)
     viewer.get_by_role("tab", name="After", exact=True).click()
@@ -898,7 +897,7 @@ def rec_gallery_desktop(page, base: str, rec: Recorder) -> None:
     pause(page, 1400)
 
     _show_download_options(page, viewer, rec, "showcase")
-    rec.beat("Download gives you the creator's edit without branding. All three versions are free.")
+    rec.beat("Download saves the creator’s edit without branding.")
     pause(page, 1800)
 
     # A public download fires first, then optionally opens the "Using this photo?"
@@ -912,7 +911,7 @@ def rec_gallery_desktop(page, base: str, rec: Recorder) -> None:
     prompt = page.get_by_role("dialog", name="Using this photo?")
     prompt.wait_for(state="visible", timeout=10000)
     pause(page, 1100)
-    rec.beat("A download can open an optional “Using this photo?” prompt — pick a use type, add a note, or skip.")
+    rec.beat("In “Using this photo?”, send a note or skip with No thanks.")
     pause(page, 1700)
     prompt.get_by_test_id("community-use-type-personal").click()
     pause(page, 550)
@@ -927,7 +926,7 @@ def rec_gallery_desktop(page, base: str, rec: Recorder) -> None:
     prompt.wait_for(state="detached", timeout=8000)
     pause(page, 700)
 
-    rec.beat("The arrows browse other photos. Esc or the close button returns to the grid.")
+    rec.beat("Use the arrows to browse. Press Esc to return to the grid.")
     viewer.get_by_role("button", name="Next result").click()
     pause(page, 1700)
     page.keyboard.press("Escape")
@@ -964,20 +963,20 @@ def rec_mobile_editor(page, base: str, rec: Recorder) -> None:
     )
     pause(page, 700)
 
-    rec.beat("Tap the handle to hide the controls. Tap Adjust to bring them back.")
+    rec.beat("Hide the controls. Tap Adjust to reopen.")
     editor.get_by_test_id("editor-sheet-toggle").tap()
     pause(page, 1300)
     editor.get_by_test_id("editor-tab-adjust").tap()
     pause(page, 850)
 
-    rec.beat("Choose Rotate and drag the ruler sideways. Tap the angle buttons for small changes.")
+    rec.beat("Choose Rotate and drag the ruler. Tap −0.1° to fine-tune.")
     editor.get_by_test_id("editor-tool-rotation").tap()
     pause(page, 550)
     drag_ruler(page, "#editor-rotation", 23, touch=True)
     editor.get_by_test_id("editor-rotation-minus01").tap()
     pause(page, 850)
 
-    rec.beat("Choose Horizontal and swipe across the photo to correct its perspective.")
+    rec.beat("Choose Horizontal and swipe across the photo.")
     editor.get_by_test_id("editor-tool-tilt-side").tap()
     pause(page, 700)
     stage = editor.get_by_test_id("editor-stage")
@@ -987,7 +986,7 @@ def rec_mobile_editor(page, base: str, rec: Recorder) -> None:
     if float(page.locator("#editor-tilt-side").input_value()) == 0:
         raise RuntimeError("Swiping the preview did not change Horizontal")
     pause(page, 800)
-    rec.beat("Choose Zoom to check the magnification and drag the photo to reframe it.")
+    rec.beat("Choose Zoom and drag the photo to reframe it.")
     editor.get_by_test_id("editor-tool-zoom").tap()
     pause(page, 800)
     if float(page.locator("#editor-zoom").input_value()) <= 1:
@@ -1041,7 +1040,7 @@ def rec_mobile_editor(page, base: str, rec: Recorder) -> None:
     info.value
     editor.get_by_test_id("editor-success").wait_for(state="visible", timeout=45000)
     pause(page, 1200)
-    rec.beat("Choose Done to close. If you make more edits, choose Save photo again.")
+    rec.beat("Tap Done to close.")
     pause(page, 1900)
 
 
@@ -1064,7 +1063,7 @@ def rec_submit_gallery(page, base: str, rec: Recorder) -> None:
     modal = page.get_by_role("dialog", name="Share with Community")
     modal.wait_for(state="visible", timeout=10000)
     pause(page, 1400)
-    rec.beat("Read the terms. The original, enhanced 8K and your edit without branding become public.")
+    rec.beat("On approval, the original, enhanced 8K and unbranded edit become public.")
     pause(page, 2000)
 
     consent = modal.locator("#showcase-consent")
@@ -1076,12 +1075,12 @@ def rec_submit_gallery(page, base: str, rec: Recorder) -> None:
     pause(page, 350)
     modal.locator('textarea[placeholder^="Tell viewers"]').fill("Valley walk — softer haze, cleaner greens.")
     pause(page, 350)
-    rec.beat("Tick consent, add an optional display name and caption, then submit.")
+    rec.beat("Confirm consent and submit.")
     pause(page, 1300)
 
-    rec.beat("An admin reviews each post. Four approved customer posts earn one token.")
+    rec.beat("An admin reviews each customer post. Four approved posts earn one token.")
     modal.get_by_test_id("showcase-submit").click()
-    # The share render (final-edit preview + moderation copy) can take 5–15 s.
+    # Allow up to 45 seconds for the public preview and moderation copy.
     page.get_by_text("An admin will review it", exact=False).first.wait_for(timeout=45000)
     pause(page, 1400)
     pause(page, 1300)
@@ -1121,7 +1120,7 @@ def rec_submit_gallery(page, base: str, rec: Recorder) -> None:
     modal2.get_by_test_id("showcase-submit").click()
     page.get_by_text("pending admin review", exact=False).first.wait_for(timeout=45000)
     pause(page, 1600)
-    rec.beat("Customer updates are hidden until an admin re-approves — and no extra credit is awarded.")
+    rec.beat("Updates stay hidden during review and earn no extra credit.")
     pause(page, 1500)
     try:
         modal2.wait_for(state="detached", timeout=20000)
@@ -1294,7 +1293,7 @@ def main() -> None:
         raise SystemExit(f"unknown clip id(s): {', '.join(unknown)} — choose from {', '.join(DEMO_ORDER)}")
     selected = only or list(DEMO_ORDER)
 
-    base = (args.base_url or DEFAULT_BASE).rstrip("/")
+    base = (args.base_url or f"http://127.0.0.1:{args.port}").rstrip("/")
     host = (urlparse(base).hostname or "").lower()
     if host not in {"127.0.0.1", "localhost", "::1"}:
         raise SystemExit("Refusing to record against a non-loopback base URL. Use the isolated E2E server.")
@@ -1418,10 +1417,10 @@ def write_manifest(manifest: dict, base: str, started_at: str, selected: list[st
     manifest["generatedBy"] = "tools/help_media/capture.py"
     manifest["backend"] = f"isolated tests/e2e_server.py (mocked Kie/Stripe/email) at {base}"
     manifest["note"] = (
-        "Real recordings of the 8image UI against the seeded, mocked local E2E backend "
-        "(sample photos, 6144×8192 mock editor result). Desktop clips are 1440x900; the phone clip is "
-        "390x844 with touch. All clips are muted single-frame video with no audio track; "
-        "captions + transcript are the text alternative."
+        "Recorded in the 8image interface with sample photos and simulated results. "
+        "Desktop recordings use a 1440×900 viewport and 1280×800 video. The phone recording "
+        "uses a 390×844 touch viewport. Videos have no audio track. The Help page displays "
+        "captions during playback and includes a transcript for each clip."
     )
     manifest["demos"] = {key: manifest["demos"][key] for key in DEMO_ORDER if key in manifest["demos"]}
     MANIFEST.write_text(json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8")

@@ -28,13 +28,13 @@ function modeCopy(update) {
     return {
       modalTitle: "Update Community post",
       modalSubtitle:
-        "Publish your saved edit and updated details for this existing Community post.",
+        "Replace the edit and details on this Community post.",
       previewBadge: "Your updated final edit",
       previewAlt: "Your updated final edit preview",
       previewNote:
-        "Your final edited version — without any branding — replaces the image on your Community post. The original photo and enhanced 8K stay public.",
+        "The updated post will show your saved edit without branding alongside the original photo and enhanced 8K.",
       expiresNote:
-        "Update before then — after that this post can no longer be updated.",
+        "You can update this post until then.",
       consentHeading: "Community post update — read before submitting",
       consentText: UPDATE_CONSENT_TEXT,
       consentLabel: "I own this photo and agree to the Community terms",
@@ -51,9 +51,9 @@ function modeCopy(update) {
     previewBadge: "Your final edit",
     previewAlt: "Your final edit preview",
     previewNote:
-      "Your original photo, the enhanced 8K result before edits and your final edited version — without any branding — are shared with the Community when you submit.",
+      "Once published, anyone can download your original photo, the enhanced 8K and your saved edit without branding.",
     expiresNote:
-      "Submit before then — after that this result can no longer be shared with the Community.",
+      "You can share this photo until then.",
     consentHeading: "Share with Community — read before submitting",
     consentText: CONSENT_TEXT,
     consentLabel: "I own this photo and agree to the Community terms",
@@ -228,12 +228,11 @@ function SubmitForm({
             <p className="text-[12.5px] leading-relaxed text-orange-50/90">
               {copy.consentText}
             </p>
-            {update && (
-              <p className="text-[11px] leading-relaxed text-orange-100/80">
-                Customer updates go back through admin review before the entry is
-                published again; admin updates are live immediately.
-              </p>
-            )}
+            <p className="text-[11px] leading-relaxed text-orange-100/80">
+              {update
+                ? "Customer posts are hidden during review until the update is approved. Admin updates go live immediately."
+                : "We review customer posts before publishing. Admin posts go live immediately."}
+            </p>
             <p className="text-[11px] leading-relaxed text-orange-100/70">
               Read the{" "}
               <a
@@ -362,8 +361,7 @@ function SubmitForm({
               )}
               {errorCode === "temp_expired" && (
                 <span className="mt-1 block text-red-200/75">
-                  Full-resolution files are only kept for 14 days after a
-                  generation succeeds.
+                  The full-resolution files for this photo have expired.
                 </span>
               )}
               {errorCode === "not_found" && update && (

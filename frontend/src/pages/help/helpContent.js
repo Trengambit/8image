@@ -50,7 +50,7 @@ export const QUICK_TASKS = [
     id: "enhance",
     icon: "sparkles",
     label: "Make my first 8K image",
-    hint: "Upload → Enhance → Edit & download",
+    hint: "Upload → Enhance to 8K → Download",
   },
   {
     id: "editor",
@@ -83,19 +83,19 @@ export const WORKFLOW_STEPS = [
     id: "enhance",
     n: "01",
     title: "Upload a photo",
-    text: "JPEG, PNG, WebP or HEIC — up to 50 MB. Drop it in or pick it from your phone.",
+    text: "Choose a JPEG, PNG, WebP or HEIC/HEIF file from your phone or computer.",
   },
   {
     id: "enhance",
     n: "02",
     title: "Enhance to 8K",
-    text: "One click, one token per successful image. Usually ready in 1–3 minutes.",
+    text: "Use one token or an available free trial. Wait for the upload to finish.",
   },
   {
     id: "editor",
     n: "03",
     title: "Edit & download",
-    text: "Make any changes you want, or go straight to Finish and choose Save photo.",
+    text: "For paid photos, make any changes or go straight to Finish → Save photo. On a free trial, skip this step.",
   },
   {
     id: "download",
@@ -105,6 +105,31 @@ export const WORKFLOW_STEPS = [
   },
 ];
 
+export const ACCOUNT_STEPS = [
+  "Create an account with email and password, or choose a sign-in provider shown on the page.",
+  "Verify your email if prompted. Free trials also depend on device and network limits.",
+  "Choose New photo to upload your first picture.",
+];
+
+export function uploadTips(config = DEFAULT_CONFIG) {
+  return [
+    "Start with a sharp, well-lit photo. Avoid screenshots, heavy filters and text overlays.",
+    `Choose a JPEG, PNG, WebP or HEIC/HEIF file up to ${config.maxUploadMb} MB. 8image converts HEIC/HEIF on the server.`,
+    "Very large photos may be optimised before upload. The enhanced file is an 8K PNG.",
+    "AI can change fine details. Check faces, lettering and other important features in Compare.",
+  ];
+}
+
+export const RENDER_TIP =
+  "Once you see Queued, you can close the tab. Rendering usually takes 30–90 seconds and can take longer. Check My photos for the result. If the enhancement fails, your token or free trial is restored automatically.";
+
+function freeTrialTerms(count) {
+  const free = Number(count) || 0;
+  return free > 0
+    ? `Eligible users can enhance up to ${free} image${free === 1 ? "" : "s"} for free with a watermark. Limits apply per account, device and network. You may need to verify your email.`
+    : "Free trials are currently unavailable.";
+}
+
 /** Quick facts strip under the hero. */
 export function quickFacts(config = DEFAULT_CONFIG) {
   const c = { ...DEFAULT_CONFIG, ...config };
@@ -113,13 +138,13 @@ export function quickFacts(config = DEFAULT_CONFIG) {
       id: "upload",
       label: "Bring",
       value: `${c.maxUploadMb} MB`,
-      text: "JPEG, PNG, WebP or HEIC. Sharp, well-lit photos work best — avoid screenshots.",
+      text: "Choose a sharp, well-lit JPEG, PNG, WebP or HEIC/HEIF photo.",
     },
     {
       id: "wait",
       label: "Wait",
-      value: "1–3 min",
-      text: "Most renders finish in 30–90 seconds. Close the tab and it keeps going.",
+      value: "30–90 sec",
+      text: "Typical rendering time after upload. Some photos take longer.",
     },
     {
       id: "keep",
@@ -139,16 +164,12 @@ export function quickFacts(config = DEFAULT_CONFIG) {
 /** Free trial vs paid comparison rows. */
 export function trialRows(config = DEFAULT_CONFIG) {
   const c = { ...DEFAULT_CONFIG, ...config };
-  const free = Number(c.freeGenerations) || 0;
   const days = Number(c.historyRetentionDays) || 14;
   return [
     {
       label: "What it costs",
-      trial:
-        free > 0
-          ? `Free — up to ${free} watermarked image${free === 1 ? "" : "s"}, limited per account, device and network; email verification may be required.`
-          : "Limited per account, device and network; may not be available for your account.",
-      paid: "1 token per successful 8K image. Packs from $1, no subscription; tokens never expire.",
+      trial: freeTrialTerms(c.freeGenerations),
+      paid: "One token per successful enhancement. Tokens never expire. No subscription.",
     },
     {
       label: "Watermark",
@@ -162,7 +183,7 @@ export function trialRows(config = DEFAULT_CONFIG) {
     },
     {
       label: "Files kept",
-      trial: "Not stored at full resolution.",
+      trial: "Download your watermarked copy promptly. 8image does not keep a full-resolution trial file.",
       paid: `My photos keeps the original, enhanced 8K and edit settings for ${days} days after enhancement.`,
     },
     {
@@ -178,11 +199,11 @@ export function enhanceSteps(config = DEFAULT_CONFIG) {
   return [
     {
       title: "Open New photo",
-      text: "Sign in or create an account; you land on Enhance a photo — the New photo tab.",
+      text: "Sign in or create an account. Choose New photo to open Enhance a photo.",
     },
     {
       title: "Add your photo",
-      text: `Click the upload panel (or drag & drop) and pick a JPEG, PNG, WebP or HEIC up to ${c.maxUploadMb} MB. On a phone, tap to open Photos or Files.`,
+      text: `Choose a JPEG, PNG, WebP or HEIC/HEIF file up to ${c.maxUploadMb} MB. Drag it onto the upload panel or tap the panel to browse your files.`,
     },
     {
       title: "Check “Photo ready ✓”",
@@ -190,7 +211,7 @@ export function enhanceSteps(config = DEFAULT_CONFIG) {
     },
     {
       title: "Click Enhance to 8K",
-      text: "One token is reserved (or a free-trial credit). Upload, render and fetch stages show in the progress card. Close the tab if you like — it keeps rendering and lands in My photos.",
+      text: "Wait for the upload to finish. Once you see Queued, you can close the tab and check My photos later. If the enhancement fails, your token or free trial is restored.",
     },
     {
       title: "Prepare a paid or admin photo",
@@ -218,7 +239,7 @@ export const RESULT_ACTIONS = [
     label: "Compare",
     summary: "Check the enhancement before saving.",
     detail:
-      "Compare the original and enhanced images side by side. In My photos, a paid photo’s preview also opens the Before / After / Both viewer. Press Esc or choose × to return.",
+      "Compare the original and enhanced images side by side. In My photos, open a paid photo and choose Compare to switch between Before, After and Both. Press Esc or choose × to return.",
   },
 ];
 
@@ -279,12 +300,12 @@ export const BRANDING_RULES = [
   {
     title: "Logo-only branding",
     icon: "stamp",
-    body: "Turn Show logo on and clear the text field to get a mark with no wording. The built-in infinity mark is used until you upload your own SVG; it inherits your text colour and scales with the text. With text and logo both off, the default image.8thfloorhq.com appears so Add branding always shows something.",
+    body: "Open Logo and turn on Show logo. Under Text, clear the wording. The built-in infinity mark uses your text colour until you upload an SVG. If you turn the logo off with no text, the default image.8thfloorhq.com wording returns.",
   },
   {
     title: "Drag to the exact image edge",
     icon: "move",
-    body: "Without a background box, the visible ink — glyphs, logo or mark, outline — is positioned. Invisible padding no longer stops it, so it reaches any edge and never extends past the image. With a background box on, the box is the visible block and stays fully inside. Quick-position cells sit about 4% inside the corner.",
+    body: "To place the visible ink of your text, outline or logo against the edge, set Background box to None. With a background, the whole box stays inside the image. Quick position leaves about a 4% margin at the corners.",
   },
   {
     title: "Snap, sliders and touch",
@@ -318,12 +339,12 @@ export const DOWNLOAD_CHOICES = [
 ];
 
 export const COMMUNITY_STEPS = [
-  "Choose a paid or admin photo within 14 days of enhancement. Trial photos are ineligible.",
+  "Choose a paid or admin photo before its expiry date in My photos. Free trials cannot be shared.",
   "Choose Edit & download, make any changes and select Finish → Save photo. For an already saved photo, choose Edit → Finish.",
   "Choose Share with Community or, if you already have a post, Update Community post.",
-  "Read the terms. The original, enhanced 8K and your edit without branding will be public permanently. Confirm consent and optionally add a display name and caption.",
-  "Submit for review. Customer posts and updates stay hidden until an admin approves them.",
-  "Your first approval for each customer post earns 0.25 Community credit. Four approvals earn one token. Updates earn no extra credit.",
+  "Read the terms. On approval, the original, enhanced 8K and your edit without branding become public. Add an optional display name and caption, then confirm consent.",
+  "Choose Share with Community or Update Community post to submit. Customer posts and updates stay hidden until an admin approves them.",
+  "Each new customer post earns 0.25 Community credit on approval. Four approvals earn one token. Updates earn no extra credit.",
 ];
 
 export const DOWNLOAD_GUIDE = [
@@ -337,7 +358,7 @@ export const DOWNLOAD_GUIDE = [
   },
   {
     title: "Find your file",
-    text: "The edited PNG includes the crop dimensions in its name, for example valley-before-8image-edited-6144x7680.png. The Download complete screen shows the file details. Choose Done to close it or Keep editing to return.",
+    text: "Look in your browser’s downloads. The edited PNG name includes the crop dimensions, such as valley-before-8image-edited-6144x7680.png. After downloading from the editor, choose Done to close or Keep editing to return.",
   },
   {
     title: "Pick up where you left off",
@@ -345,7 +366,7 @@ export const DOWNLOAD_GUIDE = [
   },
   {
     title: "Keep a copy before expiry",
-    text: "My photos lists recent results first. Keep any files you need on your device within 14 days of enhancement. Saving an edit leaves the expiry date unchanged. After expiry you can still find published posts and their receipts under Community → Your Community posts.",
+    text: "Check the expiry date in My photos and download your files before then. Saving an edit keeps the same expiry date. Published posts and receipts stay available in Community → Your Community posts.",
   },
 ];
 
@@ -355,7 +376,7 @@ export const GALLERY_GUIDE = {
   watch: [
     {
       title: "Browse newest first",
-      text: "Cards preview the creator's final edit; hover or focus reveals the Before image. The newest published posts lead — there is no featured, pinned or sort control. Each card shows a byline (“Photo by {name}”, or “Shared with the 8image Community”) and a “Downloaded N times” count once a photo has downloads.",
+      text: "Cards show the creator’s final edit. Hover over a photo or focus it with your keyboard to see the original. Look for “Photo by” and the photographer’s name, or “Shared with the 8image Community” for an unnamed post. The “Downloaded N times” count appears after the first download.",
     },
     {
       title: "The viewer",
@@ -366,29 +387,29 @@ export const GALLERY_GUIDE = {
       text: "On the card or in the viewer, choose Download for the creator’s edit without branding. Open Other versions for the full-resolution Original photo or the unedited Enhanced 8K. Each file counts separately toward “Downloaded N times”.",
     },
     {
-      title: "Credit and the “Using this photo?” use note",
+      title: "Copy credit or send a note",
       text: "Choose Copy credit for a ready-to-paste byline. When a download starts, “Using this photo?” can appear once per photo per visit. Pick a use, add an optional note of up to 240 characters and choose Send to photographer, or skip with No thanks. Only the photographer sees your note. You don’t need an account or email address.",
     },
     {
       title: "Your Community posts and receipts",
-      text: "Sign in and open Community → Your Community posts → View receipts to see downloads and the newest 100 use notes per published photo. Only you can see your notes. They outlast the 14-day My photos window and are removed if you delete your account or the post is deleted.",
+      text: "Sign in and open Community → Your Community posts → View receipts to see downloads and the newest 100 use notes per published photo. Only you can see your notes. They stay after the photo leaves My photos. Deleting your account or the post removes the notes.",
     },
     {
       title: "Report or request removal",
-      text: "Report on a card flags copyright / trademark, privacy or personal safety, or another concern. To remove your own post, contact support: future listing stops, but copies already downloaded cannot be recalled.",
+      text: "Choose Report on a card to flag a concern about rights, privacy or safety. To request removal of your own post, contact support. Removing a post stops future listings. Copies already downloaded cannot be recalled.",
     },
   ],
   rights: [
-    "Approved photos are public and permanent. Anyone may use all three versions, including commercially, without credit or attribution.",
+    "Anyone may use all three versions, including commercially, without credit. Approved posts stay public after account deletion unless removed. Permission to use copies already downloaded is permanent.",
     "Share only photos you own or have permission to publish. The Original photo, Enhanced 8K and your saved edit all become public.",
     "The public edit uses your full-resolution crop, tilt, rotation and zoom. It excludes any branding you added in the editor.",
-    "Share paid or admin photos within 14 days of enhancement. Customer posts and updates stay hidden until approved. Each approved customer post earns 0.25 Community credit. Four approvals earn one token. Admin posts and updates earn no extra credit.",
+    "Share before the photo expires in My photos. Customer posts and updates stay hidden during review. Admin posts and updates earn no extra credit.",
   ],
 };
 
 export const MOBILE_GUIDE = {
   intro:
-    "Choose a tool below your photo and make changes directly on the preview. Use Chrome, Safari, Firefox or Edge. On Brave for Android, turn Shields off for this site if uploads stall.",
+    "Choose a tool below your photo and make changes directly on the preview. If an upload stalls in Brave on Android, try Chrome or Firefox.",
   items: [
     {
       title: "Four tabs at the bottom",
@@ -412,7 +433,7 @@ export const MOBILE_GUIDE = {
     },
     {
       title: "See more of the preview",
-      text: "Tap the handle to hide the controls, then tap a tab to show them. For fullscreen, tap the preview or the expand button. Tap the image again or use the exit button to return.",
+      text: "Tap the handle to hide the controls. Tap a tab to show them again. For fullscreen, tap the preview or use Open fullscreen preview. Tap the image again or use Exit fullscreen preview to return.",
     },
     {
       title: "Save and download on a phone",
@@ -420,33 +441,37 @@ export const MOBILE_GUIDE = {
     },
     {
       title: "Large photos and HEIC",
-      text: "Tap the upload panel to pick from Photos or Files. iPhone HEIC/HEIF is converted on our server. Too-large photos are caught before upload — export a JPEG from Photos and retry.",
+      text: "Tap the upload panel to choose from Photos or Files. 8image converts HEIC/HEIF on the server. If conversion fails, export a JPEG and try again. If the file is too large, save a smaller copy first.",
     },
   ],
 };
 
 export function pricingNotes(config = DEFAULT_CONFIG) {
   const c = { ...DEFAULT_CONFIG, ...config };
+  const trialPack = c.tokenPacks?.find((pack) => pack.label === "Trial");
+  const packNote = trialPack
+    ? ` The $${trialPack.amount_usd} Trial pack is a paid top-up. In Tokens & billing it appears as Starter pack.`
+    : "";
   return [
     {
       title: "Tokens are simple",
-      text: "1 token = 1 successful 8K enhancement. Prepaid, never expire, consumed only when an image is delivered — failed renders restore the token. No subscription, no auto-renewal.",
+      text: "One token covers one successful 8K enhancement. 8image uses a token when you start and restores it if the enhancement fails. Available tokens are used before free trials. Tokens never expire and there’s no subscription.",
     },
     {
       title: "Free trial",
-      text: `Up to ${c.freeGenerations} free watermarked enhancement${Number(c.freeGenerations) === 1 ? "" : "s"} per account, limited per account, device and network and not guaranteed. Email verification may be required. Free-trial results are read-only (direct watermarked download only) and not eligible for the Community.`,
+      text: `${freeTrialTerms(c.freeGenerations)} Trial results can’t be edited or shared with the Community.${packNote}`,
     },
     {
-      title: "Packs & Community credit",
-      text: "Packs are one-off purchases; bigger packs cost less per image. Approved customer Community posts earn 0.25 Community credit and 4 credits add 1 token automatically. Admin posts and updates to an existing post don't earn extra credit.",
+      title: "Community credit",
+      text: "Each approved customer post earns 0.25 Community credit. Four approvals reach 1.00 credit and add 1 token automatically. Admin posts and updates earn no extra credit.",
     },
     {
       title: "Receipts, refunds & billing",
-      text: "Stripe handles checkout; tokens are added after payment confirms. Go to Account → Tokens & billing → Manage billing & invoices for receipts, invoices and payment methods. Refund rules are in the Refund Policy.",
+      text: "Stripe handles checkout. Tokens appear once payment is confirmed. Open Account → Tokens & billing → Manage billing & invoices for receipts, invoices and payment methods. See the Refund Policy for refund rules.",
     },
     {
       title: "Your Account hub",
-      text: "Account is one hub with four items: Profile & security (default), Tokens & billing, Help and Sign out. Profile & security holds your profile summary, change or set password, active sessions, Download my data and Delete account. Tokens & billing holds token balance, free trial, top-up packs, top-up history and the full token history. Help collects shortcuts to this guide, pricing help, contact and report abuse. Sign out logs you out and returns to the landing page. Approved Community posts stay public — ask support to remove one from future listing.",
+      text: "The Account hub has four items. Open Profile & security to manage your password, sessions and data. Tokens & billing shows your balance, packs and history. Account → Help links to tutorials, pricing, support and abuse reports. Choose Sign out to return to the home page.",
     },
   ];
 }
@@ -463,7 +488,7 @@ export function controlGroups(config = DEFAULT_CONFIG) {
     {
       id: "start",
       title: "Navigation & upload",
-      intro: "The signed-in app shell (New photo / My photos / Community), the avatar menu, and the first step on Enhance a photo.",
+      intro: "Find your photos, account settings and upload controls.",
       rows: [
         {
           control: "New photo",
@@ -486,25 +511,25 @@ export function controlGroups(config = DEFAULT_CONFIG) {
         {
           control: "Token balance chip",
           where: "Header",
-          what: "Shows your token balance (and remaining free trials); tapping it opens Account → Tokens & billing.",
+          what: "Shows your balance. Select it to open Account → Tokens & billing.",
           tags: ["desktop", "phone"],
         },
         {
           control: "Avatar menu",
           where: "Header — avatar button",
-          what: "Opens the account menu: Account, Tokens & billing, Help & tutorials, Home page, Admin (admin accounts only) and Sign out. The separate header sign-out icon is gone — sign out here. The mobile bottom nav keeps Account (no Admin tab); Admin is in this menu.",
+          what: "Choose Account, Tokens & billing, Help & tutorials, Home page or Sign out. Administrators can also open Admin here.",
           tags: ["desktop", "phone"],
         },
         {
           control: "Account",
           where: "Avatar menu / mobile bottom navigation",
-          what: "Opens the Account hub (“Your account”) with four items: Profile & security (default) — profile summary, change or set password, active sessions with Sign out other devices, Download my data and Delete account; Tokens & billing — token balance, free trial, top-up packs, top-up history, token history and Manage billing & invoices; Help — shortcuts to /help, pricing help, /contact and /report-abuse; and Sign out — logs you out and returns to the landing page. Account is also the fourth tab on the mobile bottom nav.",
+          what: "Open the Account hub from the avatar menu or the Account tab on your phone. The four items are Profile & security, Tokens & billing, Help and Sign out. Use Profile & security to manage your password and sessions, download your data or delete your account.",
           tags: ["desktop", "phone"],
         },
         {
           control: "Tokens & billing",
           where: "Account hub → Tokens & billing / avatar menu",
-          what: "Opens the Account hub on its Tokens & billing tab: token balance, free-trial left, best price per image, top-up packs (“Top up $X”), info cards, Top-up history, the full Token history ledger and Manage billing & invoices. It is also a direct item in the avatar menu. Old /billing links open this same tab.",
+          what: "Opens Account → Tokens & billing. Check your balance, free trials, Top-up history and Token history. Choose a pack to top up or Manage billing & invoices for receipts.",
           tags: ["desktop", "phone"],
         },
         {
@@ -516,13 +541,13 @@ export function controlGroups(config = DEFAULT_CONFIG) {
         {
           control: "Enhance to 8K",
           where: "Enhance a photo",
-          what: "Starts the render. Reserves 1 token (paid), 1 free-trial credit, or nothing for admins. Failed or interrupted renders restore the credit automatically.",
+          what: "Starts the upload and enhancement. A paid photo uses one token. A free trial uses one trial credit. A failed enhancement restores the token or credit.",
           tags: ["desktop", "phone"],
         },
         {
           control: "Photo ready ✓",
           where: "Enhance a photo — upload panel",
-          what: "Confirms the chosen file with its thumbnail, name, size and pixel dimensions. Very large photos are optimised before upload.",
+          what: "Check the thumbnail, file name, size and dimensions before enhancing. Large photos may be optimised before upload.",
           tags: ["desktop", "phone"],
         },
         {
@@ -620,7 +645,7 @@ export function controlGroups(config = DEFAULT_CONFIG) {
         {
           control: "Save photo",
           where: "Finish",
-          what: "Confirms your current edit. When the status reads Saved, you can download a copy, find Other versions or choose Share with Community or Update Community post. Saving alone keeps your photo private.",
+          what: "Confirms your current edit. When the status reads Saved, you can download a copy, find Other versions or share the photo. Saving alone doesn’t publish or update a Community post.",
           tags: ["desktop", "phone"],
         },
         {
@@ -656,26 +681,26 @@ export function controlGroups(config = DEFAULT_CONFIG) {
         {
           control: "Done / Keep editing",
           where: "Download complete",
-          what: "Done closes the confirmation. Keep editing returns to your photo. If you make changes, choose Save photo again.",
+          what: "In the editor, Done closes the editor and Keep editing returns to your photo. If you make changes, choose Save photo again. A direct download from My photos offers Done.",
           tags: ["desktop", "phone"],
         },
         {
           control: "Controls sheet handle",
           where: "Phone — above the bottom tabs",
-          what: "Shows the active tab name and a chevron. Tap to collapse or expand the controls sheet; tapping any tab reopens it.",
+          what: "Tap the chevron to hide the controls. Tap it again or select a tab to bring them back.",
           tags: ["phone"],
         },
         {
           control: "Expand / Exit fullscreen",
-          where: "Phone — sheet header / fullscreen overlay",
-          what: "Hides tabs and controls so the preview fills the screen. Tap the image again or use the exit button to return.",
+          where: "Open fullscreen preview / Exit fullscreen preview",
+          what: "Tap the photo or the expand button to hide the controls. Tap again or choose Exit fullscreen preview to return.",
           tags: ["phone"],
         },
         {
-          control: "Non-destructive · original stays clean",
-          where: "Editor rail (desktop)",
-          what: "Your settings are stored separately. Download creates an edited file while your original photo and enhanced 8K remain unchanged.",
-          tags: ["desktop"],
+          control: "Share with Community / Update Community post",
+          where: "Finish or Download complete in the editor",
+          what: "Review the three files that will be public. Confirm consent, add an optional display name and caption, then submit. Customer posts and updates stay hidden during review.",
+          tags: ["desktop", "phone"],
         },
       ],
     },
@@ -828,7 +853,7 @@ export function controlGroups(config = DEFAULT_CONFIG) {
         {
           control: "Branding text",
           where: "Text",
-          what: "Text appears exactly as typed, up to 200 characters and six lines. First use prefills image.8thfloorhq.com. Clear it while Show logo is on for a logo-only mark; with text and logo both off, the default domain returns.",
+          what: "Enter up to 200 characters on six lines. Clear the text with Show logo on for a logo-only mark. If both text and logo are off, the default image.8thfloorhq.com wording returns.",
           tags: ["desktop", "phone"],
         },
         {
@@ -840,7 +865,7 @@ export function controlGroups(config = DEFAULT_CONFIG) {
         {
           control: "Upload SVG logo / Replace SVG logo",
           where: "Logo",
-          what: "Upload your own SVG (only SVG, max 512 KB; a transparent background works best). Signed-in logos are saved to your profile and reused next time.",
+          what: "Choose an SVG up to 512 KB. A transparent background works best. Your uploaded logo is saved to your profile for reuse.",
           tags: ["desktop", "phone"],
         },
         {
@@ -852,7 +877,7 @@ export function controlGroups(config = DEFAULT_CONFIG) {
         {
           control: "Search fonts / categories / font list",
           where: "Font",
-          what: "Search thousands of open-source fonts by name, filter by category (Sans, Serif, Display, Script, Mono, Headlines, Condensed, Elegant, Modern, Vintage, Tech, Minimal), and click a font to apply it. “Load more fonts” pages the list.",
+          what: "Search by font name or choose a category. Select a font to preview it on the photo. Scroll or choose Load more fonts to see more choices.",
           tags: ["desktop", "phone"],
         },
         {
@@ -864,19 +889,19 @@ export function controlGroups(config = DEFAULT_CONFIG) {
         {
           control: "Text outline / thickness",
           where: "Style",
-          what: "Turns on a stroke around glyphs for contrast on busy photos. Choose the outline colour and thickness (0–35% of the font size).",
+          what: "Outline the letters to help them stand out. Choose the outline colour and set the thickness to 0–35% of the font size.",
           tags: ["desktop", "phone"],
         },
         {
           control: "Background box",
           where: "Style",
-          what: "None, Black, Orange, White or a custom hex colour. With a background on, the whole box — including padding and radius — is kept inside the image; without one, the visible ink can reach the exact edge.",
+          what: "Choose None, Black, Orange, White or a custom colour. With a background, the whole box stays inside the image. Choose None to drag the visible ink to the edge.",
           tags: ["desktop", "phone"],
         },
         {
           control: "Background opacity / Corner radius / Box padding X & Y",
           where: "Style",
-          what: "Opacity 0–100%, corner radius 0–150%, horizontal and vertical padding 0–150% of the font size. Padding enlarges the visible box when a background is on; it never blocks edge placement when the background is off.",
+          what: "Set opacity from 0–100%. Corner radius and horizontal and vertical padding range from 0–150% of the font size. Padding affects placement only when a background is on.",
           tags: ["desktop", "phone"],
         },
         {
@@ -900,25 +925,25 @@ export function controlGroups(config = DEFAULT_CONFIG) {
         {
           control: "Letter spacing / Line height",
           where: "Layout",
-          what: "Letter spacing from −8% to +50%; line height from 80% to 200% for multi-line text.",
+          what: "Set letter spacing from −8% to +50% and line height from 80% to 200% for multi-line text.",
           tags: ["desktop", "phone"],
         },
         {
           control: "Opacity / Rotation",
           where: "Layout",
-          what: "Overall branding opacity 5–100%, and rotation −180° to +180°. The visible ink is clamped so rotated branding never leaves the image.",
+          what: "Change the opacity of the whole mark from 5–100% or rotate it from −180° to +180°. The mark stays inside the image.",
           tags: ["desktop", "phone"],
         },
         {
           control: "Quick position (3 × 3)",
           where: "Layout",
-          what: "Nine cells: top / middle / bottom × left / centre / right. The whole block (text + logo) is aligned about 4% inside the corner; the column also sets text alignment.",
+          what: "Choose one of nine positions. Corner positions leave about a 4% margin. The column also sets text alignment.",
           tags: ["desktop", "phone"],
         },
         {
           control: "Snap to guides",
           where: "Layout",
-          what: "While dragging, magnetises the block to the image centre and thirds. Hold Alt while dragging to bypass snapping.",
+          what: "As you drag, the mark snaps to the centre and thirds of the image. Hold Alt to bypass snapping.",
           tags: ["desktop", "phone"],
         },
         {
@@ -930,7 +955,7 @@ export function controlGroups(config = DEFAULT_CONFIG) {
         {
           control: "Branding block on the preview",
           where: "Editor preview — Brand tab",
-          what: "Drag the dashed orange block (or the logo-only mark) to position it. Visible ink can reach any image edge and never extends outside; a background box stays fully inside. Focused block: arrow keys nudge 1% (Shift = 5%).",
+          what: "Drag your text or logo-only mark to position it. Without a Background box, the visible ink can reach any edge. Focus the mark and use the arrow keys to move it 1% at a time, or hold Shift to move it 5%.",
           tags: ["desktop", "phone"],
         },
       ],
@@ -943,7 +968,7 @@ export function controlGroups(config = DEFAULT_CONFIG) {
         {
           control: "My photos card",
           where: "My photos",
-          what: `Shows the preview, status, file name, duration, expiry date, Community status and creation time. Files are available for ${days} days after enhancement.`,
+          what: `Shows a preview, file name, status and expiry date. Download paid files within ${days} days of enhancement. Save trial copies promptly.`,
           tags: ["desktop", "phone"],
         },
         {
@@ -967,13 +992,13 @@ export function controlGroups(config = DEFAULT_CONFIG) {
         {
           control: "Free-trial card",
           where: "My photos card / preview",
-          what: "Download gives you a watermarked 8K copy. Compare is available on the original result page. In My photos, trial photos have just one download and no editor.",
+          what: "Download gives you a watermarked 8K copy. Compare is available on the original result page. Trial cards in My photos offer Download only.",
           tags: ["desktop", "phone"],
         },
         {
           control: "Expired / refunded states",
           where: "My photos card",
-          what: `Expired cards show “Expired — images are kept for ${days} days” and lose their actions. Failed generations show “Token refunded” or “Free credit restored”. Community download counts and use notes stay on the Community page.`,
+          what: `After ${days} days, paid photos expire and their files are no longer available from My photos. A failed enhancement may show “Token refunded” or “Free credit restored”.`,
           tags: ["desktop", "phone"],
         },
         {
@@ -992,7 +1017,7 @@ export function controlGroups(config = DEFAULT_CONFIG) {
         {
           control: "Newest first",
           where: "Community grid",
-          what: "Photos are ordered newest-published first. There is no featured, pinned or sort control in the Community — the latest approvals lead.",
+          what: "The most recently published Community photos appear first.",
           tags: ["desktop", "phone"],
         },
         {
@@ -1004,13 +1029,13 @@ export function controlGroups(config = DEFAULT_CONFIG) {
         {
           control: "Photo by",
           where: "Community card / viewer",
-          what: "The maker's byline. A post with a display name reads “Photo by {name}”; a post shared without one reads “Shared with the 8image Community” on cards (the viewer title is “Community photo”). The display name is optional and set when sharing.",
+          what: "The byline shows “Photo by” and the name the photographer chose when sharing. If they left the name blank, the card says “Shared with the 8image Community”.",
           tags: ["desktop", "phone"],
         },
         {
           control: "Copy credit",
           where: "Community card / viewer / “Using this photo?” prompt",
-          what: "Copies a ready-to-paste credit line: “Photo by {name} — 8image Community · <origin>/showcase” (or “Shared with the 8image Community · <origin>/showcase” when no display name was given). The label switches to “Copied”. Credit is optional — no attribution is required to use a Community photo.",
+          what: "Copies a credit line with the photographer’s name when available and a link to the Community. The label changes to Copied. Giving credit is optional.",
           tags: ["desktop", "phone"],
         },
         {
@@ -1046,13 +1071,13 @@ export function controlGroups(config = DEFAULT_CONFIG) {
         {
           control: "Using this photo?",
           where: "After any Community download — card, viewer or landing result viewer",
-          what: "An optional use note prompt that opens after a download starts (the download is never blocked; it appears at most once per photo per visit). Pick what you're using the photo for — Personal use or wallpaper, Social media, Blog, article or newsletter, School or research, Client or commercial project or Something else — add an optional note (up to 240 characters), optionally Copy credit, then Send to photographer or No thanks. No login or email is needed; the note goes only to the photographer, and skipping is fine. A thank-you state confirms the send.",
+          what: "When the download starts, you can choose how you’ll use the photo and add a note of up to 240 characters. Choose Send to photographer or skip with No thanks. Only the photographer sees your note. The prompt appears at most once per photo per visit.",
           tags: ["desktop", "phone"],
         },
         {
           control: "Your Community posts",
           where: "Community page — signed in, with published posts",
-          what: "A panel for owners with published Community posts, showing “N photos shared · X downloads · Y use notes” and the note “Receipts stay here after photos leave My photos.” Choose View receipts for the per-post detail. Hidden when you have no published posts or are signed out.",
+          what: "Sign in to see totals for your published photos, downloads and use notes. Choose View receipts for each photo’s details. This panel appears once you have a published post.",
           tags: ["desktop", "phone"],
         },
         {
@@ -1070,19 +1095,19 @@ export function controlGroups(config = DEFAULT_CONFIG) {
         {
           control: "Report",
           where: "Community card",
-          what: "Opens the report dialog (“Report this Community image”) with three reasons — Copyright or trademark, Privacy or personal safety, Other concern — plus optional details. Reports are reviewed by the team; you can also use /report-abuse.",
+          what: "Choose a reason in Report this Community image and add details if you like. You can also use Report abuse.",
           tags: ["desktop", "phone"],
         },
         {
           control: "View mode: Before / After / Both",
           where: "Viewer top bar",
-          what: "Switch the viewer between the original, the creator's final edit preview and the comparison. In Both, use the Slider layout (drag the orange handle or the hidden range) or Side by side.",
+          what: "Before shows the original and After shows the creator’s edit. In Both, drag the orange handle to compare them or choose Side by side.",
           tags: ["desktop", "phone"],
         },
         {
           control: "Previous / Next result",
           where: "Viewer stage",
-          what: "Browse other Community photos without leaving the viewer. Keyboard: ← / →.",
+          what: "Browse other photos without leaving the viewer. You can also use the left and right arrow keys.",
           tags: ["desktop", "phone"],
         },
         {
@@ -1107,25 +1132,25 @@ export function controlGroups(config = DEFAULT_CONFIG) {
         {
           control: "Sign in / Create account",
           where: "Public header / login / signup",
-          what: "Email + password, or continue with Google, GitHub, X or TikTok where enabled. Creating an account may send a verification email; verifying unlocks free-trial credits when required.",
+          what: "Use email and password or a sign-in provider shown on the page. Verify your email if prompted. Free trials are subject to account, device and network limits.",
           tags: ["desktop", "phone"],
         },
         {
           control: "Forgot password / Reset password",
           where: "Sign in",
-          what: "Sends a reset link to your email address if it is registered. Reset links expire; you can request a new one.",
+          what: "Enter the email you used to sign up. If it’s registered, you’ll receive a reset link. Request a new one if it expires.",
           tags: ["desktop", "phone"],
         },
         {
           control: "Top up $X",
           where: "Account → Tokens & billing",
-          what: "Starts a secure Stripe Checkout for that pack. Tokens are added after payment is confirmed; larger packs have a lower price per image.",
+          what: "Opens Stripe Checkout for the selected pack. Tokens appear after payment is confirmed.",
           tags: ["desktop", "phone"],
         },
         {
           control: "Manage billing & invoices",
           where: "Account → Tokens & billing",
-          what: "Opens the Stripe Customer Portal for receipts, invoices and payment methods. It sits at the top of the Tokens & billing tab.",
+          what: "When Stripe billing is available, this button at the top of Tokens & billing opens the Stripe portal for receipts, invoices and payment methods.",
           tags: ["desktop", "phone"],
         },
         {
@@ -1166,7 +1191,6 @@ export function controlGroups(config = DEFAULT_CONFIG) {
 /** FAQ split into fixes first, then common questions. */
 export function faqGroups(config = DEFAULT_CONFIG) {
   const c = { ...DEFAULT_CONFIG, ...config };
-  const free = Number(c.freeGenerations) || 0;
   const days = Number(c.historyRetentionDays) || 14;
   const mb = Number(c.maxUploadMb) || 50;
   return [
@@ -1192,7 +1216,7 @@ export function faqGroups(config = DEFAULT_CONFIG) {
         },
         {
           q: "I can't upload my photo — it's rejected or nothing happens.",
-          a: `Check the format (JPEG, PNG, WebP or HEIC/HEIF) and size (up to ${mb} MB). iPhone HEIC photos are converted on our server; if that fails, export it as JPEG from Photos. Very large images are optimised automatically. On Brave for Android, turn Shields off for image.8thfloorhq.com — Shields can block uploads before they reach us — or open the site in Chrome or Firefox.`,
+          a: `Check the format (JPEG, PNG, WebP or HEIC/HEIF) and size (up to ${mb} MB). If an iPhone photo fails to convert, export it as a JPEG and try again. If uploads stall in Brave for Android, try opening the site in Chrome or Firefox.`,
         },
         {
           q: "Why can't I edit my free-trial result?",
@@ -1208,7 +1232,7 @@ export function faqGroups(config = DEFAULT_CONFIG) {
         },
         {
           q: "My image says Expired — can I get it back?",
-          a: `Download your copies within ${days} days of enhancement. After that, the files expire and you can no longer download them or update their Community posts. Published posts and receipts stay available in Community → Your Community posts.`,
+          a: `Download your copies within ${days} days of enhancement. After expiry you can no longer download from My photos or update an existing Community post. If you shared the photo, its published versions and receipts are still available in Community.`,
         },
         {
           q: "The preview looks softer than my download (or vice versa).",
@@ -1220,11 +1244,11 @@ export function faqGroups(config = DEFAULT_CONFIG) {
         },
         {
           q: "Why does my branding stop before the image edge?",
-          a: "Check whether a Background box is on: the box is the visible block and stays fully inside the image, so padding and corner radius keep it off the edge. With Background set to None, the visible ink (glyphs, logo and outline) can be dragged right up to the edge — invisible padding no longer blocks it, and nothing can go outside the image. Quick-position cells intentionally sit about 4% inside the corner.",
+          a: "Check whether a Background box is on. Its padding keeps the mark away from the edge. In Brand → Style, set Background box to None and drag the visible ink of the text, outline or logo to the edge. Quick position leaves about a 4% margin in the corners.",
         },
         {
           q: "I can't find a font, or the font list is empty.",
-          a: "Use the search box in Brand → Font or clear the category filter back to All. The catalog loads in pages, so scroll the list or press “Load more fonts” until you find the family. A connection problem shows an inline message — retry when you're back online. If a font preview fails, the text falls back to a readable font; choosing a built-in family such as Space Grotesk always works offline.",
+          a: "Open Brand → Font, choose All and search by name. Scroll the list or choose Load more fonts. If the list won’t load, check your connection and try again. If a preview is missing, try a built-in font such as Space Grotesk.",
         },
       ],
     },
@@ -1234,11 +1258,11 @@ export function faqGroups(config = DEFAULT_CONFIG) {
       items: [
         {
           q: "What does 8image do?",
-          a: "8image enhances a photo you upload with Nano Banana 3 so it looks like it was shot on a high-end full-frame camera, then delivers a true 8K PNG. Light, colour, clarity and texture are improved while faces, objects and composition stay the same. Use Crop to frame the shot, Adjust to straighten the photo and Brand to add an optional mark. AI output can still be imperfect — always check your result before using it.",
+          a: "8image enhances a photo with Nano Banana 3 and produces an 8K PNG. The enhancement focuses on lighting, colour, clarity and texture. Use Compare to check the result against your original. On paid photos you can crop, straighten or add your own branding before downloading.",
         },
         {
           q: "How much does it cost?",
-          a: `Up to ${free} free watermarked enhancement${free === 1 ? "" : "s"} are available subject to per-account, device and network limits. After that, each successful image costs 1 token. Prepaid packs start at $1; larger packs are cheaper per image. There is no subscription and tokens never expire. Failed renders restore the token automatically. Top up under Account → Tokens & billing.`,
+          a: `Each successful paid enhancement costs one token. Prepaid tokens never expire. Check prices in Account → Tokens & billing. Available tokens are used before free trials. ${freeTrialTerms(c.freeGenerations)}`,
         },
         {
           q: "What resolution and file format do I get?",
@@ -1250,7 +1274,7 @@ export function faqGroups(config = DEFAULT_CONFIG) {
         },
         {
           q: "Will 8image change my face or the scene?",
-          a: "No. The enhancement prompt is constrained to lighting, colour, clarity and texture while preserving identity, objects, text and composition. AI output can still be imperfect, so check the result before you rely on it.",
+          a: "It can. The enhancement aims to preserve faces, objects, text and composition, but AI can change details. Open Compare and check important features, especially faces and lettering, before using the photo.",
         },
         {
           q: "What is the Community, and how do rewards work?",
@@ -1258,23 +1282,23 @@ export function faqGroups(config = DEFAULT_CONFIG) {
         },
         {
           q: "Can I use images from the Community?",
-          a: "Yes. Approved Community photos are public and permanent. You can download, share, modify and use any of the three versions, including commercially, without attribution. To thank the photographer, choose Copy credit or send a note after downloading. Only share photos you own or have the rights to publish. Report a concern on the card or at /report-abuse.",
+          a: "Yes. You can download, share, modify and use any of the three versions, including commercially, without attribution. To thank the photographer, choose Copy credit or send a note after downloading. Report a concern on the card or at /report-abuse.",
         },
         {
           q: "How private are my images?",
-          a: "Your images stay private unless you choose to share them with the Community and they are approved. Images are sent to Kie.ai for processing. Paid and admin full-resolution files are stored temporarily on 8image for " + days + " days and deleted automatically; free-trial results are not stored at full resolution. Approved Community posts stay public permanently; removal via support stops future listing, but copies already downloaded cannot be recalled. Analytics are first-party and cookie-less — see the Privacy Policy.",
+          a: `8image sends photos to Kie.ai for processing. Your photos are private unless you share them with the Community and they are approved. Paid and admin files stay in My photos for ${days} days. 8image does not store full-resolution trial results. Approved posts stay public after account deletion. Support can remove a listing, but copies already downloaded cannot be recalled.`,
         },
         {
           q: "How do I delete my account or export my data?",
-          a: "Open Account → Profile & security → Download my data for a JSON copy of your account, history, saved edits, Community posts, purchases and token history. Account → Profile & security → Delete account removes your profile, linked sign-ins, generation history and saved edits. Approved Community posts are permanent under the Community terms; contact support if you want one removed from future listing.",
+          a: "Open Account → Profile & security → Download my data for a JSON copy of your account, history, saved edits, Community posts, purchases and token history. Delete account removes your profile, linked sign-ins, generation history and saved edits. Approved Community posts stay public unless removed. Contact support to request removal.",
         },
         {
           q: "How do I get help with billing or a bug?",
-          a: "Use Contact support and include your account email, the approximate time, what you expected and what happened. For billing, Account → Tokens & billing → Manage billing & invoices handles receipts, invoices and payment methods. Account → Help collects shortcuts to this guide, Contact support and Report abuse. Refund rules are in the Refund Policy; report abusive or infringing Community content at /report-abuse.",
+          a: "Choose Contact support. Include your account email, the approximate time, what you expected and what happened. Find receipts and payment methods in Account → Tokens & billing → Manage billing & invoices. Account → Help links to support and Report abuse.",
         },
         {
           q: "What is the “Using this photo?” prompt?",
-          a: "After you download any Community file — from a card, the viewer or the landing page's result viewer — an optional “Using this photo?” prompt opens while the download starts. It never blocks the download and appears at most once per photo per visit. Pick what you're using it for (Personal use or wallpaper, Social media, Blog, article or newsletter, School or research, Client or commercial project or Something else), add an optional note (up to 240 characters), optionally Copy credit, then choose Send to photographer or No thanks. No account or email is needed; the note goes only to the photographer, and No thanks (or closing the prompt) skips it. After sending, a thank-you state confirms it.",
+          a: "This optional prompt appears at most once per photo per visit. Your download has already started. Choose how you’ll use the photo, add an optional note of up to 240 characters and choose Send to photographer. Only the photographer sees your note. No account or email is needed. You can also choose Copy credit or skip the prompt with No thanks.",
         },
         {
           q: "Where can I see downloads and use notes for my Community posts?",
@@ -1315,7 +1339,7 @@ export const LETTERS = {
   demos: {
     title: "Watch the demos",
     intro:
-      "Seven clips recorded on the real 8image interface — no mockups. Pick a chapter, press play: every clip has a poster, a GIF fallback, exact steps and a transcript you can read without pressing play.",
+      "These seven silent clips show the 8image interface with sample photos and simulated results. Pick a clip to watch with captions, or read the steps and transcript below it.",
   },
   enhance: {
     title: "Enhance a photo",
@@ -1350,7 +1374,7 @@ export const LETTERS = {
   pricing: {
     title: "Pricing & account",
     intro:
-      "A token is one image. Packs are prepaid and never expire. Free trials are limited, watermarked and read-only. That is the whole model — the rest is account housekeeping: Account → Tokens & billing for top-ups, receipts and token history, and Account → Profile & security for password, sessions and data.",
+      "Paid enhancements use prepaid tokens. Check your balance, top up or find receipts in Account → Tokens & billing. Open Account → Profile & security for passwords, sessions and your data.",
   },
   reference: {
     title: "Every button, explained",

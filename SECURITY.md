@@ -2,8 +2,9 @@
 
 ## Supported versions
 
-Only the latest commit on `main` is supported. The hosted instance at
-<https://image.8thfloorhq.com> runs `main`.
+Only the latest commit on `main` is supported. For a report about the
+[hosted service](https://image.8thfloorhq.com), include the affected URL and
+approximate time if you do not know the deployed revision.
 
 ## Reporting a vulnerability
 
@@ -60,54 +61,60 @@ Good-faith research that respects the rules below is welcome:
 
 A few protections that are intentional and relevant to triage:
 
-- Media and private API responses are owner/admin-scoped. Paid/admin
-  full-resolution originals (EXIF/GPS stripped) and 8K results are stored
-  temporarily under `DATA_DIR/media/temp` for 14 days, then deleted; free-trial
-  results are not stored at full resolution by 8image (they stay with Kie.ai and
-  are watermarked on demand). Approved public-gallery entries are intentionally
-  public under the public-gallery terms and license. Full-resolution bytes are
-  never stored in SQLite.
+- Private generation files are limited to the owner and admins. Paid and
+  admin originals with EXIF/GPS stripped and 8K results live under `MEDIA_DIR/temp`
+  for 14 days. The worker removes free-trial uploads after submission to Kie.
+  Free-trial results stay with the provider and are watermarked on demand.
+  SQLite stores preview thumbnails and edit settings. Full-resolution photos
+  live outside the database.
+- Approved Community posts intentionally expose the original, enhanced 8K and
+  unbranded final edit. They remain public after the owner deletes their account.
+  The optional post-download use notes are visible only to the photographer.
+  Deleting the post or the photographer’s account removes those notes.
+  An admin’s separate **Edited copy** stays private.
 - Free-trial results are watermarked server-side with a tiled/repeated
   watermark; free-trial cropping, rotation and editing are disabled in the app,
   and paid/admin results are clean. Optional Branding (including a built-in
   infinity placeholder or an SVG logo sanitized server-side and rasterized for
   Pillow baking, with left/right `logo_side`) is stored per user and applied
-  only from the normalized stored recipe. Paid tokens and quota are validated
-  and charged server-side, and failed generations are
-  refunded atomically.
+  from the saved recipe and current profile logo. The owner’s `/render` endpoint
+  requires a confirmed edit. A request can select the output format but cannot
+  override the saved geometry or branding. Failed generations refund the reserved
+  quota atomically.
 - Admin access is a database role, protected by a blueprint-level and per-route
   guard, with optional TOTP 2FA. TOTP login and step-up (disable/regenerate
   recovery codes) reject replay and are rate-limited. Enabling 2FA and disabling
   an account revoke older sessions. Admin accounts cannot be claimed through
   registration or OAuth.
-- Sign-up and free-trial generations can require Cloudflare Turnstile, and
-  sign-ups are rate-limited per IP and protected against disposable email
-  domains. Abuse signals do not by themselves block account creation; they may
-  withhold free-trial credits or block free-trial generations. Paid tokens and
-  paid generations are not subject to free-trial limits.
+- Email sign-up and free generations can require Cloudflare Turnstile.
+  Registration enforces a request rate limit and rejects disposable email
+  addresses. Separate device and network limits govern trial credits. Accounts
+  over those limits can still register, buy tokens and spend them.
 - Contact/report submissions and browser client-log posts are rate-limited and
-  sanitized; public-gallery entries have a report action.
+  sanitized. Community posts have a separate report action.
 - Stripe webhooks are verified with the signing secret and processed
   idempotently; admin refund initiation is serialized to avoid double refunds.
 - Security headers include HSTS on HTTPS responses, a Content Security Policy on
-  HTML pages, and nosniff/frame-deny/referrer/permissions policies; private API
-  responses are `Cache-Control: no-store`.
-- Heavy media work is bounded in-process: edit/render outputs are capped at
-  10,880 px/side and 67,108,864 total pixels. Signed-in renders, public-gallery
-  bakes, HEIC conversion and public font-file downloads use rate and concurrency
-  limits returning `429` + `Retry-After`. This is sized for the documented
-  single-Waitress-process deployment, not a multi-instance/distributed limiter.
+  HTML pages and nosniff, frame, referrer and permissions policies. Private
+  API responses default to `Cache-Control: no-store`. Authorized private image
+  and thumbnail responses can use a browser-only cache.
+- [Media limits](README.md#server-side-resource-limits--throttling) apply to the
+  actual crop on the enhanced master. The defaults are 10,880 px per side and
+  67,108,864 pixels in total. Legacy resolution hints cannot lower the measured
+  render cost. Signed-in renders, legacy public bakes, HEIC conversion and font-file
+  downloads have rate and concurrency limits with `429` and `Retry-After`.
+  These limits apply within one process.
 - Maintenance cleanup verifies media-storage health before deleting anything,
-  never auto-deletes published public-gallery entries for missing files, gives
+  never auto-deletes published Community posts for missing files, gives
   non-published broken entries a 48 h grace, and uses one fixed 14-day retention
   clock (a differing `MEDIA_RETENTION_DAYS` is ignored with a warning).
   Schema migrations/backfills/seeding run in one transaction and failed legacy
   repairs are retried instead of being marked complete.
 - Production fails closed on a missing, placeholder or short `SECRET_KEY`, and
   while the seeded admin still uses a known placeholder `ADMIN_PASSWORD` (there
-  is no password-complexity check, so choose a strong unique password); tests
-  run against an isolated temporary `DATA_DIR` and cannot be pointed at
-  production data by `.env`.
+  is no password-complexity check, so choose a strong unique password).
+  [Test isolation](CONTRIBUTING.md#tests) also requires separate media, font cache
+  and log paths if any of these are overridden outside `DATA_DIR`.
 
 ## Operational requirements
 
@@ -126,8 +133,9 @@ vulnerabilities in the application code:
 - Use a long random `SECRET_KEY` and a strong, unique admin password; enable
   TOTP 2FA on the admin account. Keep `.env` and backups (`0640`/`0600`,
   root-only backup directory) out of the web root and out of git.
-- Run the documented daily backup job, keep an offsite copy, and test restoration
-  (including removing stale SQLite `-wal`/`-shm` files when restoring a backup).
-- Run the backend test suite and Playwright UI gate in deployment (both are
-  default gates in `deploy/deploy.sh`; the same matrix runs in GitHub Actions CI)
-  and keep an external synthetic monitor in addition to the host-local monitor.
+- [Back up and restore](README.md#back-up-and-restore) the database, media and
+  configuration together. Keep an offsite copy and rehearse a restore on an
+  isolated host, keeping stale SQLite `-wal` and `-shm` files out of the restore.
+- Keep the backend and browser checks enabled in [deployment](deploy/deploy.sh).
+  [GitHub Actions](.github/workflows/ci.yml) runs the same suites. Configure
+  external uptime monitoring alongside the host-local monitor.

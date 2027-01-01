@@ -672,9 +672,9 @@ function HowItWorksImagesCard({
               How it works images
             </h2>
             <p className="mt-1 max-w-2xl text-[11px] leading-relaxed text-muted-foreground">
-              Pick a published Community pair or upload your own original and enhanced photo for the
-              landing page &ldquo;Three taps to 8K&rdquo; pipeline. Step 1 uses the original; steps
-              2 and 3 use the enhanced image. Use your own or client photos — not stock images.
+              Pick a published Community pair or upload your own original and enhanced photo for
+              &ldquo;Three steps to 8K&rdquo; on the landing page. Step 1 shows the original. Steps
+              2 and 3 show the enhanced image. Use your own or client photos. Avoid stock images.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">

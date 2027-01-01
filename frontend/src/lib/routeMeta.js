@@ -26,18 +26,18 @@ const ROUTE_META = {
   "/": {
     title: "8image — Turn phone photos into DSLR-quality 8K images",
     description:
-      "Turn phone photos into DSLR-quality 8K PNGs with 8image. 2 free watermarked enhancements (limited per account, device and network), no credit card, no subscription — then prepaid packs from $1. Browse real before/after photos in the Community and download full-resolution results.",
+      "Enhance phone photos to 8K. Crop, straighten and brand paid results, then download a PNG at the full resolution of your crop. Browse real before/after photos in the Community and download full-resolution results.",
     ogTitle: "8image — Your phone photos, rebuilt at 8K.",
     ogDescription:
-      "Upload a phone photo and get a DSLR-quality 8K PNG in minutes. 2 free watermarked enhancements, no credit card, no subscription — prepaid packs from $1. See real customer results in the Community.",
+      "Enhance phone photos to 8K and download a full-resolution PNG. Free trial results are watermarked. Paid photos include editing and optional branding.",
   },
   "/landing": {
     title: "8image — Turn phone photos into DSLR-quality 8K images",
     description:
-      "Turn phone photos into DSLR-quality 8K PNGs with 8image. 2 free watermarked enhancements (limited per account, device and network), no credit card, no subscription — then prepaid packs from $1. Browse real before/after photos in the Community and download full-resolution results.",
+      "Enhance phone photos to 8K. Crop, straighten and brand paid results, then download a PNG at the full resolution of your crop. Browse real before/after photos in the Community and download full-resolution results.",
     ogTitle: "8image — Your phone photos, rebuilt at 8K.",
     ogDescription:
-      "Upload a phone photo and get a DSLR-quality 8K PNG in minutes. 2 free watermarked enhancements, no credit card, no subscription — prepaid packs from $1. See real customer results in the Community.",
+      "Enhance phone photos to 8K and download a full-resolution PNG. Free trial results are watermarked. Paid photos include editing and optional branding.",
   },
   "/showcase": {
     title: "Community — Real 8image before & after results",

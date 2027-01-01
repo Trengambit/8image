@@ -46,7 +46,7 @@ export function PricingSection({
           <div className="lg:sticky lg:top-28 lg:self-start">
             <SectionKicker index="06">Simple pricing</SectionKicker>
             <h2 className="mt-5 max-w-[13ch] font-display text-4xl font-bold leading-[1] tracking-[-0.03em] text-white sm:text-5xl lg:text-[3.4rem]">
-              Start free. Then pay only for what you use.
+              {hasFree ? "Start free. Then pay only for what you use." : "Pay only for what you use."}
             </h2>
             <p className="mt-5 max-w-md text-[15px] leading-relaxed text-muted-foreground">
               {hasFree

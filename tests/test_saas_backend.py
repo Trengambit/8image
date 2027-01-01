@@ -3927,6 +3927,21 @@ class SaasBackendTest(unittest.TestCase):
             bootstrap = json.loads(bootstrap_match.group(1))
             public_demo = self.client.get("/api/landing/demo").get_json()
             self.assertTrue(public_demo["items"])
+            # The HTML, API and search previews must describe the same controls.
+            graph_match = re.search(
+                r'<script[^>]*type="application/ld\+json"[^>]*>(.*?)</script>', html, re.S,
+            )
+            self.assertIsNotNone(graph_match)
+            graph = json.loads(graph_match.group(1))["@graph"]
+            questions = next(item["mainEntity"] for item in graph if item["@type"] == "FAQPage")
+            self.assertEqual(bootstrap["faqs"], public_demo["faqs"])
+            self.assertEqual(public_demo["faqs"], [
+                {"q": question["name"], "a": question["acceptedAnswer"]["text"]}
+                for question in questions
+            ])
+            answers = {item["q"]: item["a"] for item in public_demo["faqs"]}
+            self.assertIn("resolution of the selected area", answers["What resolution and file format do I get?"])
+            self.assertIn("four approvals earn 1 free token", answers["What is the Community?"])
             self.assertEqual(
                 [item["id"] for item in bootstrap["items"]],
                 [item["id"] for item in public_demo["items"]],
@@ -7666,6 +7681,41 @@ class SaasBackendTest(unittest.TestCase):
             self.assertTrue(os.path.isdir(recent_dir))
         finally:
             shutil.rmtree(recent_dir, ignore_errors=True)
+
+    def test_photo_emails_follow_the_available_actions(self):
+        import email_service
+        from html import unescape
+        from unittest.mock import patch
+
+        with patch.object(email_service, "send_email", return_value=True) as send:
+            for mode in ("free", "paid", "admin"):
+                email_service.send_generation_ready_email(
+                    "test@example.com", mode=mode, watermarked=mode == "free",
+                    retention_days=7,
+                )
+                _, _, plain, rich = send.call_args.args
+                for body in (plain, unescape(rich)):
+                    self.assertIn("My photos", body)
+                    self.assertIn("/history", body)
+                    self.assertIn("7 days", body)
+                    self.assertIn("Download", body)
+                    if mode == "free":
+                        self.assertIn("watermarked", body)
+                        self.assertNotIn("Edit & download", body)
+                        self.assertNotIn("Save photo", body)
+                    else:
+                        self.assertIn("Edit & download", body)
+                        self.assertIn("Finish", body)
+                        self.assertIn("Save photo", body)
+                        self.assertNotIn("watermarked", body)
+            email_service.send_expiry_reminder_email(
+                "test@example.com", hours_left=1, retention_days=7,
+            )
+            for body in send.call_args.args[2:]:
+                self.assertIn("My photos", body)
+                self.assertIn("/history", body)
+                self.assertIn("1 hour", body)
+                self.assertIn("7 days", body)
 
     def test_lifecycle_emails_ready_and_expiry_reminder(self):
         import email_service

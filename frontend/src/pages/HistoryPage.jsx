@@ -948,7 +948,7 @@ export default function HistoryPage({ config, user, refreshUser }) {
                             src={previewDisplay}
                             edit={currentEdit}
                             logoImage={profileLogoImage}
-                            alt="Enhanced 8K result preview"
+                            alt={currentEdit ? "Edited photo preview" : "Enhanced photo preview"}
                             onError={() => handleThumbError(item)}
                             onClick={() => setLightbox(item)}
                           />
@@ -1130,7 +1130,7 @@ export default function HistoryPage({ config, user, refreshUser }) {
               src={previewSrc(lightbox)}
               edit={lightboxEdit}
               logoImage={profileLogoImage}
-              alt="Enhanced 8K result preview"
+              alt={lightboxEdit ? "Edited photo preview" : "Enhanced photo preview"}
               onError={() => handleThumbError(lightbox)}
               className="max-h-[58dvh] w-auto max-w-full rounded-lg object-contain shadow-2xl sm:max-h-[70vh]"
             />

@@ -682,9 +682,9 @@ export default function TestimonialsPage({ user, auth } = {}) {
             No Community photos yet — be the first
           </h2>
           <p className="mt-1.5 max-w-md text-sm text-muted-foreground">
-            Open Finish and choose Save photo, then choose “Share
-            with Community” on an eligible result. Once an admin approves it, your original,
-            enhanced photo and final edit appear here for everyone to view and download.
+            On a paid or admin photo, open Finish and choose Save photo, then Share with Community.
+            We review customer posts before publishing. Everyone can download the original,
+            enhanced photo and final edit without added branding.
           </p>
           <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
             {signedIn ? (
@@ -792,11 +792,10 @@ export default function TestimonialsPage({ user, auth } = {}) {
                 Have an 8image result you want to share with the Community?
               </h2>
               <p className="mt-1 max-w-2xl text-xs leading-relaxed text-muted-foreground">
-                Open Finish and choose <span className="font-medium text-orange-300">Save photo</span>, then choose “Share with Community” on any eligible paid
-                result. Every approved submission earns
-                0.25 Community credit — four approvals add 1 free token. Only submit
-                photos you own or have the rights to; Community posts are public and
-                anyone can download and reuse them permanently.
+                On a paid photo, open Finish and choose <span className="font-medium text-orange-300">Save photo</span>, then Share with Community.
+                Each photo earns 0.25 Community credit on first approval. Four approvals earn 1 free token.
+                Only submit photos you own or have the rights to. Anyone can download and reuse
+                published photos permanently.
               </p>
             </div>
             <Button
