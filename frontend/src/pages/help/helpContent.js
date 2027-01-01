@@ -343,7 +343,8 @@ export const COMMUNITY_STEPS = [
   "Choose Edit & download, make any changes and select Finish → Save photo. For an already saved photo, choose Edit → Finish.",
   "Choose Share with Community or, if you already have a post, Update Community post.",
   "Read the terms. On approval, the original, enhanced 8K and your edit without branding become public. Add an optional display name and caption, then confirm consent.",
-  "Choose Share with Community or Update Community post to submit. Customer posts and updates stay hidden until an admin approves them.",
+  "Choose Share with Community or Update Community post. Keep the window open until you see a confirmation. The bar shows that the request is in progress, and the timer shows how long you’ve waited.",
+  "Customer posts and updates stay hidden until an admin approves them.",
   "Each new customer post earns 0.25 Community credit on approval. Four approvals earn one token. Updates earn no extra credit.",
 ];
 

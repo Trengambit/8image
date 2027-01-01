@@ -212,13 +212,10 @@ a,
   }
 }
 
-/* Indeterminate bar for long server-side PNG bakes (marketing copy). */
-@keyframes editor-progress-indeterminate {
-  0% {
-    transform: translateX(-110%);
-  }
-  100% {
-    transform: translateX(310%);
+/* Keep the one-third-width segment visible throughout a Community submission. */
+@keyframes submission-progress {
+  to {
+    transform: translateX(200%);
   }
 }
 

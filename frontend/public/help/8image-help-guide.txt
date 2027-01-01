@@ -275,7 +275,7 @@ Transcript:
   0:36  Tap Download for the saved photo with your edits and branding.
   0:56  Tap Done to close.
 
-Share & update a Community post  (Desktop · 1:13)
+Share & update a Community post  (Desktop · 1:06)
 ------------------------------------------------------------------------------
 Start from a saved photo, review which files will be public and send the post
 for review. Then update the caption on the same post.
@@ -284,7 +284,7 @@ Steps:
 2. Read the terms. The original, enhanced 8K and your edit without branding
    become public when approved.
 3. Confirm consent, add an optional display name and caption, then submit for
-   review.
+   review. Keep the window open until you see a confirmation.
 4. Each approved customer post earns 0.25 Community credit. Four approvals
    earn one token.
 5. To update the same post, choose Edit → Finish → Update Community post.
@@ -292,16 +292,17 @@ Steps:
    return to review without earning extra credit.
 Transcript:
   0:00  To share a saved photo, open My photos and choose Edit.
-  0:07  Open Finish, then choose Share with Community.
-  0:11  On approval, the original, enhanced 8K and unbranded edit become
+  0:06  Open Finish, then choose Share with Community.
+  0:10  On approval, the original, enhanced 8K and unbranded edit become
         public.
-  0:15  Confirm consent and submit.
-  0:16  An admin reviews each customer post. Four approved posts earn one
+  0:14  Confirm consent and submit.
+  0:15  Keep the window open. The timer shows how long you’ve waited.
+  0:36  An admin reviews each customer post. Four approved posts earn one
         token.
-  0:45  To update your post, choose Edit, then Finish and Update Community
+  0:40  To update your post, choose Edit, then Finish and Update Community
         post.
-  0:50  Change your caption, confirm the terms and send the update for review.
-  1:10  Updates stay hidden during review and earn no extra credit.
+  0:44  Change your caption, confirm the terms and send the update for review.
+  1:03  Updates stay hidden during review and earn no extra credit.
 
 03  ENHANCE A PHOTO
 ==============================================================================
@@ -566,9 +567,11 @@ Share a photo and earn Community credit
 4. Read the terms. On approval, the original, enhanced 8K and your edit
    without branding become public. Add an optional display name and caption,
    then confirm consent.
-5. Choose Share with Community or Update Community post to submit. Customer
-   posts and updates stay hidden until an admin approves them.
-6. Each new customer post earns 0.25 Community credit on approval. Four
+5. Choose Share with Community or Update Community post. Keep the window open
+   until you see a confirmation. The bar shows that the request is in
+   progress, and the timer shows how long you’ve waited.
+6. Customer posts and updates stay hidden until an admin approves them.
+7. Each new customer post earns 0.25 Community credit on approval. Four
    approvals earn one token. Updates earn no extra credit.
 
 Rights, privacy and removal

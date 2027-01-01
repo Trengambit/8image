@@ -128,6 +128,32 @@ def photo_action_labels(scope):
     return [label.strip() for label in buttons.all_inner_texts() if label.strip()]
 
 
+def check_submission_progress(page, modal, label):
+    """Hold one request so even a fast local render exercises the waiting state."""
+    pending = []
+    page.route("**/api/showcase/submissions", lambda route: pending.append(route), times=1)
+    modal.get_by_test_id("showcase-submit").click()
+    bar = modal.get_by_role("progressbar", name=label)
+    bar.wait_for(state="visible", timeout=5000)
+    page.keyboard.press("Escape")
+    modal.get_by_role("timer").filter(has_text=re.compile(r"[1-9]\d*s elapsed")).wait_for(
+        timeout=5000
+    )
+    check(
+        f"{label} keeps a full-width progress bar in view with a running timer",
+        len(pending) == 1
+        and bar.get_attribute("aria-valuenow") is None
+        and bar.evaluate("""el => {
+            const rect = el.getBoundingClientRect();
+            return rect.width >= el.closest("form").clientWidth * 0.8
+                && rect.top >= 0 && rect.bottom <= window.innerHeight;
+        }""")
+        and modal.get_by_test_id("showcase-caption").is_disabled()
+        and modal.get_by_test_id("showcase-submit").is_hidden(),
+    )
+    return pending[0]
+
+
 def check_other_versions(scope, surface, *, editor=False):
     """Exercise one disclosure, leaving it open for the caller to choose a file."""
     prefix = "editor" if editor else "showcase"
@@ -4097,11 +4123,28 @@ def test_editor_preview_pipeline_and_branding(browser):
         "consent enables the gallery submit",
         not submit_modal.get_by_test_id("showcase-submit").is_disabled(),
     )
+    viewport = page.viewport_size
+    page.set_viewport_size({"width": 390, "height": 844})
+    pending = check_submission_progress(page, submit_modal, "Submitting your photo")
+    pending.fulfill(status=503, json={"error": "Please try again."})
+    submit_modal.get_by_role("alert").wait_for(timeout=5000)
+    check(
+        "failed sharing clears progress and preserves the form for retry",
+        submit_modal.get_by_role("progressbar").count() == 0
+        and submit_modal.get_by_role("timer").count() == 0
+        and submit_modal.get_by_test_id("showcase-display-name").input_value() == "E2E Final Edit"
+        and submit_modal.get_by_test_id("showcase-consent").is_checked()
+        and submit_modal.get_by_test_id("showcase-submit").is_enabled(),
+    )
+    page.set_viewport_size(viewport)
     submit_modal.get_by_test_id("showcase-submit").click()
     submit_modal.get_by_text("Your photo is live in the Community", exact=False).wait_for(
         timeout=40000
     )
-    check("admin submission from Finish is published immediately", True)
+    check(
+        "admin submission from Finish replaces progress with the live confirmation",
+        submit_modal.get_by_role("progressbar").count() == 0,
+    )
     submit_modal.wait_for(state="detached", timeout=15000)
     status_pill = page.get_by_test_id("showcase-status")
     status_pill.wait_for(state="visible", timeout=8000)
@@ -7427,9 +7470,13 @@ def test_public_gallery_updates_and_ordering(browser):
         "Customer updated caption — pending review"
     )
     cust_modal.get_by_test_id("showcase-consent").check()
-    cust_modal.get_by_test_id("showcase-submit").click()
+    pending = check_submission_progress(page, cust_modal, "Updating your post")
+    pending.continue_()
     cust_modal.get_by_text("Update submitted for review", exact=False).wait_for(timeout=40000)
-    check("customer update is submitted for admin review (pending)", True)
+    check(
+        "customer update replaces progress with the review confirmation",
+        cust_modal.get_by_role("progressbar").count() == 0,
+    )
     cust_modal.wait_for(state="detached", timeout=15000)
     page.get_by_role("heading", name="My photos", exact=True).wait_for(timeout=8000)
 

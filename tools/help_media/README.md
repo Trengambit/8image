@@ -148,9 +148,9 @@ The recorder stops its own server when finished unless you pass `--keep-server`.
   message. **No thanks** skips the note and leaves the viewer open.
 - **Community submission.** The editor’s accessible dialog name is **Edit and crop image**.
   `editor-gallery-submit` opens **Share with Community** or **Update Community post**.
-  The scene confirms consent, fills the optional fields and submits. Each request waits
-  up to 45 seconds for the confirmation while the server prepares the preview and
-  moderation copy.
+  The scene confirms consent, fills the optional fields and submits. It shows the
+  progress bar and elapsed time while the server prepares the full-resolution photo.
+  The recorder waits up to 45 seconds for each confirmation.
 - **GIF fallback.** Desktop uses 6 fps, a width of 420 pixels and 48 colours. The phone
   clip uses 5 fps, a width of 220 pixels and 40 colours.
 - **Posters.** Extracted from the encoded WebM at `poster_at` and saved as progressive

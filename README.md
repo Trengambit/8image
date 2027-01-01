@@ -768,7 +768,9 @@ deployment; counters reset on restart and are not shared across instances):
   `paid` or `admin` generation with available temporary full-resolution files **and a finalized
   current edit** (otherwise `409 edit_not_finalized`). Owners choose **Save photo** in **Finish**
   and then **Share with Community**. They must confirm consent and can include a display name
-  (60 chars) and caption (240 chars). The server renders a separate **unbranded final edit**
+  (60 chars) and caption (240 chars). For both submissions and updates, the form shows a
+  progress bar and elapsed time until the server confirms the request or reports an error.
+  The server renders a separate **unbranded final edit**
   from the clean 8K master using only the geometry settings. It preserves the original and
   enhanced 8K. Customer submissions enter `pending`. Admin submissions publish immediately.
   To replace a post while the files remain, choose **Edit → Finish → Update Community post**

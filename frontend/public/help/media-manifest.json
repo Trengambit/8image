@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2027-01-01T07:56:07Z",
+  "generatedAt": "2027-01-01T10:30:42Z",
   "demos": {
     "enhance-desktop": {
       "title": "enhance-desktop",
@@ -411,16 +411,16 @@
     "submit-gallery": {
       "title": "submit-gallery",
       "platform": "desktop",
-      "durationSec": 73.0,
+      "durationSec": 65.92,
       "width": 1280,
       "height": 800,
       "webm": "submit-gallery.webm",
-      "webmBytes": 1342998,
+      "webmBytes": 1397567,
       "poster": "submit-gallery-poster.jpg",
-      "posterBytes": 50298,
+      "posterBytes": 47098,
       "posterAtSec": 12.4,
       "gif": "submit-gallery.gif",
-      "gifBytes": 5924773,
+      "gifBytes": 7256701,
       "gifWidth": 420,
       "gifHeight": 262,
       "gifFps": 6,
@@ -430,45 +430,50 @@
         {
           "start": 0.0,
           "text": "To share a saved photo, open My photos and choose Edit.",
-          "end": 6.8
+          "end": 5.91
         },
         {
-          "start": 6.8,
+          "start": 5.91,
           "text": "Open Finish, then choose Share with Community.",
-          "end": 10.68
+          "end": 9.72
         },
         {
-          "start": 10.68,
+          "start": 9.72,
           "text": "On approval, the original, enhanced 8K and unbranded edit become public.",
-          "end": 14.52
+          "end": 13.52
         },
         {
-          "start": 14.52,
+          "start": 13.52,
           "text": "Confirm consent and submit.",
-          "end": 15.82
+          "end": 14.88
         },
         {
-          "start": 15.82,
+          "start": 14.88,
+          "text": "Keep the window open. The timer shows how long you’ve waited.",
+          "end": 36.19
+        },
+        {
+          "start": 36.19,
           "text": "An admin reviews each customer post. Four approved posts earn one token.",
-          "end": 45.12
+          "end": 39.83
         },
         {
-          "start": 45.12,
+          "start": 39.83,
           "text": "To update your post, choose Edit, then Finish and Update Community post.",
-          "end": 49.6
+          "end": 44.09
         },
         {
-          "start": 49.6,
+          "start": 44.09,
           "text": "Change your caption, confirm the terms and send the update for review.",
-          "end": 69.99
+          "end": 62.91
         },
         {
-          "start": 69.99,
+          "start": 62.91,
           "text": "Updates stay hidden during review and earn no extra credit.",
-          "end": 72.92
+          "end": 65.84
         }
       ],
-      "rawDurationSec": 72.92
+      "rawDurationSec": 65.84
     }
   },
   "generatedBy": "tools/help_media/capture.py",

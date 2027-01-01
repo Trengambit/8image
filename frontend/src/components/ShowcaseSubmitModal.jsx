@@ -10,8 +10,7 @@ import {
 import { ActionHelp } from "@/components/PhotoActions";
 import { Modal } from "@/components/Modal";
 import { Button } from "@/components/ui/button";
-import { InlineProgress } from "@/components/ProgressBar";
-import { api, formatDateTime } from "@/lib/api";
+import { api, formatDateTime, formatDuration } from "@/lib/api";
 import { communityMessage } from "@/lib/community";
 import { cn } from "@/lib/utils";
 
@@ -39,7 +38,7 @@ function modeCopy(update) {
       consentText: UPDATE_CONSENT_TEXT,
       consentLabel: "I own this photo and agree to the Community terms",
       submitLabel: "Update Community post",
-      submittingLabel: "Updating…",
+      submittingLabel: "Updating your post…",
       submitTitle: "Update this Community post with your saved edit",
       submitTitleBlocked:
         "Tick the consent checkbox to enable updating your Community post",
@@ -58,11 +57,48 @@ function modeCopy(update) {
     consentText: CONSENT_TEXT,
     consentLabel: "I own this photo and agree to the Community terms",
     submitLabel: "Share with Community",
-    submittingLabel: "Submitting…",
+    submittingLabel: "Submitting your photo…",
     submitTitle: "Share this result with the Community",
     submitTitleBlocked:
       "Tick the consent checkbox to enable submission",
   };
+}
+
+// The server prepares the full-resolution files in one request. Only the
+// elapsed time is known until it responds.
+function SubmissionProgress({ label }) {
+  const [elapsed, setElapsed] = useState(0);
+
+  useEffect(() => {
+    const start = performance.now();
+    const timer = window.setInterval(() => {
+      setElapsed(Math.round((performance.now() - start) / 1000));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  return (
+    <div className="space-y-2">
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-sm font-medium text-white">{label}</p>
+        <span role="timer" className="shrink-0 text-xs tabular-nums text-orange-300">
+          {formatDuration(elapsed)} elapsed
+        </span>
+      </div>
+      <div
+        role="progressbar"
+        aria-label={label}
+        className="h-2 w-full overflow-hidden rounded-full bg-white/10"
+      >
+        <div className="h-full w-1/3 rounded-full bg-gradient-to-r from-orange-500 to-orange-300 motion-safe:animate-[submission-progress_1.3s_ease-in-out_infinite_alternate] motion-reduce:mx-auto" />
+      </div>
+      <p role="status" className="text-xs leading-relaxed text-muted-foreground">
+        {elapsed < 10
+          ? "Keep this window open while we prepare your full-resolution photo."
+          : "Large photos can take a little longer. Please keep this window open."}
+      </p>
+    </div>
+  );
 }
 
 function SubmitForm({
@@ -73,7 +109,8 @@ function SubmitForm({
   previewSrc: initialPreviewSrc,
   onClose,
   onSubmitted,
-  busyRef,
+  submitting,
+  setSubmitting,
   onCloseRef,
 }) {
   const [consent, setConsent] = useState(false);
@@ -83,7 +120,6 @@ function SubmitForm({
   const [caption, setCaption] = useState(() =>
     String(initialCaption || "").slice(0, 240)
   );
-  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [errorCode, setErrorCode] = useState("");
   const [result, setResult] = useState(null);
@@ -96,9 +132,9 @@ function SubmitForm({
     return () => {
       mountedRef.current = false;
       if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
-      if (busyRef) busyRef.current = false;
+      setSubmitting(false);
     };
-  }, [busyRef]);
+  }, [setSubmitting]);
 
   const copy = modeCopy(update);
   // Prefer the caller's unbranded final-edit preview (what will actually be
@@ -114,15 +150,10 @@ function SubmitForm({
   const entryId = generation?.showcase?.entry_id || null;
   const locked = submitting || !!result;
 
-  const setBusy = (value) => {
-    if (busyRef) busyRef.current = value;
-  };
-
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!consent || submitting || result || !generation?.id) return;
     setSubmitting(true);
-    setBusy(true);
     setError("");
     setErrorCode("");
     try {
@@ -144,7 +175,6 @@ function SubmitForm({
       if (!mountedRef.current) return;
       setResult(data);
       setSubmitting(false);
-      setBusy(false);
       closeTimerRef.current = setTimeout(() => {
         if (mountedRef.current) onCloseRef.current?.();
       }, AUTO_CLOSE_MS);
@@ -160,7 +190,6 @@ function SubmitForm({
       );
       setErrorCode(err?.code || "");
       setSubmitting(false);
-      setBusy(false);
     }
   };
 
@@ -175,7 +204,7 @@ function SubmitForm({
 
   return (
     <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
-      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
+      <div aria-busy={submitting} className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
         {/* Compact final-edit preview + temp-file expiry */}
         <div className="flex items-center gap-3 rounded-xl border border-border/70 bg-black/40 p-2.5">
           <div className="flex h-20 w-24 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-border/60 bg-black/60">
@@ -374,7 +403,9 @@ function SubmitForm({
           </div>
         )}
 
-        {result ? (
+        {submitting ? (
+          <SubmissionProgress label={copy.submittingLabel} />
+        ) : result ? (
           <div
             role="status"
             className="flex items-start gap-2.5 rounded-xl border border-emerald-500/35 bg-emerald-500/[0.07] px-3.5 py-3 text-sm text-emerald-200"
@@ -406,7 +437,7 @@ function SubmitForm({
         ) : (
           <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-end">
             <div className="flex items-center">
-              <Button type="button" variant="ghost" size="sm" className="flex-1" onClick={onClose} disabled={submitting}>
+              <Button type="button" variant="ghost" size="sm" className="flex-1" onClick={onClose}>
                 Cancel
               </Button>
               <ActionHelp label="Cancel">Close this form without submitting. Your saved photo stays in My photos.</ActionHelp>
@@ -416,15 +447,11 @@ function SubmitForm({
                 type="submit"
                 size="sm"
                 data-testid="showcase-submit"
-                disabled={!consent || submitting || !generation?.id}
+                disabled={!consent || !generation?.id}
                 className="h-11 flex-1 px-4 sm:h-9"
               >
-                {submitting ? (
-                  <InlineProgress active estimateMs={2000} />
-                ) : (
-                  <Sparkles className="h-3.5 w-3.5" />
-                )}
-                {submitting ? copy.submittingLabel : copy.submitLabel}
+                <Sparkles className="h-3.5 w-3.5" />
+                {copy.submitLabel}
               </Button>
               <ActionHelp label={copy.submitLabel}>
                 {consent ? copy.submitTitle : copy.submitTitleBlocked}
@@ -447,18 +474,13 @@ export default function ShowcaseSubmitModal({
   onClose,
   onSubmitted,
 }) {
-  const busyRef = useRef(false);
+  const [submitting, setSubmitting] = useState(false);
   const onCloseRef = useRef(onClose);
   const copy = modeCopy(update);
 
   useEffect(() => {
     onCloseRef.current = onClose;
   }, [onClose]);
-
-  const requestClose = () => {
-    if (busyRef.current) return;
-    onClose?.();
-  };
 
   const isOpen = !!open && !!generation;
   // Prefer explicit props; fall back to the existing entry's details exposed
@@ -475,7 +497,7 @@ export default function ShowcaseSubmitModal({
   return (
     <Modal
       open={isOpen}
-      onClose={requestClose}
+      onClose={submitting ? undefined : onClose}
       title={copy.modalTitle}
       subtitle={copy.modalSubtitle}
       className="flex max-h-[calc(100dvh-2rem)] w-full max-w-lg flex-col"
@@ -489,9 +511,10 @@ export default function ShowcaseSubmitModal({
           initialName={resolvedName}
           initialCaption={resolvedCaption}
           previewSrc={previewSrc}
-          onClose={requestClose}
+          onClose={onClose}
           onSubmitted={onSubmitted}
-          busyRef={busyRef}
+          submitting={submitting}
+          setSubmitting={setSubmitting}
           onCloseRef={onCloseRef}
         />
       ) : null}

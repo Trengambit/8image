@@ -1078,10 +1078,12 @@ def rec_submit_gallery(page, base: str, rec: Recorder) -> None:
     rec.beat("Confirm consent and submit.")
     pause(page, 1300)
 
-    rec.beat("An admin reviews each customer post. Four approved posts earn one token.")
     modal.get_by_test_id("showcase-submit").click()
+    modal.get_by_role("progressbar").wait_for(state="visible", timeout=5000)
+    rec.beat("Keep the window open. The timer shows how long you’ve waited.")
     # Allow up to 45 seconds for the public preview and moderation copy.
     page.get_by_text("An admin will review it", exact=False).first.wait_for(timeout=45000)
+    rec.beat("An admin reviews each customer post. Four approved posts earn one token.")
     pause(page, 1400)
     pause(page, 1300)
     modal.wait_for(state="detached", timeout=20000)
