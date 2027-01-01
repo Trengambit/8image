@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
   Check,
@@ -271,8 +271,9 @@ export function ImageEditor({
     ];
   }, [cropOnly, showWatermarkTab]);
 
-  // Load the applied edit (or defaults) whenever the modal opens.
-  useEffect(() => {
+  // Restore the saved frame before the first paint. The header and crop
+  // controls must never flash the dimensions of the uncropped master.
+  useLayoutEffect(() => {
     if (!open || !image) return;
     const W = sourceWidth || image.naturalWidth || image.width;
     const H = sourceHeight || image.naturalHeight || image.height;
