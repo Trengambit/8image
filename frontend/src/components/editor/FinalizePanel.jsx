@@ -1,4 +1,4 @@
-import { CheckCircle2, Image as ImageIcon, Sparkles } from "lucide-react";
+import { CheckCircle2, Sparkles } from "lucide-react";
 import { ActionHelp, PhotoDownloads, ShareHelp } from "@/components/PhotoActions";
 import { Button } from "@/components/ui/button";
 import { formatAngle } from "@/components/editor/AdjustControls";
@@ -29,13 +29,11 @@ export function FinalizePanel({
   tilt,
   tiltSide,
   brandEnabled,
-  previewUrl,
   finalized,
   finalizedAt,
   finalizing,
   downloading,
   busy,
-  canApply,
   onFinalize,
   onDownload,
   onSuccessSubmit,
@@ -46,12 +44,12 @@ export function FinalizePanel({
   hasDraftSave = false,
 }) {
   const adjustments = [
-    Number(tilt) && `Tilt ${formatAngle(tilt)}`,
+    Number(tilt) && `Vertical ${formatAngle(tilt)}`,
     Number(rotation) && `Rotate ${formatAngle(rotation)}`,
-    Number(tiltSide) && `Side ${formatAngle(tiltSide)}`,
+    Number(tiltSide) && `Horizontal ${formatAngle(tiltSide)}`,
     Number(zoom) > 1.001 && `Zoom ${Number(zoom).toFixed(2)}×`,
   ].filter(Boolean);
-  const finalizeDisabled = !canApply || busy || finalizing;
+  const finalizeDisabled = busy || finalizing;
   const draftText = !hasDraftSave
     ? "Choose Save photo to keep these edits."
     : draftState === "pending" || draftState === "saving"
@@ -64,30 +62,9 @@ export function FinalizePanel({
 
   return (
     <div className="flex flex-col gap-3">
-      <section className="hidden rounded-xl border border-border/60 bg-black/30 p-3 lg:block">
-        <p className="font-display text-[10px] font-medium uppercase tracking-[0.18em] text-muted-foreground">
-          Final preview
-        </p>
-        <div className="mt-2 overflow-hidden rounded-lg border border-border/60 bg-black">
-          {previewUrl ? (
-            <img
-              src={previewUrl}
-              alt="Final image preview with crop, adjustments and branding applied"
-              data-testid="editor-finalize-preview"
-              draggable={false}
-              className="mx-auto block max-h-[26vh] w-auto max-w-full object-contain"
-            />
-          ) : (
-            <div className="flex h-28 items-center justify-center gap-2 text-[11px] text-muted-foreground">
-              <ImageIcon className="h-4 w-4" aria-hidden="true" />
-              <span>Preparing final preview…</span>
-            </div>
-          )}
-        </div>
-      </section>
       <section className="order-last lg:order-none">
         <dl data-testid="editor-finalize-summary" className="rounded-xl border border-border/60 bg-black/30 px-3 py-2">
-          <SummaryRow label="Target">
+          <SummaryRow label="Crop">
             <span data-testid="editor-finalize-target">
               {label || "Original"} · {formatDims(targetW, targetH)}
             </span>

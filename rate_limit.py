@@ -25,11 +25,11 @@ from collections import OrderedDict, deque
 import config
 
 # ── Edit / render output caps ──────────────────────────────────────────
-# Native 8K masters are 9984x6656 (~66.4 MP) and the editor's custom maximum
-# is 8192x8192 (67,108,864 px). One shared pair of caps keeps saved recipes,
+# Allow native 16:9 masters at 10880x6120 (~66.6 MP) and square 8192x8192
+# (67,108,864 px). One shared pair of caps keeps saved recipes,
 # the signed-in render route and every public-gallery bake path consistent,
 # and prevents 16384x16384 (~1 GiB RGBA before transform/encode) work.
-EDIT_MAX_OUTPUT_DIMENSION = max(1, config.env_int("EDIT_MAX_OUTPUT_DIMENSION", 9984))
+EDIT_MAX_OUTPUT_DIMENSION = max(1, config.env_int("EDIT_MAX_OUTPUT_DIMENSION", 10880))
 EDIT_MAX_OUTPUT_PIXELS = max(
     1, config.env_int("EDIT_MAX_OUTPUT_PIXELS", 8192 * 8192)
 )

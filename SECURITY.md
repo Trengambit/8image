@@ -93,7 +93,7 @@ A few protections that are intentional and relevant to triage:
   HTML pages, and nosniff/frame-deny/referrer/permissions policies; private API
   responses are `Cache-Control: no-store`.
 - Heavy media work is bounded in-process: edit/render outputs are capped at
-  9,984 px/side and 67,108,864 total pixels; signed-in renders, public-gallery
+  10,880 px/side and 67,108,864 total pixels. Signed-in renders, public-gallery
   bakes, HEIC conversion and public font-file downloads use rate and concurrency
   limits returning `429` + `Retry-After`. This is sized for the documented
   single-Waitress-process deployment, not a multi-instance/distributed limiter.

@@ -100,13 +100,19 @@ class FakeStream:
         pass
 
 
-def png_from_webp(name, max_dim=1600):
+def png_from_webp(name, max_dim=1600, *, full_size=False):
     path = os.path.join(SAMPLES, f"{name}-after.webp")
     with Image.open(path) as im:
         im = im.convert("RGB")
-        im.thumbnail((max_dim, max_dim), Image.Resampling.LANCZOS)
+        if full_size:
+            # Exercise the real pixel count in the walkthroughs. The sample
+            # stands in for a provider result, without an external request.
+            factor = 8192 / max(im.size)
+            im = im.resize((round(im.width * factor), round(im.height * factor)), Image.Resampling.BICUBIC)
+        else:
+            im.thumbnail((max_dim, max_dim), Image.Resampling.LANCZOS)
         buf = io.BytesIO()
-        im.save(buf, format="PNG")
+        im.save(buf, format="PNG", compress_level=1 if full_size else 6)
         return buf.getvalue()
 
 
@@ -487,7 +493,9 @@ def seed():
     # "valley" sample (1200x1600) so the editor's branding pixel assertions
     # (orange == branding) are unambiguous. Seeded showcase entries above keep
     # their own per-scene result images.
-    STATE["next_result"] = png_from_webp("valley")
+    STATE["next_result"] = png_from_webp(
+        "valley", full_size=os.environ.get("E2E_FULL_RES_RESULT") == "1"
+    )
     print("E2E_SEEDED showcase + users", flush=True)
 
 

@@ -14,7 +14,7 @@
  * confirms the settings. Saved photos can be downloaded from My photos.
  */
 
-export const HELP_UPDATED = "December 2026";
+export const HELP_UPDATED = "January 2027";
 
 export const DEFAULT_CONFIG = {
   freeGenerations: 2,
@@ -55,8 +55,8 @@ export const QUICK_TASKS = [
   {
     id: "editor",
     icon: "crop",
-    label: "Crop, resize or straighten",
-    hint: "Size · Crop · Adjust → Finish",
+    label: "Crop or straighten a photo",
+    hint: "Crop · Adjust · Brand · Finish",
   },
   {
     id: "branding",
@@ -68,7 +68,7 @@ export const QUICK_TASKS = [
     id: "mobile",
     icon: "smartphone",
     label: "Use 8image on my phone",
-    hint: "Five tabs, fullscreen, press-twice sliders",
+    hint: "Drag, pinch to zoom, preview fullscreen",
   },
   {
     id: "troubleshooting",
@@ -158,7 +158,7 @@ export function trialRows(config = DEFAULT_CONFIG) {
     {
       label: "Editing",
       trial: "Choose Download for a watermarked 8K copy. Trial photos are read-only.",
-      paid: "Choose Edit & download to open Size → Crop → Adjust → Brand → Finish. Drafts save automatically.",
+      paid: "Choose Edit & download to open Crop → Adjust → Brand → Finish. Drafts save automatically.",
     },
     {
       label: "Files kept",
@@ -210,7 +210,7 @@ export const RESULT_ACTIONS = [
     label: "Edit & download",
     summary: "Open a new paid photo or continue a draft.",
     detail:
-      "Start in Size and visit any tabs you need. Finish → Save photo confirms the version you want. Next time you’ll see Download and a separate Edit button.",
+      "Start in Crop and visit any tabs you need. Finish → Save photo confirms the version you want. Next time you’ll see Download and a separate Edit button.",
   },
   {
     id: "compare",
@@ -224,62 +224,50 @@ export const RESULT_ACTIONS = [
 
 export const EDITOR_TABS = [
   {
-    id: "size",
-    n: "1",
-    label: "Size",
-    short: "Size",
-    tagline: "Set the format, aspect and pixel size first.",
-    points: [
-      "One list sets everything: Original, a platform preset — e.g. Instagram Post 1:1 · 1080 × 1080 px, YouTube Thumbnail 16:9 · 1280 × 720 px, TikTok 9:16 · 1080 × 1920 px — or Custom size….",
-      "Original keeps the source aspect at the crop's native pixel size (no downscaling). A platform preset sets both the target pixels and the crop aspect; Custom size… takes exact Width and Height (64–8192 px per side).",
-      "The Output card and header readout show the target, e.g. 1080 × 1080 px. Choosing a format re-fits the crop to its aspect — this replaces the old Max quality / Platform upload / Custom size switch.",
-    ],
-  },
-  {
     id: "crop",
-    n: "2",
+    n: "1",
     label: "Crop",
     short: "Crop",
-    tagline: "Frame the shot inside the Size target's aspect.",
+    tagline: "Choose a shape and keep the crop at full resolution.",
     points: [
-      "Crop no longer has its own list of ratios. It shows the Crop target from Size — “Original — the frame is locked to this aspect” — and the target pixels.",
-      "Drag the orange frame to move the crop, or a corner dot to resize it while keeping the aspect. Focused frame: arrow keys move, Alt + arrow keys resize (Shift = larger steps).",
-      "Crop stays locked on Adjust and later steps. Return here to reframe; to change the shape or pixel size, pick a different target in Size — the frame re-fits to the new aspect.",
+      "Keep Original for the photo’s shape, or choose Square, Portrait, Story or Wide. Open Aspect ratio for more shapes. An older edit may show Saved crop to preserve its proportions.",
+      "Presets set only the shape. Full resolution shows how many pixels you’ll keep. On a 6144 × 8192 photo, the largest Portrait (4:5) crop is 6144 × 7680 px. Square (1:1) keeps 6144 × 6144 px.",
+      "Drag the photo under the frame. Pull a corner inward to keep a smaller area with fewer pixels. Pinch to zoom without changing the crop dimensions.",
+      "With the frame focused, use the arrow keys to move the photo or Alt + arrow keys to resize the crop. Hold Shift for larger steps.",
     ],
   },
   {
     id: "adjust",
-    n: "3",
+    n: "2",
     label: "Adjust",
     short: "Adjust",
-    tagline: "Four sliders — tilt, rotate, side tilt and zoom — with 0.1° control.",
+    tagline: "Straighten the photo and correct perspective.",
     points: [
-      "Tilt forward / back (−30° to +30°), Rotate (−180° to +180°), Tilt side-to-side (−30° to +30°) and Zoom (1× Auto fill to 3×). Angles move in 0.1° steps; zoom in 0.01× steps.",
-      "Each angle slider has a quick row: −1° / −0.1° / 0° / +0.1° / +1°. The ± values nudge relative to the current value; 0° resets that slider only. Tilt forward/back and Tilt side-to-side can apply together.",
-      "The preview shows the final cropped output at your Size target — not the whole photo. Tilt and rotation auto-zoom to fill, so no black corners appear; every value stays editable and non-destructive.",
-      "On a phone the sliders are locked red and read “Locked — tap twice to adjust”. The first tap changes nothing and shows the corner toast “Press one more time to unlock”; press again to unlock, drag, then release re-locks. Desktop mouse and keyboard are never locked.",
+      "Choose a tool and drag the ruler left or right. Use Rotate to level a horizon, Vertical to straighten a building photographed from below and Horizontal to correct a view from one side.",
+      "Tap −1°, −0.1°, +0.1° or +1° for a small change. Tap 0° to reset just that angle. Switching tools keeps your other adjustments.",
+      "You can also swipe across the preview to change the selected angle. Switch to Zoom to get closer (1× to 3×) and drag to reposition the photo. The preview automatically fills the corners as you rotate or tilt.",
     ],
   },
   {
     id: "branding",
-    n: "4",
+    n: "3",
     label: "Brand",
     short: "Brand",
     tagline: "Add text, logo and style once — then reuse it.",
     points: [
       "Choose Add branding to use your saved text, logo and style. Save photo remembers your settings for next time.",
-      "Five collapsible groups: Content, Logo, Font, Style, and Size, weight & position. On phones only one opens at a time.",
+      "Use Text and Logo to choose what appears. Change the lettering in Font, add a background in Style, then open Layout to size and position the mark.",
       "Check the overlay in Brand and Finish. Download includes it when enabled. Other versions and Community posts leave it out.",
     ],
   },
   {
     id: "finalize",
-    n: "5",
+    n: "4",
     label: "Finish",
     short: "Finish",
     tagline: "Check the preview and save your photo.",
     points: [
-      "Review the size, adjustments and branding. If you like the original enhancement, skip straight to this tab.",
+      "Check the dimensions under Crop, then review the adjustments and branding. If you like the original enhancement, skip straight to this tab.",
       "Drafts save automatically as you work. Choose Save photo to confirm your current settings. The status changes to Saved.",
       "Download gives you the saved photo with your edits. Open Other versions for the Original photo or Enhanced 8K. Use Share with Community or Update Community post only if you want to publish.",
       "Use the tabs to change anything, then choose Save photo again. Close with × when you’re done. You can download the saved version directly from My photos.",
@@ -301,7 +289,7 @@ export const BRANDING_RULES = [
   {
     title: "Snap, sliders and touch",
     icon: "magnet",
-    body: "Nine quick positions (top/middle/bottom × left/centre/right) also set text alignment. Snap to guides magnetises to the centre and thirds while dragging — hold Alt to bypass. Horizontal and vertical sliders give 0–100%; arrow keys nudge 1% (Shift = 5%). On touch, press a slider once for the toast, then again to unlock and drag.",
+    body: "In Layout, choose one of nine quick positions or drag the mark on the photo. Snap to guides aligns it to the centre and thirds. Hold Alt to bypass snapping. Use the arrow keys for 1% changes or Shift + arrow keys for 5%. On a phone, drag sliders sideways to adjust and swipe up or down to scroll.",
   },
   {
     title: "Background box, outline and contrast",
@@ -313,8 +301,8 @@ export const BRANDING_RULES = [
 // The page and the downloadable text guide share these walkthroughs.
 export const BRANDING_STEPS = [
   "Choose Edit & download on a new photo or Edit on a saved one. Open Brand → Add branding.",
-  "Turn on Show logo in Logo. In Content, clear the text so only the mark remains.",
-  "In Size, weight & position, reduce Size (overlay width) to about 24%. Choose the bottom-left Quick position.",
+  "Turn on Show logo in Logo. Open Text and clear the wording so only the mark remains.",
+  "Open Layout, reduce Size to about 24% and choose the bottom-left Quick position.",
   "Drag the mark to the corner until the visible ink touches the edge.",
   "Try a Background box under Style. The entire box stays inside the photo.",
   "Choose Finish → Save photo → Download for the version with branding.",
@@ -345,11 +333,11 @@ export const DOWNLOAD_GUIDE = [
   },
   {
     title: "Which version will I get?",
-    text: "Download uses your chosen size, crop, tilt, rotation, zoom and branding. For the full-resolution source with location data removed, open Other versions → Original photo. Enhanced 8K gives you the unedited 8K PNG. Hover over, focus or tap the ? next to an action for help.",
+    text: "Download gives you the full-resolution crop with your adjustments and branding. For the source photo with location data removed, open Other versions → Original photo. Enhanced 8K gives you the unedited 8K PNG. Hover over, focus or tap the ? next to an action for help.",
   },
   {
     title: "Find your file",
-    text: "The edited PNG includes the dimensions in its name, for example valley-before-8image-edited-1080x1080.png. The Download complete screen shows the file details. Choose Done to close it or Keep editing to return.",
+    text: "The edited PNG includes the crop dimensions in its name, for example valley-before-8image-edited-6144x7680.png. The Download complete screen shows the file details. Choose Done to close it or Keep editing to return.",
   },
   {
     title: "Pick up where you left off",
@@ -393,34 +381,38 @@ export const GALLERY_GUIDE = {
   rights: [
     "Approved photos are public and permanent. Anyone may use all three versions, including commercially, without credit or attribution.",
     "Share only photos you own or have permission to publish. The Original photo, Enhanced 8K and your saved edit all become public.",
-    "The public edit uses your chosen dimensions, crop, tilt, rotation and zoom. It excludes any branding you added in the editor.",
+    "The public edit uses your full-resolution crop, tilt, rotation and zoom. It excludes any branding you added in the editor.",
     "Share paid or admin photos within 14 days of enhancement. Customer posts and updates stay hidden until approved. Each approved customer post earns 0.25 Community credit. Four approvals earn one token. Admin posts and updates earn no extra credit.",
   ],
 };
 
 export const MOBILE_GUIDE = {
   intro:
-    "The editor is the same on a phone, rearranged for thumbs: the preview takes the stage, five tabs move to the bottom, controls collapse into a sheet, and touch sliders have a deliberate lock. Use Chrome, Safari, Firefox or Edge; on Brave for Android, turn Shields off for this site if uploads stall.",
+    "Choose a tool below your photo and make changes directly on the preview. Use Chrome, Safari, Firefox or Edge. On Brave for Android, turn Shields off for this site if uploads stall.",
   items: [
     {
-      title: "Top bar & five bottom tabs",
-      text: "Tap Size, Crop, Adjust, Brand or Finish along the bottom to open its controls. Use × to close or the reset icon to restore the original size, crop and adjustments while keeping your branding.",
+      title: "Four tabs at the bottom",
+      text: "Tap Crop, Adjust, Brand or Finish. Use × to close. Reset restores the full photo and clears the crop and adjustments while keeping your branding.",
     },
     {
-      title: "Collapsible controls sheet",
-      text: "Tap the chevron handle (it shows the active tab name) to hide or show the controls above the tabs. Hiding gives the preview more room; tapping any tab reopens it.",
+      title: "Frame your subject",
+      text: "In Crop, choose an aspect ratio. Drag the photo under the frame or drag a corner to trim the edges. Pinch to zoom in Crop or Adjust. Spread two fingers to get closer and bring them together to zoom out.",
     },
     {
-      title: "Fullscreen preview",
-      text: "Tap the preview or the expand button in the sheet header to hide tabs and controls. Tap the image again or the exit button to return. Taps on the crop frame or branding block toggle it too; drags don't.",
+      title: "Straighten the photo",
+      text: "In Adjust, select Rotate, Vertical or Horizontal. Swipe left or right across the photo or drag the ruler. Use the grid as a guide. Tap 0° to reset the selected angle.",
     },
     {
-      title: "Sliders are locked red — press twice to unlock",
-      text: "Adjust and Branding sliders start locked and read red — “Locked — tap twice to adjust”. The first tap changes nothing and shows the corner toast “Press one more time to unlock”. Press again to unlock (“Drag to adjust now”), drag to set the value, then lift your finger — it re-locks. A scroll that starts on a locked slider scrolls the page; mouse and keyboard on desktop are never locked.",
+      title: "Reposition after zooming",
+      text: "Select Zoom in Adjust and drag the photo with one finger. If you reach an edge, zoom in a little to give yourself more room to move.",
     },
     {
-      title: "Touch-drag branding and crop handles",
-      text: "Drag branding with a finger — enlarged hit area, and padding still won't stop it reaching the edge. Drag the crop frame to move it and the corner dots to resize; the crop stays locked to the Size target's aspect on Adjust.",
+      title: "Place a logo or text",
+      text: "In Brand, choose Add branding. Use Layout to pick a position, then drag the mark to the exact spot. Drag a slider sideways to change its value or swipe up and down to scroll.",
+    },
+    {
+      title: "See more of the preview",
+      text: "Tap the handle to hide the controls, then tap a tab to show them. For fullscreen, tap the preview or the expand button. Tap the image again or use the exit button to return.",
     },
     {
       title: "Save and download on a phone",
@@ -560,8 +552,8 @@ export function controlGroups(config = DEFAULT_CONFIG) {
         },
         {
           control: "? (action help)",
-          where: "Next to photo actions",
-          what: "Hover over the question mark, focus it with the keyboard or tap it to see what the adjacent action does. For example, the help beside Download explains which version you’ll get.",
+          where: "Next to photo actions and editor controls",
+          what: "Hover over the question mark, focus it with the keyboard or tap it. Each tip explains the nearby control, from the shape of a crop to the version you’ll download.",
           tags: ["desktop", "phone"],
         },
         {
@@ -592,13 +584,13 @@ export function controlGroups(config = DEFAULT_CONFIG) {
     },
     {
       id: "editor-shell",
-      title: "Editor steps, saving & downloads",
-      intro: "Use the five steps to prepare a photo, save your changes and choose a file.",
+      title: "Editor tabs, saving & downloads",
+      intro: "Choose the edits you want, save your changes and pick a file.",
       rows: [
         {
-          control: "Editing steps tabs",
+          control: "Editor tabs",
           where: "Editor — left rail (desktop) / bottom rail (phone)",
-          what: "The five steps are Size → Crop → Adjust → Brand → Finish. With a tab focused, use the arrow keys to switch steps. Home and End take you to the first and last tabs.",
+          what: "The four tabs are Crop → Adjust → Brand → Finish. With a tab focused, use the arrow keys to switch tabs. Home and End take you to the first and last tabs.",
           tags: ["desktop", "phone"],
         },
         {
@@ -608,15 +600,15 @@ export function controlGroups(config = DEFAULT_CONFIG) {
           tags: ["desktop", "phone"],
         },
         {
-          control: "Reset crop, size & adjustments (↺)",
+          control: "Reset crop and adjustments (↺)",
           where: "Editor header",
-          what: "Restores the original size, full crop, zero rotation and tilts, and Auto fill. Your branding settings stay in place. If the photo changes, choose Save photo again.",
+          what: "Restores the full photo and 1× zoom, and resets rotation and both perspective angles. Your branding stays in place. If the photo changes, choose Save photo again.",
           tags: ["desktop", "phone"],
         },
         {
-          control: "Target dimensions readout",
-          where: "Editor header",
-          what: "Shows the output width × height set by the Size step — for example 1,200 × 1,600 px or 1,080 × 1,080 px.",
+          control: "Crop dimensions",
+          where: "Finish → Crop",
+          what: "Check the width and height of your saved PNG before downloading. To keep more pixels, return to Crop and enlarge the frame.",
           tags: ["desktop", "phone"],
         },
         {
@@ -634,13 +626,13 @@ export function controlGroups(config = DEFAULT_CONFIG) {
         {
           control: "Preview and summary",
           where: "Finish",
-          what: "Review the target size, adjustments and branding. If you change a saved photo, it returns to Draft until you choose Save photo again.",
+          what: "Review the crop, adjustments and branding. If you change a saved photo, it returns to Draft until you choose Save photo again.",
           tags: ["desktop", "phone"],
         },
         {
           control: "Download",
           where: "Finish, the result or My photos after Save photo",
-          what: "Creates a PNG at your selected size with the saved crop, tilt, rotation, zoom and branding. From My photos, you can download again without opening the editor.",
+          what: "Creates a PNG at the full resolution of your crop with the saved tilt, rotation, zoom and branding. From My photos, you can download again without opening the editor.",
           tags: ["desktop", "phone"],
         },
         {
@@ -676,7 +668,7 @@ export function controlGroups(config = DEFAULT_CONFIG) {
         {
           control: "Expand / Exit fullscreen",
           where: "Phone — sheet header / fullscreen overlay",
-          what: "Hides tabs and controls so the preview fills the screen. Tap the image again or the exit button to return; taps on the crop frame or branding block toggle it too.",
+          what: "Hides tabs and controls so the preview fills the screen. Tap the image again or use the exit button to return.",
           tags: ["phone"],
         },
         {
@@ -689,135 +681,135 @@ export function controlGroups(config = DEFAULT_CONFIG) {
     },
     {
       id: "size",
-      title: "Size — format, aspect & pixels",
-      intro: "The first step: choose what shape and pixel size the final image will be.",
+      title: "Crop — aspect ratio and resolution",
+      intro: "Pick a shape. The pixels inside the frame determine the dimensions of your download.",
       rows: [
         {
-          control: "Target format, aspect & pixels",
-          where: "Size",
-          what: "One list sets format, aspect and pixel size: Original, a platform preset, or Custom size…. Each preset shows its ratio and pixel size. Choosing one re-fits the crop to that aspect.",
+          control: "Visual presets",
+          where: "Crop",
+          what: "Pick Original, Square, Portrait, Story or Wide. The preset sets the frame’s proportions. Use the ? beside a shape for details.",
           tags: ["desktop", "phone"],
         },
         {
           control: "Original",
-          where: "Size",
-          what: "Keeps the source aspect and the native pixel size of the crop — no downscaling. A 1200 × 1600 result stays 1200 × 1600 px.",
+          where: "Crop",
+          what: "Keeps the original proportions and the native pixel size of the crop. Dragging a corner changes how many pixels you keep.",
           tags: ["desktop", "phone"],
         },
         {
-          control: "Platform presets",
-          where: "Size",
-          what: "Social, video and wallpaper targets, e.g. Instagram Post — 1:1 · 1080 × 1080 px, Facebook Post — 1.91:1 · 1200 × 630 px, X (Twitter) Post — 16:9 · 1600 × 900 px, YouTube Thumbnail — 16:9 · 1280 × 720 px, TikTok — 9:16 · 1080 × 1920 px, 4K Wallpaper — 16:9 · 3840 × 2160 px.",
+          control: "Full preset list (Aspect ratio)",
+          where: "Crop",
+          what: "Choose a shape such as Instagram Portrait (4:5), YouTube Thumbnail (16:9) or TikTok (9:16). The editor keeps the crop at full resolution.",
           tags: ["desktop", "phone"],
         },
         {
-          control: "Custom size…",
-          where: "Size",
-          what: "Reveals Width (px) and Height (px) fields — whole numbers from 64 to 8192 per side — and fits the crop frame to your width : height.",
+          control: "Portrait and Square",
+          where: "Crop",
+          what: "With a 6144 × 8192 photo, the largest 4:5 Portrait crop is 6144 × 7680 px. The largest 1:1 Square crop is 6144 × 6144 px.",
           tags: ["desktop", "phone"],
         },
         {
-          control: "Width (px) / Height (px)",
-          where: "Size → Custom size",
-          what: "Set exact output dimensions. Correct any invalid or out-of-range values before choosing Save photo.",
+          control: "Saved crop",
+          where: "Crop → Aspect ratio",
+          what: "An older edit with its own proportions opens with this option selected. Keep it to preserve the shape or choose another ratio to reframe.",
           tags: ["desktop", "phone"],
         },
         {
-          control: "Output",
-          where: "Size",
-          what: "Confirms the target width × height and the chosen label (e.g. “Instagram Post · 1080 × 1080 px”). Explains that changing the target fits the crop to the new aspect; framing is preserved when the aspect stays the same.",
+          control: "Full resolution",
+          where: "Crop",
+          what: "Shows the width and height of the crop in pixels. Drag a corner and watch these values change. Zooming preserves the dimensions.",
           tags: ["desktop", "phone"],
         },
       ],
     },
     {
       id: "crop",
-      title: "Crop — frame within the Size target",
-      intro: "Frame the shot. The crop aspect always follows the Size step.",
+      title: "Crop — framing and gestures",
+      intro: "Move the photo and change how much of it fits in the frame.",
       rows: [
         {
-          control: "Crop target",
-          where: "Crop",
-          what: "Shows the target width × height from Size and explains that the frame is locked to this aspect. Change the target in Size to change the shape.",
+          control: "Grid",
+          where: "Crop and Adjust preview",
+          what: "Line up a horizon with a horizontal guide, or check a wall or tree against a vertical guide. The lines stay out of your download.",
           tags: ["desktop", "phone"],
         },
         {
           control: "Crop frame",
           where: "Editor preview — Crop tab",
-          what: "Drag the orange frame to move the crop, or drag a corner dot to resize while keeping the Size aspect. The area outside is dimmed. Focused frame: arrow keys move, Alt + arrow keys resize (Shift = larger steps).",
+          what: "Drag the photo under the frame. Only the area inside is kept. With the frame focused, use the arrow keys to move the photo or Alt + arrow keys to resize the crop. Hold Shift for larger steps.",
           tags: ["desktop", "phone"],
         },
         {
           control: "Corner handles",
           where: "Crop frame corners",
-          what: "Drag to resize the crop; arrow keys resize from the focused corner. Large touch targets on phones.",
+          what: "Drag a corner to resize the crop while keeping its proportions. You can also focus a corner and use the arrow keys.",
           tags: ["desktop", "phone"],
         },
         {
-          control: "Crop lock on Adjust & later steps",
-          where: "Adjust, Brand, Finish",
-          what: "The crop is fixed once you leave Crop. The Adjust preview shows only the cropped output at the Size target — not the full photo.",
-          tags: ["desktop", "phone"],
+          control: "Pinch to zoom",
+          where: "Phone — Crop or Adjust preview",
+          what: "Spread two fingers on the preview to get closer. Bring them together to zoom out. The output dimensions stay the same.",
+          tags: ["phone"],
         },
         {
-          control: "Changing the target",
-          where: "Size ↔ Crop",
-          what: "Pick a different format in Size and the frame refits to the new aspect. Return to Crop to reframe; the old framing is preserved when the aspect stays the same.",
+          control: "Move the photo after zooming",
+          where: "Crop or Adjust → Zoom",
+          what: "Drag the photo to reframe it. If an edge stops you moving farther, zoom in a little first.",
           tags: ["desktop", "phone"],
         },
       ],
     },
     {
       id: "adjust",
-      title: "Adjust — four sliders",
-      intro: "Tilt forward/back, rotate, tilt side-to-side and zoom — all non-destructive, on the cropped output.",
+      title: "Adjust — tools and ruler",
+      intro: "Choose one tool at a time. Your other settings stay applied while you work.",
       rows: [
-        {
-          control: "Tilt forward / back",
-          where: "Adjust",
-          what: "−30° to +30° slider (Back ↔ Straight ↔ Forward) in 0.1° steps. Perspective tilt for looking up or down at the subject. Auto-zooms to fill the frame so no black corners appear.",
-          tags: ["desktop", "phone"],
-        },
         {
           control: "Rotate",
           where: "Adjust",
-          what: "−180° to +180° slider in 0.1° steps. Rotation auto-zooms to fill so no black corners appear; the crop stays locked.",
+          what: "Level a horizon or turn the photo up to 180° in either direction, in 0.1° steps. The photo fills the frame as you turn it.",
           tags: ["desktop", "phone"],
         },
         {
-          control: "Tilt side-to-side",
+          control: "Vertical",
           where: "Adjust",
-          what: "−30° to +30° slider (Left ↔ Straight ↔ Right) in 0.1° steps. A horizontal perspective lean; it can be combined with Tilt forward/back.",
+          what: "Correct forward or backward tilt when the camera was pointing up or down. Adjust from −30° to +30° in 0.1° steps.",
+          tags: ["desktop", "phone"],
+        },
+        {
+          control: "Horizontal",
+          where: "Adjust",
+          what: "Correct a side-to-side tilt when the camera was off to one side. Adjust from −30° to +30° in 0.1° steps. You can combine this with Vertical.",
           tags: ["desktop", "phone"],
         },
         {
           control: "Zoom",
           where: "Adjust",
-          what: "1× (Auto fill) to 3× in 0.01× steps. Zooms into the cropped output for a tighter frame; the readout shows the multiplier or “Auto fill”.",
+          what: "Move closer to the subject, from 1× to 3× in 0.01× steps. Drag the photo to change what’s in view.",
           tags: ["desktop", "phone"],
         },
         {
-          control: "Quick rows: −1° / −0.1° / 0° / +0.1° / +1°",
-          where: "Adjust — under each angle slider",
-          what: "Relative nudges for Tilt forward/back, Rotate and Tilt side-to-side. −1° and +1° move from the current value; −0.1° and +0.1° fine-tune; 0° resets that slider only.",
+          control: "Angle buttons (−1° / −0.1° / 0° / +0.1° / +1°)",
+          where: "Adjust → Rotate, Vertical or Horizontal",
+          what: "Tap a plus or minus button to change the current angle by that amount. Tap 0° to reset just the selected angle.",
           tags: ["desktop", "phone"],
         },
         {
-          control: "Slider lock & unlock toast",
-          where: "Phone — Adjust and Branding sliders",
-          what: "Touch sliders start locked and read red — “Locked — tap twice to adjust”. The first tap changes nothing and shows the corner toast “Press one more time to unlock”. Press again to unlock (“Drag to adjust now”), drag to set the value, then lift your finger — it re-locks. A scroll started on a locked slider scrolls the page.",
-          tags: ["phone"],
-        },
-        {
-          control: "Adjust preview note",
+          control: "Adjustment ruler",
           where: "Adjust",
-          what: "“This preview is the final cropped output at your target size. Tilt and rotation auto-zoom so the frame never shows black corners; every value stays editable and non-destructive.”",
+          what: "Choose a tool, then drag the ruler sideways. The angle or zoom level updates as you move. With the ruler focused, use the arrow keys to make small changes.",
           tags: ["desktop", "phone"],
         },
         {
-          control: "Live slider readouts",
-          where: "Adjust",
-          what: "Each slider shows its value next to the label — e.g. +0.0°, −1.2° or 2.00× — and updates while you drag, nudge or use the arrow keys.",
+          control: "Swipe across the preview",
+          where: "Adjust → Rotate, Vertical or Horizontal",
+          what: "Drag left or right on the photo to change the selected angle. The grid helps you straighten lines. The preview fills the corners automatically.",
+          tags: ["desktop", "phone"],
+        },
+        {
+          control: "Reset zoom to 1×",
+          where: "Adjust → Zoom",
+          what: "Remove the extra zoom and recenter the photo. The crop and angle adjustments stay in place.",
           tags: ["desktop", "phone"],
         },
       ],
@@ -830,12 +822,12 @@ export function controlGroups(config = DEFAULT_CONFIG) {
         {
           control: "Add branding / Remove branding",
           where: "Brand tab",
-          what: "Turns your overlay on or off. With branding enabled, you’ll see it in the Finish preview and in your saved download. Other versions and the public Community edit exclude branding.",
+          what: "Add branding opens Text, Logo, Font, Style and Layout. Open Text to remove branding. Your mark appears in Finish and your saved download. Other versions and the public Community edit exclude branding.",
           tags: ["desktop", "phone"],
         },
         {
           control: "Branding text",
-          where: "Content",
+          where: "Text",
           what: "Text appears exactly as typed, up to 200 characters and six lines. First use prefills image.8thfloorhq.com. Clear it while Show logo is on for a logo-only mark; with text and logo both off, the default domain returns.",
           tags: ["desktop", "phone"],
         },
@@ -864,7 +856,7 @@ export function controlGroups(config = DEFAULT_CONFIG) {
           tags: ["desktop", "phone"],
         },
         {
-          control: "Text colour",
+          control: "Text color",
           where: "Style",
           what: "Eleven quick swatches (White, Black, Orange, Red, Amber, Yellow, Green, Teal, Blue, Violet, Pink) or a custom hex value.",
           tags: ["desktop", "phone"],
@@ -895,44 +887,44 @@ export function controlGroups(config = DEFAULT_CONFIG) {
         },
         {
           control: "Boldness",
-          where: "Size, weight & position",
+          where: "Layout",
           what: "Font weight for the chosen family, shown with its name (Thin … Black). The available range follows the font.",
           tags: ["desktop", "phone"],
         },
         {
-          control: "Size (overlay width)",
-          where: "Size, weight & position",
-          what: "Scales the whole branding block from 5% to 95% of the image width. Logo and text scale together.",
+          control: "Size",
+          where: "Layout",
+          what: "Scales the mark from 5% to 95% of the image width. Logo and text scale together. Reset style restores the default size, position, font and colours while keeping your text and logo.",
           tags: ["desktop", "phone"],
         },
         {
           control: "Letter spacing / Line height",
-          where: "Size, weight & position",
+          where: "Layout",
           what: "Letter spacing from −8% to +50%; line height from 80% to 200% for multi-line text.",
           tags: ["desktop", "phone"],
         },
         {
           control: "Opacity / Rotation",
-          where: "Size, weight & position",
+          where: "Layout",
           what: "Overall branding opacity 5–100%, and rotation −180° to +180°. The visible ink is clamped so rotated branding never leaves the image.",
           tags: ["desktop", "phone"],
         },
         {
           control: "Quick position (3 × 3)",
-          where: "Size, weight & position",
+          where: "Layout",
           what: "Nine cells: top / middle / bottom × left / centre / right. The whole block (text + logo) is aligned about 4% inside the corner; the column also sets text alignment.",
           tags: ["desktop", "phone"],
         },
         {
           control: "Snap to guides",
-          where: "Size, weight & position",
+          where: "Layout",
           what: "While dragging, magnetises the block to the image centre and thirds. Hold Alt while dragging to bypass snapping.",
           tags: ["desktop", "phone"],
         },
         {
           control: "Horizontal / Vertical position",
-          where: "Size, weight & position",
-          what: "0–100% sliders for the branding centre. On touch screens the sliders are locked red (“Locked — tap twice to adjust”): first tap shows the toast, second press unlocks, then drag; release re-locks.",
+          where: "Layout",
+          what: "Position the centre of your mark using the 0–100% sliders. On a phone, drag sideways to adjust a slider or swipe up and down to scroll.",
           tags: ["desktop", "phone"],
         },
         {
@@ -1188,15 +1180,15 @@ export function faqGroups(config = DEFAULT_CONFIG) {
         },
         {
           q: "Why did Download disappear after I made a change?",
-          a: "Changing the size, crop, adjustments or branding makes the photo a draft again. Return to Finish and choose Save photo. Download and the Community actions will reappear.",
+          a: "Changing the crop, adjustments or branding makes the photo a draft again. Return to Finish and choose Save photo. Download and the Community actions will reappear.",
         },
         {
           q: "Where are my original photo and the unedited 8K?",
           a: "On a saved paid or admin photo, choose Edit → Finish → Other versions. Original photo gives you the full-resolution source with location data removed. Enhanced 8K gives you the PNG before your edits. On a Community post, open Other versions directly on the card or in the viewer.",
         },
         {
-          q: "Why won't the sliders move on my phone? What does the red lock mean?",
-          a: "Adjust and Branding sliders are deliberately locked on touch and show red with the hint “Locked — tap twice to adjust”, so a scroll or accidental tap cannot change your values. The first tap changes nothing and shows the corner toast “Press one more time to unlock”. Press the slider again to unlock (“Drag to adjust now”), drag to set the value, then lift your finger — it re-locks. A scroll that starts on a locked slider scrolls the page. With a mouse or keyboard on desktop the sliders respond immediately; there is no lock.",
+          q: "How do I fine-tune a photo on my phone?",
+          a: "Open Adjust and choose a tool. For Rotate, Vertical or Horizontal, drag the ruler sideways or swipe across the photo. Tap +0.1° or −0.1° for a small correction and 0° to reset that angle. In Crop or Adjust, pinch to zoom. To move the photo, open Crop or select Zoom in Adjust.",
         },
         {
           q: "I can't upload my photo — it's rejected or nothing happens.",
@@ -1220,7 +1212,7 @@ export function faqGroups(config = DEFAULT_CONFIG) {
         },
         {
           q: "The preview looks softer than my download (or vice versa).",
-          a: "The site displays smaller previews so pages load quickly. Download uses the full-resolution 8K file and your saved settings. If your copy has fewer pixels than expected, check the target in Size. To get the full unedited file, choose Other versions → Enhanced 8K.",
+          a: "The site displays smaller previews so pages load quickly. Download renders your crop from the full-resolution 8K photo. A tighter crop keeps fewer pixels. Check Full resolution in Crop and pull a corner outward to keep more of the photo. To get the full unedited file, choose Other versions → Enhanced 8K.",
         },
         {
           q: "Why does my logo-only mark look wrong or fall back to text?",
@@ -1242,7 +1234,7 @@ export function faqGroups(config = DEFAULT_CONFIG) {
       items: [
         {
           q: "What does 8image do?",
-          a: "8image enhances a photo you upload with Nano Banana 3 so it looks like it was shot on a high-end full-frame camera, then delivers a true 8K PNG. Light, colour, clarity and texture are improved while faces, objects and composition stay the same. Use the five-step editor to set the final shape and size, adjust it and add optional branding. AI output can still be imperfect — always check your result before using it.",
+          a: "8image enhances a photo you upload with Nano Banana 3 so it looks like it was shot on a high-end full-frame camera, then delivers a true 8K PNG. Light, colour, clarity and texture are improved while faces, objects and composition stay the same. Use Crop to frame the shot, Adjust to straighten the photo and Brand to add an optional mark. AI output can still be imperfect — always check your result before using it.",
         },
         {
           q: "How much does it cost?",
@@ -1250,7 +1242,7 @@ export function faqGroups(config = DEFAULT_CONFIG) {
         },
         {
           q: "What resolution and file format do I get?",
-          a: "8image enhances your photo to an 8K PNG. In Size, Original keeps the native crop resolution. Choose a preset such as Instagram Post (1080 × 1080) or enter exact dimensions in Custom size. Choose Finish → Save photo → Download to get the PNG at that size. The full unedited PNG is under Other versions → Enhanced 8K.",
+          a: "Download saves a PNG at the full resolution of your crop. Presets set only the aspect ratio. For example, a 6144 × 8192 photo can give you a 6144 × 7680 Instagram Portrait (4:5) or a 6144 × 6144 Square (1:1). Check Full resolution in Crop for your exact dimensions. To download the entire unedited PNG, choose Other versions → Enhanced 8K.",
         },
         {
           q: "Do free-trial images have a watermark?",
@@ -1333,7 +1325,7 @@ export const LETTERS = {
   editor: {
     title: "Inside the editor",
     intro:
-      "The editor has five steps. Use Size → Crop → Adjust → Brand → Finish, or skip straight to Finish to save the enhancement as it is. The original and the enhanced 8K stay unchanged.",
+      "The editor has four tabs. Use Crop → Adjust → Brand → Finish, or skip straight to Finish to save the enhancement as it is. The original and the enhanced 8K stay unchanged.",
   },
   branding: {
     title: "Branding & exact edges",
@@ -1353,7 +1345,7 @@ export const LETTERS = {
   mobile: {
     title: "On your phone",
     intro:
-      "The phone editor keeps the same five steps, with bottom tabs, a collapsible controls sheet, a fullscreen preview and a deliberate red lock on touch sliders. Here is the tour.",
+      "Use the four tabs below your photo to frame it, correct perspective, add your mark and save your copy.",
   },
   pricing: {
     title: "Pricing & account",
@@ -1363,11 +1355,11 @@ export const LETTERS = {
   reference: {
     title: "Every button, explained",
     intro:
-      "Search for a button or filter by device. Try “Save photo”, “Other versions”, “tilt side-to-side”, “Using this photo?”, “Copy credit” or “View receipts”.",
+      "Search for a button or filter by device. Try “Save photo”, “Other versions”, “ruler”, “Using this photo?”, “Copy credit” or “View receipts”.",
   },
   troubleshooting: {
     title: "Troubleshooting & FAQ",
     intro:
-      "Find a missing Download button, unlock a slider or check how long your files stay available. You’ll also find answers about pricing, privacy and the Community.",
+      "Find a missing Download button, fine-tune a photo on your phone or check how long files stay available. You’ll also find answers about pricing, privacy and the Community.",
   },
 };

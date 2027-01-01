@@ -118,10 +118,12 @@ function buildEditPayload(next) {
     preset_id: next.presetId || "custom",
     rotation: Number(next.rotation || 0),
     zoom: Math.max(1, Number(next.zoom || 1)),
+    pan_x: Number(next.panX || 0),
+    pan_y: Number(next.panY || 0),
     tilt: Number(next.tilt || 0),
     tilt_side: Number(next.tiltSide || 0),
     crop: next.crop,
-    export_mode: next.exportMode || "max",
+    export_mode: "max",
     out_w: Math.max(1, Math.round(next.outW)),
     out_h: Math.max(1, Math.round(next.outH)),
     watermark:
@@ -136,7 +138,7 @@ function normalizeLocalEdit(next) {
     zoom: Math.max(1, Number(next.zoom || 1)),
     tilt: Number(next.tilt || 0),
     tiltSide: Number(next.tiltSide || 0),
-    exportMode: next.exportMode || "max",
+    exportMode: "max",
     watermark: next.watermark ? normalizeWatermarkConfig(next.watermark) : null,
     finalized: !!next.finalized,
     finalizedAt: next.finalizedAt || next.finalized_at || null,
@@ -540,14 +542,17 @@ export default function HistoryPage({ config, user, refreshUser }) {
       // Let a draft save that was flushed while closing the editor settle
       // before restoring the saved recipe.
       await editQueueRef.current;
-      const bytes = await fetchGenerationPreviewBytes(item);
+      // Older results can lack dimensions. Never mistake the thumbnail
+      // dimensions for the enhanced photo when saving an Original crop.
+      const hasSize = Number(item.result_width) > 0 && Number(item.result_height) > 0;
+      const bytes = await (hasSize ? fetchGenerationPreviewBytes(item) : fetchGenerationBytes(item));
       const image = await loadImageFromBlob(bytes);
-      const outW = Number(item.result_width) || image.naturalWidth;
-      const outH = Number(item.result_height) || image.naturalHeight;
+      const outW = hasSize ? Number(item.result_width) : image.naturalWidth;
+      const outH = hasSize ? Number(item.result_height) : image.naturalHeight;
       const current = savedEditsRef.current[item.id] || latestEdit(item);
       const editValue = current
         ? editorEditFromSaved(current)
-        : { ...defaultEdit(outW, outH), exportMode: "max" };
+        : defaultEdit(outW, outH);
       setLightbox(null);
       setEditorTarget({
         item,

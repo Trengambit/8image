@@ -1,6 +1,6 @@
 8image — Help & tutorials (written guide)
 ==============================================================================
-Updated December 2026
+Updated January 2027
 Web: https://image.8thfloorhq.com/help
 
 The 8image field guide.
@@ -70,7 +70,7 @@ Watermark
 Editing
     Free trial: Choose Download for a watermarked 8K copy. Trial photos are
     Free trial: read-only.
-    Paid tokens: Choose Edit & download to open Size → Crop → Adjust → Brand →
+    Paid tokens: Choose Edit & download to open Crop → Adjust → Brand →
     Paid tokens: Finish. Drafts save automatically.
 Files kept
     Free trial: Not stored at full resolution.
@@ -135,50 +135,49 @@ Transcript:
   0:04  Click Enhance to 8K. If the enhancement fails, you get your token back.
   0:11  Choose Edit & download to prepare your photo, or Compare to check the
        result first.
-  0:14  Compare checks the original against the enhanced photo side by side.
+  0:13  Compare checks the original against the enhanced photo side by side.
        Esc closes it.
 
-The five-step editor from Size to Finish  (Desktop · 0:38)
+The four editor tabs from Crop to Finish  (Desktop · 0:38)
 ------------------------------------------------------------------------------
 Prepare a square photo for Instagram, adjust its perspective, place your logo
 and save the result.
 Steps:
 1.    In My photos, choose Edit & download on a new paid photo.
-2.    In Size, choose Instagram Post (1:1, 1080 × 1080 px). The crop frame turns
-   square.
-3.    In Crop, drag the frame to decide what stays in the photo.
-4.    In Adjust, use the angle buttons to make small changes, then drag Rotate
-   and Zoom.
-5.    In Brand, choose Add branding, turn on Show logo and position it at the
-   bottom left.
+2.    In Crop, choose Square for a 1:1 frame. Check Full resolution and drag the
+   photo into position.
+3.    Open Adjust, choose Rotate and drag the ruler. Use Vertical and Horizontal
+   to correct the perspective.
+4.    Try a +1° or +0.1° change. Select Zoom to bring the subject closer.
+5.    In Brand, choose Add branding. Turn on Show logo in Logo, then choose the
+   bottom-left position in Layout.
 6.    In Finish, check the preview and choose Save photo.
 7.    Choose Download for a private copy. Sharing with Community is optional.
 Transcript:
   0:00  Open My photos and choose Edit & download on a new paid result.
-  0:04  The editor opens on Size: one list sets the format, aspect and pixels.
-  0:07  Pick Instagram Post: 1:1 at 1080 × 1080 px. The crop frame refits to
-       that aspect.
-  0:09  Crop is locked to the Size target's aspect — drag the frame to frame
-       the shot.
-  0:13  Adjust has four sliders: Tilt forward/back, Rotate, Tilt side-to-side
-       and Zoom.
-  0:22  Quick rows nudge each angle by −1°, −0.1°, +0.1° or +1°; 0° resets it.
-       Values step in 0.1°.
-  0:25  Brand: add branding, turn on Show logo, then place the block
-       bottom-left.
-  0:31  In Finish, check the preview, output size, adjustments and branding.
+  0:04  Crop opens first. Choose a shape or open Aspect ratio for more options.
+  0:06  Choose Square for a 1:1 crop. Full resolution shows how many pixels
+       you’ll keep.
+  0:08  Drag the photo under the frame. Use the grid to line up your shot.
+  0:12  In Adjust, choose Rotate and drag the ruler to straighten the photo.
+  0:15  Choose Vertical or Horizontal for perspective. Use the buttons to
+       fine-tune each angle.
+  0:19  Choose Zoom and drag the ruler for a closer view.
+  0:24  In Brand, add your logo. Open Layout to place it at the bottom left.
+  0:31  In Finish, check the crop dimensions, adjustments and branding.
   0:33  Choose Save photo to confirm your edits.
-  0:36  Download saves a copy to your device. Share with Community is a
+  0:35  Download saves a copy to your device. Share with Community is a
        separate choice.
 
-Logo-only branding & exact edges  (Desktop · 0:26)
+Logo-only branding & exact edges  (Desktop · 0:30)
 ------------------------------------------------------------------------------
 Make a logo-only mark, drag it to the edge of the photo and see how a
 background box changes its position.
 Steps:
 1.    Choose My photos → Edit & download → Brand → Add branding.
-2.    Turn on Show logo in Logo. Clear the text in Content to keep only the logo.
-3.    Under Size, weight & position, reduce Size (overlay width) to about 24%.
+2.    Turn on Show logo in Logo. Open Text and clear the wording to keep only the
+   logo.
+3.    Under Layout, reduce Size to about 24%.
 4.    Choose the bottom-left Quick position. This leaves a small margin around
    the mark.
 5.    Drag the mark to the bottom-left corner until the visible ink touches the
@@ -190,20 +189,18 @@ Steps:
 Transcript:
   0:00  From My photos, choose Edit & download.
   0:04  Open Brand and click Add branding.
-  0:05  Logo → Show logo adds the built-in infinity mark beside the text.
-  0:07  Clear the text and the mark becomes logo-only — no fallback domain.
-  0:10  Scale it down with Size (overlay width) so the mark sits neatly in the
-       corner.
-  0:13  Quick position bottom-left aligns the block about 4% inside the corner.
-  0:14  Drag it further: the visible ink reaches the exact image edge, never
-       beyond.
-  0:17  Add a Background box. Now the box is the visible block and stays fully
+  0:06  Logo → Show logo adds the built-in infinity mark beside the text.
+  0:08  Open Text and clear the wording to keep just the logo.
+  0:11  Open Layout and reduce Size to make the logo smaller.
+  0:15  Quick position bottom-left aligns the block about 4% inside the corner.
+  0:17  Drag the logo until its edge touches the corner of the photo.
+  0:20  Add a Background box. Now the box is the visible block and stays fully
        inside.
-  0:21  Open Finish to preview the logo and choose Save photo.
-  0:24  Download includes your branding. Other versions and Community posts
+  0:25  Open Finish to preview the logo and choose Save photo.
+  0:28  Download includes your branding. Other versions and Community posts
        leave it out.
 
-Save a photo and download it again  (Desktop · 0:24)
+Save a photo and download it again  (Desktop · 0:32)
 ------------------------------------------------------------------------------
 See how to save a photo without making any edits, find the original and
 download the saved version directly from My photos.
@@ -219,17 +216,17 @@ Steps:
    a Download button in My photos.
 Transcript:
   0:00  In My photos, choose Edit & download on a new paid photo.
-  0:04  Happy with the photo as it is? Go straight to Finish and choose Save
+  0:05  Happy with the photo as it is? Go straight to Finish and choose Save
        photo.
-  0:07  Hover over the question mark to see what Download gives you. On a
+  0:08  Hover over the question mark to see what Download gives you. On a
        phone, tap it.
-  0:10  Open Other versions for the Original photo or the Enhanced 8K without
+  0:11  Open Other versions for the Original photo or the Enhanced 8K without
        edits.
-  0:13  Choose Download for your saved photo, including any edits and branding.
-  0:16  Download complete shows the file name, dimensions and size. Choose Keep
+  0:14  Choose Download for your saved photo, including any edits and branding.
+  0:25  Download complete shows the file name, dimensions and size. Choose Keep
        editing to return.
-  0:19  Use the tabs to make changes or close the editor with ×.
-  0:21  Next time, choose Download right from My photos. Choose Edit to make
+  0:28  Use the tabs to make changes or close the editor with ×.
+  0:30  Next time, choose Download right from My photos. Choose Edit to make
        changes.
 
 Download photos from the Community  (Desktop · 0:37)
@@ -264,40 +261,42 @@ Transcript:
   0:33  The arrows browse other photos. Esc or the close button returns to the
        grid.
 
-The phone editor: five tabs and the red slider lock  (Phone · 0:43)
+Pinch, swipe and drag in the phone editor  (Phone · 0:50)
 ------------------------------------------------------------------------------
-Use Size, Crop, Adjust, Brand and Finish on a phone. Try the slider lock,
-check your photo in fullscreen, then choose Save photo and Download.
+Frame a square photo, straighten it and place a logo with your fingers. Check
+the preview in fullscreen, then save and download your photo.
 Steps:
 1.    In My photos on a phone, tap Edit & download.
-2.    In Size, pick Instagram Post (1080 × 1080). In Crop, drag the square frame.
-3.    Collapse the controls sheet with its handle; tapping a tab reopens it.
-4.    Adjust: a single swipe leaves a locked (red) slider unchanged.
-5.    First tap shows “Press one more time to unlock”; press again, drag, release
-   — it re-locks. +1° quick rows work with a tap.
-6.    Tap the preview to enter fullscreen; tap it again to exit.
-7.    Brand: Add branding → Show logo → Quick position → touch-drag the block to
-   the edge.
+2.    In Crop, tap Square for a 1:1 frame at full resolution. Pinch to zoom and
+   drag to line up the photo.
+3.    Tap the handle to collapse the controls, then tap Adjust to reopen them.
+4.    Choose Rotate and drag the ruler. Tap −0.1° for a small correction.
+5.    Select Horizontal and swipe across the preview. Switch to Zoom to move the
+   photo.
+6.    Tap the preview to enter fullscreen and tap again to exit.
+7.    In Brand, choose Add branding → Logo → Show logo. Pick a position in Layout
+   and drag the mark to the edge.
 8.    In Finish, check the preview, choose Save photo and tap Download.
 Transcript:
   0:00  On a phone, open My photos and tap Edit & download.
-  0:04  The five tabs at the bottom are Size, Crop, Adjust, Brand and Finish.
-  0:06  Size sets the format and pixels — Instagram Post, 1080 × 1080. Crop
-       frames inside that aspect.
-  0:10  Tap the sheet handle to hide the controls; tapping a tab opens the
-       sheet again.
-  0:11  Adjust: sliders are locked red. A single swipe leaves the value alone.
-  0:13  First tap: “Press one more time to unlock”. Press again, drag — release
-       re-locks.
-  0:22  Tap the preview for fullscreen; tap again (or the exit button) to
-       return.
-  0:25  Brand: add branding, turn on Show logo, then drag the block with a
-       finger to the edge.
-  0:33  Open Finish, review the preview and tap Save photo.
-  0:37  Tap Download for the saved photo with your edits and branding.
-  0:41  Choose Done to close. If you make more edits, choose Save photo again.
+  0:03  In Crop, tap Square for a full-resolution 1:1 crop.
+  0:06  Pinch to zoom. Spread two fingers to get closer, then drag the photo
+       under the frame.
+  0:10  Tap the handle to hide the controls. Tap Adjust to bring them back.
+  0:12  Choose Rotate and drag the ruler sideways. Tap the angle buttons for
+       small changes.
+  0:16  Choose Horizontal and swipe across the photo to correct its
+       perspective.
+  0:18  Choose Zoom to check the magnification and drag the photo to reframe
+       it.
+  0:21  Tap the preview for fullscreen. Tap again to return.
+  0:24  In Brand, turn on Show logo. Pick a corner in Layout, then drag the
+       mark to the edge.
+  0:31  Open Finish, review the preview and tap Save photo.
+  0:34  Tap Download for the saved photo with your edits and branding.
+  0:48  Choose Done to close. If you make more edits, choose Save photo again.
 
-Share & update a Community post  (Desktop · 0:49)
+Share & update a Community post  (Desktop · 0:59)
 ------------------------------------------------------------------------------
 Start from a saved photo, review which files will be public and send the post
 for review. Then update the caption on the same post.
@@ -320,10 +319,10 @@ Transcript:
   0:14  Tick consent, add an optional display name and caption, then submit.
   0:15  An admin reviews each post. Four approved customer posts earn one
        token.
-  0:33  To update your post, choose Edit, then Finish and Update Community
+  0:36  To update your post, choose Edit, then Finish and Update Community
        post.
-  0:37  Change your caption, confirm the terms and send the update for review.
-  0:46  Customer updates are hidden until an admin re-approves — and no extra
+  0:41  Change your caption, confirm the terms and send the update for review.
+  0:56  Customer updates are hidden until an admin re-approves — and no extra
        credit is awarded.
 
 03  ENHANCE A PHOTO
@@ -350,7 +349,7 @@ directly. Paid and admin photos let you choose your edits first.
 The result actions
 ------------------------------------------------------------------------------
 1. Edit & download — Open a new paid photo or continue a draft.
-   Start in Size and visit any tabs you need. Finish → Save photo confirms the
+   Start in Crop and visit any tabs you need. Finish → Save photo confirms the
    version you want. Next time you’ll see Download and a separate Edit button.
 2. Compare — Check the enhancement before saving.
    Compare the original and enhanced images side by side. In My photos, a paid
@@ -363,9 +362,9 @@ choose it.
 
 04  INSIDE THE EDITOR
 ==============================================================================
-The editor has five steps. Use Size → Crop → Adjust → Brand → Finish, or skip
-straight to Finish to save the enhancement as it is. The original and the
-enhanced 8K stay unchanged.
+The editor has four tabs. Use Crop → Adjust → Brand → Finish, or skip straight
+to Finish to save the enhancement as it is. The original and the enhanced 8K
+stay unchanged.
 
 How to open the editor
 ------------------------------------------------------------------------------
@@ -376,59 +375,43 @@ How to open the editor
 -   Visitors can view and download Community photos. To edit your own image,
   open it in My photos.
 
-1. Size — Set the format, aspect and pixel size first.
+1. Crop — Choose a shape and keep the crop at full resolution.
 ------------------------------------------------------------------------------
--   One list sets everything: Original, a platform preset — e.g. Instagram Post
-  1:1 · 1080 × 1080 px, YouTube Thumbnail 16:9 · 1280 × 720 px, TikTok 9:16 ·
-  1080 × 1920 px — or Custom size….
--   Original keeps the source aspect at the crop's native pixel size (no
-  downscaling). A platform preset sets both the target pixels and the crop
-  aspect; Custom size… takes exact Width and Height (64–8192 px per side).
--   The Output card and header readout show the target, e.g. 1080 × 1080 px.
-  Choosing a format re-fits the crop to its aspect — this replaces the old Max
-  quality / Platform upload / Custom size switch.
+-   Keep Original for the photo’s shape, or choose Square, Portrait, Story or
+  Wide. Open Aspect ratio for more shapes. An older edit may show Saved crop
+  to preserve its proportions.
+-   Presets set only the shape. Full resolution shows how many pixels you’ll
+  keep. On a 6144 × 8192 photo, the largest Portrait (4:5) crop is 6144 × 7680
+  px. Square (1:1) keeps 6144 × 6144 px.
+-   Drag the photo under the frame. Pull a corner inward to keep a smaller area
+  with fewer pixels. Pinch to zoom without changing the crop dimensions.
+-   With the frame focused, use the arrow keys to move the photo or Alt + arrow
+  keys to resize the crop. Hold Shift for larger steps.
 
-2. Crop — Frame the shot inside the Size target's aspect.
+2. Adjust — Straighten the photo and correct perspective.
 ------------------------------------------------------------------------------
--   Crop no longer has its own list of ratios. It shows the Crop target from
-  Size — “Original — the frame is locked to this aspect” — and the target
-  pixels.
--   Drag the orange frame to move the crop, or a corner dot to resize it while
-  keeping the aspect. Focused frame: arrow keys move, Alt + arrow keys resize
-  (Shift = larger steps).
--   Crop stays locked on Adjust and later steps. Return here to reframe; to
-  change the shape or pixel size, pick a different target in Size — the frame
-  re-fits to the new aspect.
+-   Choose a tool and drag the ruler left or right. Use Rotate to level a
+  horizon, Vertical to straighten a building photographed from below and
+  Horizontal to correct a view from one side.
+-   Tap −1°, −0.1°, +0.1° or +1° for a small change. Tap 0° to reset just that
+  angle. Switching tools keeps your other adjustments.
+-   You can also swipe across the preview to change the selected angle. Switch
+  to Zoom to get closer (1× to 3×) and drag to reposition the photo. The
+  preview automatically fills the corners as you rotate or tilt.
 
-3. Adjust — Four sliders — tilt, rotate, side tilt and zoom — with 0.1° control.
-------------------------------------------------------------------------------
--   Tilt forward / back (−30° to +30°), Rotate (−180° to +180°), Tilt
-  side-to-side (−30° to +30°) and Zoom (1× Auto fill to 3×). Angles move in
-  0.1° steps; zoom in 0.01× steps.
--   Each angle slider has a quick row: −1° / −0.1° / 0° / +0.1° / +1°. The ±
-  values nudge relative to the current value; 0° resets that slider only. Tilt
-  forward/back and Tilt side-to-side can apply together.
--   The preview shows the final cropped output at your Size target — not the
-  whole photo. Tilt and rotation auto-zoom to fill, so no black corners
-  appear; every value stays editable and non-destructive.
--   On a phone the sliders are locked red and read “Locked — tap twice to
-  adjust”. The first tap changes nothing and shows the corner toast “Press one
-  more time to unlock”; press again to unlock, drag, then release re-locks.
-  Desktop mouse and keyboard are never locked.
-
-4. Brand — Add text, logo and style once — then reuse it.
+3. Brand — Add text, logo and style once — then reuse it.
 ------------------------------------------------------------------------------
 -   Choose Add branding to use your saved text, logo and style. Save photo
   remembers your settings for next time.
--   Five collapsible groups: Content, Logo, Font, Style, and Size, weight &
-  position. On phones only one opens at a time.
+-   Use Text and Logo to choose what appears. Change the lettering in Font, add
+  a background in Style, then open Layout to size and position the mark.
 -   Check the overlay in Brand and Finish. Download includes it when enabled.
   Other versions and Community posts leave it out.
 
-5. Finish — Check the preview and save your photo.
+4. Finish — Check the preview and save your photo.
 ------------------------------------------------------------------------------
--   Review the size, adjustments and branding. If you like the original
-  enhancement, skip straight to this tab.
+-   Check the dimensions under Crop, then review the adjustments and branding.
+  If you like the original enhancement, skip straight to this tab.
 -   Drafts save automatically as you work. Choose Save photo to confirm your
   current settings. The status changes to Saved.
 -   Download gives you the saved photo with your edits. Open Other versions for
@@ -440,8 +423,8 @@ How to open the editor
 
 Drafts save automatically. Save photo in Finish confirms the version you can
 download or share. After a change, choose Save photo again. With a tab
-focused, use the arrow keys to switch steps. Home and End take you to the
-first and last steps. Esc closes the editor unless you’re typing in a field.
+focused, use the arrow keys to switch tabs. Home and End take you to the first
+and last tabs. Esc closes the editor unless you’re typing in a field.
 
 05  BRANDING & EXACT EDGES
 ==============================================================================
@@ -465,11 +448,10 @@ corner.
 
 Snap, sliders and touch
 ------------------------------------------------------------------------------
-Nine quick positions (top/middle/bottom × left/centre/right) also set text
-alignment. Snap to guides magnetises to the centre and thirds while dragging —
-hold Alt to bypass. Horizontal and vertical sliders give 0–100%; arrow keys
-nudge 1% (Shift = 5%). On touch, press a slider once for the toast, then again
-to unlock and drag.
+In Layout, choose one of nine quick positions or drag the mark on the photo.
+Snap to guides aligns it to the centre and thirds. Hold Alt to bypass
+snapping. Use the arrow keys for 1% changes or Shift + arrow keys for 5%. On a
+phone, drag sliders sideways to adjust and swipe up or down to scroll.
 
 Background box, outline and contrast
 ------------------------------------------------------------------------------
@@ -482,10 +464,10 @@ Put a logo-only mark in the exact corner — step by step
 ------------------------------------------------------------------------------
 1.    Choose Edit & download on a new photo or Edit on a saved one. Open Brand →
    Add branding.
-2.    Turn on Show logo in Logo. In Content, clear the text so only the mark
+2.    Turn on Show logo in Logo. Open Text and clear the wording so only the mark
    remains.
-3.    In Size, weight & position, reduce Size (overlay width) to about 24%.
-   Choose the bottom-left Quick position.
+3.    Open Layout, reduce Size to about 24% and choose the bottom-left Quick
+   position.
 4.    Drag the mark to the corner until the visible ink touches the edge.
 5.    Try a Background box under Style. The entire box stays inside the photo.
 6.    Choose Finish → Save photo → Download for the version with branding.
@@ -524,15 +506,15 @@ directly from the result or My photos.
 
 Which version will I get?
 ------------------------------------------------------------------------------
-Download uses your chosen size, crop, tilt, rotation, zoom and branding. For
-the full-resolution source with location data removed, open Other versions →
-Original photo. Enhanced 8K gives you the unedited 8K PNG. Hover over, focus
+Download gives you the full-resolution crop with your adjustments and
+branding. For the source photo with location data removed, open Other versions
+→ Original photo. Enhanced 8K gives you the unedited 8K PNG. Hover over, focus
 or tap the ? next to an action for help.
 
 Find your file
 ------------------------------------------------------------------------------
-The edited PNG includes the dimensions in its name, for example
-valley-before-8image-edited-1080x1080.png. The Download complete screen shows
+The edited PNG includes the crop dimensions in its name, for example
+valley-before-8image-edited-6144x7680.png. The Download complete screen shows
 the file details. Choose Done to close it or Keep editing to return.
 
 Pick up where you left off
@@ -619,8 +601,8 @@ Rights, privacy and removal
   including commercially, without credit or attribution.
 -   Share only photos you own or have permission to publish. The Original photo,
   Enhanced 8K and your saved edit all become public.
--   The public edit uses your chosen dimensions, crop, tilt, rotation and zoom.
-  It excludes any branding you added in the editor.
+-   The public edit uses your full-resolution crop, tilt, rotation and zoom. It
+  excludes any branding you added in the editor.
 -   Share paid or admin photos within 14 days of enhancement. Customer posts and
   updates stay hidden until approved. Each approved customer post earns 0.25
   Community credit. Four approvals earn one token. Admin posts and updates
@@ -628,43 +610,43 @@ Rights, privacy and removal
 
 08  ON YOUR PHONE
 ==============================================================================
-The editor is the same on a phone, rearranged for thumbs: the preview takes
-the stage, five tabs move to the bottom, controls collapse into a sheet, and
-touch sliders have a deliberate lock. Use Chrome, Safari, Firefox or Edge; on
-Brave for Android, turn Shields off for this site if uploads stall.
+Choose a tool below your photo and make changes directly on the preview. Use
+Chrome, Safari, Firefox or Edge. On Brave for Android, turn Shields off for
+this site if uploads stall.
 
-Top bar & five bottom tabs
+Four tabs at the bottom
 ------------------------------------------------------------------------------
-Tap Size, Crop, Adjust, Brand or Finish along the bottom to open its controls.
-Use × to close or the reset icon to restore the original size, crop and
-adjustments while keeping your branding.
+Tap Crop, Adjust, Brand or Finish. Use × to close. Reset restores the full
+photo and clears the crop and adjustments while keeping your branding.
 
-Collapsible controls sheet
+Frame your subject
 ------------------------------------------------------------------------------
-Tap the chevron handle (it shows the active tab name) to hide or show the
-controls above the tabs. Hiding gives the preview more room; tapping any tab
-reopens it.
+In Crop, choose an aspect ratio. Drag the photo under the frame or drag a
+corner to trim the edges. Pinch to zoom in Crop or Adjust. Spread two fingers
+to get closer and bring them together to zoom out.
 
-Fullscreen preview
+Straighten the photo
 ------------------------------------------------------------------------------
-Tap the preview or the expand button in the sheet header to hide tabs and
-controls. Tap the image again or the exit button to return. Taps on the crop
-frame or branding block toggle it too; drags don't.
+In Adjust, select Rotate, Vertical or Horizontal. Swipe left or right across
+the photo or drag the ruler. Use the grid as a guide. Tap 0° to reset the
+selected angle.
 
-Sliders are locked red — press twice to unlock
+Reposition after zooming
 ------------------------------------------------------------------------------
-Adjust and Branding sliders start locked and read red — “Locked — tap twice to
-adjust”. The first tap changes nothing and shows the corner toast “Press one
-more time to unlock”. Press again to unlock (“Drag to adjust now”), drag to
-set the value, then lift your finger — it re-locks. A scroll that starts on a
-locked slider scrolls the page; mouse and keyboard on desktop are never
-locked.
+Select Zoom in Adjust and drag the photo with one finger. If you reach an
+edge, zoom in a little to give yourself more room to move.
 
-Touch-drag branding and crop handles
+Place a logo or text
 ------------------------------------------------------------------------------
-Drag branding with a finger — enlarged hit area, and padding still won't stop
-it reaching the edge. Drag the crop frame to move it and the corner dots to
-resize; the crop stays locked to the Size target's aspect on Adjust.
+In Brand, choose Add branding. Use Layout to pick a position, then drag the
+mark to the exact spot. Drag a slider sideways to change its value or swipe up
+and down to scroll.
+
+See more of the preview
+------------------------------------------------------------------------------
+Tap the handle to hide the controls, then tap a tab to show them. For
+fullscreen, tap the preview or the expand button. Tap the image again or use
+the exit button to return.
 
 Save and download on a phone
 ------------------------------------------------------------------------------
@@ -740,7 +722,7 @@ and are only consumed when an image is delivered.
 10  EVERY BUTTON, EXPLAINED
 ==============================================================================
 Search for a button or filter by device. Try “Save photo”, “Other versions”,
-“tilt side-to-side”, “Using this photo?”, “Copy credit” or “View receipts”.
+“ruler”, “Using this photo?”, “Copy credit” or “View receipts”.
 
 Navigation & upload
 ------------------------------------------------------------------------------
@@ -805,10 +787,10 @@ gives you.
     On the result page, see the original and the enhancement together. Paid
     and admin previews in My photos also offer Before / After / Both. Close
     the comparison to get back to the photo actions.
-- ? (action help) [Next to photo actions] (desktop + phone)
-    Hover over the question mark, focus it with the keyboard or tap it to see
-    what the adjacent action does. For example, the help beside Download
-    explains which version you’ll get.
+- ? (action help) [Next to photo actions and editor controls] (desktop + phone)
+    Hover over the question mark, focus it with the keyboard or tap it. Each
+    tip explains the nearby control, from the shape of a crop to the version
+    you’ll download.
 - Download (free trial) [Result actions / My photos card / My photos preview] (desktop + phone)
     Downloads the watermarked 8K PNG directly. Free trials are read-only and
     have no other versions or Community sharing options.
@@ -823,23 +805,23 @@ gives you.
     Finish and choose Update Community post to change an existing post while
     its files are available.
 
-Editor steps, saving & downloads
+Editor tabs, saving & downloads
 ------------------------------------------------------------------------------
-Use the five steps to prepare a photo, save your changes and choose a file.
-- Editing steps tabs [Editor — left rail (desktop) / bottom rail (phone)] (desktop + phone)
-    The five steps are Size → Crop → Adjust → Brand → Finish. With a tab
-    focused, use the arrow keys to switch steps. Home and End take you to the
-    first and last tabs.
+Choose the edits you want, save your changes and pick a file.
+- Editor tabs [Editor — left rail (desktop) / bottom rail (phone)] (desktop + phone)
+    The four tabs are Crop → Adjust → Brand → Finish. With a tab focused, use
+    the arrow keys to switch tabs. Home and End take you to the first and last
+    tabs.
 - Close editor (X) [Editor header] (desktop + phone)
     Closes the editor and keeps your draft. Choose Edit & download to resume.
     Esc also closes the editor unless you’re typing in a field.
-- Reset crop, size & adjustments (↺) [Editor header] (desktop + phone)
-    Restores the original size, full crop, zero rotation and tilts, and Auto
-    fill. Your branding settings stay in place. If the photo changes, choose
-    Save photo again.
-- Target dimensions readout [Editor header] (desktop + phone)
-    Shows the output width × height set by the Size step — for example 1,200 ×
-    1,600 px or 1,080 × 1,080 px.
+- Reset crop and adjustments (↺) [Editor header] (desktop + phone)
+    Restores the full photo and 1× zoom, and resets rotation and both
+    perspective angles. Your branding stays in place. If the photo changes,
+    choose Save photo again.
+- Crop dimensions [Finish → Crop] (desktop + phone)
+    Check the width and height of your saved PNG before downloading. To keep
+    more pixels, return to Crop and enlarge the frame.
 - Draft auto-save [While editing] (desktop + phone)
     Changes save as a draft shortly after you stop adjusting. Reopen the draft
     with Edit & download. Confirm it with Finish → Save photo when you want to
@@ -849,12 +831,12 @@ Use the five steps to prepare a photo, save your changes and choose a file.
     a copy, find Other versions or choose Share with Community or Update
     Community post. Saving alone keeps your photo private.
 - Preview and summary [Finish] (desktop + phone)
-    Review the target size, adjustments and branding. If you change a saved
-    photo, it returns to Draft until you choose Save photo again.
+    Review the crop, adjustments and branding. If you change a saved photo, it
+    returns to Draft until you choose Save photo again.
 - Download [Finish, the result or My photos after Save photo] (desktop + phone)
-    Creates a PNG at your selected size with the saved crop, tilt, rotation,
-    zoom and branding. From My photos, you can download again without opening
-    the editor.
+    Creates a PNG at the full resolution of your crop with the saved tilt,
+    rotation, zoom and branding. From My photos, you can download again
+    without opening the editor.
 - Original photo [Finish → Other versions] (desktop + phone)
     Downloads your full-resolution source with EXIF and GPS metadata removed
     and orientation applied. A rotated JPEG may become a PNG.
@@ -872,103 +854,92 @@ Use the five steps to prepare a photo, save your changes and choose a file.
     controls sheet; tapping any tab reopens it.
 - Expand / Exit fullscreen [Phone — sheet header / fullscreen overlay] (phone)
     Hides tabs and controls so the preview fills the screen. Tap the image
-    again or the exit button to return; taps on the crop frame or branding
-    block toggle it too.
+    again or use the exit button to return.
 - Non-destructive · original stays clean [Editor rail (desktop)] (desktop)
     Your settings are stored separately. Download creates an edited file while
     your original photo and enhanced 8K remain unchanged.
 
-Size — format, aspect & pixels
+Crop — aspect ratio and resolution
 ------------------------------------------------------------------------------
-The first step: choose what shape and pixel size the final image will be.
-- Target format, aspect & pixels [Size] (desktop + phone)
-    One list sets format, aspect and pixel size: Original, a platform preset,
-    or Custom size…. Each preset shows its ratio and pixel size. Choosing one
-    re-fits the crop to that aspect.
-- Original [Size] (desktop + phone)
-    Keeps the source aspect and the native pixel size of the crop — no
-    downscaling. A 1200 × 1600 result stays 1200 × 1600 px.
-- Platform presets [Size] (desktop + phone)
-    Social, video and wallpaper targets, e.g. Instagram Post — 1:1 · 1080 ×
-    1080 px, Facebook Post — 1.91:1 · 1200 × 630 px, X (Twitter) Post — 16:9 ·
-    1600 × 900 px, YouTube Thumbnail — 16:9 · 1280 × 720 px, TikTok — 9:16 ·
-    1080 × 1920 px, 4K Wallpaper — 16:9 · 3840 × 2160 px.
-- Custom size… [Size] (desktop + phone)
-    Reveals Width (px) and Height (px) fields — whole numbers from 64 to 8192
-    per side — and fits the crop frame to your width : height.
-- Width (px) / Height (px) [Size → Custom size] (desktop + phone)
-    Set exact output dimensions. Correct any invalid or out-of-range values
-    before choosing Save photo.
-- Output [Size] (desktop + phone)
-    Confirms the target width × height and the chosen label (e.g. “Instagram
-    Post · 1080 × 1080 px”). Explains that changing the target fits the crop
-    to the new aspect; framing is preserved when the aspect stays the same.
+Pick a shape. The pixels inside the frame determine the dimensions of your
+download.
+- Visual presets [Crop] (desktop + phone)
+    Pick Original, Square, Portrait, Story or Wide. The preset sets the
+    frame’s proportions. Use the ? beside a shape for details.
+- Original [Crop] (desktop + phone)
+    Keeps the original proportions and the native pixel size of the crop.
+    Dragging a corner changes how many pixels you keep.
+- Full preset list (Aspect ratio) [Crop] (desktop + phone)
+    Choose a shape such as Instagram Portrait (4:5), YouTube Thumbnail (16:9)
+    or TikTok (9:16). The editor keeps the crop at full resolution.
+- Portrait and Square [Crop] (desktop + phone)
+    With a 6144 × 8192 photo, the largest 4:5 Portrait crop is 6144 × 7680 px.
+    The largest 1:1 Square crop is 6144 × 6144 px.
+- Saved crop [Crop → Aspect ratio] (desktop + phone)
+    An older edit with its own proportions opens with this option selected.
+    Keep it to preserve the shape or choose another ratio to reframe.
+- Full resolution [Crop] (desktop + phone)
+    Shows the width and height of the crop in pixels. Drag a corner and watch
+    these values change. Zooming preserves the dimensions.
 
-Crop — frame within the Size target
+Crop — framing and gestures
 ------------------------------------------------------------------------------
-Frame the shot. The crop aspect always follows the Size step.
-- Crop target [Crop] (desktop + phone)
-    Shows the target width × height from Size and explains that the frame is
-    locked to this aspect. Change the target in Size to change the shape.
+Move the photo and change how much of it fits in the frame.
+- Grid [Crop and Adjust preview] (desktop + phone)
+    Line up a horizon with a horizontal guide, or check a wall or tree against
+    a vertical guide. The lines stay out of your download.
 - Crop frame [Editor preview — Crop tab] (desktop + phone)
-    Drag the orange frame to move the crop, or drag a corner dot to resize
-    while keeping the Size aspect. The area outside is dimmed. Focused frame:
-    arrow keys move, Alt + arrow keys resize (Shift = larger steps).
+    Drag the photo under the frame. Only the area inside is kept. With the
+    frame focused, use the arrow keys to move the photo or Alt + arrow keys to
+    resize the crop. Hold Shift for larger steps.
 - Corner handles [Crop frame corners] (desktop + phone)
-    Drag to resize the crop; arrow keys resize from the focused corner. Large
-    touch targets on phones.
-- Crop lock on Adjust & later steps [Adjust, Brand, Finish] (desktop + phone)
-    The crop is fixed once you leave Crop. The Adjust preview shows only the
-    cropped output at the Size target — not the full photo.
-- Changing the target [Size ↔ Crop] (desktop + phone)
-    Pick a different format in Size and the frame refits to the new aspect.
-    Return to Crop to reframe; the old framing is preserved when the aspect
-    stays the same.
+    Drag a corner to resize the crop while keeping its proportions. You can
+    also focus a corner and use the arrow keys.
+- Pinch to zoom [Phone — Crop or Adjust preview] (phone)
+    Spread two fingers on the preview to get closer. Bring them together to
+    zoom out. The output dimensions stay the same.
+- Move the photo after zooming [Crop or Adjust → Zoom] (desktop + phone)
+    Drag the photo to reframe it. If an edge stops you moving farther, zoom in
+    a little first.
 
-Adjust — four sliders
+Adjust — tools and ruler
 ------------------------------------------------------------------------------
-Tilt forward/back, rotate, tilt side-to-side and zoom — all non-destructive,
-on the cropped output.
-- Tilt forward / back [Adjust] (desktop + phone)
-    −30° to +30° slider (Back ↔ Straight ↔ Forward) in 0.1° steps. Perspective
-    tilt for looking up or down at the subject. Auto-zooms to fill the frame
-    so no black corners appear.
+Choose one tool at a time. Your other settings stay applied while you work.
 - Rotate [Adjust] (desktop + phone)
-    −180° to +180° slider in 0.1° steps. Rotation auto-zooms to fill so no
-    black corners appear; the crop stays locked.
-- Tilt side-to-side [Adjust] (desktop + phone)
-    −30° to +30° slider (Left ↔ Straight ↔ Right) in 0.1° steps. A horizontal
-    perspective lean; it can be combined with Tilt forward/back.
+    Level a horizon or turn the photo up to 180° in either direction, in 0.1°
+    steps. The photo fills the frame as you turn it.
+- Vertical [Adjust] (desktop + phone)
+    Correct forward or backward tilt when the camera was pointing up or down.
+    Adjust from −30° to +30° in 0.1° steps.
+- Horizontal [Adjust] (desktop + phone)
+    Correct a side-to-side tilt when the camera was off to one side. Adjust
+    from −30° to +30° in 0.1° steps. You can combine this with Vertical.
 - Zoom [Adjust] (desktop + phone)
-    1× (Auto fill) to 3× in 0.01× steps. Zooms into the cropped output for a
-    tighter frame; the readout shows the multiplier or “Auto fill”.
-- Quick rows: −1° / −0.1° / 0° / +0.1° / +1° [Adjust — under each angle slider] (desktop + phone)
-    Relative nudges for Tilt forward/back, Rotate and Tilt side-to-side. −1°
-    and +1° move from the current value; −0.1° and +0.1° fine-tune; 0° resets
-    that slider only.
-- Slider lock & unlock toast [Phone — Adjust and Branding sliders] (phone)
-    Touch sliders start locked and read red — “Locked — tap twice to adjust”.
-    The first tap changes nothing and shows the corner toast “Press one more
-    time to unlock”. Press again to unlock (“Drag to adjust now”), drag to set
-    the value, then lift your finger — it re-locks. A scroll started on a
-    locked slider scrolls the page.
-- Adjust preview note [Adjust] (desktop + phone)
-    “This preview is the final cropped output at your target size. Tilt and
-    rotation auto-zoom so the frame never shows black corners; every value
-    stays editable and non-destructive.”
-- Live slider readouts [Adjust] (desktop + phone)
-    Each slider shows its value next to the label — e.g. +0.0°, −1.2° or 2.00×
-    — and updates while you drag, nudge or use the arrow keys.
+    Move closer to the subject, from 1× to 3× in 0.01× steps. Drag the photo
+    to change what’s in view.
+- Angle buttons (−1° / −0.1° / 0° / +0.1° / +1°) [Adjust → Rotate, Vertical or Horizontal] (desktop + phone)
+    Tap a plus or minus button to change the current angle by that amount. Tap
+    0° to reset just the selected angle.
+- Adjustment ruler [Adjust] (desktop + phone)
+    Choose a tool, then drag the ruler sideways. The angle or zoom level
+    updates as you move. With the ruler focused, use the arrow keys to make
+    small changes.
+- Swipe across the preview [Adjust → Rotate, Vertical or Horizontal] (desktop + phone)
+    Drag left or right on the photo to change the selected angle. The grid
+    helps you straighten lines. The preview fills the corners automatically.
+- Reset zoom to 1× [Adjust → Zoom] (desktop + phone)
+    Remove the extra zoom and recenter the photo. The crop and angle
+    adjustments stay in place.
 
 Branding
 ------------------------------------------------------------------------------
 Text, logo, font, colour, background box and placement — optional, for your
 final image.
 - Add branding / Remove branding [Brand tab] (desktop + phone)
-    Turns your overlay on or off. With branding enabled, you’ll see it in the
-    Finish preview and in your saved download. Other versions and the public
-    Community edit exclude branding.
-- Branding text [Content] (desktop + phone)
+    Add branding opens Text, Logo, Font, Style and Layout. Open Text to remove
+    branding. Your mark appears in Finish and your saved download. Other
+    versions and the public Community edit exclude branding.
+- Branding text [Text] (desktop + phone)
     Text appears exactly as typed, up to 200 characters and six lines. First
     use prefills image.8thfloorhq.com. Clear it while Show logo is on for a
     logo-only mark; with text and logo both off, the default domain returns.
@@ -987,7 +958,7 @@ final image.
     Serif, Display, Script, Mono, Headlines, Condensed, Elegant, Modern,
     Vintage, Tech, Minimal), and click a font to apply it. “Load more fonts”
     pages the list.
-- Text colour [Style] (desktop + phone)
+- Text color [Style] (desktop + phone)
     Eleven quick swatches (White, Black, Orange, Red, Amber, Yellow, Green,
     Teal, Blue, Violet, Pink) or a custom hex value.
 - Text outline / thickness [Style] (desktop + phone)
@@ -1005,29 +976,29 @@ final image.
 - Text alignment in box [Style] (desktop + phone)
     Left, Center or Right — controls multi-line text alignment inside a
     background box.
-- Boldness [Size, weight & position] (desktop + phone)
+- Boldness [Layout] (desktop + phone)
     Font weight for the chosen family, shown with its name (Thin … Black). The
     available range follows the font.
-- Size (overlay width) [Size, weight & position] (desktop + phone)
-    Scales the whole branding block from 5% to 95% of the image width. Logo
-    and text scale together.
-- Letter spacing / Line height [Size, weight & position] (desktop + phone)
+- Size [Layout] (desktop + phone)
+    Scales the mark from 5% to 95% of the image width. Logo and text scale
+    together. Reset style restores the default size, position, font and
+    colours while keeping your text and logo.
+- Letter spacing / Line height [Layout] (desktop + phone)
     Letter spacing from −8% to +50%; line height from 80% to 200% for
     multi-line text.
-- Opacity / Rotation [Size, weight & position] (desktop + phone)
+- Opacity / Rotation [Layout] (desktop + phone)
     Overall branding opacity 5–100%, and rotation −180° to +180°. The visible
     ink is clamped so rotated branding never leaves the image.
-- Quick position (3 × 3) [Size, weight & position] (desktop + phone)
+- Quick position (3 × 3) [Layout] (desktop + phone)
     Nine cells: top / middle / bottom × left / centre / right. The whole block
     (text + logo) is aligned about 4% inside the corner; the column also sets
     text alignment.
-- Snap to guides [Size, weight & position] (desktop + phone)
+- Snap to guides [Layout] (desktop + phone)
     While dragging, magnetises the block to the image centre and thirds. Hold
     Alt while dragging to bypass snapping.
-- Horizontal / Vertical position [Size, weight & position] (desktop + phone)
-    0–100% sliders for the branding centre. On touch screens the sliders are
-    locked red (“Locked — tap twice to adjust”): first tap shows the toast,
-    second press unlocks, then drag; release re-locks.
+- Horizontal / Vertical position [Layout] (desktop + phone)
+    Position the centre of your mark using the 0–100% sliders. On a phone,
+    drag sideways to adjust a slider or swipe up and down to scroll.
 - Branding block on the preview [Editor preview — Brand tab] (desktop + phone)
     Drag the dashed orange block (or the logo-only mark) to position it.
     Visible ink can reach any image edge and never extends outside; a
@@ -1180,9 +1151,9 @@ The Account hub tabs, tokens, receipts, password, your data and getting help.
 
 11  TROUBLESHOOTING & FAQ
 ==============================================================================
-Find a missing Download button, unlock a slider or check how long your files
-stay available. You’ll also find answers about pricing, privacy and the
-Community.
+Find a missing Download button, fine-tune a photo on your phone or check how
+long files stay available. You’ll also find answers about pricing, privacy and
+the Community.
 
 Troubleshooting
 ------------------------------------------------------------------------------
@@ -1193,9 +1164,9 @@ A: Drafts save automatically. For a new paid photo or draft, choose Edit &
    directly on the result or in My photos.
 
 Q: Why did Download disappear after I made a change?
-A: Changing the size, crop, adjustments or branding makes the photo a draft
-   again. Return to Finish and choose Save photo. Download and the Community
-   actions will reappear.
+A: Changing the crop, adjustments or branding makes the photo a draft again.
+   Return to Finish and choose Save photo. Download and the Community actions
+   will reappear.
 
 Q: Where are my original photo and the unedited 8K?
 A: On a saved paid or admin photo, choose Edit → Finish → Other versions.
@@ -1203,15 +1174,11 @@ A: On a saved paid or admin photo, choose Edit → Finish → Other versions.
    removed. Enhanced 8K gives you the PNG before your edits. On a Community
    post, open Other versions directly on the card or in the viewer.
 
-Q: Why won't the sliders move on my phone? What does the red lock mean?
-A: Adjust and Branding sliders are deliberately locked on touch and show red
-   with the hint “Locked — tap twice to adjust”, so a scroll or accidental tap
-   cannot change your values. The first tap changes nothing and shows the
-   corner toast “Press one more time to unlock”. Press the slider again to
-   unlock (“Drag to adjust now”), drag to set the value, then lift your finger
-   — it re-locks. A scroll that starts on a locked slider scrolls the page.
-   With a mouse or keyboard on desktop the sliders respond immediately; there
-   is no lock.
+Q: How do I fine-tune a photo on my phone?
+A: Open Adjust and choose a tool. For Rotate, Vertical or Horizontal, drag the
+   ruler sideways or swipe across the photo. Tap +0.1° or −0.1° for a small
+   correction and 0° to reset that angle. In Crop or Adjust, pinch to zoom. To
+   move the photo, open Crop or select Zoom in Adjust.
 
 Q: I can't upload my photo — it's rejected or nothing happens.
 A: Check the format (JPEG, PNG, WebP or HEIC/HEIF) and size (up to 50 MB).
@@ -1246,10 +1213,11 @@ A: Download your copies within 14 days of enhancement. After that, the files
    posts.
 
 Q: The preview looks softer than my download (or vice versa).
-A: The site displays smaller previews so pages load quickly. Download uses the
-   full-resolution 8K file and your saved settings. If your copy has fewer
-   pixels than expected, check the target in Size. To get the full unedited
-   file, choose Other versions → Enhanced 8K.
+A: The site displays smaller previews so pages load quickly. Download renders
+   your crop from the full-resolution 8K photo. A tighter crop keeps fewer
+   pixels. Check Full resolution in Crop and pull a corner outward to keep
+   more of the photo. To get the full unedited file, choose Other versions →
+   Enhanced 8K.
 
 Q: Why does my logo-only mark look wrong or fall back to text?
 A: A logo-only mark needs Show logo turned on in Brand and the text field
@@ -1280,8 +1248,8 @@ Q: What does 8image do?
 A: 8image enhances a photo you upload with Nano Banana 3 so it looks like it
    was shot on a high-end full-frame camera, then delivers a true 8K PNG.
    Light, colour, clarity and texture are improved while faces, objects and
-   composition stay the same. Use the five-step editor to set the final shape
-   and size, adjust it and add optional branding. AI output can still be
+   composition stay the same. Use Crop to frame the shot, Adjust to straighten
+   the photo and Brand to add an optional mark. AI output can still be
    imperfect — always check your result before using it.
 
 Q: How much does it cost?
@@ -1292,11 +1260,11 @@ A: Up to 2 free watermarked enhancements are available subject to per-account,
    automatically. Top up under Account → Tokens & billing.
 
 Q: What resolution and file format do I get?
-A: 8image enhances your photo to an 8K PNG. In Size, Original keeps the native
-   crop resolution. Choose a preset such as Instagram Post (1080 × 1080) or
-   enter exact dimensions in Custom size. Choose Finish → Save photo →
-   Download to get the PNG at that size. The full unedited PNG is under Other
-   versions → Enhanced 8K.
+A: Download saves a PNG at the full resolution of your crop. Presets set only
+   the aspect ratio. For example, a 6144 × 8192 photo can give you a 6144 ×
+   7680 Instagram Portrait (4:5) or a 6144 × 6144 Square (1:1). Check Full
+   resolution in Crop for your exact dimensions. To download the entire
+   unedited PNG, choose Other versions → Enhanced 8K.
 
 Q: Do free-trial images have a watermark?
 A: Yes. Download gives you a watermarked 8K PNG. Paid enhancements start with

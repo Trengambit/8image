@@ -1,0 +1,45 @@
+/* Keep the whole row touchable even though the rail is only four pixels tall. */
+@media (forced-colors: none) {
+  .touch-slider-input {
+    -webkit-appearance: none;
+    appearance: none;
+    background: transparent;
+    --rail: linear-gradient(to right, #f97316 var(--fill), #52525b var(--fill));
+    --grip: 0 1px 5px #0007;
+  }
+
+  .touch-slider-input:active:not(:disabled) {
+    --grip: 0 0 0 6px #f9731638;
+  }
+
+  .touch-slider-input::-webkit-slider-runnable-track {
+    height: 4px;
+    border-radius: 2px;
+    background: var(--rail);
+  }
+
+  .touch-slider-input::-moz-range-track {
+    height: 4px;
+    border-radius: 2px;
+    background: var(--rail);
+  }
+
+  .touch-slider-input::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 22px;
+    height: 22px;
+    margin-top: -9px;
+    border-radius: 50%;
+    background: white;
+    box-shadow: var(--grip);
+  }
+
+  .touch-slider-input::-moz-range-thumb {
+    width: 22px;
+    height: 22px;
+    border: 0;
+    border-radius: 50%;
+    background: white;
+    box-shadow: var(--grip);
+  }
+}

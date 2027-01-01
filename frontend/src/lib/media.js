@@ -1,5 +1,5 @@
 import { api } from "@/lib/api";
-import { CUSTOM_PRESET, ORIGINAL_PRESET, presetById } from "@/lib/editor";
+import { SAVED_CROP } from "@/lib/editor";
 
 /**
  * Read the picked File immediately and return a new in-memory File that owns
@@ -158,31 +158,18 @@ export function loadImageFromBlob(blob) {
 
 /** Map an API saved-edit recipe to the frontend editor's edit shape. */
 export function editorEditFromSaved(edit) {
-  const presetId = edit?.preset_id || "custom";
+  const presetId = edit?.preset_id || SAVED_CROP;
   const outW = Number(edit?.out_w || 1);
   const outH = Number(edit?.out_h || 1);
   const rawTiltSide = Number(edit?.tilt_side ?? edit?.tiltSide ?? 0);
   const tiltSide = Number.isFinite(rawTiltSide)
     ? Math.max(-45, Math.min(45, rawTiltSide))
     : 0;
-  const explicitMode = edit?.export_mode || edit?.exportMode;
-  let exportMode;
-  if (explicitMode === "max" || explicitMode === "platform" || explicitMode === "custom") {
-    exportMode = explicitMode;
-  } else if (presetId === CUSTOM_PRESET) {
-    exportMode = "custom";
-  } else if (presetId !== ORIGINAL_PRESET) {
-    // Older saved recipes did not persist export_mode. If their dimensions
-    // match the platform preset, restoring "platform" preserves the output
-    // size; otherwise keep "max" so the native crop resolution is retained.
-    const preset = presetById(presetId);
-    exportMode = preset && outW === preset.w && outH === preset.h ? "platform" : "max";
-  } else {
-    exportMode = "max";
-  }
   return {
     rotation: Number(edit?.rotation || 0),
     zoom: Math.max(1, Number(edit?.zoom || 1)),
+    panX: Number(edit?.pan_x || 0),
+    panY: Number(edit?.pan_y || 0),
     tilt: Number(edit?.tilt || 0),
     tiltSide,
     crop: {
@@ -194,10 +181,8 @@ export function editorEditFromSaved(edit) {
     presetId,
     outW,
     outH,
-    exportMode,
-    customW: String(edit?.out_w || ""),
-    customH: String(edit?.out_h || ""),
-    label: edit?.label || "Edited",
+    exportMode: "max",
+    label: presetId === "custom" || presetId === SAVED_CROP ? "Saved crop" : edit?.label || "Edited",
     watermark: edit?.watermark_config || null,
     finalized: !!edit?.finalized,
     finalizedAt: edit?.finalized_at || edit?.finalizedAt || null,

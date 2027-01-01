@@ -84,22 +84,16 @@ Key product rules:
   You can skip straight to **Finish → Save photo → Download**. Once saved, **Download**
   works directly from the result or **My photos**. Choose **Edit** to make changes.
   Free-trial photos have a direct **Download** for the watermarked 8K PNG.
-- **Choosing a version.** Download uses the saved crop, size, adjustments and optional
+- **Choosing a version.** Download uses the saved crop, adjustments and optional
   branding. Open **Other versions** in Finish for **Original photo** or **Enhanced 8K**.
   Hover over, focus or tap the **?** beside an action to see what it does.
-- **Unified full-screen editor:** one non-destructive, always-re-editable recipe per paid/admin image
-  across five ordered steps: **Size** (target first — Original, a platform preset, or Custom
-  W × H), **Crop** (a crop frame fitted to that target aspect; there is no separate ratio select),
-  **Adjust** (four sliders: tilt forward/back, rotate, tilt side-to-side and zoom; 0.1° steps with
-  −1°/−0.1°/0°/+0.1°/+1° nudge rows; auto-zoom covers the frame so there are never black corners;
-  the preview shows only the cropped output), **Brand** (text, fonts, built-in infinity logo
-  placeholder or uploaded SVG logo on either side — or a logo with no text at all), and
-  **Finish** (preview, summary and **Save photo**). You can drag branding flush to the edge
-  while keeping a visible background box inside the image. Edits save automatically as drafts.
-  After a change, choose **Save photo** again before downloading or sharing. Each step stays
-  applied in the preview and export. Phone touch sliders are red/locked until
-  pressed twice (“Press one more time to unlock”), so scrolling cannot change values. Exports are
-  rendered server-side at the exact target dimensions.
+- **Full-screen editor.** The four tabs are **Crop → Adjust → Brand → Finish**.
+  In Crop, choose an aspect ratio, drag the photo under the frame or pinch to zoom.
+  Presets set only the shape. Downloads keep the crop at full resolution. In Adjust, choose
+  **Rotate**, **Vertical**, **Horizontal** or **Zoom** and drag the ruler. Add optional text
+  or a logo in Brand and drag it to the edge. Finish shows the preview and **Save photo**.
+  Drafts save automatically. After a change, choose **Save photo** again before downloading
+  or sharing. Your original and enhanced 8K stay unchanged.
 - **Accounts & security:** email/password, optional password reset by email, Google/GitHub/
   X/TikTok/Facebook/Instagram OAuth, change password, sign out other devices, CSRF protection, and an
   admin role that cannot be claimed by registration, request fields or OAuth email matching.
@@ -210,10 +204,10 @@ Key product rules:
   accounting and refund reconciliation.
 - **Billing:** Stripe Checkout, Customer Portal ("Manage billing & invoices"), optional Stripe Tax,
   admin-initiated full refunds with optional unused-token clawback, and refund webhook sync.
-- **Editor & My photos:** one non-destructive, always-re-editable recipe is stored per image
-  (crop/rotation/zoom/perspective lean/tilt side/export size/branding, not extra image files). The
-  same full-screen five-step editor is used from the Generator and My photos (and the admin
-  Edited-copy crop surface). My photos previews the current recipe over a thumbnail.
+- **Editor & My photos.** One editable recipe per photo stores the crop, rotation, zoom,
+  position, perspective, dimensions and branding. The same four-tab editor opens from
+  New photo and My photos. The admin **Edited copy** uses
+  a separate crop and branding flow. My photos previews the current recipe over a thumbnail.
   A Community submission stores a separate unbranded final edit and keeps the original and
   enhanced 8K unchanged. Per-user branding settings
   (text, style, font, logo, logo side) are saved to the profile and prefilled next time, with a
@@ -577,14 +571,24 @@ Prices and token quantities never come from the browser or from Stripe metadata.
   status chip in My photos and on the Generator result. Once a post exists, **Finish** offers
   **Update Community post** while temporary files remain. My photos also displays
   the owner's quarter-credit progress (`showcase_credit` / `showcase_approved_total`).
-- **Current edit recipe:** `POST /api/generations/<id>/edits` auto-saves one non-destructive draft
-  recipe per paid/admin generation: `{label, preset_id, rotation, zoom, tilt, tilt_side, crop,
-  export_mode, out_w, out_h}` plus optional branding (`watermark` config with text, font, logo
-  toggle, `logo_side`, etc.). Saving again updates the single current recipe in place and clears any
+- **Current edit recipe.** `POST /api/generations/<id>/edits` auto-saves one draft
+  per paid/admin generation with `{label, preset_id, rotation, zoom, pan_x, pan_y, tilt,
+  tilt_side, crop, export_mode, out_w, out_h}` and optional branding (`watermark` config with
+  text, font, logo toggle, `logo_side`, etc.). The editor uses `export_mode: "max"` and
+  derives `out_w` and `out_h` from the normalized crop and the full-resolution enhanced
+  image. A preset supplies only the aspect ratio. The server reads the master header on save.
+  Legacy output dimensions are optional hints, required only when an older result has no
+  local master. The renderer always derives the final dimensions from the actual file.
+  A crop with no rotation, tilt or zoom copies the retained pixels without resampling.
+  Existing Community files remain as published until the creator updates the post.
+  Optional `pan_x` and `pan_y` store the position of
+  a zoomed photo as a fraction of the available margin on each axis, from −1 to 1. Positive
+  values move the photo right or down. Both default to 0 for a centred image and
+  return to 0 at 1×. Saving again updates the single current recipe in place and clears any
   previous finalization. **Save photo** calls `POST /api/generations/<id>/finalize` to confirm
   that recipe without storing image bytes. `POST /api/generations/<id>/render` renders the
-  **final** PNG from the clean full-resolution master server-side using exact projective transforms
-  (crop, rotation, zoom, forward/back lean and side-to-side tilt) plus Pillow watermark/logo baking
+  **final** PNG from the clean full-resolution master. Adjustments use a single projective
+  transform for rotation, zoom, pan and both perspective corrections, followed by Pillow branding
   (including the built-in infinity placeholder when `logo` is on without an uploaded logo); it
   rejects unfinalized edits with `409 edit_not_finalized`, so exports stay full-quality and never
   have black corners. My photos previews render the current recipe over the thumbnail. Free-trial
@@ -678,8 +682,8 @@ Only `is_admin` accounts can load admin APIs; everyone else sees "Admins only".
   admin-only cropped/watermarked marketing copy (`marketing.png`, downloadable from the card); it
   never replaces the Community final edit. Disabling/clearing the edited copy removes that file.
   Legacy posts whose displayed after image was previously baked can be restored with **Restore
-  clean**. The Branding panel has collapsible Content / Logo / Font / Style / Size, weight & position
-  sections, custom multiline text, a built-in vector infinity mark as the default placeholder logo
+  clean**. The Branding panel has Text, Logo, Font, Style and Layout tools, custom multiline
+  text, a built-in vector infinity mark as the default placeholder logo
   (inherits the text color and scales with the text; an uploaded SVG replaces it and can sit left
   or right of the text), font selection from the bundled + Fontsource catalog with extra
   popularity-sorted categories (Headlines, Condensed, Elegant, Modern, Vintage, Tech, Minimal),
@@ -728,27 +732,28 @@ Only `is_admin` accounts can load admin APIs; everyone else sees "Admins only".
   **Download** renders the saved PNG directly and **Edit** reopens the editor.
   Free trials offer **Download** for the watermarked 8K PNG and **Compare** on the result page.
   They cannot be edited or submitted to Community.
-- **Full-screen five-step editor** (one place, all viewports; full-screen on desktop and mobile):
-  1. **Size** — choose the target first: Original (source aspect, native cropped resolution), a
-     Social/Video/Screens platform preset (Instagram Post/Portrait/Landscape/Story, Facebook
-     Post/Cover, X Post/Header, LinkedIn Post/Banner, Pinterest Pin, YouTube Thumbnail/Banner/
-     Shorts, TikTok, HD/4K/Phone wallpapers, using the preset's W×H), or Custom width × height
-     (64–8192 px in the UI). Choosing a target fits the crop to that aspect. Server-side renders
-     accept outputs up to **9,984 px per side and 67,108,864 total pixels** (enough for native 8K,
-     9984×6656, and a custom 8192×8192); larger payloads are rejected with `400 invalid_edit`
-     before any image is decoded or transformed.
-  2. **Crop** — drag/resize the crop frame for the target aspect chosen in Size, with rule-of-thirds
-     guides and keyboard nudging. The crop frame locks on the later steps.
-  3. **Adjust** — four sliders: **Tilt forward/back** (−30°..30°), **Rotate** (−180°..180°),
-     **Tilt side-to-side** (−30°..30°), and **Zoom** (1×–3×, 0.01× steps). The three angle sliders
-     use 0.1° steps and a five-button relative nudge row (−1°, −0.1°, 0° reset, +0.1°, +1°). The
-     preview shows only the final cropped output (no outside/dimmed source and no crop overlay);
-     rotation, zoom and both tilts auto-zoom to cover the frame so there are never black corners.
-     Stored as editable settings (never baked over the master); full-resolution downloads are
-     rendered server-side with an exact projective transform + Pillow bicubic resampling.
-  4. **Brand** (collapsible sections, scrollable): **Add branding** / **Remove branding**
-     instead of an on/off switch; text prefilled with the user's last branding text or
-     `image.8thfloorhq.com`; text always renders as typed (no uppercase/lowercase toggles).
+- **Full-screen editor** on phones and computers
+  1. **Crop** — choose Original, Square, Portrait, Story or Wide, or open **Aspect ratio**
+     for more shapes. Presets set only the aspect ratio. **Full resolution** shows the
+     actual pixel dimensions of the crop from the enhanced master. For a 6144 × 8192 photo,
+     the largest Instagram Portrait (4:5) is **6144 × 7680 px** and the largest Square
+     (1:1) is **6144 × 6144 px**. An older edit with its own proportions can reopen as
+     **Saved crop**. Drag the photo under the frame to line up the shot with the grid.
+     Pull a corner inward to keep a smaller area with fewer pixels. Pinch to zoom without
+     changing the crop dimensions. With the frame focused, arrow keys move the photo and
+     Alt + arrows resize the crop.
+  2. **Adjust** — select **Rotate** (±180°), **Vertical** or **Horizontal** (±30° each), or
+     **Zoom** (1×–3× in 0.01× steps). Drag the active ruler or swipe across the preview to
+     change an angle. The buttons nudge it by ±1° or ±0.1°. Choose 0° to reset that angle.
+     With Zoom selected, drag the photo to reframe it. **Reset zoom to 1×** keeps the
+     crop and angle adjustments. While dragging, the editor transforms a cached image layer.
+     After release it renders a detailed preview using the same geometry as the download.
+     The grid and alignment guides appear only in the editor.
+     Full-resolution downloads use a server-side projective transform and Pillow bicubic
+     resampling.
+  3. **Brand** — choose **Add branding**, then switch between **Text**, **Logo**, **Font**,
+     **Style** and **Layout**. Text starts with the user's last branding text or
+     `image.8thfloorhq.com` and renders as typed. **Remove branding** is under Text.
      **Logo-only branding** is supported: turn **Show logo** on and clear the text field (no
      fallback domain is drawn); with both text and logo off, the default domain returns so Add
      branding always shows something. The **logo** toggle uses the built-in vector infinity mark
@@ -766,7 +771,7 @@ Only `is_admin` accounts can load admin APIs; everyone else sees "Admins only".
      single searchable, paged Fontsource catalog (3,000+ families, including the bundled fonts),
      with curated style categories (Headlines, Condensed, Elegant, Modern, Vintage, Tech, Minimal)
      sorted by popularity within each category.
-  5. **Finish** — review the preview, output dimensions, adjustments and branding. Choose
+  4. **Finish** — review the main preview, crop dimensions, adjustments and branding. Choose
      **Save photo** to confirm the settings. When the status reads **Saved**, choose **Download**
      for your edited PNG or **Other versions** for **Original photo** and **Enhanced 8K**.
      **Share with Community** or **Update Community post** is a separate choice.
@@ -774,22 +779,12 @@ Only `is_admin` accounts can load admin APIs; everyone else sees "Admins only".
     then choose **Save photo** again before downloading or sharing. Closing with × or Esc
     flushes pending draft changes. **Download complete** offers **Done**, **Keep editing**
     and a Community action when eligible.
-- **Phone editing layout:** on phones the editor switches to a phone-first shell: a compact top bar
-  (close, reset), a large flexible preview stage, five steps in a bottom rail (**Size**, **Crop**,
-  **Adjust**, **Brand**, **Finish**) and a collapsible controls sheet (chevron handle; collapse
-  it to a slim strip for a near-full-screen view). On desktop the numbered step rail sits beside
-  the image and the controls column fills the height under the tabs, scrolling internally, beside
-  the flexible preview stage. Tapping the preview toggles an immersive fullscreen preview (tap
-  again or use the exit button to return); dragging the crop frame or branding block edits without
-  triggering fullscreen, and the expand button in the sheet header works even when a full crop
-  covers the image. Branding sections are a single-open accordion, and the branding block can be
-  dragged directly on the image with an enlarged touch target, guide snapping and edge clamping
-  (arrow keys nudge it for keyboard users). **Touch sliders are press-twice locked:** every Adjust
-  and Branding slider has a 44px touch area and starts red/locked on phones. The first tap shows
-  the corner toast “Press one more time to unlock” and changes nothing; a second press within ~4s
-  arms it (“Drag to adjust now”), dragging sets the value, and lifting the finger re-locks it. A
-  vertical swipe/scroll that starts on a locked slider keeps scrolling the controls sheet. Mouse
-  and keyboard input remain immediate and are never locked.
+- **Phone editing.** The four tabs sit below the photo. Pinch to zoom in Crop or Adjust.
+  Drag with one finger in Crop or with Zoom selected to position the photo. In Brand, drag the
+  mark directly on the preview. Horizontal drags adjust sliders and vertical swipes scroll
+  the controls. Tap the arrow to collapse the controls, then tap a tab to reopen them.
+  Tap the preview or the expand button for fullscreen. Tap again or use the exit button
+  to return. Close and reset stay in the top bar.
 - **My photos** cards render the current edit over the thumbnail. They use the same
   **Edit & download** or **Download** and **Edit** controls as the result page. In the paid
   photo preview, **Compare** opens the viewer without download controls. Trial cards and
@@ -812,7 +807,7 @@ Only `is_admin` accounts can load admin APIs; everyone else sees "Admins only".
 Heavy image/media endpoints are bounded in-process (suitable for the single-Waitress-process
 deployment; counters reset on restart and are not shared across instances):
 
-- **Edit/export caps:** output sides are capped at `EDIT_MAX_OUTPUT_DIMENSION` (default 9,984 px)
+- **Edit/export caps:** output sides are capped at `EDIT_MAX_OUTPUT_DIMENSION` (default 10,880 px)
   and total area at `EDIT_MAX_OUTPUT_PIXELS` (default 67,108,864 = 8192²). Applies to saved edit
   recipes, `POST /api/generations/<id>/render`, and Community `marketing-copy` bakes. Oversized
   requests get `400 invalid_edit` before the master is opened/transformed.
@@ -1142,12 +1137,12 @@ preview thumbnail BLOBs).
 │       ├── lib/device.js   # first-party browser device fingerprint hash (sign-up + free-trial checks)
 │       ├── lib/api.js      # fetch wrapper, CSRF, routing, formatters, unauthorized event
 │       ├── lib/media.js    # direct-CDN/proxy fetch, image blob loading, downloads, edit mapping
-│       ├── lib/editor.js   # presets + crop/rotation/zoom/tilt/tilt-side math (auto-cover, affine/projective preview render)
+│       ├── lib/editor.js   # presets + crop/rotation/zoom/pan/tilt math and live preview transforms
 │       ├── lib/branding.js # branding profile defaults, prefill, logo upload + rasterization helpers
 │       ├── lib/community.js # Community use types/labels, credit line + clipboard copy, post notices + legacy-message guard
 │       ├── lib/showcase.js  # shared Community-entry helpers: final-edit fallback, dimensions, download URLs
 │       ├── lib/watermark.js # shared branding/watermark config (incl. logo_side/logo-only), visible-ink bounds/position limits, canvas renderer + built-in infinity mark (preview/export parity)
-│       ├── components/     # PhotoActions, PrivatePhotoActions, ImageEditor, components/editor/{AdjustControls,FinalizePanel}, components/account/{ProfileSecurityPanel,TokensBillingPanel,TokenHistoryCard,AccountHelpPanel}, BeforeAfterViewer (+ CopyCreditButton), CommunityUsePrompt, ShowcaseCreditBadge, ShowcaseSubmitModal, BrandingPanel, TouchRange, landing/* (editorial landing sections), DetailSpotlightSection/Admin, ShowcaseAdminPanel, ProgressBar, Shell, Modal, ui primitives, …
+│       ├── components/     # PhotoActions, PrivatePhotoActions, ImageEditor, editor/{CropControls,AdjustControls,EditorPreview,FinalizePanel}, account/{ProfileSecurityPanel,TokensBillingPanel,TokenHistoryCard,AccountHelpPanel}, BeforeAfterViewer (+ CopyCreditButton), CommunityUsePrompt, ShowcaseCreditBadge, ShowcaseSubmitModal, BrandingPanel, TouchRange, landing/* (editorial landing sections), DetailSpotlightSection/Admin, ShowcaseAdminPanel, ProgressBar, Shell, Modal, ui primitives, …
 │       ├── components/landing/ # HeroSection, CompareFrame, Marquee, PipelineSection, ProofBand, GallerySection, PricingSection, FaqSection, FinalCta, primitives
 │       └── pages/          # Landing, Help, pages/help/* (content, media catalog, demo player, control reference, FAQ), Auth, VerifyEmail, Contact, Generator, My photos (HistoryPage.jsx), Account (hub: Profile & security, Tokens & billing, Help; legacy /billing alias), Admin, Legal, ResetPassword, TestimonialsPage (Community page at /showcase)
 ├── .env.example
@@ -1280,7 +1275,7 @@ cd frontend && npm run dev  # Vite on :5173, proxies /api, /heartbeat, /bye, /cl
 | `KIE_SUBMIT_LIMIT` / `KIE_SUBMIT_WINDOW_SECONDS` | `18` / `10` | App-side createTask pacing (Kie limit is 20/10s). |
 | `GENERATION_TIMEOUT_SECONDS` | `480` | Task timeout before failing and refunding. |
 | `POLL_INTERVAL_SECONDS` / `POLL_WORKERS` | `2.5` / `8` | Background poller cadence and pool size. |
-| `EDIT_MAX_OUTPUT_DIMENSION` / `EDIT_MAX_OUTPUT_PIXELS` | `9984` / `67108864` | Per-side and total-pixel caps for edit/render outputs (native 8K 9984×6656 and custom 8192² fit; do not lower below either). Oversized payloads get `400 invalid_edit`. |
+| `EDIT_MAX_OUTPUT_DIMENSION` / `EDIT_MAX_OUTPUT_PIXELS` | `10880` / `67108864` | Per-side and total-pixel caps for edit/render outputs. These limits accommodate native 10880×6120, 9984×6656 and 8192×8192 images. Oversized payloads get `400 invalid_edit`. |
 | `RENDER_RATE_LIMIT` / `RENDER_RATE_WINDOW_SECONDS` | `20` / `600` | Per-user request window for signed-in edit renders (`0` disables the window). |
 | `RENDER_MAX_CONCURRENT` / `RENDER_MAX_CONCURRENT_PER_USER` | `2` / `1` | Global / per-user concurrent edit-render slots; excess gets `429 rate_limited` + `Retry-After`. |
 | `MARKETING_RATE_LIMIT` / `MARKETING_RATE_WINDOW_SECONDS` | `40` / `3600` | Per-IP request window for legacy Community `marketing-copy` renders (not used by the Community UI). |
@@ -1454,15 +1449,15 @@ return `429 {"error": "...", "code": "rate_limited"}` with an integer `Retry-Aft
 | --- | --- | --- |
 | POST | `/api/convert-heic` | Authenticated raw/multipart HEIC/HEIF upload (max upload size) → `image/jpeg` (EXIF orientation applied, max edge 4096 px) for the Generator preview/upload; works identically in Firefox/Chrome/Safari/mobile. Rejects non-HEIC with `400 not_heic`. Throttled per user (20/10 min, 1 concurrent/user, 2 global; `429 rate_limited` + `Retry-After`). |
 | POST | `/api/enhance` | Accepts multipart `image`, a raw binary body, or JSON `{image_base64, filename?, ...}`, plus `device_token` (+ `captcha_token` for free trial when configured; the legacy `watermark` flag is ignored because mode determines it). Returns `202 {generation, user}`. Supports HEIC/HEIF up to 50 MB, max 20,000 px per side / 80 MP, and optional moderation pre-check. Free-trial results are always tiled-watermarked and cannot be edited; paid/admin results are always clean. Paid generations ignore free-trial gates. |
-| GET | `/api/generations/<id>` | Owner/admin status incl. `file_available`, `thumb_url`, `direct_available`, `original_url`, `original_download_url`, `compare_available`, `edits` (with `tilt_side`, `finalized`, `finalized_at`), `expires_at`, refund, `moderation_status`, `showcase` eligibility/status (existing entry: `status`, `entry_id`, `can_update`, owner `display_name`/`caption`). |
+| GET | `/api/generations/<id>` | Owner/admin status incl. `file_available`, `thumb_url`, `direct_available`, `original_url`, `original_download_url`, `compare_available`, `edits` (with `pan_x`, `pan_y`, `tilt_side`, `finalized`, `finalized_at`), `expires_at`, refund, `moderation_status`, `showcase` eligibility/status (existing entry: `status`, `entry_id`, `can_update`, owner `display_name`/`caption`). |
 | GET | `/api/generations/<id>/file` | Owner/admin image: serves the stored local master when present (applying the tiled watermark on the fly for free trials) or streams from Kie (`?download=1` attachment). `410 image_expired` after 14 days. |
 | GET | `/api/generations/<id>/original` | Owner/admin stored source original (paid/admin only; `?download=1` attachment). Free-trial originals return `404 original_unavailable`. |
 | GET | `/api/generations/<id>/source` | Owner/admin clean (unwatermarked) result: returns Kie CDN URL for direct download; `409 watermark_required` for watermarked results. |
 | GET | `/api/generations/<id>/thumb` | Owner/admin preview JPEG from SQLite; `?generate=1` builds and caches it from Kie if missing. |
 | POST | `/api/generations/<id>/thumb` | Owner/admin uploads a small JPEG/PNG/WebP preview (≤2 MB); server re-encodes to ≤1,280 px JPEG in SQLite. |
-| POST | `/api/generations/<id>/edits` | Save/update the single current non-destructive **draft** edit recipe `{label, preset_id, rotation, zoom, tilt, tilt_side, crop{x,y,w,h}, export_mode, out_w, out_h, watermark}` (paid/admin only; branding `watermark` config includes text/font/logo/`logo_side`/etc.). Output dimensions must fit the shared caps (≤9,984 px/side and ≤67,108,864 px total); oversized recipes get `400 invalid_edit`. Saves in place on repeat calls, deletes older legacy rows, and clears any previous finalization. Free-trial results return `403 free_trial_no_edit`. |
+| POST | `/api/generations/<id>/edits` | Save/update the single current non-destructive **draft** edit recipe `{label, preset_id, rotation, zoom, pan_x, pan_y, tilt, tilt_side, crop{x,y,w,h}, export_mode, out_w, out_h, watermark}` (paid/admin only; branding `watermark` config includes text/font/logo/`logo_side`/etc.). Output dimensions must fit the shared caps (≤10,880 px/side and ≤67,108,864 px total); oversized recipes get `400 invalid_edit`. Saves in place on repeat calls, deletes older legacy rows, and clears any previous finalization. Free-trial results return `403 free_trial_no_edit`. |
 | POST | `/api/generations/<id>/finalize` | **Save photo** in **Finish** validates the recipe and marks the edit finalized (`200 {edit, finalized: true}`, with `finalized_at`). Final downloads and Community submissions/updates require a finalized current edit; ownership, mode and validation guards match `/edits`. |
-| POST | `/api/generations/<id>/render` | **Download** from Finish, My photos or the result renders the **finalized** current recipe from the clean full-resolution master server-side (Pillow projective crop/rotation/zoom/lean/side-to-side tilt + branding/logo; `format` png/jpg/webp) and returns it as an attachment with `Cache-Control: no-store`. Rejects a missing/unfinalized edit with `409 edit_not_finalized`. Uses the user's saved profile logo when `watermark.logo` is on, or the built-in infinity mark when no logo is uploaded, on `logo_side`. Same output caps (`400 invalid_edit`); throttled per user (20/10 min, 1 concurrent/user, 2 global; `429 rate_limited` + `Retry-After`). |
+| POST | `/api/generations/<id>/render` | **Download** from Finish, My photos or the result renders the **finalized** current recipe from the clean full-resolution master server-side (Pillow projective crop/rotation/zoom/pan/lean/side-to-side tilt + branding/logo; `format` png/jpg/webp) and returns it as an attachment with `Cache-Control: no-store`. Rejects a missing/unfinalized edit with `409 edit_not_finalized`. Uses the user's saved profile logo when `watermark.logo` is on, or the built-in infinity mark when no logo is uploaded, on `logo_side`. Same output caps (`400 invalid_edit`); throttled per user (20/10 min, 1 concurrent/user, 2 global; `429 rate_limited` + `Retry-After`). |
 | DELETE | `/api/generations/<id>/edits/<edit_id>` | Delete a saved edit recipe (compatibility helper). |
 | GET | `/api/history?limit=24&offset=0` | Current user's last-14-days generations newest-first, including `edits`, original/compare URLs and Community eligibility/status. |
 | GET | `/api/account/export` | Download a JSON export of the current user's profile, OAuth links, Community posts (`showcase_entries`), generations, edits, purchases and token ledger. Community use notes are not included — they live with the post and appear in the owner's Community receipts. |
@@ -1480,7 +1475,7 @@ return `429 {"error": "...", "code": "rate_limited"}` with an integer `Retry-Aft
 | GET | `/api/showcase/<id>/download/<side>` | Public full-resolution download for `side` = `before` (**Original photo**), `after` (**Enhanced 8K**) or `edited` (**Download**, the creator’s unbranded final edit with the raw after file as a fallback for legacy rows). Filenames end `-original`, `-8k` or `-final-edit`; the admin marketing copy is never served here. Each successful public `GET` serving a full file (`200`/`206`) increments `showcase_entries.download_count` by 1 — every file counts, with no dedupe; pending/unpublished entries, `HEAD`/conditional responses and failures never count. The increment is best-effort and does not change `updated_ts`/media URLs. |
 | POST | `/api/showcase/<entry_id>/use-report` | Public, optional post-download note for a published post: `{use_type, note?}` where `use_type` is one of `personal` (Personal use or wallpaper), `social` (Social media), `blog` (Blog, article or newsletter), `education` (School or research), `commercial` (Client or commercial project) or `other` (Something else); `note` is optional text, trimmed and capped at 240 chars. No login, account or email is required. Stores only `entry_id`, `use_type`, `note` (NULL when empty) and timestamp in `showcase_use_reports` — no IP or user id; rate-limited in memory to 30 notes/hour/IP (separate from reports). Returns `200 {ok:true, message}`; `404 not_found` for missing/unpublished posts, `400 invalid_use_type`, `429 rate_limited`. Notes are shown only to the photographer. |
 | GET | `/api/showcase/mine` | Signed-in owner receipts (`401 auth_required` otherwise): `{items, total}` for the current user's **published** posts only, newest-published first (`published_ts DESC, created_ts DESC, id DESC`). Each item is the public entry payload (including `download_count`) plus `status:"published"`, `use_report_count` (all notes) and `use_reports` (newest first, capped at 100, each `{use_type, note, created_at}`; empty note is `""`). No email, account or other-user data; `Cache-Control: no-store`. Notes are deleted with the post; unpublishing hides the post without deleting them. |
-| POST | `/api/showcase/<id>/marketing-copy` | Legacy public Editing-mode render (no longer used by the Community UI; retained for compatibility): `{config:{...watermark/branding...}, edit?:{crop, rotation, zoom, tilt, tilt_side, out_w, out_h, preset_id, export_mode}, format?: png\|jpg\|webp, logo_png_base64?}`. Always starts from the published entry's clean 8K master, applies projective crop/rotation/zoom/lean/both tilts + branding (uploaded/profile logo, or the built-in infinity mark with `logo:true` and no upload, on the configured `logo_side`), returns an `8image-edited-<id8>.<ext>` attachment with `Cache-Control: no-store`, and never changes stored files. Output dimensions must fit the shared edit/output caps (`400 invalid_edit`); rate-limited to 40/hour/IP with 1 concurrent bake/IP and 2 global (`429 rate_limited` + `Retry-After`). A legacy `{config:{...crop}}` body without `edit` still bakes a cropped/watermarked copy and returns `8image-marketing-*`. |
+| POST | `/api/showcase/<id>/marketing-copy` | Legacy public Editing-mode render (no longer used by the Community UI; retained for compatibility): `{config:{...watermark/branding...}, edit?:{crop, rotation, zoom, pan_x, pan_y, tilt, tilt_side, out_w, out_h, preset_id, export_mode}, format?: png\|jpg\|webp, logo_png_base64?}`. Always starts from the published entry's clean 8K master, applies projective crop/rotation/zoom/lean/both tilts + branding (uploaded/profile logo, or the built-in infinity mark with `logo:true` and no upload, on the configured `logo_side`), returns an `8image-edited-<id8>.<ext>` attachment with `Cache-Control: no-store`, and never changes stored files. Output dimensions must fit the shared edit/output caps (`400 invalid_edit`); rate-limited to 40/hour/IP with 1 concurrent bake/IP and 2 global (`429 rate_limited` + `Retry-After`). A legacy `{config:{...crop}}` body without `edit` still bakes a cropped/watermarked copy and returns `8image-marketing-*`. |
 | GET | `/api/branding` | Signed-in user's saved branding profile: `{branding: {config, has_logo, logo_version}}`. |
 | PUT | `/api/branding` | Save the normalized Branding config (text, style, font, logo toggle, `logo_side` `left`/`right`, etc.) as the user's profile; returns `{ok, branding, user}`. `POST /api/branding/config` is an alias. A `logo` toggle with no uploaded logo renders the built-in infinity mark on the configured side. |
 | POST | `/api/branding/logo` | `{svg, png_base64}` upload/replace the user's SVG logo (sanitized, max 512 KB; PNG rasterization stored for server-side baking) and save it to their profile. |
@@ -1608,7 +1603,7 @@ SQLite `instance/8image.db` (WAL, foreign keys on, `BEGIN IMMEDIATE` for writes)
 - `generation_thumbnails` — generation id (PK, cascade), mime, JPEG bytes BLOB, timestamps.
   Deleted when the generation expires or the account is deleted.
 - `generation_edits` — one current non-destructive edit recipe per paid/admin generation: label,
-  preset, rotation, zoom, perspective `tilt`, side-to-side `tilt_side`, normalized crop, export
+  preset, rotation, zoom, `pan_x`, `pan_y`, perspective `tilt`, side-to-side `tilt_side`, normalized crop, export
   mode, output dimensions, optional branding `watermark_config` (text/font/logo/etc.),
   `finalized_at`/`finalized_ts` and generation/user ids, timestamps. Saving again updates this row
   in place; a draft save clears finalization and `/finalize` sets it again. Cascade-deleted;
@@ -1658,7 +1653,8 @@ Existing databases are migrated automatically (all new columns/tables added, leg
 2 adds `tilt_side` + finalization columns to `generation_edits` and the `edited_*`/`edit_recipe`
 final-edit columns to `showcase_entries`; existing rows keep working via defaults and the raw-after
 fallback. The Community pass adds `showcase_entries.download_count` (existing rows default to 0)
-and the `showcase_use_reports` table.
+and the `showcase_use_reports` table. The editor adds `generation_edits.pan_x` and
+`generation_edits.pan_y` with defaults of 0 so existing recipes keep their centred zoom.
 The migration batch — DDL, financial-table rebuilds, `abuse_events` backfill and one-time landing
 seeds plus their `app_meta` markers — runs in one `BEGIN IMMEDIATE` transaction, so a failure rolls
 back cleanly and retries on the next startup; the backfill is also duplicate-safe for databases
@@ -1693,7 +1689,7 @@ python tests/test_saas_backend.py
 python tests/e2e_server.py          # terminal 1, leave running
 python tests/ui_e2e.py              # terminal 2 (Chromium; E2E_BROWSER=firefox for Firefox)
 
-# Targeted Firefox run used for the 315 checks (bash syntax; in PowerShell set the
+# Targeted Firefox run used for the 361 checks (bash syntax; in PowerShell set the
 # same names with $env:E2E_BROWSER and $env:E2E_ONLY).
 E2E_BROWSER=firefox E2E_ONLY=test_public_pages,test_editor_preview_pipeline_and_branding,test_paid_generator_editor_and_history,test_paid_marketing_watermark python tests/ui_e2e.py
 
@@ -1718,14 +1714,14 @@ and `tools/.e2e-data`.
 `tests/desktop_walkthrough.py` is Windows-only (Win32 window positioning + tkinter).
 
 **CI and the deploy UI gate:** [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on
-every push, pull request and manual dispatch: backend tests (Python 3.12, currently **80**),
-frontend build (Node 22, **2008** modules), and a UI matrix with a fresh mocked server per job —
-full Chromium (**678** checks) and the targeted Firefox set (**315** checks). UI jobs upload server
-and browser logs plus screenshots even on failure. In addition, `deploy/deploy.sh` rebuilds the
-frontend, runs the backend suite against that fresh build (it now checks help assets/HTML), then
-runs the same two Playwright suites before restarting the service; it fails closed when
-Playwright/Chromium/Firefox or OS libraries are missing, restores the previous `frontend/dist` if
-the build/backend tests/UI gate fail, and leaves the running service untouched. Provision the deploy host
+every push, pull request and manual dispatch: backend tests (Python 3.12, currently **83**),
+frontend build (Node 22, **2013** modules), and a UI matrix with a fresh mocked server per job —
+full Chromium (**778** checks) and the targeted Firefox set (**361** checks). UI jobs upload server
+and browser logs plus screenshots even on failure. The deploy script builds a private copy
+of the tracked release files and runs the backend and both browser suites against it. The
+previous frontend stays live until the replacement backend passes its health check.
+Missing Playwright tooling, browsers, OS libraries or a failing test stop the deployment
+before restart. Provision the deploy host
 once with `pip install -r requirements-dev.txt`, `python -m playwright install chromium firefox`
 and (if system libraries are missing) `playwright install-deps chromium firefox`; the live VPS is
 provisioned. `SKIP_UI_TESTS=1` is an explicit emergency override only.
@@ -1744,7 +1740,7 @@ auth rate limits, security headers and API `Cache-Control: no-store`, Turnstile 
 sign-up/free trial (not paid), admin 2FA setup/enable/login/replay rejection/recovery codes/
 regenerate/disable/non-admin denial, thumbnails (upload, ETag/304, Kie fallback), saved edit
 recipes + single-current-recipe upsert/ownership, draft `/edits` clearing finalization and
-`/finalize` re-arming it, `tilt_side` validation + both-tilt geometry/render + `409
+`/finalize` re-arming it, zoom position and `tilt_side` validation + both-tilt geometry/render + `409
 edit_not_finalized` render gating, HEIC `/api/convert-heic` conversion, per-user branding profile + sanitized SVG/PNG logo upload/serving + built-in infinity placeholder logo with left/right placement, server-side `/api/generations/<id>/render` (crop/rotation/zoom/lean + both tilts + logo branding), Community edited-copy render with recipe/logo while the entry stays clean, logo-only branding normalization/profile/edit-recipe/Pillow-bake coverage, visible-ink edge bounds (huge padding reaches the edge, rotation ±30/45 not clipped, visible background box stays inside), public brand/bake parity, help route metadata/JSON-LD/sitemap, the downloadable written guide, the 7-clip media manifest + all 21 WebM/GIF/poster assets, direct-CDN source URLs for clean images, account JSON export +
 self-delete guard, moderation pre-check + Kie policy failure classification/filter/stats,
 Stripe Customer/Tax/Portal/admin refund + token clawback + idempotent refund record, public
@@ -1806,17 +1802,15 @@ enforcement (no generator watermark toggle, unverified free-trial blocking, free
 watermarked 8K download, no editor/branding for free trials), HEIC upload conversion to a JPEG
 preview, full password reset (weak/mismatch/single-use/old-password-rejected/new-password-login),
 paid generation (forced clean, no toggle), new-result **Edit & download** and **Compare**,
-direct **Download** and **Edit** after saving, the **five-step editor** (tab order Size → Crop →
-Adjust → Brand → Finish, opens on Size, target-first Size with presets/custom validation, crop fitted to the
-target, cropped-only Adjust preview, four sliders with 0.1° steps and relative
-−1°/−0.1°/0°/+0.1°/+1° nudge rows, zoom/rotation/tilt/tilt-side live preview, auto-saved
+direct **Download** and **Edit** after saving, the **four-tab editor** (Crop → Adjust → Brand →
+Finish, aspect ratio presets and full-resolution crop dimensions, interactive framing, live canvas preview,
+one ruler for the selected Adjust tool, 0.1° angle changes, relative angle buttons and reset, auto-saved
 non-finalized drafts, branding prefill/font previews/logo-only/quick positions/exact-edge drag and
-rotation bounds, Finish summary and **Save photo** before downloads or sharing, final 1080×1080
-server-rendered download with branding and no black corners, success view Done / Keep editing /
-Share with Community, re-lock after further edits, `tilt_side` payload and bake), phone editor
-(bottom step rail, large stage, collapsible sheet, fullscreen, single-open branding accordion,
-touch branding drag, 44px red press-twice locked sliders with “Press one more time to unlock”
-toast, armed drag and re-lock), My photos cards and previews for drafts, saved photos and free
+rotation bounds, Finish summary and **Save photo** before downloads or sharing, full-resolution
+server-rendered crop with branding and no black corners, success view Done / Keep editing /
+Share with Community, return to draft after further edits, `tilt_side` payload and bake), phone editor
+(bottom tabs, collapsible sheet, fullscreen, pinch zoom, photo positioning, preview swipes,
+direct ruler and branding drags), My photos cards and previews for drafts, saved photos and free
 trials, help on hover, focus and tap, thumbnail-only My photos loading, branding persistence
 across Generator and My photos, the Account hub (Profile & security, Tokens & billing, Help and
 Sign out, deep links and the legacy `/billing` redirect), Tokens & billing pack
@@ -1828,7 +1822,7 @@ rename copy (heading, statuses, CTA labels, admin tab, legal/contact wording), m
 app-shell checks, accessible dialog focus traps, editor/viewer tab keyboard navigation and
 `aria-controls`, Escape while editing text, `/showcase` SPA canonical/OG/Twitter metadata, the
 footer AGPL source link, and basic alt-text/accessible-name checks including `/help`. The full
-Chromium run covers **678 checks** across 16 sections; the targeted Firefox pass covers **315
+Chromium run covers **778 checks** across 16 sections; the targeted Firefox pass covers **361
 checks** across the four CI sections.
 `tests/desktop_walkthrough.py`
 additionally runs a headed Firefox walkthrough in the 2/3-screen layout with a `CURRENT STEP`
@@ -1889,7 +1883,7 @@ cost ~$0.09 per image.
   `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy` and `Permissions-Policy`.
 - Uploads are validated by magic bytes + size and converted safely when HEIC/HEIF; filenames are
   sanitized and only kept as metadata.
-- **Bounded media work and fail-safe cleanup:** edit/render outputs are capped at 9,984 px/side and
+- **Bounded media work and fail-safe cleanup:** edit/render outputs are capped at 10,880 px/side and
   67,108,864 total pixels; signed-in renders, Community bakes, HEIC conversion and public
   font-file downloads are rate- and concurrency-limited (`429` + `Retry-After`, in-process for the
   single-Waitress deployment). Retention uses one fixed 14-day clock. Destructive media cleanup
@@ -2006,18 +2000,11 @@ Implemented and deployed:
   configured (the form confirms receipt in the UI); Community posts also have a public Report
   action. Admins can edit post display names/captions and review reports. Footer links
   everywhere.
-- **Editing, branding & Community:** free-trial results carry a tiled/repeated watermark and
-  cannot be cropped, rotated or edited in the app; paid/admin results are clean. One full-screen
-  five-step editor (**Size → Crop → Adjust → Brand → Finish**; target-first Size, cropped-only
-  Adjust preview with four sliders and 0.1° nudge rows, press-twice red phone sliders, auto-saved
-  drafts and **Save photo** to confirm edits) is shared by Generator and My photos
-  (plus the admin **Edited copy** crop surface), with a single non-destructive recipe per
-  generation, per-user branding profile + built-in infinity placeholder logo or sanitized SVG logo
-  (left/right placement, or logo-only with no text), visible-ink edge placement (branding can touch
-  but never leave the image; visible background boxes stay inside), phone-first mobile shell (large
-  preview stage, five-step bottom rail, collapsible controls sheet, tap-to-fullscreen, single-open
-  branding accordion and direct touch branding drag), vertical desktop step rail + full-height
-  controls, server-side Pillow rendering, progress bars and a post-download success view. Paid/admin
+- **Editing, branding & Community.** Free trials offer a watermarked download. Paid and admin
+  photos open in the same **Crop → Adjust → Brand → Finish** editor from New photo and My photos.
+  The editor saves one draft per generation, supports touch gestures and precise keyboard
+  adjustments, and keeps text and logo settings for reuse. The server renders the saved recipe
+  from the clean 8K image. Admins can also make a separate **Edited copy**. Paid/admin
   results start with **Edit & download**. Saving adds a direct **Download** and a separate
   **Edit** action on the result and in My photos. Free trials keep a watermarked download.
   Community shows the newest posts first. **Download** gets the creator’s unbranded final edit.
@@ -2126,7 +2113,7 @@ host:
 | File | Purpose |
 | --- | --- |
 | `deploy/8image.service` | systemd unit: dedicated `8image` user, loopback-only port, sandbox (`ProtectSystem=strict`, `ProtectHome=yes`, write access only to the data dir, which holds the DB + log, `MemoryMax=6G`, `UMask=0077`) |
-| `deploy/deploy.sh` | refuse a dirty tree, pull fast-forward, install Python/Playwright tooling checks, `npm ci && npm run build` with a backup of the previous `dist`, run the backend test gate against that fresh build (`SKIP_TESTS=1` skips; not recommended), run the full Chromium + targeted Firefox UI gate against fresh isolated servers (`SKIP_UI_TESTS=1` skips; emergency only), restart via `vsudo`/`sudo`, verify `/api/health`, and roll back the previous application commit + frontend build if restart fails (code/frontend only — not DB/media; see operational notes) |
+| `deploy/deploy.sh` | Refuses a dirty checkout and pulls fast-forward. Builds a private candidate from `git archive`, runs backend tests and both browser suites, then restarts the backend and verifies `/api/health`. Publishes the tested frontend only after the backend is ready. A failed restart triggers a code rollback. Database and media recovery are separate. |
 | `deploy/8image-backup` | daily root-only SQLite online backup, `.env` copy and incremental hardlinked media snapshot (temporary masters + permanent Community files); keeps the 14 newest of each |
 | `deploy/8image-monitor` + `.cron` | host-local cron monitor (every 5 minutes): service/health checks and error-log scan with SMTP alerts; state updates are retried/preserved so a temporary SMTP failure does not silently drop alerts |
 | `deploy/logrotate-8image` | daily app-log rotation, 14 compressed copies |
@@ -2145,18 +2132,20 @@ files, copy them into place (or rerun your provisioning step), preserve executab
 can silently drop SMTP alerts. The live monitor was synced from this repository during the
 2026-12-30 readiness pass.
 
-The deploy UI gate uses `/srv/8image/venv` and runs **678 Chromium + 315 targeted Firefox** checks
+The deploy UI gate uses `/srv/8image/venv` and runs **778 Chromium + 361 targeted Firefox** checks
 after the build and before restarting `8image.service`; each suite gets a fresh
 `tests/e2e_server.py` on `127.0.0.1:5566` and a throwaway data dir. Provision the host once:
 `/srv/8image/venv/bin/pip install -r requirements-dev.txt`,
 `/srv/8image/venv/bin/python -m playwright install chromium firefox`, and if system libraries are
 missing, `vsudo /srv/8image/venv/bin/python -m playwright install-deps chromium firefox`. The live
 VPS is provisioned (Chromium/Firefox launch successfully). Missing tooling fails closed before
-build/restart with the exact commands. A UI-gate failure stops its servers, keeps the logs and
-restores the previous `frontend/dist`; the service is not restarted. `SKIP_UI_TESTS=1` is an
+build/restart with the exact commands. A UI-gate failure stops its test servers, keeps the logs and
+leaves the running service and `frontend/dist` in place. `SKIP_UI_TESTS=1` is an
 explicit emergency override only. The same backend/build/UI matrix also runs in GitHub Actions CI
-on every push/PR. If `deploy/deploy.sh` itself is being changed, pre-pull once (`git pull --ff-only`)
-before executing it (or run it a second time) so the new UI gate is the script that runs.
+on every push/PR. When the deployment script changes, run the incoming script with Bash
+from a clean production checkout using
+`git fetch origin main && bash <(git show FETCH_HEAD:deploy/deploy.sh)`. This preserves
+the previous checkout for the script's rollback logic before it does its own fast-forward.
 
 Key production env values behind a single trusted proxy:
 
@@ -2238,8 +2227,8 @@ Operational notes:
   `origin/main`, so push a revert or fix before running the script again;
   otherwise the next `git pull --ff-only` re-applies it. Take a fresh backup
   before risky schema/data changes and restore it if needed. If rollback also
-  fails, the script prints the previous commit, preserved frontend backup path
-  and `journalctl` command.
+  fails, the script prints the previous commit, the `journalctl` command and
+  the location of any preserved frontend backup.
 - `deploy.sh` does not install host provisioning files (systemd unit, cron jobs,
   logrotate config, `/usr/local/sbin/8image-{backup,monitor}`); sync those
   manually from `deploy/` and verify the installed monitor matches the repo.

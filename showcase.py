@@ -32,6 +32,7 @@ import threading
 import time
 import uuid
 from collections import deque
+from contextlib import nullcontext
 from datetime import datetime, timezone
 
 from flask import Blueprint, Response, jsonify, request, send_file
@@ -466,10 +467,19 @@ def make_webp(src_path: str, dest_path: str, max_dim: int, quality: int = 82) ->
             raise
 
 
+def _oriented_dimensions(im: Image.Image) -> tuple[int, int]:
+    """Read the dimensions that the browser and exif_transpose will see."""
+    # Do not call getexif on PNGs without EXIF. Pillow may decode pixels
+    # looking for metadata after the image data, even on a history request.
+    if ("exif" in im.info or im.format == "TIFF") and im.getexif().get(274) in (5, 6, 7, 8):
+        return im.height, im.width
+    return im.size
+
+
 def image_dimensions(path: str) -> tuple[int, int]:
     try:
         with Image.open(path) as im:
-            return int(im.width), int(im.height)
+            return _oriented_dimensions(im)
     except Exception:
         return 0, 0
 
@@ -641,18 +651,9 @@ def normalize_watermark_config(raw: dict | None) -> dict:
             crop_h = max(0.01, min(1.0, crop_h))
             crop_x = max(0.0, min(crop_x, 1.0 - crop_w))
             crop_y = max(0.0, min(crop_y, 1.0 - crop_h))
-            if not (
-                crop_w >= 0.999
-                and crop_h >= 0.999
-                and crop_x <= 0.001
-                and crop_y <= 0.001
-            ):
-                crop = {
-                    "x": round(crop_x, 4),
-                    "y": round(crop_y, 4),
-                    "w": round(crop_w, 4),
-                    "h": round(crop_h, 4),
-                }
+            # Keep full precision until the crop is converted to actual pixels.
+            if crop_w != 1 or crop_h != 1:
+                crop = {"x": crop_x, "y": crop_y, "w": crop_w, "h": crop_h}
 
     return {
         "enabled": as_bool(raw.get("enabled"), default["enabled"]),
@@ -764,7 +765,7 @@ def _load_logo_image(logo_png_bytes: bytes | None):
 
 
 def bake_watermark_file(
-    master_abs: str,
+    master_abs: str | Image.Image,
     out_abs: str,
     raw_config: dict | None,
     logo_png_bytes: bytes | None = None,
@@ -778,28 +779,26 @@ def bake_watermark_file(
     """
     cfg = normalize_watermark_config(raw_config)
     logo_img = _load_logo_image(logo_png_bytes)
-    with Image.open(master_abs) as src:
+    # Edited downloads already own a full-size pixel buffer. Reuse it as
+    # input without an intermediate PNG encode, disk write and decode.
+    source = nullcontext(master_abs) if isinstance(master_abs, Image.Image) else Image.open(master_abs)
+    with source as src:
         src.load()
         base = ImageOps.exif_transpose(src)
         has_alpha = base.mode in ("RGBA", "LA") or (
             base.mode == "P" and "transparency" in base.info
         )
-        if has_alpha:
-            base = base.convert("RGBA")
-        else:
-            base = base.convert("RGB")
+        mode = "RGBA" if has_alpha else "RGB"
+        if base.mode != mode:
+            base = base.convert(mode)
         width, height = base.size
         crop = cfg.get("crop")
         if crop:
-            left = int(round(float(crop["x"]) * width))
-            top = int(round(float(crop["y"]) * height))
-            right = left + max(1, int(round(float(crop["w"]) * width)))
-            bottom = top + max(1, int(round(float(crop["h"]) * height)))
-            left = max(0, min(left, width - 1))
-            top = max(0, min(top, height - 1))
-            right = min(width, max(left + 1, right))
-            bottom = min(height, max(top + 1, bottom))
-            base = base.crop((left, top, right, bottom))
+            try:
+                crop_w, crop_h = native_crop_dimensions(width, height, crop)
+            except ValueError as exc:
+                raise ShowcaseError(str(exc), "invalid_edit", 400) from exc
+            base = base.crop(_native_crop_box(width, height, crop, crop_w, crop_h))
             width, height = base.size
 
         if not cfg["enabled"]:
@@ -1173,17 +1172,42 @@ def bake_watermark_file(
 
 
 # ── Full edit recipes (crop / rotate / zoom / perspective / branding) ──
-def normalize_edit_recipe(raw: dict | None) -> dict:
-    """Validate and clamp a non-destructive edit recipe.
+def native_crop_dimensions(
+    width: int, height: int, crop: dict, *, validate: bool = True
+) -> tuple[int, int]:
+    """Keep the original pixel density, using the editor's positive Math.round rule."""
+    out_w = max(1, math.floor(width * crop["w"] + 0.5))
+    out_h = max(1, math.floor(height * crop["h"] + 0.5))
+    # History may include valid past images above a new server budget.
+    if validate:
+        rate_limit.validate_edit_output_dimensions(out_w, out_h)
+    return out_w, out_h
 
-    Output sides are clamped to ``rate_limit.EDIT_MAX_OUTPUT_DIMENSION`` and
-    the requested output area must fit ``rate_limit.EDIT_MAX_OUTPUT_PIXELS``.
-    The shared caps preserve native 8K (9984x6656) and the UI custom maximum
-    (8192x8192). Explicit dimensions whose area exceeds the cap raise
-    ``ValueError`` *before* any decode/transform; ``bake_edit_file`` turns that
-    into an ``invalid_edit`` 400. Missing/zero dimensions mean "native master
-    size" and are checked against the same caps once the master is opened.
-    """
+
+def _native_crop_box(width, height, crop, out_w, out_h):
+    """Round the position once and keep the whole crop inside the image."""
+    left = min(width - out_w, math.floor(crop["x"] * width + 0.5))
+    top = min(height - out_h, math.floor(crop["y"] * height + 0.5))
+    return left, top, left + out_w, top + out_h
+
+
+def edit_dimension_hint(data: dict) -> tuple[int, int]:
+    """Validate optional dimensions from older clients. They never resize a render."""
+    if "out_w" not in data and "out_h" not in data:
+        return 0, 0
+    try:
+        w, h = data.get("out_w"), data.get("out_h")
+        if isinstance(w, bool) or isinstance(h, bool):
+            raise ValueError
+        out_w, out_h = int(w), int(h)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError("Output dimensions are invalid.") from exc
+    rate_limit.validate_edit_output_dimensions(out_w, out_h)
+    return out_w, out_h
+
+
+def normalize_edit_recipe(raw: dict | None) -> dict:
+    """Clamp edit geometry and validate legacy hints before opening a master."""
     src = raw if isinstance(raw, dict) else {}
 
     def clamp_float(value, default, lo, hi):
@@ -1198,25 +1222,23 @@ def normalize_edit_recipe(raw: dict | None) -> dict:
     raw_crop = src.get("crop") if isinstance(src.get("crop"), dict) else {}
     x = clamp_float(raw_crop.get("x"), 0.0, 0.0, 1.0)
     y = clamp_float(raw_crop.get("y"), 0.0, 0.0, 1.0)
-    w = clamp_float(raw_crop.get("w"), 1.0, 0.01, 1.0)
-    h = clamp_float(raw_crop.get("h"), 1.0, 0.01, 1.0)
+    # Keep narrow and legacy crops consistent with the save API.
+    w = clamp_float(raw_crop.get("w"), 1.0, 0.001, 1.0)
+    h = clamp_float(raw_crop.get("h"), 1.0, 0.001, 1.0)
     x = min(x, max(0.0, 1.0 - w))
     y = min(y, max(0.0, 1.0 - h))
-    max_dim = float(rate_limit.EDIT_MAX_OUTPUT_DIMENSION)
-    out_w = int(round(clamp_float(src.get("out_w"), 0.0, 0.0, max_dim)))
-    out_h = int(round(clamp_float(src.get("out_h"), 0.0, 0.0, max_dim)))
-    if out_w > 0 and out_h > 0 and out_w * out_h > rate_limit.EDIT_MAX_OUTPUT_PIXELS:
-        raise ValueError(rate_limit.edit_output_limit_message())
+    out_w, out_h = edit_dimension_hint(src)
     return {
         "crop": {"x": x, "y": y, "w": w, "h": h},
         "rotation": clamp_float(src.get("rotation"), 0.0, -180.0, 180.0),
         "zoom": clamp_float(src.get("zoom"), 1.0, 1.0, 4.0),
+        "pan_x": clamp_float(src.get("pan_x"), 0.0, -1.0, 1.0),
+        "pan_y": clamp_float(src.get("pan_y"), 0.0, -1.0, 1.0),
         "tilt": clamp_float(src.get("tilt"), 0.0, -45.0, 45.0),
         "tilt_side": clamp_float(src.get("tilt_side"), 0.0, -45.0, 45.0),
-        "out_w": out_w,
-        "out_h": out_h,
+        **({"out_w": out_w, "out_h": out_h} if out_w and out_h else {}),
         "preset_id": str(src.get("preset_id") or "original")[:40],
-        "export_mode": str(src.get("export_mode") or "max")[:20],
+        "export_mode": "max",
         "label": " ".join(str(src.get("label") or "").split())[:80],
         "watermark": src.get("watermark") if isinstance(src.get("watermark"), dict) else None,
     }
@@ -1270,7 +1292,7 @@ def _edit_homography(width: int, height: int, edit: dict, out_w: int, out_h: int
     # The same depth ``d`` and auto-cover ``z`` are used per axis; each matrix
     # maps [-1, 1]^2 into itself, so their composition still covers the whole
     # stage without revealing black/transparent corners. Mirrored in
-    # frontend/src/lib/editor.js (``editHomography``/``renderTiltedCanvas``).
+    # frontend/src/lib/editor.js (``editHomography``/``perspectiveMatrix``).
     depth = 3.0
 
     def _axis_tilt(angle: float, side: bool):
@@ -1300,10 +1322,13 @@ def _edit_homography(width: int, height: int, edit: dict, out_w: int, out_h: int
         [0.0, height / 2.0, height / 2.0],
         [0.0, 0.0, 1.0],
     ]
-    # Undo rotation + auto-cover/zoom back to source pixels.
+    # Position is the fraction of the extra margin made available by zoom.
+    # A centered legacy edit has zero offsets. At 1x the margin vanishes.
+    cx = width * (1.0 + (zoom - 1.0) * float(edit.get("pan_x") or 0.0)) / 2.0
+    cy = height * (1.0 + (zoom - 1.0) * float(edit.get("pan_y") or 0.0)) / 2.0
     inv_rot = [
-        [k * cos_r, k * sin_r, width / 2.0 - k * cos_r * width / 2.0 - k * sin_r * height / 2.0],
-        [-k * sin_r, k * cos_r, height / 2.0 + k * sin_r * width / 2.0 - k * cos_r * height / 2.0],
+        [k * cos_r, k * sin_r, width / 2.0 - k * cos_r * cx - k * sin_r * cy],
+        [-k * sin_r, k * cos_r, height / 2.0 + k * sin_r * cx - k * cos_r * cy],
         [0.0, 0.0, 1.0],
     ]
     total = _mat_mul(
@@ -1369,14 +1394,12 @@ def bake_edit_file(
     if fmt not in ("png", "jpg", "webp"):
         fmt = "png"
     with Image.open(master_abs) as src:
-        # Validate the resolved output size from the header before decoding
-        # the full (potentially 66 MP) master. Missing/zero output dimensions
-        # default to the native master size, so the master itself must fit.
-        master_w, master_h = src.size
-        probe_w = int(edit.get("out_w") or 0) or master_w
-        probe_h = int(edit.get("out_h") or 0) or master_h
+        # Before decoding the master, check the actual crop against both
+        # resource limits. A low-resolution legacy hint cannot lower this cost.
+        crop = edit["crop"]
         try:
-            rate_limit.validate_edit_output_dimensions(probe_w, probe_h)
+            master_size = _oriented_dimensions(src)
+            out_w, out_h = native_crop_dimensions(*master_size, crop)
         except ValueError as exc:
             raise ShowcaseError(str(exc), "invalid_edit", 400) from exc
         src.load()
@@ -1384,29 +1407,19 @@ def bake_edit_file(
         if base.mode not in ("RGB", "RGBA"):
             base = base.convert("RGBA" if "A" in base.getbands() else "RGB")
         width, height = base.size
-        out_w = int(edit.get("out_w") or 0) or width
-        out_h = int(edit.get("out_h") or 0) or height
-        try:
-            rate_limit.validate_edit_output_dimensions(out_w, out_h)
-        except ValueError as exc:
-            raise ShowcaseError(str(exc), "invalid_edit", 400) from exc
-        crop = edit["crop"]
+        if base.size != master_size:
+            try:
+                out_w, out_h = native_crop_dimensions(width, height, crop)
+            except ValueError as exc:
+                raise ShowcaseError(str(exc), "invalid_edit", 400) from exc
         rotation = float(edit["rotation"])
         zoom = float(edit["zoom"])
         tilt = float(edit["tilt"])
         tilt_side = float(edit["tilt_side"])
-        full = (
-            crop["x"] <= 1e-5
-            and crop["y"] <= 1e-5
-            and crop["w"] >= 0.9999
-            and crop["h"] >= 0.9999
-            and abs(rotation) < 1e-5
-            and abs(zoom - 1.0) < 1e-5
-            and abs(tilt) < 1e-5
-            and abs(tilt_side) < 1e-5
-        )
-        if full and out_w == width and out_h == height:
-            rendered = base.copy()
+        if not (rotation or tilt or tilt_side) and zoom == 1:
+            # Even fractional drag coordinates must leave an unadjusted crop
+            # pixel-for-pixel identical to the enhanced photo. No resampling.
+            rendered = base.crop(_native_crop_box(width, height, crop, out_w, out_h))
         else:
             coeffs = _edit_homography(width, height, edit, out_w, out_h)
             rendered = base.transform(
@@ -1416,60 +1429,44 @@ def bake_edit_file(
                 resample=Image.Resampling.BICUBIC,
             )
 
+    # Release the decoded master and oriented copy before compositing.
+    del base, src
     wm_raw = edit.get("watermark")
     wm_cfg = normalize_watermark_config(wm_raw) if wm_raw else None
     os.makedirs(os.path.dirname(out_abs), exist_ok=True)
-    tmp_dir = os.path.join(media_root(), "temp")
-    os.makedirs(tmp_dir, exist_ok=True)
-    pre_abs = os.path.join(tmp_dir, f"edit-pre-{uuid.uuid4().hex}.png")
-    try:
-        if wm_cfg and wm_cfg.get("enabled"):
-            # Persist the transformed pixels briefly, then reuse the shared
-            # watermark/branding baker (font, outline, background, rotation,
-            # logo) so edited downloads match public gallery bakes exactly.
-            rendered.save(pre_abs, format="PNG")
-            rendered = None
-            bake_cfg = {**wm_cfg, "crop": None}
-            result = bake_watermark_file(
-                pre_abs,
-                out_abs,
-                bake_cfg,
-                logo_png_bytes=logo_png_bytes,
-            )
-            if fmt != "png":
-                tmp_abs = f"{out_abs}.{uuid.uuid4().hex}.tmp"
+    if wm_cfg and wm_cfg.get("enabled"):
+        result = bake_watermark_file(
+            rendered, out_abs, {**wm_cfg, "crop": None}, logo_png_bytes=logo_png_bytes
+        )
+        rendered.close()
+        if fmt != "png":
+            tmp_abs = f"{out_abs}.{uuid.uuid4().hex}.tmp"
+            try:
+                with Image.open(out_abs) as baked:
+                    baked.load()
+                    final = _flatten_for_format(baked, fmt)
+                    if fmt == "jpg":
+                        final.save(tmp_abs, format="JPEG", quality=92, optimize=True)
+                    else:
+                        final.save(tmp_abs, format="WEBP", quality=92, method=4)
+                os.replace(tmp_abs, out_abs)
+            except Exception:
                 try:
-                    with Image.open(out_abs) as baked:
-                        baked.load()
-                        final = _flatten_for_format(baked, fmt)
-                        if fmt == "jpg":
-                            final.save(tmp_abs, format="JPEG", quality=92, optimize=True)
-                        else:
-                            final.save(tmp_abs, format="WEBP", quality=92, method=4)
-                    os.replace(tmp_abs, out_abs)
-                except Exception:
-                    try:
-                        if os.path.exists(tmp_abs):
-                            os.remove(tmp_abs)
-                    except OSError:
-                        pass
-                    raise
-            final_w, final_h = result["width"], result["height"]
+                    if os.path.exists(tmp_abs):
+                        os.remove(tmp_abs)
+                except OSError:
+                    pass
+                raise
+        final_w, final_h = result["width"], result["height"]
+    else:
+        final = _flatten_for_format(rendered, fmt)
+        if fmt == "jpg":
+            final.save(out_abs, format="JPEG", quality=95, optimize=True)
+        elif fmt == "webp":
+            final.save(out_abs, format="WEBP", quality=95, method=4)
         else:
-            final = _flatten_for_format(rendered, fmt)
-            if fmt == "jpg":
-                final.save(out_abs, format="JPEG", quality=95, optimize=True)
-            elif fmt == "webp":
-                final.save(out_abs, format="WEBP", quality=95, method=4)
-            else:
-                final.save(out_abs, format="PNG")
-            final_w, final_h = out_w, out_h
-    finally:
-        try:
-            if os.path.exists(pre_abs):
-                os.remove(pre_abs)
-        except OSError:
-            pass
+            final.save(out_abs, format="PNG")
+        final_w, final_h = out_w, out_h
     return {
         "width": final_w,
         "height": final_h,
@@ -1609,6 +1606,8 @@ def _edit_recipe_from_row(edit_row) -> dict:
             "h": float(edit_row["crop_h"]),
         },
         "rotation": float(edit_row["rotation"]) if edit_row["rotation"] is not None else 0.0,
+        "pan_x": float(edit_row["pan_x"] or 0) if "pan_x" in keys else 0.0,
+        "pan_y": float(edit_row["pan_y"] or 0) if "pan_y" in keys else 0.0,
         "zoom": (
             float(edit_row["zoom"])
             if "zoom" in keys and edit_row["zoom"] is not None
@@ -1627,7 +1626,7 @@ def _edit_recipe_from_row(edit_row) -> dict:
         "out_w": int(edit_row["out_w"] or 0),
         "out_h": int(edit_row["out_h"] or 0),
         "preset_id": edit_row["preset_id"] or "original",
-        "export_mode": edit_row["export_mode"] or "max",
+        "export_mode": "max",
         "label": edit_row["label"] or "",
     }
     recipe = normalize_edit_recipe(recipe)
@@ -1673,6 +1672,7 @@ def _render_edited_assets(dir_path: str, master_abs: str, recipe: dict) -> dict:
         # Bake from the clean raw 8K master with NO watermark/branding config.
         meta = bake_edit_file(master_abs, full_abs, recipe, fmt="png")
         width, height = int(meta["width"]), int(meta["height"])
+        recipe = {**recipe, "out_w": width, "out_h": height, "export_mode": "max"}
         make_webp(full_abs, display_abs, max(256, int(config.SHOWCASE_DISPLAY_MAX_DIM)))
         make_webp(full_abs, thumb_abs, max(128, int(config.SHOWCASE_THUMB_MAX_DIM)))
         size_bytes = os.path.getsize(full_abs)

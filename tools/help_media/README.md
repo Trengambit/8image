@@ -25,16 +25,20 @@ poster. See [the capture report](capture_report.json) for the latest run.
 | Clip | Interaction |
 | --- | --- |
 | `enhance-desktop` | Upload the valley sample, choose **Enhance to 8K**, and open **Compare** beside **Edit & download**. |
-| `editor-desktop` | Choose Instagram Post (1080 × 1080), frame the crop, adjust perspective, add a logo and choose **Finish → Save photo**. |
-| `branding-logo-edge` | Make a logo-only mark, drag it to the edge, try a background box and preview the saved photo. |
+| `editor-desktop` | Choose **Square** in **Crop**, check **Full resolution**, drag the photo, try all four **Adjust** tools, place a logo and choose **Finish → Save photo**. |
+| `branding-logo-edge` | Enable the logo, clear **Text**, size and position the mark in **Layout**, drag it to the edge, try a background box in **Style** and preview the saved photo. |
 | `download-history` | Start in **My photos**, skip to **Finish**, choose **Save photo**, hover over **?**, expand **Other versions** and download the saved copy. Choose **Keep editing**, then close with × to show the direct **Download** on the saved card. |
 | `gallery-desktop` | Browse Community signed out, compare versions, hover over **?**, open **Other versions**, download the creator’s edit, and send an optional **Using this photo?** note. |
-| `mobile-editor` | Use bottom tabs, the collapsible sheet, red slider lock, fullscreen preview and touch branding. Finish with **Save photo → Download**. |
+| `mobile-editor` | Pinch to zoom and drag to reframe. Collapse the controls, drag the **Rotate** ruler, swipe the photo with **Horizontal** selected and reposition it with **Zoom**. Try fullscreen, place branding and choose **Save photo → Download**. |
 | `submit-gallery` | On a saved photo, choose **Edit → Finish → Share with Community**. Confirm consent, submit, then use **Update Community post** to send a new caption for review. |
 
 All clips are **muted, no audio track**, never autoplay (`preload="none"` + a play button), loop,
 `playsinline`, and have a poster. The page shows live captions from the manifest's `captions[]`
 and the same text as a full static transcript in `helpMedia.js`.
+
+The built-in capture server sets `E2E_FULL_RES_RESULT=1`. Its mock provider uses a 6144 × 8192
+copy of the sample valley image for newly generated results. This exercises the full-size crop,
+save and download paths. No provider is called. The normal browser test seed stays at 1200 × 1600.
 
 ## Requirements
 
@@ -111,15 +115,19 @@ also resets the seeded data).
   waits for the tooltip. It opens **Other versions**, shows **Original photo** and **Enhanced
   8K**, then closes the choices. Both the editor and Community scenes use these caption beats.
 - **Video.** Chromium headless Playwright `record_video_dir`, desktop 1440×900; phone 390×844
-  with `is_mobile=True, has_touch=True` and real CDP touch events (`touch_drag`,
-  `touch_unlock_and_drag`) so the sliders see genuine touch pointers (`pointer: coarse`).
+  with `is_mobile=True, has_touch=True` and CDP touch events (`touch_drag` and
+  `pinch_out`) so the editor receives one or two touch pointers.
   Raw VP9 WebM is re-encoded with `libvpx-vp9` CRF 35 at 1280×800 (desktop; phone stays
   390×844), 24 fps, `-an` (no audio). The phone clip really is narrowed to 390 CSS px — no
   fake phone mockup.
-- **Touch unlock helper.** `touch_unlock_and_drag()` taps a locked slider once (toast only),
-  waits, taps again (armed), drags, and prints the `locked → armed → locked` states; the
-  scene asserts the value changed only after the second press. The toast text captured is
-  `Press one more time to unlock`.
+- **Crop dimensions.** The desktop and phone editor scenes call `choose_square()`. It reads
+  the initial dimensions in **Full resolution** and checks that the 1:1 crop keeps the entire
+  shorter side. The mock 1200 × 1600 photo gives a 1200 × 1200 square. The same check works
+  with other master dimensions. Presets change only the aspect ratio.
+- **Editor gestures.** Each scene selects an Adjust tool before using its ruler or angle
+  buttons. `drag_ruler()` drags from the centre by a relative distance and checks that the
+  selected value changed. The phone scene also checks that a swipe changed **Horizontal**
+  and that the two-finger gesture in **Crop** increased **Zoom** beyond 1×.
 - **Community download prompt.** In `rec_gallery_desktop` a viewer download is clicked inside
   `page.expect_download(...)` (the download itself is accepted by the context). The optional
   prompt is a dialog labelled **“Using this photo?”** (`z-[110]`, above the viewer):

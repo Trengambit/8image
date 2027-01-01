@@ -48,11 +48,11 @@ OG_DESC_PREFIX = "Watch real desktop and phone demos, follow the written steps a
 
 DEMOS = [
     ("enhance-desktop", "desktop", "New photo → Edit & download"),
-    ("editor-desktop", "desktop", "Five-step editor"),
+    ("editor-desktop", "desktop", "Four-tab editor"),
     ("branding-logo-edge", "desktop", "Logo-only & exact edge"),
     ("download-history", "desktop", "Save & download"),
     ("gallery-desktop", "desktop", "Community downloads"),
-    ("mobile-editor", "phone", "Phone editor & touch lock"),
+    ("mobile-editor", "phone", "Phone editor & gestures"),
     ("submit-gallery", "desktop", "Community share & update"),
 ]
 MANIFEST = json.loads((OUT_HELP / "media-manifest.json").read_text(encoding="utf-8"))
@@ -211,10 +211,11 @@ def run_http(base: str) -> None:
         check(f"{demo_id} manifest has captions + duration", len(caps) >= 5 and caps[0]["start"] == 0 and entry.get("durationSec", 0) > 10, (len(caps), entry.get("durationSec")))
     guide = s.get(base + "/help/8image-help-guide.txt", timeout=30)
     check("written guide served at /help/8image-help-guide.txt", guide.status_code == 200 and "text/plain" in guide.headers.get("Content-Type", "") and len(guide.text) > 50000, (guide.status_code, len(guide.text)))
+    guide_copy = " ".join(guide.text.split())
     check(
         "guide covers quick start, demos, controls, FAQ and saved downloads",
         all(
-            k in guide.text
+            k in guide_copy
             for k in [
                 "QUICK START",
                 "WATCH THE DEMOS",
@@ -225,8 +226,14 @@ def run_http(base: str) -> None:
                 "Other versions",
                 "Original photo",
                 "Enhanced 8K",
-                "tilt side-to-side",
-                "Press one more time to unlock",
+                "Crop → Adjust → Brand → Finish",
+                "Aspect ratio",
+                "Full resolution",
+                "6144 × 7680",
+                "6144 × 6144",
+                "Saved crop",
+                "drag the ruler",
+                "Pinch to zoom",
                 "Final edit",
                 "COMMUNITY & REWARDS",
             ]
@@ -312,13 +319,17 @@ def run_browsers(base: str) -> None:
             for phrase in [
                 "Free trial vs paid tokens",
                 "Watch the demos",
-                "Set the format, aspect and pixel size first",
-                "Crop target",
+                "Choose a shape and keep the crop at full resolution",
+                "Aspect ratio",
+                "6144 × 7680",
+                "6144 × 6144",
+                "Crop → Adjust → Brand → Finish",
                 "Branding",
                 "Logo-only branding",
                 "Drag to the exact image edge",
-                "Press one more time to unlock",
-                "Tilt side-to-side",
+                "Pinch to zoom",
+                "drag the ruler",
+                "Vertical or Horizontal",
                 "105 controls",
                 "26 answers",
                 "Community",
@@ -356,8 +367,19 @@ def run_browsers(base: str) -> None:
                 if phrase.lower() not in body_lower:
                     check(f"{width}: copy mentions “{phrase}”", False, "missing from body")
             check(
-                f"{width}: old double-tap wording is gone from the reference",
-                "double-tap" not in page.locator(".help-reference").inner_text().lower(),
+                f"{width}: editor guidance omits fixed-size presets, the Size tab and phone lock",
+                not any(
+                    term in body_lower
+                    for term in [
+                        "double-tap",
+                        "press one more time to unlock",
+                        "tap twice to adjust",
+                        "size → crop",
+                        "custom size",
+                        "1080 × 1080",
+                        "five-step editor",
+                    ]
+                ),
             )
             check(
                 f"{width}: old gallery / Add tokens / account wording is gone",
@@ -673,12 +695,23 @@ def run_browsers(base: str) -> None:
             ),
         )
         check(
-            "reference covers the four Adjust sliders and their quick rows",
-            "Tilt forward / back" in ref_expanded
-            and "Tilt side-to-side" in ref_expanded
-            and "Quick rows" in ref_expanded
-            and "Target format, aspect & pixels" in ref_expanded
-            and "Press one more time to unlock" in ref_expanded,
+            "reference covers the Crop presets, four Adjust tools, ruler and touch gestures",
+            all(
+                item in ref_expanded
+                for item in [
+                    "Visual presets",
+                    "Full preset list (Aspect ratio)",
+                    "Full resolution",
+                    "Saved crop",
+                    "Reset crop and adjustments",
+                    "Rotate, Vertical or Horizontal",
+                    "Zoom",
+                    "Angle buttons",
+                    "Adjustment ruler",
+                    "Swipe across the preview",
+                    "Pinch to zoom",
+                ]
+            ),
         )
         page.get_by_role("button", name="Collapse all").click()
         page.wait_for_timeout(300)
@@ -689,7 +722,7 @@ def run_browsers(base: str) -> None:
         phone_text = ref.inner_text()
         check(
             "Phone filter narrows the reference to phone-capable rows and keeps matching groups open",
-            0 < phone_dt < total_dt and "Slider lock & unlock toast" in phone_text and "Showing" in phone_text,
+            0 < phone_dt < total_dt and "Pinch to zoom" in phone_text and "Showing" in phone_text,
             (phone_dt, total_dt),
         )
         page.get_by_role("group", name="Filter controls by device").get_by_role("button", name="All devices", exact=True).click()
@@ -719,9 +752,10 @@ def run_browsers(base: str) -> None:
         page.wait_for_timeout(350)
         faq_text = faq_groups.first.inner_text()
         check(
-            "FAQ explains the red lock and the “Press one more time to unlock” toast",
-            "Press one more time to unlock" in faq_text
-            and "Locked — tap twice to adjust" in faq_text,
+            "FAQ explains the adjustment ruler, angle reset and two-finger zoom",
+            "drag the ruler" in faq_text
+            and "0° to reset" in faq_text
+            and "pinch to zoom" in faq_text,
             faq_text[:200],
         )
         basics_group = faq_groups.nth(1)

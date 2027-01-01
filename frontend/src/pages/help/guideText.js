@@ -230,7 +230,7 @@ export function buildGuideText(config = DEFAULT_CONFIG) {
   }
   out.push(
     wrap(
-      "Drafts save automatically. Save photo in Finish confirms the version you can download or share. After a change, choose Save photo again. With a tab focused, use the arrow keys to switch steps. Home and End take you to the first and last steps. Esc closes the editor unless you’re typing in a field."
+      "Drafts save automatically. Save photo in Finish confirms the version you can download or share. After a change, choose Save photo again. With a tab focused, use the arrow keys to switch tabs. Home and End take you to the first and last tabs. Esc closes the editor unless you’re typing in a field."
     )
   );
   out.push("");

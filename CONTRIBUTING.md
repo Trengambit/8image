@@ -125,16 +125,16 @@ for the six use types with an optional trimmed ≤240-character note and the
 30/hour/IP limit, no IP/account/email storage, owner-only `/api/showcase/mine`
 receipts (`use_report_count`, newest-first notes capped at 100, published posts
 only), cleanup of notes with their post, and the pre-Community schema migration.
-Current local counts: **80 backend, 678 Chromium, 315 targeted Firefox** checks.
+Current local counts: **83 backend, 778 Chromium, 361 targeted Firefox** checks.
 
 GitHub Actions (`.github/workflows/ci.yml`) runs the backend suite, the frontend
 build, and both UI suites (full Chromium + targeted Firefox, each with a fresh
 mocked `e2e_server.py`) on every push, PR and manual dispatch. The production
-deploy script (`deploy/deploy.sh`) rebuilds the frontend, runs the backend suite
-against that fresh build, then runs the same full Chromium + targeted Firefox UI gate before restarting the
-service. The browser gate needs Playwright + browsers in the deploy venv (see
-README Production deployment); it fails closed if missing and restores the
-previous `frontend/dist` if a check fails. `SKIP_TESTS=1` / `SKIP_UI_TESTS=1` are
+deploy script (`deploy/deploy.sh`) builds a private candidate and runs the backend
+and both UI suites against it. The existing editor stays live until the new backend
+passes its health check. The browser gate requires Playwright and both browsers in
+the deploy environment. Missing tooling or a failed check stops the release before
+the service restarts. `SKIP_TESTS=1` / `SKIP_UI_TESTS=1` are
 explicit emergency overrides only — do not make them the default.
 
 Live Kie generations cost real money (~$0.09 for an 8K Nano Banana 3 image).
@@ -165,7 +165,7 @@ when necessary.
 | `frontend/src/components/landing/`, `frontend/src/pages/help/` | Landing sections + Help hub content/player/reference |
 | `frontend/src/components/PhotoActions.jsx`, `PrivatePhotoActions.jsx` | Shared photo help, version chooser, result and My photos actions, and saved PNG downloads |
 | `frontend/src/lib/community.js`, `frontend/src/components/CommunityUsePrompt.jsx` | Community use types/labels, Copy credit line + clipboard helper, post notices, and the optional post-download "Using this photo?" prompt |
-| `frontend/src/components/ui/TouchRange.jsx` | Native range wrapper with the phone double-tap lock (desktop mouse/keyboard untouched) |
+| `frontend/src/components/ui/TouchRange.jsx` | Range input with horizontal touch drags, vertical scrolling, mouse and keyboard support |
 | `deploy/` | Reference systemd unit, test- and UI-gated deploy script, backup script, monitor, logrotate config |
 | `tools/` | Asset builders (logo, OG image, repo social preview, README landing gallery + Detail spotlights, hero GIF/WebP, landing samples) + `help_media/` real-UI recorder/encoder/QA |
 | `tests/` | Backend integration tests and Playwright E2E checks |
@@ -212,8 +212,14 @@ when necessary.
   `showcase.normalize_watermark_config` / the Pillow baker. Verify preview and
   exported output in both Chromium and the backend tests. Placement clamps must
   use visible-ink bounds (not invisible padding), keep visible pixels on-canvas,
-  allow logo-only (`text:""` + logo), and preserve the phone double-tap slider
-  lock while desktop mouse/keyboard stay immediate.
+  and allow logo-only (`text:""` + logo). Crop presets set only an aspect ratio.
+  Verify that a 6144 × 8192 master yields a largest 4:5 crop of 6144 × 7680
+  and a largest square of 6144 × 6144. A tighter frame should reduce the pixel
+  dimensions. Zoom and pan should preserve them. Exercise Crop presets, pinch zoom,
+  photo positioning, preview swipes and the selected Adjust ruler on touch screens.
+  Verify that horizontal drags adjust a value, vertical swipes scroll the controls,
+  and keyboard and mouse controls still work. Check that framing survives a save,
+  reopening the photo and a server-rendered download.
 - **Tests and docs:** add a backend test for backend behavior and a Playwright
   check for user-visible flows; update README, `.env.example`, legal copy and
   any affected docs in the same change.
@@ -293,7 +299,7 @@ update tests. When behavior changes, update the matching legal pages in
    issue if there is one.
 2. Run `python tests/test_saas_backend.py` and `npm run build` inside
    `frontend/` before pushing; run the targeted Playwright checks for UI changes
-   (CI runs the full 678 Chromium / 315 Firefox matrix on every push and PR).
+   (CI runs the full 778 Chromium / 361 Firefox matrix on every push and PR).
    `deploy/deploy.sh` also enforces the UI gate before restarting production.
 3. If you add or rename an environment variable, document it in `.env.example`
    and the README configuration table.

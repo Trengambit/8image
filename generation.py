@@ -871,7 +871,7 @@ def serialize_generation(row, *, include_admin: bool = False, user=None, conn=No
     return payload
 
 
-def serialize_edit(row) -> dict:
+def serialize_edit(row, *, master=None) -> dict:
     watermark_cfg = None
     keys = row.keys()
     if "watermark_config" in keys and row["watermark_config"]:
@@ -884,20 +884,30 @@ def serialize_edit(row) -> dict:
     finalized_at = (
         row["finalized_at"] if "finalized_at" in keys and row["finalized_at"] else None
     )
+    crop = {
+        "x": float(row["crop_x"]),
+        "y": float(row["crop_y"]),
+        "w": float(row["crop_w"]),
+        "h": float(row["crop_h"]),
+    }
+    out_w, out_h = int(row["out_w"]), int(row["out_h"])
+    # Old rows can still store social-media target sizes. Use the actual
+    # master metadata already read for this photo without touching the row.
+    if master and master["result_width"] and master["result_height"]:
+        out_w, out_h = showcase.native_crop_dimensions(
+            master["result_width"], master["result_height"], crop, validate=False
+        )
     return {
         "id": row["id"],
         "generation_id": row["generation_id"],
         "label": row["label"],
         "preset_id": row["preset_id"],
         "rotation": float(row["rotation"]),
-        "crop": {
-            "x": float(row["crop_x"]),
-            "y": float(row["crop_y"]),
-            "w": float(row["crop_w"]),
-            "h": float(row["crop_h"]),
-        },
-        "out_w": int(row["out_w"]),
-        "out_h": int(row["out_h"]),
+        "crop": crop,
+        "out_w": out_w,
+        "out_h": out_h,
+        "pan_x": float(row["pan_x"] or 0) if "pan_x" in keys else 0.0,
+        "pan_y": float(row["pan_y"] or 0) if "pan_y" in keys else 0.0,
         "zoom": float(row["zoom"]) if "zoom" in keys and row["zoom"] is not None else 1.0,
         "tilt": float(row["tilt"]) if "tilt" in keys and row["tilt"] is not None else 0.0,
         "tilt_side": (
@@ -905,9 +915,7 @@ def serialize_edit(row) -> dict:
             if "tilt_side" in keys and row["tilt_side"] is not None
             else 0.0
         ),
-        "export_mode": (
-            row["export_mode"] if "export_mode" in keys and row["export_mode"] else None
-        ),
+        "export_mode": "max",
         "watermark_config": watermark_cfg,
         "finalized": bool(finalized_at),
         "finalized_at": finalized_at,
@@ -939,6 +947,8 @@ def _saved_edit_bake_payload(edit_row) -> dict:
             "h": float(edit_row["crop_h"]),
         },
         "rotation": float(edit_row["rotation"]),
+        "pan_x": float(edit_row["pan_x"] or 0) if "pan_x" in keys else 0.0,
+        "pan_y": float(edit_row["pan_y"] or 0) if "pan_y" in keys else 0.0,
         "zoom": (
             float(edit_row["zoom"])
             if "zoom" in keys and edit_row["zoom"] is not None
@@ -957,26 +967,15 @@ def _saved_edit_bake_payload(edit_row) -> dict:
         "out_w": int(edit_row["out_w"]),
         "out_h": int(edit_row["out_h"]),
         "preset_id": edit_row["preset_id"] or "original",
-        "export_mode": edit_row["export_mode"] or "max",
+        "export_mode": "max",
         "label": edit_row["label"] or "",
         "watermark": wm_cfg if wm_cfg and wm_cfg.get("enabled") else None,
     }
 
 
-def _edits_for_generation(conn: sqlite3.Connection, generation_id: str) -> list[dict]:
-    rows = conn.execute(
-        """
-        SELECT e.* FROM generation_edits e
-        JOIN generations g ON g.id = e.generation_id
-        WHERE e.generation_id = ? AND g.mode != 'free'
-        ORDER BY e.created_ts ASC, e.id ASC
-        """,
-        (generation_id,),
-    ).fetchall()
-    return [serialize_edit(row) for row in rows]
-
-
-def _edits_map(conn: sqlite3.Connection, generation_ids: list[str]) -> dict[str, list[dict]]:
+def _edits_map(conn: sqlite3.Connection, items: list[dict]) -> dict[str, list[dict]]:
+    masters = {item["id"]: item for item in items}
+    generation_ids = list(masters)
     if not generation_ids:
         return {}
     placeholders = ",".join("?" for _ in generation_ids)
@@ -991,7 +990,8 @@ def _edits_map(conn: sqlite3.Connection, generation_ids: list[str]) -> dict[str,
     ).fetchall()
     result: dict[str, list[dict]] = {}
     for row in rows:
-        result.setdefault(row["generation_id"], []).append(serialize_edit(row))
+        gen_id = row["generation_id"]
+        result.setdefault(gen_id, []).append(serialize_edit(row, master=masters[gen_id]))
     return result
 
 
@@ -2137,7 +2137,7 @@ def get_generation(gen_id: str):
     if row is None or (row["user_id"] != user["id"] and not user["is_admin"]):
         return jsonify({"error": "Generation not found."}), 404
     payload = serialize_generation(row, user=user, conn=conn)
-    payload["edits"] = _edits_for_generation(conn, gen_id)
+    payload["edits"] = _edits_map(conn, [payload]).get(gen_id, [])
     return jsonify({"generation": payload})
 
 
@@ -2413,18 +2413,22 @@ def _parse_edit_payload(data: dict, *, allow_watermark: bool = False) -> dict:
         h = float(crop.get("h", 1))
         rotation = float(data.get("rotation", 0))
         zoom = float(data.get("zoom", 1))
+        pan_x = float(data.get("pan_x", 0))
+        pan_y = float(data.get("pan_y", 0))
         tilt = float(data.get("tilt", 0))
         tilt_side = float(data.get("tilt_side", 0))
     except (TypeError, ValueError):
         raise ValueError("Edit values must be numbers.")
     if not all(
-        math.isfinite(v) for v in (x, y, w, h, rotation, zoom, tilt, tilt_side)
+        math.isfinite(v) for v in (x, y, w, h, rotation, zoom, pan_x, pan_y, tilt, tilt_side)
     ):
         raise ValueError("Edit values must be finite.")
     if not (-180 <= rotation <= 180):
         raise ValueError("Rotation must be between -180 and 180 degrees.")
     if not (1 <= zoom <= 4):
         raise ValueError("Zoom must be between 1x and 4x.")
+    if not (-1 <= pan_x <= 1 and -1 <= pan_y <= 1):
+        raise ValueError("Photo position must be between -1 and 1.")
     if not (-45 <= tilt <= 45):
         raise ValueError("Perspective tilt must be between -45 and 45 degrees.")
     if not (-45 <= tilt_side <= 45):
@@ -2435,26 +2439,9 @@ def _parse_edit_payload(data: dict, *, allow_watermark: bool = False) -> dict:
         raise ValueError("Crop extends outside the image.")
     x = max(0.0, min(x, 1.0 - w))
     y = max(0.0, min(y, 1.0 - h))
-    out_w = data.get("out_w")
-    out_h = data.get("out_h")
-    if (
-        isinstance(out_w, bool)
-        or isinstance(out_h, bool)
-        or not isinstance(out_w, int)
-        or not isinstance(out_h, int)
-    ):
-        try:
-            out_w = int(out_w)
-            out_h = int(out_h)
-        except (TypeError, ValueError):
-            raise ValueError("Output dimensions are invalid.")
-    # Shared caps (native 8K 9984x6656 and UI custom 8192x8192 both fit) keep
-    # saved recipes and server-side renders from requesting 16384x16384 work.
-    # The check runs before any master file is opened/transformed.
-    rate_limit.validate_edit_output_dimensions(out_w, out_h)
+    out_w, out_h = showcase.edit_dimension_hint(data)
     label = " ".join(str(data.get("label", "")).split())[:80] or "Edited"
-    preset_id = str(data.get("preset_id", "custom")).strip()[:40] or "custom"
-    export_mode = str(data.get("export_mode", "max") or "max").strip()[:20] or "max"
+    preset_id = str(data.get("preset_id", "saved-crop")).strip()[:40] or "saved-crop"
     watermark_json = None
     if allow_watermark and isinstance(data.get("watermark"), dict):
         cfg = showcase.normalize_watermark_config(data.get("watermark"))
@@ -2465,9 +2452,11 @@ def _parse_edit_payload(data: dict, *, allow_watermark: bool = False) -> dict:
         "preset_id": preset_id,
         "rotation": rotation,
         "zoom": zoom,
+        "pan_x": pan_x if zoom > 1 else 0.0,
+        "pan_y": pan_y if zoom > 1 else 0.0,
         "tilt": tilt,
         "tilt_side": tilt_side,
-        "export_mode": export_mode,
+        "export_mode": "max",
         "crop_x": x,
         "crop_y": y,
         "crop_w": w,
@@ -2508,6 +2497,17 @@ def _save_generation_edit(gen_id: str, *, finalize: bool):
             request.get_json(silent=True) or {},
             allow_watermark=True,
         )
+        # Read only the header, never decode an 8K photo during auto-save.
+        # For older provider-only results the UI supplies a provisional hint.
+        # The actual renderer always derives the size from the retrieved file.
+        master_path = showcase.safe_media_path(row["result_media_path"])
+        width, height = showcase.image_dimensions(master_path) if master_path else (0, 0)
+        if width and height:
+            parsed["out_w"], parsed["out_h"] = showcase.native_crop_dimensions(
+                width, height, {"w": parsed["crop_w"], "h": parsed["crop_h"]}
+            )
+        elif not (parsed["out_w"] and parsed["out_h"]):
+            raise ValueError("The photo dimensions are missing. Reopen the photo and try again.")
     except ValueError as exc:
         return jsonify({"error": str(exc), "code": "invalid_edit"}), 400
     current = conn.execute(
@@ -2529,7 +2529,7 @@ def _save_generation_edit(gen_id: str, *, finalize: bool):
                 UPDATE generation_edits SET
                     label = ?, preset_id = ?, rotation = ?, crop_x = ?, crop_y = ?,
                     crop_w = ?, crop_h = ?, out_w = ?, out_h = ?,
-                    zoom = ?, tilt = ?, tilt_side = ?, export_mode = ?,
+                    zoom = ?, pan_x = ?, pan_y = ?, tilt = ?, tilt_side = ?, export_mode = ?,
                     watermark_config = ?, finalized_at = ?, finalized_ts = ?,
                     created_at = ?, created_ts = ?
                 WHERE id = ?
@@ -2545,6 +2545,8 @@ def _save_generation_edit(gen_id: str, *, finalize: bool):
                     parsed["out_w"],
                     parsed["out_h"],
                     parsed["zoom"],
+                    parsed["pan_x"],
+                    parsed["pan_y"],
                     parsed["tilt"],
                     parsed["tilt_side"],
                     parsed["export_mode"],
@@ -2567,9 +2569,9 @@ def _save_generation_edit(gen_id: str, *, finalize: bool):
                 INSERT INTO generation_edits
                     (id, generation_id, user_id, label, preset_id, rotation,
                      crop_x, crop_y, crop_w, crop_h, out_w, out_h,
-                     zoom, tilt, tilt_side, export_mode, watermark_config,
+                     zoom, pan_x, pan_y, tilt, tilt_side, export_mode, watermark_config,
                      finalized_at, finalized_ts, created_at, created_ts)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     edit_id,
@@ -2585,6 +2587,8 @@ def _save_generation_edit(gen_id: str, *, finalize: bool):
                     parsed["out_w"],
                     parsed["out_h"],
                     parsed["zoom"],
+                    parsed["pan_x"],
+                    parsed["pan_y"],
                     parsed["tilt"],
                     parsed["tilt_side"],
                     parsed["export_mode"],
@@ -2646,9 +2650,9 @@ def delete_generation_edit(gen_id: str, edit_id: str):
 def render_generation_edit(gen_id: str):
     """Render the finalized saved edit recipe from the clean master.
 
-    Only ``format`` is read from the request: geometry, output dimensions and
-    the watermark all come from the finalized saved recipe, so the creator's
-    final download matches Finalize (and, unbranded, the public final edit).
+    Only ``format`` is read from the request. Both private downloads and fresh
+    Community submissions crop the master at its native resolution, using the
+    finalized geometry. Only private downloads include personal branding.
     """
     user, error = _require_user()
     if error:
@@ -3017,12 +3021,10 @@ def history():
         f"SELECT * FROM generations WHERE {where} ORDER BY created_ts DESC LIMIT ? OFFSET ?",
         (*params, limit, offset),
     ).fetchall()
-    edits = _edits_map(conn, [row["id"] for row in rows])
-    items = []
-    for row in rows:
-        payload = serialize_generation(row, user=user, conn=conn)
-        payload["edits"] = edits.get(row["id"], [])
-        items.append(payload)
+    items = [serialize_generation(row, user=user, conn=conn) for row in rows]
+    edits = _edits_map(conn, items)
+    for payload in items:
+        payload["edits"] = edits.get(payload["id"], [])
     return jsonify({
         "items": items,
         "total": total,

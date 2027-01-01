@@ -1,222 +1,178 @@
-import { Info } from "lucide-react";
-import { TouchRange } from "@/components/ui/TouchRange";
-import { cn } from "@/lib/utils";
+import { useEffect, useRef } from "react";
+import { RotateCw, ZoomIn } from "lucide-react";
+import { ActionHelp } from "@/components/PhotoActions";
+import { clamp } from "@/lib/editor";
 
 export function formatAngle(value) {
-  const n = Number(value) || 0;
-  const rounded = Math.round(n * 10) / 10;
-  const safe = Object.is(rounded, -0) ? 0 : rounded;
-  return `${safe > 0 ? "+" : ""}${safe.toFixed(1)}°`;
+  const n = Math.round((Number(value) || 0) * 10) / 10;
+  return `${n > 0 ? "+" : ""}${n.toFixed(1)}°`;
 }
 
-const QUICK_STEPS = [
+function PerspectiveIcon({ horizontal }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" strokeLinecap="round" aria-hidden="true">
+      <g transform={horizontal ? "rotate(90 12 12)" : undefined}>
+        <path d="M5 3.5h14l3 17H2zM12 2v20" />
+      </g>
+    </svg>
+  );
+}
+
+export const TOOLS = [
+  {
+    key: "rotation", id: "rotation", title: "Rotate", label: "Rotate",
+    limit: 180, icon: <RotateCw />,
+    help: "Line up the horizon with the grid. Drag the photo or ruler left or right. Use the small steps below for a precise angle.",
+  },
+  {
+    key: "tilt", id: "tilt", title: "Vertical", label: "Tilt forward / back",
+    limit: 30, icon: <PerspectiveIcon />,
+    help: "Make the sides of a building look straight. Swipe left or right to widen the top or bottom until the sides follow the grid.",
+  },
+  {
+    key: "tiltSide", id: "tilt-side", title: "Horizontal", label: "Tilt side-to-side",
+    limit: 30, icon: <PerspectiveIcon horizontal />,
+    help: "Straighten a photo taken from one side. Swipe left or right to line up the top and bottom edges with the grid.",
+  },
+  {
+    key: "zoom", id: "zoom", title: "Zoom", label: "Zoom",
+    limit: 3, icon: <ZoomIn />,
+    help: "Spread two fingers on the photo or slide the ruler right to zoom in. Drag the photo to move it. At 1× the photo fills the frame.",
+  },
+];
+
+const STEPS = [
   { delta: -1, key: "minus1", label: "-1°", aria: "minus 1" },
   { delta: -0.1, key: "minus01", label: "-0.1°", aria: "minus 0.1" },
-  { delta: 0, key: "reset", label: "0°", aria: "reset" },
+  { delta: 0, key: "reset", label: "0°" },
   { delta: 0.1, key: "plus01", label: "+0.1°", aria: "plus 0.1" },
   { delta: 1, key: "plus1", label: "+1°", aria: "plus 1" },
 ];
 
-const QUICK_BUTTON =
-  "inline-flex min-h-11 min-w-0 flex-1 items-center justify-center rounded-lg border border-border bg-black/40 px-1 text-[11px] font-medium tabular-nums text-muted-foreground transition-colors hover:border-orange-500/40 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/40 disabled:cursor-not-allowed disabled:opacity-40";
+// Short swipes give 0.1° per pixel. Longer swipes accelerate for large turns.
+export function swipeValue(tool, initial, dx) {
+  if (tool === "zoom") return initial + dx / 100;
+  const extra = tool === "rotation" ? Math.sign(dx) * Math.max(0, Math.abs(dx) - 90) ** 2 * 0.003 : 0;
+  return initial + dx / 10 + extra;
+}
 
-function QuickRow({ label, testId, busy, onNudge, onReset }) {
+export function adjustmentValue(key, raw) {
+  const tool = TOOLS.find((item) => item.key === key);
+  const zoom = key === "zoom";
+  const scale = zoom ? 100 : 10;
+  return Math.round(clamp(Number(raw), zoom ? 1 : -tool.limit, tool.limit) * scale) / scale;
+}
+
+function Ruler({ tool, value, busy, onChange, onDrag }) {
+  const drag = useRef(null);
+  const isZoom = tool.key === "zoom";
+  const id = "editor-" + tool.id;
+  const text = isZoom ? `${value.toFixed(2)}×` : formatAngle(value);
+  const min = isZoom ? 1 : -tool.limit;
+  const pixels = isZoom ? 180 : 10;
+
+  function begin(e) {
+    if (busy || e.button !== 0 || drag.current) return;
+    // Keep the native range for assistive technology and keyboard controls.
+    // A pointer starts a relative drag anywhere on the scale, never a jump.
+    e.preventDefault();
+    e.currentTarget.focus({ preventScroll: true });
+    e.currentTarget.setPointerCapture(e.pointerId);
+    drag.current = { id: e.pointerId, x: e.clientX, y: e.clientY, value };
+  }
+  function move(e) {
+    const start = drag.current;
+    if (!start || start.id !== e.pointerId || start.vertical || busy) return;
+    const dx = e.clientX - start.x;
+    const dy = e.clientY - start.y;
+    if (!start.moved) {
+      if (Math.max(Math.abs(dx), Math.abs(dy)) < 4) return;
+      if (Math.abs(dy) > Math.abs(dx)) {
+        start.vertical = true;
+        return;
+      }
+      start.moved = true;
+      onDrag(true);
+    }
+    onChange(tool.key, swipeValue(tool.key, start.value, dx));
+  }
+  function end(e) {
+    if (e.pointerId !== drag.current?.id) return;
+    drag.current = null;
+    onDrag(false);
+  }
+  useEffect(() => () => {
+    if (drag.current?.moved) onDrag(false);
+  }, [onDrag]);
+
   return (
-    <div
-      role="group"
-      aria-label={`${label} quick adjustments`}
-      className="mt-2 grid grid-cols-5 gap-1"
-      data-testid={`${testId}-quick`}
-    >
-      {QUICK_STEPS.map((step) => {
-        const isReset = step.key === "reset";
-        return (
-          <button
-            key={step.key}
-            type="button"
-            data-testid={`${testId}-${step.key}`}
-            aria-label={
-              isReset
-                ? `Reset ${label} to 0 degrees`
-                : `Nudge ${label} ${step.aria} degrees`
-            }
-            title={isReset ? `Reset ${label} to 0°` : `Nudge ${label} ${step.label}`}
-            onClick={() => (isReset ? onReset() : onNudge(step.delta))}
-            disabled={busy}
-            className={cn(
-              QUICK_BUTTON,
-              isReset &&
-                "border-orange-500/30 text-orange-200/90 hover:border-orange-500/60 hover:text-orange-100"
-            )}
-          >
-            {step.label}
-          </button>
-        );
-      })}
+    <div className="edit-ruler">
+      <output htmlFor={id} data-testid={id + "-value"}>{text}</output>
+      <div className="edit-scale" aria-hidden="true">
+        <div className="edit-ticks" style={{
+          width: (tool.limit - min) * pixels + 1,
+          transform: `translate3d(${(min - value) * pixels}px, 0, 0)`,
+        }} />
+      </div>
+      <input
+        id={id} data-testid={id} type="range"
+        min={min} max={tool.limit} step={isZoom ? 0.01 : 0.1}
+        aria-label={tool.label} aria-valuetext={text}
+        value={value} disabled={busy}
+        onChange={(e) => {
+          if (!drag.current) onChange(tool.key, e.target.valueAsNumber);
+        }}
+        onPointerDown={begin} onPointerMove={move}
+        onPointerUp={end} onPointerCancel={end} onLostPointerCapture={end}
+      />
     </div>
   );
 }
 
-function AngleSlider({
-  id,
-  testId,
-  label,
-  value,
-  min,
-  max,
-  scaleLabels,
-  busy,
-  onChange,
-  onNudge,
-  onReset,
-}) {
-  const formatted = formatAngle(value);
+export function AdjustControls({ edit, active, onSelect, busy, onChange, onDrag }) {
+  const tool = TOOLS.find((item) => item.key === active);
+  const value = edit[active];
+  const id = "editor-" + tool.id;
   return (
-    <section className="border-t border-border/60 pt-3 first:border-t-0 first:pt-0">
-      <div className="mb-1 flex items-center justify-between gap-2">
-        <label
-          htmlFor={id}
-          className="font-display text-[10px] font-medium uppercase tracking-[0.18em] text-muted-foreground"
-        >
-          {label}
-        </label>
-        <span
-          data-testid={`${testId}-value`}
-          className="font-display text-xs font-semibold tabular-nums text-orange-300"
-        >
-          {formatted}
-        </span>
+    <div className="edit-adjust" data-testid="editor-panel-adjust">
+      <div className="edit-choices" role="group" aria-label="Adjust photo">
+        {TOOLS.map((item) => (
+          <div className="edit-choice" key={item.id}>
+            <button type="button" aria-pressed={item.key === active}
+              disabled={busy} data-testid={`editor-tool-${item.id}`}
+              data-changed={edit[item.key] !== (item.key === "zoom" ? 1 : 0)}
+              onClick={() => onSelect(item.key)}>
+              {item.icon}
+              <span>{item.title}</span>
+            </button>
+            <ActionHelp label={item.title}>{item.help}</ActionHelp>
+          </div>
+        ))}
       </div>
-      <TouchRange
-        id={id}
-        data-testid={testId}
-        min={min}
-        max={max}
-        step="0.1"
-        value={value}
-        aria-valuetext={`${formatted.replace("°", "")} degrees`}
-        onChange={(event) => onChange(Number(event.target.value))}
-        disabled={busy}
-        className="h-11 w-full cursor-pointer touch-pan-y accent-orange-500 lg:h-2"
-      />
-      {scaleLabels && (
-        <div className="mt-1 flex justify-between font-display text-[9px] text-muted-foreground/70">
-          {scaleLabels.map((text) => (
-            <span key={text}>{text}</span>
-          ))}
+      <Ruler key={active} tool={tool} value={value} busy={busy} onChange={onChange} onDrag={onDrag} />
+      {active === "zoom" ? (
+        <div className="edit-steps">
+          <button type="button" disabled={busy} onClick={() => onChange("zoom", 1)}
+            data-testid="editor-zoom-reset">Reset zoom to 1×</button>
+          <ActionHelp label="Reset zoom">Remove the extra zoom and keep your crop and angle adjustments.</ActionHelp>
+        </div>
+      ) : (
+        <div className="edit-steps">
+          <div role="group" aria-label={`${tool.label} quick adjustments`} data-testid={id + "-quick"}>
+            {STEPS.map((step) => (
+              <button type="button" key={step.key} disabled={busy}
+                aria-label={step.delta ? `Nudge ${tool.label} ${step.aria} degrees` : `Reset ${tool.label} to 0 degrees`}
+                data-testid={id + "-" + step.key}
+                onClick={() => onChange(active, step.delta ? value + step.delta : 0)}>
+                {step.label}
+              </button>
+            ))}
+          </div>
+          <ActionHelp label="Angle steps">
+            Tap − or + to change the angle by one degree or a tenth of a degree. Tap 0° to reset just this adjustment.
+          </ActionHelp>
         </div>
       )}
-      <QuickRow label={label} testId={testId} busy={busy} onNudge={onNudge} onReset={onReset} />
-    </section>
-  );
-}
-
-/**
- * The four Adjust sliders (tilt forward/back, rotate, tilt side-to-side,
- * zoom). The three angle sliders each have a five-button relative-nudge row
- * (-1° / -0.1° / 0° reset / +0.1° / +1°). Values are owned by ImageEditor.
- */
-export function AdjustControls({
-  rotation,
-  zoom,
-  tilt,
-  tiltSide,
-  busy,
-  onRotationChange,
-  onZoomChange,
-  onTiltChange,
-  onTiltSideChange,
-  onNudge,
-  onResetAngle,
-}) {
-  return (
-    <div className="space-y-3">
-      <AngleSlider
-        id="editor-tilt"
-        testId="editor-tilt"
-        label="Tilt forward / back"
-        value={tilt}
-        min="-30"
-        max="30"
-        scaleLabels={["Back", "Straight", "Forward"]}
-        busy={busy}
-        onChange={onTiltChange}
-        onNudge={(delta) => onNudge("tilt", delta)}
-        onReset={() => onResetAngle("tilt")}
-      />
-
-      <AngleSlider
-        id="editor-rotation"
-        testId="editor-rotation"
-        label="Rotate"
-        value={rotation}
-        min="-180"
-        max="180"
-        scaleLabels={["-180°", "0°", "+180°"]}
-        busy={busy}
-        onChange={onRotationChange}
-        onNudge={(delta) => onNudge("rotation", delta)}
-        onReset={() => onResetAngle("rotation")}
-      />
-
-      <AngleSlider
-        id="editor-tilt-side"
-        testId="editor-tilt-side"
-        label="Tilt side-to-side"
-        value={tiltSide}
-        min="-30"
-        max="30"
-        scaleLabels={["Left", "Straight", "Right"]}
-        busy={busy}
-        onChange={onTiltSideChange}
-        onNudge={(delta) => onNudge("tiltSide", delta)}
-        onReset={() => onResetAngle("tiltSide")}
-      />
-
-      <section className="border-t border-border/60 pt-3">
-        <div className="mb-1 flex items-center justify-between gap-2">
-          <label
-            htmlFor="editor-zoom"
-            className="font-display text-[10px] font-medium uppercase tracking-[0.18em] text-muted-foreground"
-          >
-            Zoom
-          </label>
-          <span
-            data-testid="editor-zoom-value"
-            className="font-display text-xs font-semibold tabular-nums text-orange-300"
-          >
-            {zoom <= 1.001 ? "Auto fill" : `${zoom.toFixed(2)}×`}
-          </span>
-        </div>
-        <TouchRange
-          id="editor-zoom"
-          data-testid="editor-zoom"
-          min="1"
-          max="3"
-          step="0.01"
-          value={zoom}
-          aria-valuetext={`${Number(zoom).toFixed(2)} times`}
-          onChange={(event) => onZoomChange(Number(event.target.value))}
-          disabled={busy}
-          className="h-11 w-full cursor-pointer touch-pan-y accent-orange-500 lg:h-2"
-        />
-        <div className="mt-1 flex justify-between font-display text-[9px] text-muted-foreground/70">
-          <span>1×</span>
-          <span>1.5×</span>
-          <span>2×</span>
-          <span>3×</span>
-        </div>
-      </section>
-
-      <p className="flex items-start gap-1.5 rounded-xl border border-border/60 bg-black/30 p-3 text-[11px] leading-relaxed text-muted-foreground">
-        <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-orange-400/80" />
-        <span>
-          This preview is the final cropped output at your target size. Tilt and rotation auto-zoom
-          so the frame never shows black corners; every value stays editable and non-destructive.
-        </span>
-      </p>
     </div>
   );
 }
-
-export default AdjustControls;

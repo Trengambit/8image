@@ -220,6 +220,8 @@ CREATE TABLE IF NOT EXISTS generation_edits (
     out_w INTEGER NOT NULL,
     out_h INTEGER NOT NULL,
     zoom REAL NOT NULL DEFAULT 1,
+    pan_x REAL NOT NULL DEFAULT 0,
+    pan_y REAL NOT NULL DEFAULT 0,
     tilt REAL NOT NULL DEFAULT 0,
     tilt_side REAL NOT NULL DEFAULT 0,
     export_mode TEXT,
@@ -728,6 +730,8 @@ def _migrate_in_transaction(conn: sqlite3.Connection) -> None:
     _ensure_column(conn, "abuse_events", "generation_id", "TEXT")
     _ensure_column(conn, "generation_edits", "watermark_config", "TEXT")
     _ensure_column(conn, "generation_edits", "zoom", "REAL NOT NULL DEFAULT 1")
+    _ensure_column(conn, "generation_edits", "pan_x", "REAL NOT NULL DEFAULT 0")
+    _ensure_column(conn, "generation_edits", "pan_y", "REAL NOT NULL DEFAULT 0")
     _ensure_column(conn, "generation_edits", "tilt", "REAL NOT NULL DEFAULT 0")
     _ensure_column(conn, "generation_edits", "tilt_side", "REAL NOT NULL DEFAULT 0")
     _ensure_column(conn, "generation_edits", "export_mode", "TEXT")

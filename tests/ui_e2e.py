@@ -19,6 +19,7 @@ Environment switches:
     E2E_ALLOW_REMOTE=1 (opt in to a non-loopback E2E_BASE; tests mutate data)
 """
 
+import base64
 import io
 import json
 import os
@@ -34,7 +35,7 @@ for _stream in (sys.stdout, sys.stderr):
     except Exception:
         pass
 
-from PIL import Image, ImageChops, ImageDraw
+from PIL import Image, ImageChops, ImageDraw, ImageStat
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 from playwright.sync_api import sync_playwright
@@ -2224,15 +2225,23 @@ def test_help_tutorial_page(browser):
     sitemap = page.request.get(BASE + "/sitemap.xml").text()
     check("sitemap.xml lists the help guide", f"<loc>{origin}/help</loc>" in sitemap)
     guide = page.request.get(BASE + "/help/8image-help-guide.txt")
-    guide_text = guide.text().lower()
+    guide_text = " ".join(guide.text().lower().split())
     check(
-        "downloadable written guide explains the five-step editor and download options",
+        "downloadable written guide explains the four-tab editor and download options",
         guide.ok
         and "text/plain" in (guide.headers.get("content-type") or "")
         and len(guide_text) > 10000
-        and "press one more time to unlock" in guide_text
+        and "drag the ruler" in guide_text
+        and "pinch to zoom" in guide_text
+        and "press one more time to unlock" not in guide_text
         and "edit & download" in guide_text
-        and "five steps" in guide_text
+        and "four tabs" in guide_text
+        and "aspect ratio" in guide_text
+        and "full resolution" in guide_text
+        and "saved crop" in guide_text
+        and "6144 × 7680" in guide_text
+        and "custom size" not in guide_text
+        and "1080 × 1080" not in guide_text
         and "save photo" in guide_text
         and "other versions" in guide_text
         and "original photo" in guide_text
@@ -2279,16 +2288,17 @@ def test_help_tutorial_page(browser):
         and page.locator("#help-content h2").count() >= 11,
         page.locator("#help-content h2").count(),
     )
-    editor_step_ids = ["tab-size", "tab-crop", "tab-adjust", "tab-branding", "tab-finalize"]
+    editor_step_ids = ["tab-crop", "tab-adjust", "tab-branding", "tab-finalize"]
     editor_tab_text = page.locator("#editor").inner_text().lower()
     check(
-        "editor chapter explains the five steps in order: Size, Crop, Adjust, Brand, Finish",
-        all(page.locator(f"#{sid}").count() == 1 for sid in editor_step_ids)
+        "editor chapter explains the four tabs in order: Crop, Adjust, Brand, Finish",
+        page.locator("#tab-size").count() == 0
+        and all(page.locator(f"#{sid}").count() == 1 for sid in editor_step_ids)
         and [
             page.locator(f"#{sid}").inner_text().split("\n")[1].strip()
             for sid in editor_step_ids
         ]
-        == ["Size", "Crop", "Adjust", "Brand", "Finish"]
+        == ["Crop", "Adjust", "Brand", "Finish"]
         and "save photo" in editor_tab_text
         and "edit & download" in editor_tab_text,
         [page.locator(f"#{sid}").inner_text().split("\n")[:2] for sid in editor_step_ids],
@@ -2305,10 +2315,10 @@ def test_help_tutorial_page(browser):
     )
     mobile_help_text = page.locator("#mobile").inner_text().lower()
     check(
-        "mobile chapter explains the red lock and the one-more-time toast",
-        "press one more time to unlock" in mobile_help_text
-        and "locked red by default" in mobile_help_text
-        and "tap twice to adjust" in mobile_help_text,
+        "mobile chapter explains direct ruler gestures and pinch zoom",
+        "drag the ruler" in mobile_help_text
+        and "pinch to zoom" in mobile_help_text
+        and "tap twice to adjust" not in mobile_help_text,
         mobile_help_text[:180],
     )
     desktop_height = page.evaluate("() => document.documentElement.scrollHeight")
@@ -2367,9 +2377,10 @@ def test_help_tutorial_page(browser):
     page.wait_for_timeout(350)
     mobile_details = mobile_article.locator("details.help-demo-details").inner_text().lower()
     check(
-        "phone clip steps & transcript explain the red lock and Press one more time to unlock",
-        "press one more time to unlock" in mobile_details
-        and "red" in mobile_details
+        "phone clip steps and transcript cover the ruler, pinch gesture and save workflow",
+        "drag the ruler" in mobile_details
+        and "pinch to zoom" in mobile_details
+        and "press one more time to unlock" not in mobile_details
         and "finish" in mobile_details
         and "save photo" in mobile_details
         and len(mobile_article.locator("details.help-demo-details ol li").all()) >= 6,
@@ -2396,10 +2407,11 @@ def test_help_tutorial_page(browser):
         "demo card exposes steps and a full transcript for the selected clip",
         "steps" in details_text
         and "transcript" in details_text
-        and "logo-only" in details_text
-        and "exact" in details_text
-        and len(article.locator("details.help-demo-details ol li").all()) >= 4
-        and len(article.locator("details.help-demo-details ul li").all()) >= 4,
+        and "clear the wording to keep just the logo" in details_text
+        and "drag the logo until its edge touches the corner" in details_text
+        and "background box" in details_text
+        and len(article.locator("details.help-demo-details ol li").all()) >= 5
+        and len(article.locator("details.help-demo-details ul li").all()) >= 5,
         len(article.locator("details.help-demo-details").inner_text()),
     )
 
@@ -2524,17 +2536,17 @@ def test_help_tutorial_page(browser):
         (ref_groups.count(), reference.inner_text()[:140]),
     )
     search = page.locator("#help-control-search")
-    search.fill("one more time")
+    search.fill("pinch to zoom")
     page.wait_for_timeout(500)
     ref_text = reference.inner_text().lower()
     check(
-        "control search expands matching groups and explains the one-more-time slider unlock",
+        "control search expands the matching group and explains two-finger pinch zoom",
         page.locator(".help-ref-group[open]").count() == 1
         and "showing" in ref_text
-        and "slider lock & unlock toast" in ref_text
-        and "press one more time to unlock" in ref_text
-        and "locked — tap twice to adjust" in ref_text
-        and "double-tap" not in ref_text,
+        and "pinch to zoom" in ref_text
+        and "two fingers" in ref_text
+        and "preview" in ref_text
+        and "tap twice to adjust" not in ref_text,
         page.locator(".help-ref-group[open]").count(),
     )
     search.fill("logo-only")
@@ -2561,7 +2573,7 @@ def test_help_tutorial_page(browser):
     page.wait_for_timeout(450)
     ref_text = reference.inner_text().lower()
     required_controls = [
-        "reset crop, size & adjustments",
+        "reset crop and adjustments",
         "close editor (x)",
         "edit & download",
         "save photo",
@@ -2572,8 +2584,14 @@ def test_help_tutorial_page(browser):
         "show logo",
         "background box",
         "quick position (3 × 3)",
-        "slider lock & unlock toast",
-        "press one more time to unlock",
+        "visual presets",
+        "full preset list (aspect ratio)",
+        "full resolution",
+        "saved crop",
+        "corner handles",
+        "pinch to zoom",
+        "adjustment ruler",
+        "swipe across the preview",
         "controls sheet handle",
         "expand / exit fullscreen",
         "branding block on the preview",
@@ -2601,9 +2619,9 @@ def test_help_tutorial_page(browser):
         "showing" in phone_ref_text
         and "controls sheet handle" in phone_ref_text
         and "expand / exit fullscreen" in phone_ref_text
-        and "press one more time to unlock" in phone_ref_text
-        and "tap twice to adjust" in phone_ref_text
-        and "slider lock & unlock toast" in phone_ref_text,
+        and "pinch to zoom" in phone_ref_text
+        and "two fingers" in phone_ref_text
+        and "tap twice to adjust" not in phone_ref_text,
         phone_ref_text[:160],
     )
     device_filter.get_by_role("button", name=re.compile(r"^All devices\b")).click()
@@ -2629,20 +2647,20 @@ def test_help_tutorial_page(browser):
     page.locator("#faq-fixes > summary").click()
     page.wait_for_timeout(300)
     page.locator("#faq-fixes").get_by_text(
-        re.compile("Why won't the sliders move on my phone")
+        "How do I fine-tune a photo on my phone?", exact=True
     ).first.click()
     page.wait_for_timeout(300)
     slider_answer = page.locator("#faq-fixes").get_by_text(
-        "Adjust and Branding sliders are deliberately locked on touch", exact=False
+        "Open Adjust and choose a tool.", exact=False
     )
     check(
-        "troubleshooting FAQ explains the red lock, the one-more-time toast and re-lock",
+        "troubleshooting FAQ explains ruler adjustments, reset and pinch zoom",
         slider_answer.count() == 1
         and slider_answer.is_visible()
-        and "press one more time to unlock" in slider_answer.inner_text().lower()
-        and "tap twice" in slider_answer.inner_text().lower()
-        and "re-locks" in slider_answer.inner_text().lower()
-        and "double-tap" not in slider_answer.inner_text().lower(),
+        and "drag the ruler" in slider_answer.inner_text().lower()
+        and "0°" in slider_answer.inner_text()
+        and "pinch to zoom" in slider_answer.inner_text().lower()
+        and "tap twice" not in slider_answer.inner_text().lower(),
         slider_answer.inner_text()[:160] if slider_answer.count() else "missing",
     )
     page.locator("#faq-fixes").get_by_text(
@@ -2764,14 +2782,404 @@ def test_help_tutorial_page(browser):
     mobile_ui.close()
 
 
+def check_editor_tabs(page, dialog):
+    """The normal paid and admin editors share one accessible four-tab workflow."""
+    rail = dialog.get_by_role("tablist", name="Editing steps")
+    tabs = rail.get_by_role("tab")
+    ids = tabs.evaluate_all("els => els.map(el => el.dataset.testid)")
+    check(
+        "editor tabs are ordered Crop, Adjust, Brand, Finish",
+        ids == ["editor-tab-crop", "editor-tab-adjust", "editor-tab-branding", "editor-tab-finalize"]
+        and [tab.get_attribute("aria-label") for tab in tabs.all()] == ["Crop", "Adjust", "Brand", "Finish"]
+        and rail.get_attribute("aria-orientation") == "vertical"
+        and all(
+            rail.get_by_role("button", name=f"Help for {label}", exact=True).is_visible()
+            for label in ("Crop", "Adjust", "Brand", "Finish")
+        ),
+        ids,
+    )
+    crop = dialog.get_by_test_id("editor-tab-crop")
+    check(
+        "the editor opens with both the aspect ratio picker and frame on Crop",
+        crop.get_attribute("aria-selected") == "true"
+        and dialog.get_by_test_id("editor-panel-crop").is_visible()
+        and dialog.get_by_test_id("editor-preset").is_visible()
+        and dialog.get_by_test_id("editor-crop").is_visible(),
+    )
+    panel = dialog.get_by_test_id("editor-tabpanel")
+    controls = tabs.evaluate_all("els => els.map(el => el.getAttribute('aria-controls'))")
+    indexes = tabs.evaluate_all("els => els.map(el => el.tabIndex)")
+    check(
+        "editor tabs expose roving tabindex and a labelled aria-controls tabpanel",
+        panel.get_attribute("role") == "tabpanel"
+        and bool(panel.get_attribute("id"))
+        and controls == [panel.get_attribute("id")] * 4
+        and panel.get_attribute("aria-labelledby") == crop.get_attribute("id")
+        and indexes == [0, -1, -1, -1],
+        (controls, indexes),
+    )
+    crop.focus()
+
+    def move(key, target):
+        page.keyboard.press(key)
+        dialog.locator(
+            f'[data-testid="editor-tab-{target}"][aria-selected="true"][tabindex="0"]:focus'
+        ).wait_for(state="visible", timeout=5000)
+        return (
+            dialog.get_by_test_id(f"editor-panel-{target}").is_visible()
+            and panel.get_attribute("aria-labelledby") == dialog.get_by_test_id(f"editor-tab-{target}").get_attribute("id")
+            and tabs.evaluate_all("els => els.filter(el => el.tabIndex === 0).length") == 1
+        )
+
+    check(
+        "ArrowRight moves selection and focus from Crop to Adjust",
+        move("ArrowRight", "adjust") and crop.get_attribute("tabindex") == "-1",
+    )
+    check(
+        "End and Home select Finish and Crop",
+        move("End", "finalize") and move("Home", "crop"),
+    )
+    check(
+        "Arrow keys wrap between Crop and Finish",
+        move("ArrowLeft", "finalize") and move("ArrowRight", "crop"),
+    )
+
+
+def check_ratio_menu(dialog):
+    """Presets select a shape. No preset or other control can set a pixel size."""
+    preset = dialog.get_by_test_id("editor-preset")
+    options = preset.locator("option").all_text_contents()
+    check(
+        "Aspect ratio offers shapes without pixel targets or custom dimensions",
+        preset.get_attribute("aria-label") == "Aspect ratio"
+        and any("4:5" in option for option in options)
+        and any("9:16" in option for option in options)
+        and not any(re.search(r"\b(?:custom|pixels?|px|4k|hd)\b|\d\s*×\s*\d", option, re.I) for option in options)
+        and preset.locator('option[value="custom"]').count() == 0
+        and dialog.get_by_test_id("editor-custom-w").count() == 0
+        and dialog.get_by_test_id("editor-custom-h").count() == 0,
+        options,
+    )
+    return preset
+
+
+def check_crop_dimensions(dialog, size, label):
+    width, height = size
+    expected = f"{width} × {height} px"
+    dimensions = {
+        key: dialog.get_by_test_id(key).inner_text().replace(",", "")
+        for key in ("editor-target-dims", "editor-size-output", "editor-crop-target-dims")
+    }
+    check(
+        f"{label} keeps the pixels inside the frame at full resolution ({expected})",
+        all(expected in text for text in dimensions.values())
+        and "full resolution" in dimensions["editor-size-output"].lower(),
+        dimensions,
+    )
+
+
+def native_crop_dimensions(master, crop):
+    """Round the retained source extent to the nearest pixel, including half pixels."""
+    return int(master[0] * crop["w"] + 0.5), int(master[1] * crop["h"] + 0.5)
+
+
+def native_edit_matches(edit, size):
+    return edit.get("export_mode") == "max" and (edit.get("out_w"), edit.get("out_h")) == size
+
+
+def image_size(data):
+    with Image.open(io.BytesIO(data)) as image:
+        return image.size
+
+
+def image_corners(image):
+    return [image.getpixel((x, y)) for y in (0, image.height - 1) for x in (0, image.width - 1)]
+
+
+def check_editor_help(page, dialog, label, action, keyword):
+    """Help belongs to the button, stays on screen and closes before the editor."""
+    button = dialog.get_by_role("button", name=f"Help for {label}", exact=True)
+    if action == "tap":
+        button.tap()
+    elif action == "hover":
+        button.hover()
+    else:
+        button.focus()
+    tip = page.get_by_role("tooltip")
+    tip.wait_for(state="visible", timeout=4000)
+    check(
+        f"{action} on {label} help reveals its explanation in the viewport",
+        button.get_attribute("aria-expanded") == "true"
+        and button.get_attribute("aria-describedby") == tip.get_attribute("id")
+        and keyword in tip.inner_text().lower()
+        and tip.evaluate("""el => {
+            const r = el.getBoundingClientRect();
+            return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight;
+        }"""),
+        tip.inner_text(),
+    )
+    if action == "tap":
+        button.tap()
+    else:
+        page.keyboard.press("Escape")
+    tip.wait_for(state="hidden", timeout=4000)
+    check(
+        f"dismissing {label} help leaves the editor open",
+        dialog.is_visible() and button.get_attribute("aria-expanded") == "false",
+    )
+
+
+def orange_bbox(im):
+    minx, miny = im.width, im.height
+    maxx = maxy = -1
+    count = 0
+    for yy in range(0, im.height, 2):
+        for xx in range(0, im.width, 2):
+            r, g, b = im.getpixel((xx, yy))
+            if r > 180 and 55 < g < 175 and b < 85:
+                count += 1
+                minx = min(minx, xx)
+                maxx = max(maxx, xx)
+                miny = min(miny, yy)
+                maxy = max(maxy, yy)
+    return minx, miny, maxx, maxy, count
+
+
+def crop_geometry(editor):
+    """Measure the frame in the same relative coordinates saved in the edit."""
+    return editor.get_by_test_id("editor-stage").evaluate(
+        """el => {
+            const stage = el.getBoundingClientRect();
+            const frame = el.querySelector('[data-testid="editor-crop"]').getBoundingClientRect();
+            return {
+                x: (frame.x - stage.x) / stage.width, y: (frame.y - stage.y) / stage.height,
+                w: frame.width / stage.width, h: frame.height / stage.height
+            };
+        }"""
+    )
+
+
+def same_frame(a, b, tol=0.005):
+    return all(abs(a[k] - b[k]) < tol for k in ("x", "y", "w", "h"))
+
+
+def mouse_drag(page, locator, dx, dy):
+    box = locator.bounding_box()
+    x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x + dx, y + dy, steps=10)
+    page.mouse.up()
+
+
+def touch_drag(page, *paths, during=None):
+    """Send real Chromium touch pointers, each given as (x, y, dx, dy)."""
+    cdp = page.context.new_cdp_session(page)
+
+    def send(kind, fraction):
+        points = [
+            {"x": x + dx * fraction, "y": y + dy * fraction, "id": i}
+            for i, (x, y, dx, dy) in enumerate(paths, start=1)
+        ]
+        cdp.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": points})
+
+    try:
+        send("touchStart", 0)
+        for step in range(1, 11):
+            send("touchMove", step / 10)
+            page.wait_for_timeout(20)
+            if step == 7 and during:
+                during()
+    finally:
+        try:
+            cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+        finally:
+            cdp.detach()
+
+
+def centre_of(locator):
+    box = locator.bounding_box()
+    return box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+
+
+def pinch_out(page, locator):
+    x, y = centre_of(locator)
+    spread = min(locator.bounding_box()["width"] * 0.13, 55)
+    touch_drag(page, (x - spread, y, -spread * 0.65, 0), (x + spread, y, spread * 0.65, 0))
+
+
+def wait_for_edit(page, generation_id, predicate, timeout=15):
+    """Allow the client to debounce and the server to persist a replacement recipe."""
+    deadline = time.monotonic() + timeout
+    edit = {}
+    while time.monotonic() < deadline:
+        items = page.request.get(BASE + "/api/history").json()["items"]
+        item = next((it for it in items if it["id"] == generation_id), None)
+        edits = (item or {}).get("edits") or []
+        if edits:
+            edit = edits[-1]
+            if predicate(edit):
+                return edit
+        page.wait_for_timeout(200)
+    raise CheckFailure(f"Timed out waiting for the saved photo settings. Last edit: {edit}")
+
+
+def editor_preview(editor):
+    """Sample settled canvas pixels, keeping the drag path free of encodes."""
+    canvas = editor.get_by_test_id("editor-preview")
+    canvas.wait_for(state="visible", timeout=8000)
+    encoded = canvas.evaluate(
+        """async el => {
+            await new Promise(resolve => setTimeout(resolve, 250));
+            return el.toDataURL("image/png").split(",")[1];
+        }"""
+    )
+    return Image.open(io.BytesIO(base64.b64decode(encoded))).convert("RGB")
+
+
+def set_range_value(slider, value):
+    """Set a precise test fixture through the native input's React event path."""
+    slider.evaluate(
+        """(el, v) => {
+            const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+            setter.call(el, v);
+            el.dispatchEvent(new Event('input', { bubbles: true }));
+            el.dispatchEvent(new Event('change', { bubbles: true }));
+        }""",
+        str(value),
+    )
+
+
+def open_adjustment(dialog, tool):
+    dialog.get_by_test_id(f"editor-tool-{tool}").click()
+    slider = dialog.get_by_test_id(f"editor-{tool}")
+    slider.wait_for(state="visible", timeout=4000)
+    return slider
+
+
+def adjustment_values(dialog):
+    return {
+        name: float(open_adjustment(dialog, name).input_value())
+        for name in ("rotation", "tilt", "tilt-side", "zoom")
+    }
+
+
+def check_phone_adjust_layout(page, dialog):
+    """Check actual hit testing, including help next to the narrowest controls."""
+    panel = dialog.get_by_test_id("editor-panel-adjust")
+    size = page.viewport_size
+    layout = panel.evaluate(
+        """panel => {
+            const controls = panel.closest('[data-testid="editor-controls"]');
+            const bounds = controls.getBoundingClientRect();
+            const targets = [...panel.querySelectorAll('button, input[type="range"]')];
+            const clipped = targets.filter(el => {
+                const r = el.getBoundingClientRect();
+                const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+                return r.left < -1 || r.right > innerWidth + 1 || r.top < bounds.top - 1
+                    || r.bottom > bounds.bottom + 1 || r.bottom > innerHeight + 1
+                    || !hit || !el.contains(hit);
+            });
+            return {
+                clipped: clipped.map(el => el.dataset.testid || el.getAttribute('aria-label')),
+                overflow: controls.scrollWidth - controls.clientWidth,
+                help: targets.filter(el => el.hasAttribute('data-action-help')).length
+            };
+        }"""
+    )
+    check(
+        f"{size['width']}px phone fits the active ruler, four tools, nudges and help without clipping",
+        not layout["clipped"] and layout["overflow"] <= 1 and layout["help"] >= 5,
+        layout,
+    )
+
+
+def check_adjustment_tools(dialog):
+    """Select each tool and verify the ruler, precision, and active nudge row."""
+    panel = dialog.get_by_test_id("editor-panel-adjust")
+    specs = {
+        "rotation": ("Rotate", "-180", "180", "0.1"),
+        "tilt": ("Vertical", "-30", "30", "0.1"),
+        "tilt-side": ("Horizontal", "-30", "30", "0.1"),
+        "zoom": ("Zoom", "1", "3", "0.01"),
+    }
+    labels = {"rotation": "Rotate", "tilt": "Tilt forward / back", "tilt-side": "Tilt side-to-side", "zoom": "Zoom"}
+    tools = panel.locator('[data-testid^="editor-tool-"]')
+    ids = tools.evaluate_all("els => els.map(el => el.dataset.testid)")
+    check(
+        "Adjust offers Rotate, Vertical, Horizontal and Zoom",
+        ids == [f"editor-tool-{name}" for name in specs]
+        and [t.strip() for t in tools.all_inner_texts()] == [spec[0] for spec in specs.values()]
+        and all(
+            panel.get_by_role("button", name=f"Help for {label}", exact=True).is_visible()
+            for label, *_ in specs.values()
+        ),
+        (ids, tools.all_inner_texts()),
+    )
+    for name, (label, low, high, step) in specs.items():
+        slider = open_adjustment(dialog, name)
+        meta = slider.evaluate("el => [el.min, el.max, el.step]")
+        active = panel.locator('input[type="range"]:visible').evaluate_all("els => els.map(el => el.id)")
+        check(
+            f"{label} displays its own ruler with the correct limits and precision",
+            meta == [low, high, step] and active == [f"editor-{name}"]
+            and slider.get_attribute("aria-label") == labels[name]
+            and slider.get_attribute("aria-valuetext") == panel.get_by_test_id(f"editor-{name}-value").inner_text()
+            and panel.get_by_test_id(f"editor-tool-{name}").get_attribute("aria-pressed") == "true"
+            and panel.locator('[data-testid^="editor-tool-"][aria-pressed="true"]').count() == 1,
+            (meta, active, slider.get_attribute("aria-label"), slider.get_attribute("aria-valuetext")),
+        )
+        if name != "zoom":
+            buttons = panel.get_by_test_id(f"editor-{name}-quick").locator("button")
+            button_ids = buttons.evaluate_all("els => els.map(el => el.dataset.testid)")
+            check(
+                f"{label} offers one-degree and tenth-degree increments and reset",
+                button_ids == [
+                    f"editor-{name}-{suffix}" for suffix in ("minus1", "minus01", "reset", "plus01", "plus1")
+                ]
+                and [text.strip() for text in buttons.all_inner_texts()]
+                == ["-1°", "-0.1°", "0°", "+0.1°", "+1°"],
+                (button_ids, buttons.all_inner_texts()),
+            )
+        else:
+            slider.press("End")
+            maximum = float(slider.input_value())
+            slider.press("ArrowLeft")
+            fine = float(slider.input_value())
+            panel.get_by_test_id("editor-zoom-reset").click()
+            check(
+                "Zoom supports fine keyboard changes and a dedicated return to 1×",
+                maximum == 3 and fine == 2.99 and float(slider.input_value()) == 1
+                and panel.get_by_test_id("editor-zoom-quick").count() == 0
+                and panel.get_by_test_id("editor-zoom-value").inner_text() == "1.00×",
+                (maximum, fine, slider.input_value()),
+            )
+    open_adjustment(dialog, "rotation")
+
+
+def quadrant_png(*, marker=False):
+    """Match the 1200×1600 enhanced master served by the fake provider.
+    The centered square omits both bands. Orange is reserved for branding."""
+    test_img = Image.new("RGB", (1200, 1600))
+    draw = ImageDraw.Draw(test_img)
+    draw.rectangle([0, 0, 1199, 199], fill=(255, 0, 255))
+    draw.rectangle([0, 200, 599, 799], fill=(30, 70, 210))
+    draw.rectangle([600, 200, 1199, 799], fill=(20, 175, 155))
+    draw.rectangle([0, 800, 599, 1399], fill=(135, 45, 195))
+    draw.rectangle([600, 800, 1199, 1399], fill=(235, 235, 235))
+    draw.rectangle([0, 1400, 1199, 1599], fill=(0, 255, 255))
+    if marker:
+        # A centered zoom is invisible on perfectly symmetric quadrants.
+        draw.rectangle([737, 726, 851, 840], fill=(8, 8, 8))
+    test_png = io.BytesIO()
+    test_img.save(test_png, format="PNG")
+    return test_png.getvalue()
+
+
 @section
 def test_editor_preview_pipeline_and_branding(browser):
-    """Five-step normal editor from a fresh admin result: Size -> Crop ->
-    Adjust -> Brand -> Finish; draft auto-save and explicit Save photo;
-    cropped-only Adjust preview; four sliders with relative quick nudges;
-    branded final download; Community submit of the unbranded final edit."""
-    import base64
-    import io
+    """Frame a fresh admin result, adjust, brand, save and download it.
+    Check draft persistence and public sharing without branding."""
 
     ui = UI(browser)
     page = ui.page
@@ -2779,26 +3187,7 @@ def test_editor_preview_pipeline_and_branding(browser):
     ui.login(admin_email, admin_password)
     page.get_by_role("heading", name="Enhance a photo").wait_for(timeout=10000)
 
-    # 2100x2800 (0.75 aspect) quadrant test image with distinct top/bottom
-    # bands. The middle 2100x2100 square is the exact 1:1 crop, so any crop
-    # transfer regression shows the magenta/cyan bands in the output preview.
-    # The palette avoids orange so every orange pixel is branding.
-    test_img = Image.new("RGB", (2100, 2800), (20, 20, 20))
-    draw = ImageDraw.Draw(test_img)
-    draw.rectangle([0, 0, 2099, 349], fill=(255, 0, 255))
-    draw.rectangle([0, 350, 1049, 1399], fill=(30, 70, 210))
-    draw.rectangle([1050, 350, 2099, 1399], fill=(20, 175, 155))
-    draw.rectangle([0, 1400, 1049, 2449], fill=(135, 45, 195))
-    draw.rectangle([1050, 1400, 2099, 2449], fill=(235, 235, 235))
-    draw.rectangle([0, 2450, 2099, 2799], fill=(0, 255, 255))
-    # An off-centre dark marker inside the 1:1 crop so a centered zoom is
-    # visible (a perfectly symmetric four-quadrant image looks identical when
-    # zoomed about its centre).
-    draw.rectangle([1290, 1270, 1490, 1470], fill=(8, 8, 8))
-    test_png_buf = io.BytesIO()
-    test_img.save(test_png_buf, format="PNG")
-    test_png_bytes = test_png_buf.getvalue()
-
+    test_png_bytes = quadrant_png(marker=True)
     tmp_root = tempfile.mkdtemp(prefix="e2e-editor-pipeline-")
     upload_path = os.path.join(tmp_root, "quadrant.png")
     with open(upload_path, "wb") as fh:
@@ -2808,26 +3197,6 @@ def test_editor_preview_pipeline_and_branding(browser):
         return Image.open(
             io.BytesIO(base64.b64decode(src.split(",", 1)[1]))
         ).convert("RGB")
-
-    def current_preview(locator, timeout_ms=9000):
-        deadline = time.time() + timeout_ms / 1000.0
-        src = ""
-        while time.time() < deadline:
-            src = locator.get_attribute("src") or ""
-            if src.startswith("data:image"):
-                return src
-            page.wait_for_timeout(80)
-        return src
-
-    def preview_src(locator, previous=None, timeout_ms=9000):
-        deadline = time.time() + timeout_ms / 1000.0
-        src = ""
-        while time.time() < deadline:
-            src = locator.get_attribute("src") or ""
-            if src.startswith("data:image") and (previous is None or src != previous):
-                return src
-            page.wait_for_timeout(80)
-        return src
 
     def classify(px):
         r, g, b = px
@@ -2847,32 +3216,6 @@ def test_editor_preview_pipeline_and_branding(browser):
 
     def color_at(im, fx, fy):
         return classify(im.getpixel((int(im.width * fx), int(im.height * fy))))
-
-    def orange_bbox(im):
-        minx, miny = im.width, im.height
-        maxx = maxy = -1
-        count = 0
-        for yy in range(0, im.height, 2):
-            for xx in range(0, im.width, 2):
-                r, g, b = im.getpixel((xx, yy))
-                if r > 180 and 55 < g < 175 and b < 85:
-                    count += 1
-                    minx = min(minx, xx)
-                    maxx = max(maxx, xx)
-                    miny = min(miny, yy)
-                    maxy = max(maxy, yy)
-        return minx, miny, maxx, maxy, count
-
-    def set_range(selector, value):
-        page.locator(selector).evaluate(
-            """(el, v) => {
-                const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
-                setter.call(el, v);
-                el.dispatchEvent(new Event('input', { bubbles: true }));
-                el.dispatchEvent(new Event('change', { bubbles: true }));
-            }""",
-            str(value),
-        )
 
     def near(value, expected, tol=1e-6):
         try:
@@ -2902,10 +3245,11 @@ def test_editor_preview_pipeline_and_branding(browser):
     page.wait_for_timeout(500)
     hist = page.request.get(BASE + "/api/history").json()["items"]
     gid = hist[0]["id"]
+    master = (hist[0]["result_width"], hist[0]["result_height"])
     check(
-        "fresh admin generation starts with no saved edit",
-        not (hist[0].get("edits") or []),
-        hist[0].get("edits"),
+        "fresh admin generation matches the preview dimensions and starts with no saved edit",
+        master == (1200, 1600) and not (hist[0].get("edits") or []),
+        (master, hist[0].get("edits")),
     )
 
     actions = page.get_by_test_id("result-actions")
@@ -2937,147 +3281,61 @@ def test_editor_preview_pipeline_and_branding(browser):
         ),
     )
 
-    tab_ids = dialog.locator('[role="tab"]').evaluate_all(
-        "els => els.map(e => e.dataset.testid)"
-    )
-    check(
-        "editor tabs are ordered Size, Crop, Adjust, Brand, Finish",
-        tab_ids
-        == [
-            "editor-tab-size",
-            "editor-tab-crop",
-            "editor-tab-adjust",
-            "editor-tab-branding",
-            "editor-tab-finalize",
-        ],
-        tab_ids,
-    )
-    check(
-        "editor opens on the Size step",
-        dialog.get_by_test_id("editor-tab-size").get_attribute("aria-selected") == "true"
-        and dialog.get_by_test_id("editor-panel-size").is_visible(),
-    )
+    check_editor_tabs(page, dialog)
 
-    editor_tabs = dialog.evaluate(
-        """el => {
-            const tabs = Array.from(el.querySelectorAll('[role="tab"]'));
-            const panel = el.querySelector('[role="tabpanel"]');
-            const selectedIndex = tabs.findIndex((t) => t.getAttribute('aria-selected') === 'true');
-            return {
-                count: tabs.length,
-                controls: tabs.map((t) => t.getAttribute('aria-controls')),
-                panelId: panel ? panel.id : '',
-                panelLabelledBy: panel ? panel.getAttribute('aria-labelledby') : '',
-                selectedId: selectedIndex >= 0 ? tabs[selectedIndex].id : '',
-                selectedIndex,
-                tabIndexes: tabs.map((t) => t.tabIndex),
-            };
-        }"""
-    )
+    # The visual choices and full native menu are two ways to set the same frame.
+    check_editor_help(page, dialog, "Aspect ratio", "hover", "full resolution")
+    preset = check_ratio_menu(dialog)
+    frame = dialog.get_by_test_id("editor-crop")
+    corners = frame.locator('[role="button"][aria-label^="Resize crop from"]')
     check(
-        "editor tabs expose roving tabindex and a labelled aria-controls tabpanel",
-        editor_tabs["count"] == 5
-        and bool(editor_tabs["panelId"])
-        and all(control == editor_tabs["panelId"] for control in editor_tabs["controls"])
-        and editor_tabs["panelLabelledBy"] == editor_tabs["selectedId"]
-        and editor_tabs["selectedIndex"] == 0
-        and editor_tabs["tabIndexes"] == [0, -1, -1, -1, -1],
-        editor_tabs,
+        "Crop opens with Original and four accessible corners",
+        preset.input_value() == "original"
+        and corners.count() == 4
+        and all(handle.get_attribute("tabindex") == "0" for handle in corners.all()),
+        corners.all_text_contents(),
     )
-    dialog.get_by_test_id("editor-tab-size").focus()
-
-    def wait_for_active_editor_tab(test_id):
-        # Keyboard activation schedules a React state update; wait for the tab
-        # to be selected *and* focused instead of racing it on slower CI hosts.
-        page.wait_for_function(
-            """(id) => {
-                const el = document.querySelector(`[data-testid="${id}"]`);
-                return !!el && el.getAttribute('aria-selected') === 'true' && document.activeElement === el;
-            }""",
-            arg=test_id,
-            timeout=5000,
-        )
-
-    page.keyboard.press("ArrowRight")
-    wait_for_active_editor_tab("editor-tab-crop")
+    check_editor_help(page, dialog, "Full resolution", "hover", "pixels at full size")
+    check_crop_dimensions(dialog, master, "Original")
+    choices = dialog.get_by_role("group", name="Common aspect ratios")
+    shape_names = ["Original", "Square", "Portrait", "Story", "Wide"]
     check(
-        "editor tablist ArrowRight moves selection and focus to Crop",
-        dialog.get_by_test_id("editor-tab-crop").get_attribute("aria-selected") == "true"
-        and dialog.get_by_test_id("editor-tab-crop").evaluate(
-            "el => el === document.activeElement"
-        )
-        and dialog.get_by_test_id("editor-panel-crop").is_visible()
-        and dialog.get_by_test_id("editor-tab-crop").get_attribute("tabindex") == "0"
-        and dialog.get_by_test_id("editor-tab-size").get_attribute("tabindex") == "-1",
+        "all five quick aspect ratios have visual choices and their own help",
+        photo_action_labels(choices) == shape_names
+        and all(
+            choices.get_by_role("button", name=f"Help for {name}", exact=True).is_visible()
+            for name in shape_names
+        ),
+        photo_action_labels(choices),
     )
-    page.keyboard.press("End")
-    wait_for_active_editor_tab("editor-tab-finalize")
-    end_ok = (
-        dialog.get_by_test_id("editor-tab-finalize").get_attribute("aria-selected") == "true"
-        and dialog.get_by_test_id("editor-tab-finalize").evaluate(
-            "el => el === document.activeElement"
-        )
-    )
-    page.keyboard.press("Home")
-    wait_for_active_editor_tab("editor-tab-size")
-    home_ok = (
-        dialog.get_by_test_id("editor-tab-size").get_attribute("aria-selected") == "true"
-        and dialog.get_by_test_id("editor-tab-size").evaluate(
-            "el => el === document.activeElement"
-        )
-    )
+    preset.select_option("youtube-thumbnail")
+    wide = frame.bounding_box()
     check(
-        "editor tablist End/Home jump to Finish and Size",
-        end_ok and home_ok,
-        (end_ok, home_ok),
+        "a shape outside the quick choices uses the full menu and a matching frame",
+        abs(wide["width"] / wide["height"] - 16 / 9) < 0.02
+        and choices.locator('[aria-pressed="true"]').count() == 0,
+        wide,
     )
-    page.keyboard.press("ArrowLeft")
-    wait_for_active_editor_tab("editor-tab-finalize")
-    wrap_left = dialog.get_by_test_id("editor-tab-finalize").get_attribute("aria-selected") == "true"
-    page.keyboard.press("ArrowRight")
-    wait_for_active_editor_tab("editor-tab-size")
-    wrap_right = dialog.get_by_test_id("editor-tab-size").get_attribute("aria-selected") == "true"
-    check("editor tablist arrow keys wrap between first and last tabs", wrap_left and wrap_right)
-
-    # -- Size: target format / aspect / pixel dimensions ---------------------
+    check_crop_dimensions(dialog, (1200, 675), "16:9")
+    mouse_drag(page, frame.locator('[aria-label^="Resize crop from se"]'), -80, -45)
+    dialog.get_by_test_id("editor-stage").evaluate(
+        "el => Promise.allSettled(el.getAnimations().map(anim => anim.finished))"
+    )
+    wide_trim = crop_geometry(dialog)
+    preset.select_option("x-post")
     check(
-        "Size step owns the target preset and custom pixel inputs",
-        dialog.get_by_test_id("editor-preset").count() == 1
-        and dialog.get_by_test_id("editor-custom-w").count() == 0
-        and dialog.get_by_test_id("editor-crop-target-dims").count() == 0,
+        "changing platforms with the same 16:9 shape keeps a manually trimmed frame",
+        wide_trim["w"] < 0.95 and same_frame(wide_trim, crop_geometry(dialog)),
+        (wide_trim, crop_geometry(dialog)),
     )
-    initial_dims = dialog.get_by_test_id("editor-target-dims").inner_text().replace(",", "")
+    square = dialog.get_by_test_id("editor-preset-instagram-post")
+    square.click()
     check(
-        "Original keeps the source aspect at the native working resolution",
-        "2100 × 2800 px" in initial_dims,
-        initial_dims,
+        "the square visual preset updates the full menu",
+        preset.input_value() == "instagram-post" and square.get_attribute("aria-pressed") == "true",
+        preset.input_value(),
     )
-    dialog.get_by_test_id("editor-preset").select_option("instagram-post")
-    page.wait_for_timeout(350)
-    size_output = dialog.get_by_test_id("editor-size-output").inner_text().replace(",", "")
-    check(
-        "a platform preset sets the target aspect and pixel dimensions",
-        "1080 × 1080 px" in size_output and "Instagram Post" in size_output,
-        size_output,
-    )
-
-    # -- Crop: target-fixed frame over the full image ------------------------
-    dialog.get_by_test_id("editor-tab-crop").click()
-    page.wait_for_timeout(700)
-    check(
-        "Crop step removes the ratio select — the target is fixed in Size",
-        dialog.get_by_test_id("editor-preset").count() == 0,
-    )
-    check(
-        "crop tab exposes draggable corner handles",
-        dialog.get_by_test_id("editor-crop").locator('[role="button"]').count() == 4,
-    )
-    crop_target = dialog.get_by_test_id("editor-crop-target-dims").inner_text().replace(",", "")
-    check(
-        "Crop step shows the target dimensions chosen in Size",
-        "1080 × 1080 px" in crop_target,
-        crop_target,
-    )
+    check_crop_dimensions(dialog, (1200, 1200), "Square")
     crop_box = dialog.get_by_test_id("editor-crop").bounding_box()
     stage_box = dialog.get_by_test_id("editor-stage").bounding_box()
     check(
@@ -3091,12 +3349,11 @@ def test_editor_preview_pipeline_and_branding(browser):
         and abs(crop_box["width"] / crop_box["height"] - 1) < 0.02,
         (crop_box, stage_box),
     )
-    stage_preview = dialog.get_by_role("img", name="Edited preview")
-    stage_src = preview_src(stage_preview)
-    stage_im = decode_preview(stage_src)
+    stage_im = editor_preview(dialog)
     check(
         "crop step previews the full original before cropping",
-        abs(stage_im.width / stage_im.height - 0.75) < 0.01
+        dialog.get_by_role("img", name="Edited preview", exact=True).is_visible()
+        and abs(stage_im.width / stage_im.height - 0.75) < 0.01
         and color_at(stage_im, 0.5, 0.03) == "magenta"
         and color_at(stage_im, 0.5, 0.97) == "cyan"
         and color_at(stage_im, 0.25, 0.3) == "blue"
@@ -3106,56 +3363,100 @@ def test_editor_preview_pipeline_and_branding(browser):
         stage_im.size,
     )
 
-    dialog.get_by_test_id("editor-tab-size").click()
-    page.wait_for_timeout(600)
-    size_preview = dialog.get_by_role("img", name="Edited output preview")
-    cropped_src = preview_src(size_preview)
-    cropped_im = decode_preview(cropped_src)
+    # Moving the photo upward exposes more of the cyan bottom band. Verify
+    # actual rendered pixels as well as coordinates, then test keyboard motion.
+    centre = crop_geometry(dialog)
+    mouse_drag(page, frame, 0, -stage_box["height"] * 0.10)
+    moved = crop_geometry(dialog)
     check(
-        "square crop transfers to the Size output preview",
-        abs(cropped_im.width - cropped_im.height) <= 2
-        and color_at(cropped_im, 0.2, 0.05) == "blue"
-        and color_at(cropped_im, 0.8, 0.05) == "teal"
-        and color_at(cropped_im, 0.2, 0.95) == "purple"
-        and color_at(cropped_im, 0.8, 0.95) == "white",
-        cropped_im.size,
+        "dragging the photo up moves the retained square toward the lower edge",
+        abs(centre["y"] - 0.125) < 0.005
+        and abs(moved["y"] - centre["y"] - 0.10) < 0.01
+        and abs(moved["w"] - centre["w"]) < 0.005
+        and abs(moved["h"] - centre["h"]) < 0.005,
+        (centre, moved),
     )
-
-    # Changing the target after framing refits the crop to the new aspect.
-    dialog.get_by_test_id("editor-preset").select_option("instagram-portrait")
-    page.wait_for_timeout(450)
-    dialog.get_by_test_id("editor-tab-crop").click()
-    page.wait_for_timeout(650)
-    refit_box = dialog.get_by_test_id("editor-crop").bounding_box()
+    dialog.get_by_test_id("editor-tab-adjust").click()
+    offset_im = editor_preview(dialog)
     check(
-        "changing the target refits the crop to the new aspect",
-        refit_box and abs(refit_box["width"] / refit_box["height"] - 0.8) < 0.02,
+        "Adjust renders the photo that was framed, including the moved lower band",
+        abs(offset_im.width - offset_im.height) <= 2
+        and color_at(offset_im, 0.2, 0.03) == "blue"
+        and color_at(offset_im, 0.8, 0.03) == "teal"
+        and color_at(offset_im, 0.2, 0.95) == "cyan",
+        offset_im.size,
+    )
+    dialog.get_by_test_id("editor-tab-crop").click()
+    frame.press("Shift+ArrowDown")
+    shifted = crop_geometry(dialog)
+    frame.press("Alt+Shift+ArrowLeft")
+    shrunk = crop_geometry(dialog)
+    se = frame.locator('[aria-label^="Resize crop from se"]')
+    se.press("Shift+ArrowRight")
+    grown = crop_geometry(dialog)
+    check(
+        "arrow keys move the photo, Alt+arrows resize and the corner keys enlarge the crop",
+        abs(moved["y"] - shifted["y"] - 0.05) < 0.01
+        and shrunk["w"] < shifted["w"] - 0.02
+        and shrunk["h"] < shifted["h"] - 0.01
+        and abs(shrunk["x"] - shifted["x"]) < 0.005
+        and abs(shrunk["y"] - shifted["y"]) < 0.005
+        and same_frame(shifted, grown),
+        (moved, shifted, shrunk, grown),
+    )
+    mouse_drag(page, se, -80, -80)
+    resized = crop_geometry(dialog)
+    check(
+        "mouse corner drag shrinks the frame at fixed aspect and keeps the opposite corner anchored",
+        resized["w"] < grown["w"] - 0.05
+        and abs(resized["h"] / resized["w"] - 0.75) < 0.01
+        and abs(resized["x"] - grown["x"]) < 0.005
+        and abs(resized["y"] - grown["y"]) < 0.005,
+        (grown, resized),
+    )
+    trimmed = wait_for_edit(page, gid, lambda e: same_frame(e["crop"], resized))
+    trimmed_size = native_crop_dimensions(master, trimmed["crop"])
+    check(
+        "trimming the square auto-saves only the retained pixels without scaling back up",
+        trimmed_size[0] == trimmed_size[1] < min(master)
+        and native_edit_matches(trimmed, trimmed_size)
+        and trimmed["preset_id"] == "instagram-post"
+        and not trimmed["finalized"],
+        (trimmed_size, trimmed),
+    )
+    check_crop_dimensions(dialog, trimmed_size, "Trimmed square")
+    square.click()
+    check(
+        "reselecting the same aspect ratio preserves manual framing",
+        same_frame(resized, crop_geometry(dialog)),
+        (resized, crop_geometry(dialog)),
+    )
+    preset.select_option("instagram-portrait")
+    refit_box = frame.bounding_box()
+    check(
+        "changing shape refits the frame and synchronizes the visual preset",
+        refit_box and abs(refit_box["width"] / refit_box["height"] - 0.8) < 0.02
+        and dialog.get_by_test_id("editor-preset-instagram-portrait").get_attribute("aria-pressed") == "true",
         refit_box,
     )
-    dialog.get_by_test_id("editor-tab-size").click()
-    page.wait_for_timeout(300)
-    dialog.get_by_test_id("editor-preset").select_option("instagram-post")
-    page.wait_for_timeout(400)
-
-    # -- Adjust: cropped output only, 4 sliders, quick nudge rows -----------
+    check_crop_dimensions(dialog, (1200, 1500), "4:5")
+    preset.select_option("instagram-post")
+    check(
+        "changing shape again restores the largest centered square",
+        same_frame(centre, crop_geometry(dialog)),
+        (centre, crop_geometry(dialog)),
+    )
     dialog.get_by_test_id("editor-tab-adjust").click()
-    page.wait_for_timeout(600)
-    adjust_imgs = dialog.locator("img").evaluate_all(
-        "els => els.map(e => ({alt: e.alt || '', src: (e.getAttribute('src') || '').slice(0, 30)}))"
-    )
+    adjust_im = editor_preview(dialog)
     check(
-        "Adjust shows only the cropped output — no crop overlay or dimmed source",
+        "Adjust shows only the output canvas without the crop frame or dimmed source",
         dialog.get_by_test_id("editor-crop").count() == 0
-        and dialog.get_by_role("img", name="Edited preview").count() == 0
-        and len(adjust_imgs) == 1
-        and adjust_imgs[0]["alt"] == "Edited output preview",
-        adjust_imgs,
+        and dialog.get_by_role("img", name="Edited preview", exact=True).count() == 0
+        and dialog.get_by_role("img", name="Edited output preview", exact=True).is_visible()
+        and dialog.get_by_test_id("editor-stage").get_by_role("img").count() == 1,
     )
-    output_preview = dialog.get_by_role("img", name="Edited output preview")
-    adjust_src = current_preview(output_preview)
-    adjust_im = decode_preview(adjust_src)
     check(
-        "Adjust preview is the cropped square output only (no full-frame bands)",
+        "the centered square preview excludes both colored bands",
         abs(adjust_im.width - adjust_im.height) <= 2
         and color_at(adjust_im, 0.2, 0.05) == "blue"
         and color_at(adjust_im, 0.8, 0.05) == "teal"
@@ -3164,46 +3465,20 @@ def test_editor_preview_pipeline_and_branding(browser):
         adjust_im.size,
     )
 
-    slider_specs = {
-        "editor-tilt": ("-30", "30", "0.1"),
-        "editor-rotation": ("-180", "180", "0.1"),
-        "editor-tilt-side": ("-30", "30", "0.1"),
-        "editor-zoom": ("1", "3", "0.01"),
-    }
-    slider_attrs = {}
-    for tid in slider_specs:
-        slider = dialog.get_by_test_id(tid)
-        slider_attrs[tid] = (
-            slider.get_attribute("min"),
-            slider.get_attribute("max"),
-            slider.get_attribute("step"),
-        )
+    check_adjustment_tools(dialog)
+    check_editor_help(page, dialog, "Rotate", "focus", "ruler")
+    rotation = dialog.get_by_test_id("editor-rotation")
+    rotation.press("ArrowRight")
+    keyboard_value = float(rotation.input_value())
+    mouse_drag(page, rotation, 80, 0)
+    drag_value = float(rotation.input_value())
     check(
-        "Adjust exposes four sliders with 0.1° angle steps and 0.01x zoom steps",
-        slider_attrs == slider_specs,
-        slider_attrs,
+        "keyboard and mouse can both change the active ruler immediately",
+        keyboard_value == 0.1 and drag_value > 1
+        and dialog.get_by_test_id("slider-unlock-toast").count() == 0,
+        (keyboard_value, drag_value),
     )
-    quick_buttons = dialog.locator('[data-testid$="-quick"] button').evaluate_all(
-        "els => els.map(e => e.dataset.testid)"
-    )
-    expected_quick = [
-        f"editor-{name}-{step}"
-        for name in ("tilt", "rotation", "tilt-side")
-        for step in ("minus1", "minus01", "reset", "plus01", "plus1")
-    ]
-    check(
-        "each angle slider has a 5-button relative nudge row and Zoom has none",
-        quick_buttons == expected_quick
-        and dialog.get_by_test_id("editor-zoom-quick").count() == 0,
-        quick_buttons,
-    )
-    quick_labels = dialog.get_by_test_id("editor-tilt-quick").locator("button").all_inner_texts()
-    check(
-        "quick nudge buttons are labelled -1°, -0.1°, 0°, +0.1°, +1°",
-        [label.strip() for label in quick_labels]
-        == ["-1°", "-0.1°", "0°", "+0.1°", "+1°"],
-        quick_labels,
-    )
+    dialog.get_by_test_id("editor-rotation-reset").click()
 
     def slider_value(tid):
         return dialog.get_by_test_id(tid).input_value()
@@ -3241,104 +3516,56 @@ def test_editor_preview_pipeline_and_branding(browser):
             readout("editor-rotation"),
         ),
     )
-    dialog.get_by_test_id("editor-tilt-plus1").click()
-    page.wait_for_timeout(150)
-    tilt_plus1 = near(slider_value("editor-tilt"), 1.0)
-    dialog.get_by_test_id("editor-tilt-minus01").click()
-    page.wait_for_timeout(150)
-    tilt_minus01 = near(slider_value("editor-tilt"), 0.9)
-    dialog.get_by_test_id("editor-tilt-reset").click()
-    page.wait_for_timeout(150)
-    dialog.get_by_test_id("editor-tilt-side-plus1").click()
-    page.wait_for_timeout(150)
-    side_plus1 = near(slider_value("editor-tilt-side"), 1.0) and readout("editor-tilt-side") == "+1.0°"
-    dialog.get_by_test_id("editor-tilt-side-minus1").click()
-    page.wait_for_timeout(150)
-    side_minus1 = near(slider_value("editor-tilt-side"), 0.0)
-    dialog.get_by_test_id("editor-tilt-side-plus01").click()
-    page.wait_for_timeout(150)
-    side_plus01 = near(slider_value("editor-tilt-side"), 0.1)
-    dialog.get_by_test_id("editor-tilt-side-reset").click()
-    page.wait_for_timeout(150)
-    check(
-        "tilt and tilt side-to-side use the same relative nudge/reset semantics",
-        tilt_plus1 and tilt_minus01 and side_plus1 and side_minus1 and side_plus01
-        and near(slider_value("editor-tilt"), 0.0)
-        and near(slider_value("editor-tilt-side"), 0.0),
-        (
-            tilt_plus1,
-            tilt_minus01,
-            side_plus1,
-            side_minus1,
-            side_plus01,
-            slider_value("editor-tilt"),
-            slider_value("editor-tilt-side"),
-        ),
-    )
+    for tool in ("tilt", "tilt-side"):
+        slider = open_adjustment(dialog, tool)
+        dialog.get_by_test_id(f"editor-{tool}-plus1").click()
+        plus = (float(slider.input_value()), readout(f"editor-{tool}"))
+        dialog.get_by_test_id(f"editor-{tool}-minus01").click()
+        reduced = float(slider.input_value())
+        dialog.get_by_test_id(f"editor-{tool}-reset").click()
+        check(
+            f"{tool} has independent relative nudge and reset controls",
+            plus == (1, "+1.0°") and reduced == 0.9 and float(slider.input_value()) == 0,
+            (plus, reduced, slider.input_value()),
+        )
 
-    # Nudges clamp at the slider limits.
-    set_range("#editor-rotation", "180")
-    dialog.get_by_test_id("editor-rotation-plus1").click()
-    page.wait_for_timeout(120)
-    rot_clamped = near(slider_value("editor-rotation"), 180)
-    set_range("#editor-tilt", "30")
-    dialog.get_by_test_id("editor-tilt-plus1").click()
-    page.wait_for_timeout(120)
-    tilt_clamped = near(slider_value("editor-tilt"), 30)
-    set_range("#editor-tilt-side", "-30")
-    dialog.get_by_test_id("editor-tilt-side-minus1").click()
-    page.wait_for_timeout(120)
-    side_clamped = near(slider_value("editor-tilt-side"), -30)
-    check(
-        "quick nudges clamp at the slider limits",
-        rot_clamped and tilt_clamped and side_clamped,
-        (
-            slider_value("editor-rotation"),
-            slider_value("editor-tilt"),
-            slider_value("editor-tilt-side"),
-        ),
-    )
-    dialog.get_by_test_id("editor-rotation-reset").click()
-    dialog.get_by_test_id("editor-tilt-reset").click()
-    dialog.get_by_test_id("editor-tilt-side-reset").click()
-    page.wait_for_timeout(200)
+    for tool, limit, key, button in (
+        ("rotation", 180, "End", "plus1"),
+        ("tilt", 30, "End", "plus1"),
+        ("tilt-side", -30, "Home", "minus1"),
+    ):
+        slider = open_adjustment(dialog, tool)
+        slider.press(key)
+        dialog.get_by_test_id(f"editor-{tool}-{button}").click()
+        check(
+            f"{tool} nudges respect the keyboard-reachable limit",
+            float(slider.input_value()) == limit,
+            slider.input_value(),
+        )
+        dialog.get_by_test_id(f"editor-{tool}-reset").click()
 
-    # Each control changes the live Adjust preview, including the new tilt side.
-    base_src = current_preview(output_preview)
-    set_range("#editor-zoom", "1.25")
-    zoom_src = preview_src(output_preview, previous=base_src)
-    set_range("#editor-rotation", "37")
-    rot_src = preview_src(output_preview, previous=zoom_src)
-    set_range("#editor-tilt", "12")
-    tilt_src = preview_src(output_preview, previous=rot_src)
-    set_range("#editor-tilt-side", "5")
-    side_src = preview_src(output_preview, previous=tilt_src)
-    check(
-        "zoom, rotation, tilt and tilt side-to-side each change the live preview",
-        len({base_src, zoom_src, rot_src, tilt_src, side_src}) == 5
-        and side_src.startswith("data:image"),
-        (
-            zoom_src == base_src,
-            rot_src == zoom_src,
-            tilt_src == rot_src,
-            side_src == tilt_src,
-            [len(s) for s in (base_src, zoom_src, rot_src, tilt_src, side_src)],
-        ),
-    )
-    check(
-        "Adjust readouts show one decimal for angles and 2 decimals for zoom",
-        readout("editor-rotation") == "+37.0°"
-        and readout("editor-tilt") == "+12.0°"
-        and readout("editor-tilt-side") == "+5.0°"
-        and "1.25×" in readout("editor-zoom"),
-        (
-            readout("editor-rotation"),
-            readout("editor-tilt"),
-            readout("editor-tilt-side"),
-            readout("editor-zoom"),
-        ),
-    )
-    side_im = decode_preview(side_src)
+    # Each control must change actual pixels, including both perspective axes.
+    previous = editor_preview(dialog)
+    for tool, value, formatted in (
+        ("zoom", 1.25, "1.25×"),
+        ("rotation", 37, "+37.0°"),
+        ("tilt", 12, "+12.0°"),
+        ("tilt-side", 5, "+5.0°"),
+    ):
+        slider = open_adjustment(dialog, tool)
+        set_range_value(slider, value)
+        current = editor_preview(dialog)
+        display = readout(f"editor-{tool}")
+        check(
+            f"{tool} changes the live cropped preview and displays {formatted}",
+            # Perspective changes use a smaller pixel budget. Compare the
+            # same normalized area rather than counting a resize as an edit.
+            display == formatted and abs(current.width - current.height) <= 2
+            and ImageChops.difference(previous.resize((96, 96)), current.resize((96, 96))).getbbox() is not None,
+            (previous.size, current.size, display),
+        )
+        previous = current
+    side_im = previous
     avg_luma = sum(
         sum(side_im.getpixel((x, y)))
         for x in range(0, side_im.width, 40)
@@ -3355,26 +3582,17 @@ def test_editor_preview_pipeline_and_branding(browser):
     )
 
     # -- Draft auto-save: no Save button, no close, no success toast --------
-    draft_edit = None
-    deadline = time.time() + 15
-    while time.time() < deadline:
-        items = page.request.get(BASE + "/api/history").json()["items"]
-        latest = next((it for it in items if it["id"] == gid), None)
-        edits = (latest or {}).get("edits") or []
-        if edits and near(edits[-1].get("tilt_side"), 5):
-            draft_edit = edits[-1]
-            break
-        page.wait_for_timeout(200)
+    draft_edit = wait_for_edit(page, gid, lambda edit: edit["tilt_side"] == 5)
     check(
         "Auto-save stores a non-finalized draft without closing the editor",
-        draft_edit is not None
-        and draft_edit.get("finalized") is False
+        draft_edit.get("finalized") is False
         and bool(draft_edit.get("finalized_at")) is False
         and near(draft_edit.get("rotation"), 37)
         and near(draft_edit.get("tilt"), 12)
         and near(draft_edit.get("tilt_side"), 5)
         and near(draft_edit.get("zoom"), 1.25)
-        and near(draft_edit.get("out_w"), 1080)
+        and native_edit_matches(draft_edit, (1200, 1200))
+        and same_frame(draft_edit["crop"], centre)
         and draft_edit.get("preset_id") == "instagram-post"
         and dialog.is_visible()
         and dialog.get_by_test_id("editor-success").count() == 0,
@@ -3455,13 +3673,13 @@ def test_editor_preview_pipeline_and_branding(browser):
     page.wait_for_timeout(200)
     dialog.get_by_test_id("editor-tab-branding").click()
     page.wait_for_timeout(600)
-    brand_preview = dialog.get_by_role("img", name="Edited output preview")
-    brand_base = current_preview(brand_preview)
-    brand_im = decode_preview(brand_base)
+    brand_im = editor_preview(dialog)
     check(
         "branding preview keeps the square crop and adjustments",
-        abs(brand_im.width - brand_im.height) <= 2,
-        brand_im.size,
+        abs(brand_im.width - brand_im.height) <= 2
+        and brand_im.size == side_im.size
+        and ImageChops.difference(brand_im, side_im).getbbox() is None,
+        (brand_im.size, side_im.size),
     )
     dialog.get_by_test_id("branding-add").click()
     page.wait_for_timeout(600)
@@ -3490,7 +3708,7 @@ def test_editor_preview_pipeline_and_branding(browser):
         try:
             dialog.get_by_role("button", name="Use font E2E Font 30").wait_for(timeout=2500)
         except PlaywrightTimeoutError:
-            load_more = dialog.get_by_role("button", name=re.compile("Load more fonts"))
+            load_more = dialog.get_by_role("button", name=re.compile("^Load more fonts"))
             if load_more.count():
                 try:
                     load_more.click(timeout=4000)
@@ -3524,11 +3742,9 @@ def test_editor_preview_pipeline_and_branding(browser):
     page.wait_for_timeout(400)
     dialog.get_by_test_id("quick-position-2-0").click()
     page.wait_for_timeout(700)
-    quick_src = current_preview(brand_preview)
-    page.wait_for_timeout(200)
     x_val = float(page.locator("#watermark-x").input_value())
     y_val = float(page.locator("#watermark-y").input_value())
-    quick_im = decode_preview(quick_src)
+    quick_im = editor_preview(dialog)
     minx, miny, maxx, maxy, count = orange_bbox(quick_im)
     check(
         "quick bottom-left aligns text and logo with clean corner margins on the final crop",
@@ -3549,14 +3765,23 @@ def test_editor_preview_pipeline_and_branding(browser):
     # -- Finish: save, unlock, final download -----------------------------
     dialog.get_by_test_id("editor-tab-finalize").click()
     page.wait_for_timeout(650)
+    finish_preview = editor_preview(dialog)
+    check(
+        "Finish keeps the main branded preview without a second thumbnail",
+        dialog.get_by_test_id("editor-finalize-preview").count() == 0
+        and finish_preview.size == quick_im.size
+        and ImageChops.difference(finish_preview, quick_im).getbbox() is None,
+        (finish_preview.size, quick_im.size),
+    )
     summary_text = dialog.get_by_test_id("editor-finalize-summary").inner_text()
     summary_flat = summary_text.replace(",", "")
     check(
-        "Finish summarises the target, adjustments and branding",
-        "1080 × 1080 px" in summary_flat
-        and "Tilt +12.0°" in summary_flat
+        "Finish summarises the native crop, adjustments and branding",
+        "Crop" in summary_flat and "Target" not in summary_flat
+        and "1200 × 1200 px" in summary_flat
+        and "Vertical +12.0°" in summary_flat
         and "Rotate +37.0°" in summary_flat
-        and "Side +5.0°" in summary_flat
+        and "Horizontal +5.0°" in summary_flat
         and "Zoom 1.25×" in summary_flat
         and "Included in final image" in summary_flat,
         summary_text,
@@ -3628,6 +3853,7 @@ def test_editor_preview_pipeline_and_branding(browser):
         and near(finalized_edit.get("tilt"), 12)
         and near(finalized_edit.get("tilt_side"), 5)
         and near(finalized_edit.get("zoom"), 1.25)
+        and native_edit_matches(finalized_edit, (1200, 1200))
         and (finalized_edit.get("watermark_config") or {}).get("enabled") is True
         and (finalized_edit.get("watermark_config") or {}).get("text") == "E2E Brand",
         finalized_edit,
@@ -3689,22 +3915,17 @@ def test_editor_preview_pipeline_and_branding(browser):
     download.save_as(final_path)
     check(
         "final download filename includes the edited dimensions",
-        "8image-edited-1080x1080" in (download.suggested_filename or ""),
+        "8image-edited-1200x1200" in (download.suggested_filename or ""),
         download.suggested_filename,
     )
     with Image.open(final_path) as rendered:
         rendered_im = rendered.convert("RGB")
         check(
-            "final download is the square 1080×1080 PNG",
-            rendered.format == "PNG" and rendered.size == (1080, 1080),
+            "final download keeps the entire 1200×1200 square in the PNG",
+            rendered.format == "PNG" and rendered.size == (1200, 1200),
             (rendered.format, rendered.size),
         )
-        rendered_corners = [
-            rendered_im.getpixel((0, 0)),
-            rendered_im.getpixel((1079, 0)),
-            rendered_im.getpixel((0, 1079)),
-            rendered_im.getpixel((1079, 1079)),
-        ]
+        rendered_corners = image_corners(rendered_im)
         check(
             "final download has no black border corners",
             all(sum(c) > 30 for c in rendered_corners),
@@ -3757,19 +3978,13 @@ def test_editor_preview_pipeline_and_branding(browser):
     )
     dialog.get_by_test_id("editor-tab-adjust").click()
     page.wait_for_timeout(400)
+    restored = adjustment_values(dialog)
     check(
         "Adjust values are preserved after the final download",
-        near(dialog.get_by_test_id("editor-rotation").input_value(), 37)
-        and near(dialog.get_by_test_id("editor-zoom").input_value(), 1.25)
-        and near(dialog.get_by_test_id("editor-tilt").input_value(), 12)
-        and near(dialog.get_by_test_id("editor-tilt-side").input_value(), 5),
-        (
-            dialog.get_by_test_id("editor-rotation").input_value(),
-            dialog.get_by_test_id("editor-zoom").input_value(),
-            dialog.get_by_test_id("editor-tilt").input_value(),
-            dialog.get_by_test_id("editor-tilt-side").input_value(),
-        ),
+        restored == {"rotation": 37, "tilt": 12, "tilt-side": 5, "zoom": 1.25},
+        restored,
     )
+    open_adjustment(dialog, "rotation")
 
     # Any later edit returns the saved recipe to a draft.
     dialog.get_by_test_id("editor-rotation-plus1").click()
@@ -3783,20 +3998,10 @@ def test_editor_preview_pipeline_and_branding(browser):
         and dialog.get_by_test_id("editor-finalize").count() == 1,
         dialog.get_by_test_id("editor-finalize-state").inner_text(),
     )
-    refinal_draft = None
-    deadline = time.time() + 12
-    while time.time() < deadline:
-        items = page.request.get(BASE + "/api/history").json()["items"]
-        latest = next((it for it in items if it["id"] == gid), None)
-        edits = (latest or {}).get("edits") or []
-        if edits and near(edits[-1].get("rotation"), 38):
-            refinal_draft = edits[-1]
-            break
-        page.wait_for_timeout(200)
+    refinal_draft = wait_for_edit(page, gid, lambda edit: edit["rotation"] == 38)
     check(
         "editing a saved photo auto-saves a new draft and clears finalized",
-        refinal_draft is not None
-        and refinal_draft.get("finalized") is False
+        refinal_draft.get("finalized") is False
         and refinal_draft.get("finalized_at") is None,
         refinal_draft,
     )
@@ -3812,7 +4017,7 @@ def test_editor_preview_pipeline_and_branding(browser):
     # debounce has fired; the finalized recipe must hold the latest value and no
     # stale draft may overwrite it afterwards.
     dialog.get_by_test_id("editor-tab-adjust").click()
-    page.wait_for_timeout(250)
+    open_adjustment(dialog, "rotation")
     dialog.get_by_test_id("editor-rotation-plus1").click()
     dialog.get_by_test_id("editor-tab-finalize").click()
     page.wait_for_timeout(60)
@@ -3826,6 +4031,7 @@ def test_editor_preview_pipeline_and_branding(browser):
         "quick edit + immediate Save photo keeps the latest rotation (no stale draft wins)",
         race_edit.get("finalized") is True
         and near(race_edit.get("rotation"), 39)
+        and native_edit_matches(race_edit, (1200, 1200))
         and bool(race_edit.get("finalized_at")),
         race_edit,
     )
@@ -3905,10 +4111,10 @@ def test_editor_preview_pipeline_and_branding(browser):
         [e.get("display_name") for e in public_items[:3]],
     )
     check(
-        "public entry stores the creator's 1080×1080 final edit over the 1200×1600 raw 8K",
+        "public entry stores the creator's full 1200×1200 square over the 1200×1600 raw 8K",
         new_entry.get("edited", {}).get("has_edit") is True
         and (new_entry.get("edited", {}).get("width"), new_entry.get("edited", {}).get("height"))
-        == (1080, 1080)
+        == (1200, 1200)
         and (new_entry.get("after", {}).get("width"), new_entry.get("after", {}).get("height"))
         == (1200, 1600),
         (new_entry.get("edited"), new_entry.get("after")),
@@ -3925,7 +4131,7 @@ def test_editor_preview_pipeline_and_branding(browser):
         eminx, eminy, emaxx, emaxy, ecount = orange_bbox(edited_im)
         check(
             "public final edit has the crop applied and NEVER contains watermark branding",
-            edited_im.size == (1080, 1080) and ecount == 0,
+            edited_im.size == (1200, 1200) and ecount == 0,
             (edited_im.size, ecount, (eminx, eminy, emaxx, emaxy)),
         )
     gen_after = next(
@@ -3946,73 +4152,16 @@ def test_editor_preview_pipeline_and_branding(browser):
 
 @section
 def test_branding_edge_logo_only_and_touch_sliders(browser):
-    """Visible-ink edge placement, logo-only branding, desktop panel height and
-    the phone two-press slider lock (red + toast). Uses a fresh admin result
-    (server raw = orange-free valley) with the quadrant test image served as
-    the editor working image, so every orange pixel is branding."""
-    import base64
-    import io
-
+    """Visible-ink edge placement and logo-only branding on the desktop.
+    Then reopen that saved result on a phone for real multi-touch editing."""
     ui = UI(browser)
     page = ui.page
 
-    test_img = Image.new("RGB", (2100, 2800), (20, 20, 20))
-    draw = ImageDraw.Draw(test_img)
-    draw.rectangle([0, 0, 2099, 349], fill=(255, 0, 255))
-    draw.rectangle([0, 350, 1049, 1399], fill=(30, 70, 210))
-    draw.rectangle([1050, 350, 2099, 1399], fill=(20, 175, 155))
-    draw.rectangle([0, 1400, 1049, 2449], fill=(135, 45, 195))
-    draw.rectangle([1050, 1400, 2099, 2449], fill=(235, 235, 235))
-    draw.rectangle([0, 2450, 2099, 2799], fill=(0, 255, 255))
-    test_png = io.BytesIO()
-    test_img.save(test_png, format="PNG")
-    test_png_bytes = test_png.getvalue()
+    test_png_bytes = quadrant_png()
     tmp_root = tempfile.mkdtemp(prefix="e2e-branding-edge-")
     upload_path = os.path.join(tmp_root, "quadrant.png")
     with open(upload_path, "wb") as fh:
         fh.write(test_png_bytes)
-
-    def decode_preview(src):
-        return Image.open(
-            io.BytesIO(base64.b64decode(src.split(",", 1)[1]))
-        ).convert("RGB")
-
-    def orange_bbox(im):
-        minx, miny = im.width, im.height
-        maxx = maxy = -1
-        count = 0
-        for yy in range(0, im.height, 2):
-            for xx in range(0, im.width, 2):
-                r, g, b = im.getpixel((xx, yy))
-                if r > 180 and 55 < g < 175 and b < 85:
-                    count += 1
-                    minx = min(minx, xx)
-                    maxx = max(maxx, xx)
-                    miny = min(miny, yy)
-                    maxy = max(maxy, yy)
-        return minx, miny, maxx, maxy, count
-
-    def preview_src(editor, previous=None, timeout_ms=9000):
-        output = editor.get_by_role("img", name="Edited output preview")
-        deadline = time.time() + timeout_ms / 1000.0
-        src = ""
-        while time.time() < deadline:
-            src = output.get_attribute("src") or ""
-            if src.startswith("data:image") and (previous is None or src != previous):
-                return src
-            page.wait_for_timeout(70)
-        return src
-
-    def set_range(selector, value):
-        page.locator(selector).evaluate(
-            """(el, v) => {
-                const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
-                setter.call(el, v);
-                el.dispatchEvent(new Event('input', { bubbles: true }));
-                el.dispatchEvent(new Event('change', { bubbles: true }));
-            }""",
-            str(value),
-        )
 
     def editor_geometry():
         return page.evaluate(
@@ -4056,6 +4205,15 @@ def test_branding_edge_logo_only_and_touch_sliders(browser):
     admin_email, admin_password = config.admin_credentials()
     ui.login(admin_email, admin_password)
     page.get_by_role("heading", name="Enhance a photo").wait_for(timeout=10000)
+    # The desktop edge test substitutes solid colours for the real photo.
+    # Do not let that artificial preview replace the server's thumbnail.
+    # The phone below must compare the same source as the downloaded PNG.
+    page.route(
+        "**/api/generations/*/thumb",
+        lambda route: route.fulfill(status=200, json={"ok": True})
+        if route.request.method == "POST"
+        else route.continue_(),
+    )
     page.route(
         "**/api/generations/*/file*",
         lambda route: route.continue_()
@@ -4070,7 +4228,10 @@ def test_branding_edge_logo_only_and_touch_sliders(browser):
     page.locator('img[alt="Enhanced"]').first.wait_for(state="visible", timeout=30000)
     page.get_by_text("Your 8K photo is ready.", exact=False).first.wait_for(timeout=10000)
     page.wait_for_timeout(500)
-    gid = page.request.get(BASE + "/api/history").json()["items"][0]["id"]
+    generation = page.request.get(BASE + "/api/history").json()["items"][0]
+    gid = generation["id"]
+    master = (generation["result_width"], generation["result_height"])
+    check("logo preview fixture matches the enhanced master", master == (1200, 1600), master)
     page.get_by_test_id("open-editor").click()
     dialog = page.get_by_role("dialog", name="Edit and crop image")
     dialog.wait_for(state="visible", timeout=15000)
@@ -4081,37 +4242,85 @@ def test_branding_edge_logo_only_and_touch_sliders(browser):
     page.wait_for_timeout(650)
     desktop_geo = editor_geometry()
     check(
-        "desktop controls column fills the height under the tabs instead of stopping at 34dvh",
+        "desktop controls fill the column alongside the full photo stage",
         desktop_geo["controls"]
         and desktop_geo["controls"]["h"] >= desktop_geo["viewportH"] * 0.65
         and desktop_geo["controls"]["bottom"] >= desktop_geo["viewportH"] - 100
-        and desktop_geo["controls"]["bottom"] >= desktop_geo["stage"]["bottom"] + 10,
+        and desktop_geo["controls"]["bottom"] >= desktop_geo["stage"]["bottom"] - 2,
         desktop_geo,
     )
-    fine_states = dialog.locator(".touch-slider[data-touch-ui='fine']").evaluate_all(
-        "els => els.map(e => e.dataset.touchState)"
-    )
     check(
-        "desktop sliders are fine-pointer controls with no touch lock hint",
-        len(fine_states) >= 1
-        and all(state == "unlocked" for state in fine_states)
-        and dialog.locator('[id$="-touch-hint"]').count() == 0,
-        fine_states,
+        "Brand offers Add branding before exposing controls or overlays",
+        dialog.get_by_test_id("branding-add").is_visible()
+        and dialog.get_by_test_id("watermark-text").is_hidden()
+        and dialog.get_by_test_id("branding-overlay").is_hidden(),
     )
 
     dialog.get_by_test_id("branding-add").click()
     page.wait_for_timeout(800)
-    # Content starts open: type a short, wide word so the padded layout would
-    # previously have been the only thing clamped.
+    # The five Brand tools have their own keyboard navigation.
+    brand_tabs = dialog.get_by_role("tablist", name="Branding tools")
+    brand_tabs.get_by_role("tab", name="Text").press("End")
+    layout_tab = brand_tabs.get_by_role("tab", name="Layout")
+    check(
+        "keyboard navigation within Brand selects Layout and leaves the main tab unchanged",
+        layout_tab.get_attribute("aria-selected") == "true"
+        and layout_tab.evaluate("el => el === document.activeElement")
+        and dialog.get_by_test_id("editor-tab-branding").get_attribute("aria-selected") == "true"
+        and dialog.locator("#watermark-scale").is_visible(),
+    )
+    layout_tab.press("ArrowRight")
+    check(
+        "Brand arrow navigation wraps back to Text",
+        brand_tabs.get_by_role("tab", name="Text").get_attribute("aria-selected") == "true"
+        and dialog.get_by_test_id("watermark-text").is_visible(),
+    )
     dialog.get_by_test_id("watermark-text").fill("HHH")
     page.wait_for_timeout(700)
     dialog.get_by_test_id("branding-position-section").locator("button").first.click()
     page.wait_for_timeout(350)
 
+    check_editor_help(page, dialog, "Snap to guides", "hover", "center and thirds")
+    scale = dialog.locator("#watermark-scale")
+    initial_scale = float(scale.input_value())
+    scale.press("ArrowRight")
+    check(
+        "desktop branding ranges allow immediate keyboard adjustment",
+        float(scale.input_value()) > initial_scale
+        and dialog.locator('[id$="-touch-hint"]').count() == 0,
+        (initial_scale, scale.input_value()),
+    )
+    scale.press("ArrowLeft")
+    # Fine keyboard nudges must be able to leave a snap guide, and the
+    # switch must also control dragging on the photo.
+    dialog.get_by_test_id("quick-position-1-1").click()
+    # Quick position centres the visible ink, whose centre can differ
+    # from the font box by a few pixels. Start on the 50% slider guide.
+    set_range_value(page.locator("#watermark-x"), "0.5")
+    mark = dialog.get_by_test_id("branding-overlay")
+    mark.press("ArrowRight")
+    after_key = float(page.locator("#watermark-x").input_value())
+    page.locator("#watermark-x").press("ArrowLeft")
+    centered = float(page.locator("#watermark-x").input_value())
+    check(
+        "arrow nudges move branding away from a guide and back by one percent",
+        abs(after_key - 0.51) < 0.001 and abs(centered - 0.5) < 0.001,
+        (after_key, centered),
+    )
+    snap = dialog.get_by_role("switch", name="Snap to guides")
+    snap.click()
+    distance = dialog.get_by_test_id("editor-stage").bounding_box()["width"] * 0.018
+    mouse_drag(page, mark, distance, 0)
+    after_drag = float(page.locator("#watermark-x").input_value())
+    check(
+        "turning off Snap to guides allows a small drag away from the center",
+        0.514 < after_drag < 0.522, after_drag,
+    )
+    snap.click()
     # Drag far past the bottom-right corner with the mouse; the block must stop
     # exactly at the visible edge, not at the padded box boundary.
-    set_range("#watermark-x", "0.5")
-    set_range("#watermark-y", "0.5")
+    set_range_value(page.locator("#watermark-x"), "0.5")
+    set_range_value(page.locator("#watermark-y"), "0.5")
     page.wait_for_timeout(900)
     mid_geo = editor_geometry()
     page.mouse.move(
@@ -4127,8 +4336,7 @@ def test_branding_edge_logo_only_and_touch_sliders(browser):
     page.mouse.up()
     page.wait_for_timeout(900)
     drag_geo = check_edge("branding drag past the edge")
-    drag_src = preview_src(dialog)
-    drag_im = decode_preview(drag_src)
+    drag_im = editor_preview(dialog)
     dminx, dminy, dmaxx, dmaxy, dcount = orange_bbox(drag_im)
     check(
         "dragged letters reach the exact picture edge without being clipped outside",
@@ -4152,13 +4360,13 @@ def test_branding_edge_logo_only_and_touch_sliders(browser):
     )
 
     # Rotation must clamp the rotated visible AABB, not let corners spill out.
-    set_range("#watermark-rotation", "25")
+    set_range_value(page.locator("#watermark-rotation"), "25")
     page.wait_for_timeout(850)
-    set_range("#watermark-x", "1")
-    set_range("#watermark-y", "1")
+    set_range_value(page.locator("#watermark-x"), "1")
+    set_range_value(page.locator("#watermark-y"), "1")
     page.wait_for_timeout(1000)
     check_edge("rotated branding at the corner")
-    rotated_im = decode_preview(preview_src(dialog))
+    rotated_im = editor_preview(dialog)
     rminx, rminy, rmaxx, rmaxy, rcount = orange_bbox(rotated_im)
     check(
         "rotated branding stays fully inside the image",
@@ -4169,7 +4377,7 @@ def test_branding_edge_logo_only_and_touch_sliders(browser):
         and rmaxy <= rotated_im.height - 1,
         ((rminx, rminy, rmaxx, rmaxy), rotated_im.size, rcount),
     )
-    set_range("#watermark-rotation", "0")
+    set_range_value(page.locator("#watermark-rotation"), "0")
     page.wait_for_timeout(650)
 
     # ── Logo-only branding ─────────────────────────────────────────────────
@@ -4190,8 +4398,7 @@ def test_branding_edge_logo_only_and_touch_sliders(browser):
         and "logo-only" in dialog.get_by_test_id("branding-logo-only-note").inner_text().lower(),
         dialog.get_by_test_id("watermark-text").input_value(),
     )
-    logo_only_src = preview_src(dialog)
-    logo_only_im = decode_preview(logo_only_src)
+    logo_only_im = editor_preview(dialog)
     lminx, lminy, lmaxx, lmaxy, lcount = orange_bbox(logo_only_im)
     check(
         "logo-only preview draws the logo with no fallback domain text",
@@ -4200,8 +4407,8 @@ def test_branding_edge_logo_only_and_touch_sliders(browser):
     )
     dialog.get_by_test_id("branding-position-section").locator("button").first.click()
     page.wait_for_timeout(350)
-    set_range("#watermark-x", "1")
-    set_range("#watermark-y", "1")
+    set_range_value(page.locator("#watermark-x"), "1")
+    set_range_value(page.locator("#watermark-y"), "1")
     page.wait_for_timeout(1000)
     check_edge("logo-only branding at the corner")
 
@@ -4242,16 +4449,16 @@ def test_branding_edge_logo_only_and_touch_sliders(browser):
             wm,
         )
         check(
-            "final download payload carries the side tilt field",
-            "tilt_side" in (payload or {}) and (payload or {}).get("tilt_side") == 0,
-            (payload or {}).get("tilt_side"),
+            "final download payload carries the native dimensions and side tilt field",
+            native_edit_matches(payload or {}, master) and payload.get("tilt_side") == 0,
+            payload,
         )
         with Image.open(out_path) as rendered:
             rendered_im = rendered.convert("RGB")
             pminx, pminy, pmaxx, pmaxy, pcount = orange_bbox(rendered_im)
             check(
-                "server bake renders logo-only branding at the exact edge without clipping",
-                pcount > 100
+                "server bake keeps full resolution and renders logo-only branding at the exact edge",
+                rendered_im.size == master and pcount > 100
                 and pminx >= 0
                 and pminy >= 0
                 and pmaxx <= rendered_im.width - 1
@@ -4270,236 +4477,300 @@ def test_branding_edge_logo_only_and_touch_sliders(browser):
     ui.check_errors("branding edge and logo-only desktop")
     ui.close()
 
-    # ── Phone: sliders stay locked (red) until the two-press unlock, and
-    # scrolling over a slider scrolls the sheet without changing the value ──
+    # Reopen the very same saved photo at phone size. A tap without a drag
+    # must leave its saved status and download intact.
     ui = UI(browser, mobile=True)
     page = ui.page
     ui.login(admin_email, admin_password)
     page.get_by_role("heading", name="Enhance a photo").wait_for(timeout=10000)
     page.goto(BASE + "/history", wait_until="domcontentloaded")
     page.get_by_role("heading", name="My photos", exact=True).wait_for(timeout=10000)
-    page.wait_for_timeout(1500)
-    page.get_by_test_id("history-editing-mode").first.click()
+    edit_button = page.get_by_test_id("history-editing-mode").first
+    edit_button.tap()
     dialog = page.get_by_role("dialog", name="Edit and crop image")
     dialog.wait_for(state="visible", timeout=15000)
-    page.wait_for_timeout(800)
+    frame = dialog.get_by_test_id("editor-crop")
+    stage = dialog.get_by_test_id("editor-stage")
+    frame.wait_for(state="visible", timeout=6000)
+    check_editor_help(page, dialog, "Crop", "tap", "drag")
+    check_editor_help(page, dialog, "Aspect ratio", "tap", "full resolution")
+    check_crop_dimensions(dialog, master, "Reopened photo on mobile")
+    page.touchscreen.tap(*centre_of(frame))
+    exit_fullscreen = dialog.get_by_test_id("editor-fullscreen-exit")
+    exit_fullscreen.wait_for(state="visible", timeout=4000)
+    focus_entered = exit_fullscreen.evaluate("el => el === document.activeElement")
+    no_guides = dialog.get_by_test_id("editor-grid").count() == 0
+    exit_fullscreen.tap()
+    check(
+        "fullscreen is free of guides and returns focus to the preview button",
+        focus_entered and no_guides and dialog.get_by_test_id("editor-fullscreen-toggle")
+        .evaluate("el => el === document.activeElement"),
+    )
     dialog.get_by_test_id("editor-tab-adjust").tap()
-    page.wait_for_timeout(650)
+    dialog.get_by_test_id("editor-tool-rotation").tap()
+    rotation = dialog.get_by_test_id("editor-rotation")
+    check_phone_adjust_layout(page, dialog)
+    check_editor_help(page, dialog, "Horizontal", "tap", "grid")
+    check(
+        "tool help explains the option without selecting it",
+        dialog.get_by_test_id("editor-tool-rotation").get_attribute("aria-pressed") == "true"
+        and dialog.get_by_test_id("editor-tool-tilt-side").get_attribute("aria-pressed") == "false",
+    )
+    ruler_box = rotation.bounding_box()
+    rotation.tap(position={"x": ruler_box["width"] * 0.8, "y": ruler_box["height"] / 2})
+    page.wait_for_timeout(800)
+    unchanged = float(rotation.input_value()) == 0
+    dialog.get_by_test_id("editor-tab-finalize").tap()
+    check(
+        "tapping the photo or ruler without moving does not undo Save photo",
+        unchanged and dialog.get_by_test_id("editor-finalize-state").inner_text() == "Saved"
+        and dialog.get_by_test_id("editor-download").is_visible()
+        and page.get_by_test_id("slider-unlock-toast").count() == 0,
+    )
+    dialog.get_by_test_id("editor-tab-crop").tap()
+    original_frame = crop_geometry(dialog)
+    original_pixels = editor_preview(dialog)
+    pinch_out(page, frame)
+    zoomed = wait_for_edit(page, gid, lambda e: e["zoom"] > 1.2)
+    zoomed_pixels = editor_preview(dialog)
+    check(
+        "two fingers zoom the full photo and auto-save a draft without browser zoom",
+        1.4 < zoomed["zoom"] < 1.9 and not zoomed["finalized"]
+        and same_frame(original_frame, crop_geometry(dialog))
+        and same_frame(zoomed["crop"], original_frame)
+        and native_edit_matches(zoomed, master)
+        and abs(page.evaluate("() => visualViewport.scale") - 1) < 0.01
+        and not exit_fullscreen.is_visible()
+        and ImageChops.difference(original_pixels, zoomed_pixels).getbbox() is not None,
+        (zoomed, original_frame, crop_geometry(dialog)),
+    )
 
-    rotation = page.locator("#editor-rotation")
+    touch_drag(page, (*centre_of(frame), 33, -29))
+    panned = wait_for_edit(
+        page, gid,
+        lambda e: abs(e.get("pan_x", 0)) > 0.01 and abs(e.get("pan_y", 0)) > 0.01,
+    )
+    panned_pixels = editor_preview(dialog)
+    check(
+        "dragging a zoomed photo changes both pan axes, leaving the full crop and zoom intact",
+        0 < panned["pan_x"] <= 1 and -1 <= panned["pan_y"] < 0
+        and same_frame(panned["crop"], original_frame)
+        and native_edit_matches(panned, master)
+        and abs(panned["zoom"] - zoomed["zoom"]) < 0.01
+        and not panned["finalized"]
+        and ImageChops.difference(zoomed_pixels, panned_pixels).getbbox() is not None,
+        panned,
+    )
+    check_crop_dimensions(dialog, master, "Pinch and pan")
+    dialog.get_by_role("button", name="Close editor", exact=True).tap()
+    dialog.wait_for(state="detached", timeout=5000)
+    page.reload(wait_until="domcontentloaded")
+    edit_button.tap()
+    frame.wait_for(state="visible", timeout=8000)
+    reopened = editor_preview(dialog)
+    mean_error = ImageStat.Stat(ImageChops.difference(
+        panned_pixels.resize((60, 80)), reopened.resize((60, 80))
+    )).mean
+    check(
+        "reopening the draft after reload reproduces the panned preview",
+        max(mean_error) < 1 and same_frame(crop_geometry(dialog), original_frame),
+        mean_error,
+    )
+    dialog.get_by_test_id("editor-tab-adjust").tap()
+    dialog.get_by_test_id("editor-tool-zoom").tap()
+    zoom_input = dialog.get_by_test_id("editor-zoom")
+    check(
+        "the Zoom ruler restores the saved pinch value",
+        abs(float(zoom_input.input_value()) - panned["zoom"]) < 0.011,
+        (zoom_input.input_value(), panned["zoom"]),
+    )
+    dialog.get_by_test_id("editor-reset-mobile").tap()
+    dialog.get_by_test_id("editor-tab-crop").tap()
+    reset = wait_for_edit(
+        page, gid,
+        lambda e: e["zoom"] == 1 and e.get("pan_x") == 0 and e.get("pan_y") == 0,
+    )
+    check(
+        "Reset restores the original scale and center without removing branding",
+        reset["preset_id"] == "original" and same_frame(reset["crop"], original_frame)
+        and reset["watermark_config"]["enabled"]
+        and reset["watermark_config"]["logo"],
+        reset,
+    )
+    dialog.get_by_test_id("editor-preset-instagram-post").tap()
+    square = crop_geometry(dialog)
+    check_crop_dimensions(dialog, (1200, 1200), "Mobile square")
+
+    def check_grid():
+        check(
+            "framing guides remain visible while touching the preview",
+            dialog.get_by_test_id("editor-grid").is_visible()
+            and dialog.get_by_test_id("editor-grid").get_attribute("data-precise") == "true",
+        )
+
+    touch_drag(page, (*centre_of(frame), 0, -32), during=check_grid)
+    moved = crop_geometry(dialog)
+    check(
+        "one-finger dragging at 1× shifts the square frame through the source photo",
+        abs(square["y"] - 0.125) < 0.01 and moved["y"] > square["y"] + 0.04
+        and abs(moved["h"] - 0.75) < 0.01 and abs(moved["w"] - 1) < 0.01
+        and not exit_fullscreen.is_visible(),
+        (square, moved),
+    )
+    box = frame.bounding_box()
+    touch_drag(page, (box["x"] + box["width"] - 6, box["y"] + box["height"] - 6, -55, -55))
+    resized = crop_geometry(dialog)
+    check(
+        "the phone corner handle resizes the square with its opposite corner fixed",
+        resized["w"] < moved["w"] - 0.08
+        and abs(resized["h"] / resized["w"] - 0.75) < 0.01
+        and abs(resized["x"] - moved["x"]) < 0.01
+        and abs(resized["y"] - moved["y"]) < 0.01,
+        (moved, resized),
+    )
+    framed = wait_for_edit(page, gid, lambda e: same_frame(e["crop"], resized))
+    framed_size = native_crop_dimensions(master, framed["crop"])
+    check(
+        "the mobile crop handle reduces the saved frame to the retained native pixels",
+        framed_size[0] == framed_size[1] < min(master) and native_edit_matches(framed, framed_size),
+        (framed_size, framed),
+    )
+    check_crop_dimensions(dialog, framed_size, "Trimmed mobile square")
+
+    dialog.get_by_test_id("editor-tab-adjust").tap()
+    dialog.get_by_test_id("editor-tool-rotation").tap()
     rotation.scroll_into_view_if_needed()
-    page.wait_for_timeout(300)
-    rotation_box = rotation.bounding_box()
-    rotation_meta = rotation.evaluate(
-        """(el) => ({
-            state: el.parentElement?.dataset.touchState,
-            ui: el.parentElement?.dataset.touchUi,
-            locked: el.parentElement?.dataset.touchLocked,
-            accent: getComputedStyle(el).accentColor,
-            height: el.getBoundingClientRect().height,
-        })"""
-    )
     check(
-        "phone sliders have a 44px hit target and a locked red touch state",
-        rotation_box["height"] >= 40
-        and rotation_meta["state"] == "locked"
-        and rotation_meta["ui"] == "coarse"
-        and rotation_meta["locked"] == "true"
-        and "239, 68, 68" in rotation_meta["accent"],
-        (rotation_box, rotation_meta),
+        "the phone ruler is touch sized with no lock hint",
+        rotation.bounding_box()["height"] >= 40
+        and page.locator("#editor-rotation-touch-hint").count() == 0
+        and page.get_by_test_id("slider-unlock-toast").count() == 0,
+        rotation.bounding_box(),
     )
-    hint = page.locator("#editor-rotation-touch-hint")
+    touch_drag(page, (*centre_of(rotation), 0, -75))
     check(
-        "phone sliders explain the two-press lock and lose the old double-tap copy",
-        hint.count() == 1
-        and "tap twice to adjust" in hint.inner_text().lower()
-        and "double-tap" not in hint.inner_text().lower(),
-        hint.inner_text() if hint.count() else "missing",
-    )
-    controls = dialog.get_by_test_id("editor-controls")
-
-    def touch_drag(x1, y1, x2, y2, steps=10):
-        cdp = page.context.new_cdp_session(page)
-        try:
-            cdp.send(
-                "Input.dispatchTouchEvent",
-                {"type": "touchStart", "touchPoints": [{"x": x1, "y": y1, "id": 1}]},
-            )
-            for step in range(1, steps + 1):
-                cdp.send(
-                    "Input.dispatchTouchEvent",
-                    {
-                        "type": "touchMove",
-                        "touchPoints": [
-                            {
-                                "x": x1 + (x2 - x1) * step / steps,
-                                "y": y1 + (y2 - y1) * step / steps,
-                                "id": 1,
-                            }
-                        ],
-                    },
-                )
-                page.wait_for_timeout(20)
-            cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
-        finally:
-            cdp.detach()
-
-    base_rotation = float(rotation.input_value())
-    y_mid = rotation_box["y"] + rotation_box["height"] / 2
-    x_mid = rotation_box["x"] + rotation_box["width"] * 0.55
-    page.touchscreen.tap(rotation_box["x"] + rotation_box["width"] * 0.85, y_mid)
-    page.wait_for_timeout(500)
-    toast = page.get_by_test_id("slider-unlock-toast")
-    toast_box = toast.bounding_box() if toast.count() else None
-    check(
-        "first tap on a locked phone slider shows the corner toast and changes nothing",
-        toast.count() == 1
-        and toast.is_visible()
-        and "Press one more time to unlock" in toast.inner_text()
-        and toast.get_attribute("role") == "status"
-        and toast_box
-        and toast_box["x"] + toast_box["width"] > page.viewport_size["width"] * 0.6
-        and toast_box["y"] < page.viewport_size["height"] * 0.4
-        and float(rotation.input_value()) == base_rotation
-        and rotation.evaluate("el => el.parentElement?.dataset.touchState") == "locked",
-        (toast.inner_text() if toast.count() else "missing", toast_box, rotation.input_value()),
-    )
-
-    before_scroll = controls.evaluate("el => ({ top: el.scrollTop, sh: el.scrollHeight, ch: el.clientHeight })")
-    touch_drag(x_mid, y_mid, x_mid, y_mid - min(170, before_scroll["sh"] - before_scroll["ch"]))
-    page.wait_for_timeout(550)
-    after_scroll = controls.evaluate("el => ({ top: el.scrollTop, sh: el.scrollHeight, ch: el.clientHeight })")
-    check(
-        "vertical scroll starting on a locked slider scrolls the controls instead of changing the value",
-        float(rotation.input_value()) == base_rotation
-        and after_scroll["top"] > before_scroll["top"] + 30,
-        (rotation.input_value(), before_scroll, after_scroll),
-    )
-
-    # Bring the rotation slider back and verify a horizontal locked drag is ignored.
-    rotation.scroll_into_view_if_needed()
-    page.wait_for_timeout(300)
-    rotation_box = rotation.bounding_box()
-    y_mid = rotation_box["y"] + rotation_box["height"] / 2
-    touch_drag(
-        rotation_box["x"] + rotation_box["width"] * 0.72,
-        y_mid,
-        rotation_box["x"] + rotation_box["width"] * 0.22,
-        y_mid,
-    )
-    page.wait_for_timeout(500)
-    check(
-        "a locked horizontal swipe on a phone slider changes nothing",
-        float(rotation.input_value()) == base_rotation,
+        "a vertical swipe on the ruler leaves the photo level",
+        float(rotation.input_value()) == 0,
         rotation.input_value(),
     )
-
-    # Press twice to arm the slider; it turns orange and a drag now adjusts it.
-    tap_x = rotation_box["x"] + rotation_box["width"] * 0.38
-    page.touchscreen.tap(tap_x, y_mid)
-    page.wait_for_timeout(90)
-    page.touchscreen.tap(tap_x, y_mid)
-    page.wait_for_timeout(400)
-    armed_meta = rotation.evaluate(
-        """(el) => ({
-            state: el.parentElement?.dataset.touchState,
-            locked: el.parentElement?.dataset.touchLocked,
-            accent: getComputedStyle(el).accentColor,
-        })"""
+    rotation.scroll_into_view_if_needed()
+    touch_drag(page, (*centre_of(rotation), 75, 0))
+    one_drag = float(rotation.input_value())
+    touch_drag(page, (*centre_of(rotation), -31, 0))
+    second_drag = float(rotation.input_value())
+    check(
+        "each horizontal ruler drag adjusts immediately and relatively, without an unlock tap",
+        one_drag > 2 and 0 < second_drag < one_drag
+        and page.get_by_test_id("slider-unlock-toast").count() == 0,
+        (one_drag, second_drag),
+    )
+    dialog.get_by_test_id("editor-rotation-reset").tap()
+    values = {}
+    for tool in ("rotation", "tilt", "tilt-side"):
+        dialog.get_by_test_id(f"editor-tool-{tool}").tap()
+        slider = dialog.get_by_test_id(f"editor-{tool}")
+        touch_drag(page, (*centre_of(stage), 55, 0), during=check_grid if tool == "rotation" else None)
+        values[tool.replace("-", "_")] = float(slider.input_value())
+        check(
+            f"swiping the preview changes the selected {tool} correction",
+            abs(values[tool.replace("-", "_")]) > 0.5 and not exit_fullscreen.is_visible(),
+            values,
+        )
+    dialog.get_by_test_id("editor-tool-zoom").tap()
+    pinch_out(page, stage)
+    zoom_value = float(zoom_input.input_value())
+    touch_drag(page, (*centre_of(stage), -38, 0))
+    after_gestures = wait_for_edit(
+        page, gid, lambda e: abs(e["zoom"] - zoom_value) < 0.011 and abs(e["pan_x"]) > 0.01,
     )
     check(
-        "second press arms the phone slider (orange), hides the toast and updates its hint",
-        armed_meta["state"] == "armed"
-        and armed_meta["locked"] == "false"
-        and "249, 115, 22" in armed_meta["accent"]
-        and "Drag to adjust now" in page.locator("#editor-rotation-touch-hint").inner_text()
-        and page.get_by_test_id("slider-unlock-toast").count() == 0
-        and float(rotation.input_value()) == base_rotation,
-        (
-            armed_meta,
-            page.locator("#editor-rotation-touch-hint").inner_text(),
-            rotation.input_value(),
-        ),
-    )
-    touch_drag(
-        tap_x,
-        y_mid,
-        rotation_box["x"] + rotation_box["width"] * 0.86,
-        y_mid,
-    )
-    page.wait_for_timeout(550)
-    armed_value = float(rotation.input_value())
-    armed_recheck = rotation.evaluate(
-        "el => ({ state: el.parentElement?.dataset.touchState, accent: getComputedStyle(el).accentColor })"
-    )
-    check(
-        "dragging an armed phone slider changes its value and then re-locks (red)",
-        abs(armed_value - base_rotation) >= 15
-        and armed_recheck["state"] == "locked"
-        and "239, 68, 68" in armed_recheck["accent"]
-        and "tap twice to adjust" in page.locator("#editor-rotation-touch-hint").inner_text().lower(),
-        (base_rotation, armed_value, armed_recheck),
-    )
-    page.touchscreen.tap(
-        rotation_box["x"] + rotation_box["width"] * 0.08, y_mid
-    )
-    page.wait_for_timeout(500)
-    check(
-        "the slider re-locks after an adjustment, so the next single touch changes nothing",
-        float(rotation.input_value()) == armed_value,
-        (rotation.input_value(), armed_value),
-    )
-    check(
-        "the single touch after re-lock shows the unlock toast again",
-        page.get_by_test_id("slider-unlock-toast").count() == 1
-        and "Press one more time to unlock"
-        in page.get_by_test_id("slider-unlock-toast").inner_text(),
+        "Adjust pinch and Zoom drag preserve the crop and all three corrections in the draft",
+        1.4 < zoom_value < 1.9 and abs(after_gestures["zoom"] - zoom_value) < 0.011
+        and all(abs(after_gestures[k] - v) < 0.01 for k, v in values.items())
+        and same_frame(after_gestures["crop"], resized)
+        and after_gestures["preset_id"] == "instagram-post"
+        and native_edit_matches(after_gestures, framed_size)
+        and not after_gestures["finalized"],
+        (values, zoom_value, resized, after_gestures),
     )
 
-    # BrandingPanel ranges share the same lock component and 44px mobile target.
+    # A vertical swipe on a branding control is a scroll, never a setting change.
     dialog.get_by_test_id("editor-tab-branding").tap()
-    page.wait_for_timeout(650)
-    if dialog.get_by_test_id("branding-add").count():
-        dialog.get_by_test_id("branding-add").tap()
-        page.wait_for_timeout(800)
     dialog.get_by_test_id("branding-position-section").locator("button").first.tap()
-    page.wait_for_timeout(450)
     scale = page.locator("#watermark-scale")
     scale.scroll_into_view_if_needed()
-    page.wait_for_timeout(300)
-    scale_box = scale.bounding_box()
-    scale_meta = scale.evaluate(
-        """(el) => ({
-            state: el.parentElement?.dataset.touchState,
-            ui: el.parentElement?.dataset.touchUi,
-            locked: el.parentElement?.dataset.touchLocked,
-            accent: getComputedStyle(el).accentColor,
-            height: el.getBoundingClientRect().height,
-        })"""
-    )
-    check(
-        "branding ranges use the same locked red 44px touch lock on phones",
-        scale_box["height"] >= 40
-        and scale_meta["state"] == "locked"
-        and scale_meta["ui"] == "coarse"
-        and scale_meta["locked"] == "true"
-        and "239, 68, 68" in scale_meta["accent"]
-        and page.locator("#watermark-scale-touch-hint").count() == 1,
-        (scale_box, scale_meta),
-    )
     base_scale = float(scale.input_value())
-    page.touchscreen.tap(scale_box["x"] + scale_box["width"] * 0.14, scale_box["y"] + scale_box["height"] / 2)
-    page.wait_for_timeout(450)
+    scale_box = scale.bounding_box()
     check(
-        "single tap on a branding slider changes nothing and shows the unlock toast",
-        float(scale.input_value()) == base_scale
-        and page.get_by_test_id("slider-unlock-toast").count() == 1,
-        scale.input_value(),
+        "branding ranges offer the same direct touch target with no old lock hint",
+        scale_box["height"] >= 40 and page.locator("#watermark-scale-touch-hint").count() == 0,
+        scale_box,
     )
-
-    page.get_by_role("button", name="Close editor").click()
+    scale.tap(position={"x": scale_box["width"] * 0.8, "y": scale_box["height"] / 2})
+    check(
+        "an incidental tap on the branding track leaves size alone without showing a toast",
+        float(scale.input_value()) == base_scale and page.get_by_test_id("slider-unlock-toast").count() == 0,
+        (base_scale, scale.input_value()),
+    )
+    scroll_before = scale.bounding_box()["y"]
+    touch_drag(page, (*centre_of(scale), 0, -100))
+    page.wait_for_timeout(500)
+    scroll_after = scale.bounding_box()["y"]
+    check(
+        "vertical swipes scroll the branding controls without moving the slider",
+        float(scale.input_value()) == base_scale and scroll_before - scroll_after > 25,
+        (base_scale, scale.input_value(), scroll_before, scroll_after),
+    )
+    scale.evaluate("el => el.scrollIntoView({block: 'center', behavior: 'instant'})")
+    box = scale.bounding_box()
+    fraction = scale.evaluate("el => (+el.value - +el.min) / (+el.max - +el.min)")
+    thumb = box["x"] + 11 + (box["width"] - 22) * fraction
+    touch_drag(page, (thumb, box["y"] + box["height"] / 2, 60 if fraction < 0.5 else -60, 0))
+    changed_scale = float(scale.input_value())
+    check(
+        "one horizontal swipe changes branding size and leaves the logo visible",
+        abs(changed_scale - base_scale) > 0.05 and dialog.get_by_test_id("branding-overlay").is_visible(),
+        (base_scale, changed_scale),
+    )
+    dialog.get_by_test_id("editor-tab-finalize").tap()
+    dialog.get_by_test_id("editor-finalize").tap()
+    dialog.get_by_test_id("editor-download").wait_for(state="visible", timeout=15000)
+    saved = wait_for_edit(page, gid, lambda e: e["finalized"])
+    check(
+        "Save photo commits the touch framing, adjustments and branding together",
+        saved["crop"] == after_gestures["crop"]
+        and native_edit_matches(saved, framed_size)
+        and saved["pan_x"] == after_gestures["pan_x"]
+        and saved["pan_y"] == after_gestures["pan_y"]
+        and saved["zoom"] == after_gestures["zoom"]
+        and abs(saved["watermark_config"]["scale"] - changed_scale) < 0.001,
+        saved,
+    )
+    # This phone loaded the real fixture, unlike the intercepted desktop
+    # quadrant preview. Compare its geometry with the server-rendered PNG.
+    # Average small tiles to ignore the two renderers' interpolation differences.
+    expected = editor_preview(dialog).resize((48, 48))
+    with page.expect_download(timeout=90000) as final_download:
+        dialog.get_by_test_id("editor-download").tap()
+    with Image.open(final_download.value.path()) as downloaded:
+        actual = downloaded.convert("RGB").resize((48, 48))
+        error = ImageStat.Stat(ImageChops.difference(expected, actual)).mean
+        check(
+            "the native PNG matches the phone crop after perspective, pan and pinch",
+            downloaded.format == "PNG" and downloaded.size == framed_size and max(error) < 6,
+            (downloaded.size, framed_size, error),
+        )
+    dialog.get_by_test_id("editor-success-keep-editing").tap()
+    dialog.get_by_test_id("editor-download").wait_for(state="visible", timeout=5000)
+    # Retain saved settings while resizing to a narrower phone.
+    page.set_viewport_size({"width": 360, "height": 740})
+    dialog.get_by_test_id("editor-tab-adjust").tap()
+    dialog.get_by_test_id("editor-tool-rotation").tap()
+    check_phone_adjust_layout(page, dialog)
+    check_editor_help(page, dialog, "Angle steps", "tap", "reset")
+    dialog.get_by_role("button", name="Close editor", exact=True).tap()
     dialog.wait_for(state="detached", timeout=5000)
-    ui.check_errors("branding edge, logo-only and phone slider lock")
+    ui.check_errors("branding edge, logo-only and multi-touch editing")
     ui.close()
 
 
@@ -4886,189 +5157,54 @@ def test_paid_generator_editor_and_history(browser):
         maximize_enhanced.evaluate("el => el === document.activeElement"),
     )
 
-    # ── Editor: five steps, Size -> Crop -> Adjust -> Brand -> Finish ────
+    # ── Editor: Crop -> Adjust -> Brand -> Finish ────────────────────────
     page.get_by_test_id("open-editor").click()
     dialog = page.get_by_role("dialog", name="Edit and crop image")
     dialog.wait_for(state="visible", timeout=5000)
     page.wait_for_timeout(300)
     check(
-        "Edit & download opens the paid editor on Size with a Finish tab",
+        "Edit & download opens the paid editor on Crop with a Finish tab",
         dialog.get_by_role("heading", name="Edit & download", exact=True).is_visible()
-        and dialog.get_by_test_id("editor-tab-size").get_attribute("aria-selected") == "true"
+        and dialog.get_by_test_id("editor-tab-crop").get_attribute("aria-selected") == "true"
         and dialog.get_by_role("tab", name="Finish", exact=True).is_visible(),
     )
     check(
         "editor is full-screen on desktop",
         dialog.evaluate("el => { const r = el.getBoundingClientRect(); return r.width >= window.innerWidth - 2 && r.height >= window.innerHeight - 2; }"),
     )
-    editor_tab_ids = dialog.locator('[role="tab"]').evaluate_all(
-        "els => els.map(e => e.dataset.testid)"
-    )
-    check(
-        "paid editor tabs are ordered Size, Crop, Adjust, Brand, Finish",
-        editor_tab_ids
-        == [
-            "editor-tab-size",
-            "editor-tab-crop",
-            "editor-tab-adjust",
-            "editor-tab-branding",
-            "editor-tab-finalize",
-        ],
-        editor_tab_ids,
-    )
-    editor_tabs = dialog.evaluate(
-        """el => {
-            const tabs = Array.from(el.querySelectorAll('[role="tab"]'));
-            const panel = el.querySelector('[role="tabpanel"]');
-            const selectedIndex = tabs.findIndex((t) => t.getAttribute('aria-selected') === 'true');
-            return {
-                count: tabs.length,
-                controls: tabs.map((t) => t.getAttribute('aria-controls')),
-                panelId: panel ? panel.id : '',
-                panelLabelledBy: panel ? panel.getAttribute('aria-labelledby') : '',
-                selectedId: selectedIndex >= 0 ? tabs[selectedIndex].id : '',
-                selectedIndex,
-                tabIndexes: tabs.map((t) => t.tabIndex),
-            };
-        }"""
-    )
-    check(
-        "editor tabs expose roving tabindex and a labelled aria-controls tabpanel",
-        editor_tabs["count"] == 5
-        and bool(editor_tabs["panelId"])
-        and all(control == editor_tabs["panelId"] for control in editor_tabs["controls"])
-        and editor_tabs["panelLabelledBy"] == editor_tabs["selectedId"]
-        and editor_tabs["selectedIndex"] == 0
-        and editor_tabs["tabIndexes"] == [0, -1, -1, -1, -1],
-        editor_tabs,
-    )
-    dialog.get_by_test_id("editor-tab-size").focus()
+    check_editor_tabs(page, dialog)
 
-    def wait_for_active_editor_tab(test_id):
-        # Keyboard activation schedules a React state update; wait for the tab
-        # to be selected *and* focused instead of racing it on slower CI hosts.
-        page.wait_for_function(
-            """(id) => {
-                const el = document.querySelector(`[data-testid="${id}"]`);
-                return !!el && el.getAttribute('aria-selected') === 'true' && document.activeElement === el;
-            }""",
-            arg=test_id,
-            timeout=5000,
-        )
-
-    page.keyboard.press("ArrowRight")
-    wait_for_active_editor_tab("editor-tab-crop")
+    master = (hist["items"][0]["result_width"], hist["items"][0]["result_height"])
+    check("the paid fixture uses a 1200×1600 enhanced master", master == (1200, 1600), master)
+    check_crop_dimensions(dialog, master, "Original paid photo")
+    preset = check_ratio_menu(dialog)
     check(
-        "editor tablist ArrowRight moves selection and focus to Crop",
-        dialog.get_by_test_id("editor-tab-crop").get_attribute("aria-selected") == "true"
-        and dialog.get_by_test_id("editor-tab-crop").evaluate(
-            "el => el === document.activeElement"
-        )
-        and dialog.get_by_test_id("editor-panel-crop").is_visible()
-        and dialog.get_by_test_id("editor-tab-crop").get_attribute("tabindex") == "0"
-        and dialog.get_by_test_id("editor-tab-size").get_attribute("tabindex") == "-1",
-    )
-    page.keyboard.press("End")
-    wait_for_active_editor_tab("editor-tab-finalize")
-    end_ok = (
-        dialog.get_by_test_id("editor-tab-finalize").get_attribute("aria-selected") == "true"
-        and dialog.get_by_test_id("editor-tab-finalize").evaluate(
-            "el => el === document.activeElement"
-        )
-    )
-    page.keyboard.press("Home")
-    wait_for_active_editor_tab("editor-tab-size")
-    home_ok = (
-        dialog.get_by_test_id("editor-tab-size").get_attribute("aria-selected") == "true"
-        and dialog.get_by_test_id("editor-tab-size").evaluate(
-            "el => el === document.activeElement"
-        )
-    )
-    check(
-        "editor tablist End/Home jump to Finish and Size",
-        end_ok and home_ok,
-        (end_ok, home_ok),
-    )
-    page.keyboard.press("ArrowLeft")
-    wait_for_active_editor_tab("editor-tab-finalize")
-    wrap_left = dialog.get_by_test_id("editor-tab-finalize").get_attribute("aria-selected") == "true"
-    page.keyboard.press("ArrowRight")
-    wait_for_active_editor_tab("editor-tab-size")
-    wrap_right = dialog.get_by_test_id("editor-tab-size").get_attribute("aria-selected") == "true"
-    check("editor tablist arrow keys wrap between first and last tabs", wrap_left and wrap_right)
-
-    def set_range(selector, value):
-        page.locator(selector).evaluate(
-            """(el, v) => {
-                const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
-                setter.call(el, v);
-                el.dispatchEvent(new Event('input', { bubbles: true }));
-                el.dispatchEvent(new Event('change', { bubbles: true }));
-            }""",
-            str(value),
-        )
-
-    # Size step: target format/aspect + pixels (no separate export-mode rows).
-    initial_dims = dialog.get_by_test_id("editor-target-dims").inner_text().replace(",", "")
-    check(
-        "Size opens on Original at the generated result's native resolution",
-        f"{hist['items'][0]['result_width']} × {hist['items'][0]['result_height']} px" in initial_dims,
-        initial_dims,
-    )
-    check(
-        "Size step has no legacy Max/Platform/Custom export-mode buttons",
+        "Crop has no legacy Max/Platform/Custom export-mode buttons",
         dialog.get_by_test_id("editor-export-max").count() == 0
         and dialog.get_by_test_id("editor-export-platform").count() == 0
         and dialog.get_by_test_id("editor-export-custom").count() == 0,
     )
-    dialog.get_by_test_id("editor-preset").select_option("custom")
-    page.wait_for_timeout(250)
-    check(
-        "Custom size exposes width and height inputs on the Size step",
-        dialog.get_by_test_id("editor-custom-w").count() == 1
-        and dialog.get_by_test_id("editor-custom-h").count() == 1,
-    )
-    dialog.get_by_test_id("editor-custom-w").fill("10")
-    dialog.get_by_test_id("editor-custom-h").fill("10")
-    dialog.get_by_test_id("editor-custom-w").focus()
+    dialog.get_by_test_id("editor-preset-instagram-story").click()
+    preset.focus()
     page.keyboard.press("Escape")
     check(
-        "Escape while typing in an editor text input keeps the editor open",
-        dialog.is_visible() and page.get_by_test_id("editor-custom-w").input_value() == "10",
+        "Escape on the ratio selector keeps the editor open with the full-height Story crop",
+        dialog.is_visible() and preset.input_value() == "instagram-story"
+        and same_frame(crop_geometry(dialog), {"x": 0.125, "y": 0, "w": 0.75, "h": 1}),
     )
-    page.get_by_text("Enter whole numbers between", exact=False).wait_for(timeout=4000)
+    check_crop_dimensions(dialog, (900, 1600), "9:16 Story")
     dialog.get_by_test_id("editor-tab-finalize").click()
-    page.wait_for_timeout(400)
+    story_summary = dialog.get_by_test_id("editor-finalize-summary").inner_text().replace(",", "")
     check(
-        "out-of-range custom dimensions keep Save photo disabled",
-        dialog.get_by_test_id("editor-finalize").is_disabled()
+        "Finish can save a native 9:16 crop without offering a download before Save photo",
+        "Crop" in story_summary and "900 × 1600 px" in story_summary
+        and dialog.get_by_test_id("editor-finalize").is_enabled()
         and dialog.get_by_test_id("editor-download").count() == 0,
+        story_summary,
     )
-    dialog.get_by_test_id("editor-tab-size").click()
-    page.wait_for_timeout(250)
-    dialog.get_by_test_id("editor-custom-w").fill("640")
-    dialog.get_by_test_id("editor-custom-h").fill("480")
-    page.wait_for_timeout(350)
-    custom_dims = dialog.get_by_test_id("editor-target-dims").inner_text().replace(",", "")
-    custom_output = dialog.get_by_test_id("editor-size-output").inner_text().replace(",", "")
-    check(
-        "custom size sets the target pixel dimensions",
-        "640 × 480 px" in custom_dims and "640 × 480 px" in custom_output,
-        (custom_dims, custom_output),
-    )
-    dialog.get_by_test_id("editor-tab-finalize").click()
-    page.wait_for_timeout(400)
-    check(
-        "valid custom dimensions enable Save photo",
-        not dialog.get_by_test_id("editor-finalize").is_disabled(),
-    )
-    dialog.get_by_test_id("editor-tab-size").click()
-    page.wait_for_timeout(250)
-    dialog.get_by_test_id("editor-preset").select_option("instagram-post")
-    page.wait_for_timeout(350)
     dialog.get_by_test_id("editor-tab-crop").click()
-    page.wait_for_timeout(600)
-    crop_dims = dialog.get_by_test_id("editor-crop-target-dims").inner_text().replace(",", "")
+    dialog.get_by_test_id("editor-preset-instagram-post").click()
+    check_crop_dimensions(dialog, (1200, 1200), "Paid square")
     crop_box = page.get_by_test_id("editor-crop").bounding_box()
     stage_box = page.get_by_test_id("editor-stage").bounding_box()
     check(
@@ -5082,29 +5218,17 @@ def test_paid_generator_editor_and_history(browser):
         and abs(crop_box["width"] / crop_box["height"] - 1) < 0.02,
         (crop_box, stage_box),
     )
+    preset.select_option("instagram-portrait")
+    portrait = crop_geometry(dialog)
     check(
-        "Crop step shows the Instagram Post target dimensions from Size",
-        "1080 × 1080 px" in crop_dims,
-        crop_dims,
+        "the aspect ratio menu refits the frame to the largest centered 4:5 crop",
+        same_frame(portrait, {"x": 0, "y": 0.03125, "w": 1, "h": 0.9375}),
+        portrait,
     )
-    dialog.get_by_test_id("editor-tab-size").click()
-    page.wait_for_timeout(250)
-    dialog.get_by_test_id("editor-preset").select_option("instagram-portrait")
-    page.wait_for_timeout(350)
-    dialog.get_by_test_id("editor-tab-crop").click()
-    page.wait_for_timeout(600)
-    portrait_box = dialog.get_by_test_id("editor-crop").bounding_box()
-    check(
-        "changing the target in Size refits the crop to the new aspect",
-        portrait_box and abs(portrait_box["width"] / portrait_box["height"] - 0.8) < 0.02,
-        portrait_box,
-    )
-    dialog.get_by_test_id("editor-tab-size").click()
-    page.wait_for_timeout(250)
-    dialog.get_by_test_id("editor-preset").select_option("instagram-post")
-    page.wait_for_timeout(350)
+    portrait_size = (1200, 1500)
+    check_crop_dimensions(dialog, portrait_size, "Paid portrait")
 
-    # Adjust step: 4 sliders, 0.1° steps, relative quick nudges, tilt side.
+    # Adjust tools share a single ruler.
     dialog.get_by_test_id("editor-tab-adjust").click()
     page.wait_for_timeout(500)
     check(
@@ -5113,47 +5237,7 @@ def test_paid_generator_editor_and_history(browser):
         and dialog.get_by_role("img", name="Edited preview").count() == 0
         and dialog.get_by_test_id("editor-panel-adjust").is_visible(),
     )
-    adjust_slider_ids = dialog.locator('[data-testid="editor-panel-adjust"] input[type="range"]').evaluate_all(
-        "els => els.map(e => e.id)"
-    )
-    check(
-        "Adjust exposes the four sliders: tilt, rotation, tilt side and zoom",
-        adjust_slider_ids == ["editor-tilt", "editor-rotation", "editor-tilt-side", "editor-zoom"],
-        adjust_slider_ids,
-    )
-    angle_steps = dialog.evaluate(
-        """el => ({
-            tilt: [el.querySelector('#editor-tilt').getAttribute('min'), el.querySelector('#editor-tilt').getAttribute('max'), el.querySelector('#editor-tilt').getAttribute('step')],
-            rotation: [el.querySelector('#editor-rotation').getAttribute('min'), el.querySelector('#editor-rotation').getAttribute('max'), el.querySelector('#editor-rotation').getAttribute('step')],
-            tiltSide: [el.querySelector('#editor-tilt-side').getAttribute('min'), el.querySelector('#editor-tilt-side').getAttribute('max'), el.querySelector('#editor-tilt-side').getAttribute('step')],
-            zoom: [el.querySelector('#editor-zoom').getAttribute('min'), el.querySelector('#editor-zoom').getAttribute('max'), el.querySelector('#editor-zoom').getAttribute('step')],
-        })"""
-    )
-    check(
-        "angle sliders use 0.1° steps and Zoom uses 0.01x steps",
-        angle_steps
-        == {
-            "tilt": ["-30", "30", "0.1"],
-            "rotation": ["-180", "180", "0.1"],
-            "tiltSide": ["-30", "30", "0.1"],
-            "zoom": ["1", "3", "0.01"],
-        },
-        angle_steps,
-    )
-    quick_testids = dialog.locator('[data-testid$="-quick"] button').evaluate_all(
-        "els => els.map(e => e.dataset.testid)"
-    )
-    check(
-        "each angle slider has a 5-button quick row (-1°, -0.1°, 0°, +0.1°, +1°)",
-        quick_testids
-        == [
-            f"editor-{name}-{step}"
-            for name in ("tilt", "rotation", "tilt-side")
-            for step in ("minus1", "minus01", "reset", "plus01", "plus1")
-        ]
-        and dialog.get_by_test_id("editor-zoom-quick").count() == 0,
-        quick_testids,
-    )
+    check_adjustment_tools(dialog)
     dialog.get_by_test_id("editor-rotation-plus1").click()
     page.wait_for_timeout(150)
     rotation_plus1 = float(dialog.get_by_test_id("editor-rotation").input_value())
@@ -5169,6 +5253,7 @@ def test_paid_generator_editor_and_history(browser):
         and float(dialog.get_by_test_id("editor-rotation").input_value()) == 0.0,
         (rotation_plus1, rotation_back, dialog.get_by_test_id("editor-rotation").input_value()),
     )
+    open_adjustment(dialog, "tilt-side")
     dialog.get_by_test_id("editor-tilt-side-plus1").click()
     page.wait_for_timeout(150)
     tilt_side_plus1 = float(dialog.get_by_test_id("editor-tilt-side").input_value())
@@ -5181,41 +5266,25 @@ def test_paid_generator_editor_and_history(browser):
         tilt_side_plus1,
     )
 
-    page.get_by_test_id("editor-rotation").evaluate(
-        """(el) => {
-            const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
-            setter.call(el, '37');
-            el.dispatchEvent(new Event('input', { bubbles: true }));
-            el.dispatchEvent(new Event('change', { bubbles: true }));
-        }"""
-    )
-    page.get_by_text("+37.0°", exact=True).first.wait_for(timeout=3000)
-    check("editor rotation readout updates to +37.0°", True)
-    for sel, value in (("#editor-zoom", "1.25"), ("#editor-tilt", "12"), ("#editor-tilt-side", "5")):
-        set_range(sel, value)
-    page.wait_for_timeout(500)
+    readouts = {}
+    for tool, value in (("rotation", 37), ("zoom", 1.25), ("tilt", 12), ("tilt-side", 5)):
+        set_range_value(open_adjustment(dialog, tool), value)
+        readouts[tool] = dialog.get_by_test_id(f"editor-{tool}-value").inner_text()
     check(
-        "editor supports zoom, lean and the new tilt side-to-side slider",
-        page.get_by_text("1.25×", exact=True).count() >= 1
-        and page.get_by_text("+12.0°", exact=True).count() >= 1
-        and page.get_by_text("+5.0°", exact=True).count() >= 1,
+        "each active ruler reports its adjustment and keeps its value across tool changes",
+        readouts == {"rotation": "+37.0°", "zoom": "1.25×", "tilt": "+12.0°", "tilt-side": "+5.0°"}
+        and adjustment_values(dialog) == {"rotation": 37, "tilt": 12, "tilt-side": 5, "zoom": 1.25},
+        readouts,
     )
 
     # Draft auto-save before Save photo: persisted, not finalized.
-    draft_edit = None
-    deadline = time.time() + 15
-    while time.time() < deadline:
-        items = page.request.get(BASE + "/api/history").json()["items"]
-        latest = next((it for it in items if it["id"] == gid), None)
-        edits = (latest or {}).get("edits") or []
-        if edits and abs(float(edits[-1].get("tilt_side", 0)) - 5) < 0.01:
-            draft_edit = edits[-1]
-            break
-        page.wait_for_timeout(200)
+    draft_edit = wait_for_edit(page, gid, lambda edit: edit["tilt_side"] == 5)
     check(
-        "paid edits auto-save as a non-finalized draft that keeps tilt_side",
-        draft_edit is not None
-        and draft_edit.get("finalized") is False
+        "the 4:5 draft keeps full resolution through rotation, zoom and both perspective corrections",
+        draft_edit.get("finalized") is False
+        and native_edit_matches(draft_edit, portrait_size)
+        and draft_edit.get("preset_id") == "instagram-portrait"
+        and same_frame(draft_edit["crop"], portrait)
         and abs(float(draft_edit.get("rotation", 0)) - 37) < 0.01
         and abs(float(draft_edit.get("tilt", 0)) - 12) < 0.01
         and abs(float(draft_edit.get("tilt_side", 0)) - 5) < 0.01
@@ -5237,7 +5306,14 @@ def test_paid_generator_editor_and_history(browser):
         and dialog.get_by_test_id("editor-finalize-state").inner_text() == "Draft"
         and dialog.get_by_test_id("editor-finalize").inner_text().strip() == "Save photo",
     )
-    dialog.get_by_test_id("editor-finalize").click()
+    with page.expect_request(f"**/api/generations/{gid}/finalize", timeout=15000) as commit:
+        dialog.get_by_test_id("editor-finalize").click()
+    recipe = commit.value.post_data_json
+    check(
+        "the browser sends the full 4:5 crop and its native dimensions to Save photo",
+        native_edit_matches(recipe, portrait_size) and same_frame(recipe["crop"], portrait),
+        recipe,
+    )
     dialog.get_by_test_id("editor-download").wait_for(state="visible", timeout=15000)
     page.wait_for_timeout(400)
     check(
@@ -5261,8 +5337,9 @@ def test_paid_generator_editor_and_history(browser):
         "Save photo persists finalized=true with the complete recipe",
         finalized_edit.get("finalized") is True
         and bool(finalized_edit.get("finalized_at"))
-        and finalized_edit.get("export_mode") == "platform"
-        and finalized_edit.get("preset_id") == "instagram-post"
+        and native_edit_matches(finalized_edit, portrait_size)
+        and finalized_edit.get("preset_id") == "instagram-portrait"
+        and same_frame(finalized_edit["crop"], portrait)
         and abs(float(finalized_edit.get("tilt_side", 0)) - 5) < 0.01,
         finalized_edit,
     )
@@ -5281,14 +5358,8 @@ def test_paid_generator_editor_and_history(browser):
     )
     with Image.open(export_path) as im:
         check("final export is PNG", im.format == "PNG", im.format)
-        check("final export is 1080×1080", im.size == (1080, 1080), im.size)
-        rgb = im.convert("RGB")
-        corners = [
-            rgb.getpixel((0, 0)),
-            rgb.getpixel((1079, 0)),
-            rgb.getpixel((0, 1079)),
-            rgb.getpixel((1079, 1079)),
-        ]
+        check("paid export preserves all 1200×1500 portrait pixels", im.size == portrait_size, im.size)
+        corners = image_corners(im.convert("RGB"))
         check(
             "rotated/zoomed/tilted export has no black border corners",
             all(sum(c) > 30 for c in corners),
@@ -5296,7 +5367,7 @@ def test_paid_generator_editor_and_history(browser):
         )
     check(
         "final export filename includes the edited dimensions",
-        "8image-edited-1080x1080" in dl.suggested_filename,
+        "8image-edited-1200x1500" in dl.suggested_filename,
         dl.suggested_filename,
     )
 
@@ -5335,25 +5406,19 @@ def test_paid_generator_editor_and_history(browser):
     )
     check_saved_download(page, actions.get_by_test_id("generator-download-final"), gid, export_path, "New photo")
 
-    # Reopen: finalized state, target and all four slider values restore.
+    # Reopen and verify the saved crop and all four adjustment values.
     page.get_by_test_id("open-editor").click()
     dialog = page.get_by_role("dialog", name="Edit and crop image")
     dialog.wait_for(state="visible", timeout=8000)
     page.wait_for_timeout(500)
+    check_crop_dimensions(dialog, portrait_size, "Saved paid portrait")
     dialog.get_by_test_id("editor-tab-adjust").click()
     page.wait_for_timeout(500)
+    restored = adjustment_values(dialog)
     check(
-        "reopened editor restores rotation, zoom, tilt and tilt side",
-        dialog.get_by_test_id("editor-rotation").input_value() == "37"
-        and float(dialog.get_by_test_id("editor-zoom").input_value()) == 1.25
-        and float(dialog.get_by_test_id("editor-tilt").input_value()) == 12
-        and float(dialog.get_by_test_id("editor-tilt-side").input_value()) == 5,
-        (
-            dialog.get_by_test_id("editor-rotation").input_value(),
-            dialog.get_by_test_id("editor-zoom").input_value(),
-            dialog.get_by_test_id("editor-tilt").input_value(),
-            dialog.get_by_test_id("editor-tilt-side").input_value(),
-        ),
+        "reopened editor restores rotation, zoom and both perspective corrections",
+        restored == {"rotation": 37, "tilt": 12, "tilt-side": 5, "zoom": 1.25},
+        restored,
     )
     dialog.get_by_test_id("editor-tab-finalize").click()
     page.wait_for_timeout(500)
@@ -5366,7 +5431,7 @@ def test_paid_generator_editor_and_history(browser):
 
     # Any later edit requires saving again.
     dialog.get_by_test_id("editor-tab-adjust").click()
-    page.wait_for_timeout(300)
+    open_adjustment(dialog, "rotation")
     dialog.get_by_test_id("editor-rotation-plus1").click()
     page.wait_for_timeout(250)
     dialog.get_by_test_id("editor-tab-finalize").click()
@@ -5377,21 +5442,12 @@ def test_paid_generator_editor_and_history(browser):
         and dialog.get_by_test_id("editor-download").count() == 0
         and dialog.get_by_test_id("editor-finalize").count() == 1,
     )
-    refinal_draft = None
-    deadline = time.time() + 12
-    while time.time() < deadline:
-        items = page.request.get(BASE + "/api/history").json()["items"]
-        latest = next((it for it in items if it["id"] == gid), None)
-        edits = (latest or {}).get("edits") or []
-        if edits and abs(float(edits[-1].get("rotation", 0)) - 38) < 0.01:
-            refinal_draft = edits[-1]
-            break
-        page.wait_for_timeout(200)
+    refinal_draft = wait_for_edit(page, gid, lambda edit: edit["rotation"] == 38)
     check(
         "editing a saved photo auto-saves a new draft and clears finalized",
-        refinal_draft is not None
-        and refinal_draft.get("finalized") is False
-        and refinal_draft.get("finalized_at") is None,
+        refinal_draft.get("finalized") is False
+        and refinal_draft.get("finalized_at") is None
+        and native_edit_matches(refinal_draft, portrait_size),
         refinal_draft,
     )
     dialog.get_by_role("button", name="Close editor", exact=True).click()
@@ -5427,10 +5483,54 @@ def test_paid_generator_editor_and_history(browser):
         )
         draft_preview.get_by_test_id("history-lightbox-edit").click()
         draft_editor = draft_page.get_by_role("dialog", name="Edit and crop image")
-        draft_editor.wait_for(state="visible", timeout=10000)
+        draft_editor.get_by_test_id("editor-crop").wait_for(state="visible", timeout=10000)
         check(
-            "Edit & download from a draft in My photos starts on Size",
-            draft_editor.get_by_test_id("editor-tab-size").get_attribute("aria-selected") == "true",
+            "Edit & download from a draft in My photos starts on Crop",
+            draft_editor.get_by_test_id("editor-tab-crop").get_attribute("aria-selected") == "true"
+            and draft_editor.get_by_test_id("editor-preset").input_value() == "instagram-portrait"
+            and same_frame(crop_geometry(draft_editor), portrait),
+        )
+        check_crop_dimensions(draft_editor, portrait_size, "Reopened draft in My photos")
+        draft_editor.get_by_test_id("editor-tab-adjust").click()
+        restored = adjustment_values(draft_editor)
+        check(
+            "a newly loaded draft restores the complete revised recipe before Save photo",
+            restored == {"rotation": 38, "tilt": 12, "tilt-side": 5, "zoom": 1.25},
+            restored,
+        )
+
+        # Simulate the response from an older deployment for this tab only.
+        # Its 640×480 target must never replace the 960×720 retained pixels.
+        legacy_crop = {"x": 0.06, "y": 0.23, "w": 0.8, "h": 0.45}
+
+        def legacy_history(route):
+            response = route.fetch()
+            payload = response.json()
+            item = next(it for it in payload["items"] if it["id"] == gid)
+            item["edits"][-1].update(
+                preset_id="custom", label="Custom 640 × 480", export_mode="custom",
+                crop=legacy_crop, out_w=640, out_h=480,
+            )
+            route.fulfill(response=response, json=payload)
+
+        draft_page.route("**/api/history?*", legacy_history)
+        draft_page.reload(wait_until="domcontentloaded")
+        draft_card.get_by_test_id("history-editing-mode").click()
+        draft_editor.get_by_test_id("editor-crop").wait_for(state="visible", timeout=10000)
+        legacy_preset = check_ratio_menu(draft_editor)
+        check(
+            "a legacy custom edit opens as Saved crop with its exact off-center frame",
+            legacy_preset.locator("option:checked").inner_text().strip() == "Saved crop"
+            and same_frame(crop_geometry(draft_editor), legacy_crop),
+            (legacy_preset.input_value(), crop_geometry(draft_editor)),
+        )
+        check_crop_dimensions(draft_editor, (960, 720), "Legacy crop")
+        draft_editor.get_by_test_id("editor-tab-finalize").click()
+        legacy_summary = draft_editor.get_by_test_id("editor-finalize-summary").inner_text()
+        check(
+            "Finish preserves the saved shape and ignores the legacy export dimensions",
+            "960 × 720 px" in legacy_summary and "640 × 480" not in legacy_summary,
+            legacy_summary,
         )
     finally:
         draft_page.close()
@@ -5613,20 +5713,14 @@ def test_paid_generator_editor_and_history(browser):
     history_editor = page.get_by_role("dialog", name="Edit and crop image")
     history_editor.wait_for(state="visible", timeout=8000)
     page.wait_for_timeout(500)
+    check_crop_dimensions(history_editor, portrait_size, "Saved portrait in My photos")
     history_editor.get_by_test_id("editor-tab-adjust").click()
     page.wait_for_timeout(450)
+    restored = adjustment_values(history_editor)
     check(
         "history Edit restores the same recipe as the generator editor",
-        history_editor.get_by_test_id("editor-rotation").input_value() == "38"
-        and float(history_editor.get_by_test_id("editor-zoom").input_value()) == 1.25
-        and float(history_editor.get_by_test_id("editor-tilt").input_value()) == 12
-        and float(history_editor.get_by_test_id("editor-tilt-side").input_value()) == 5,
-        (
-            history_editor.get_by_test_id("editor-rotation").input_value(),
-            history_editor.get_by_test_id("editor-zoom").input_value(),
-            history_editor.get_by_test_id("editor-tilt").input_value(),
-            history_editor.get_by_test_id("editor-tilt-side").input_value(),
-        ),
+        restored == {"rotation": 38, "tilt": 12, "tilt-side": 5, "zoom": 1.25},
+        restored,
     )
     history_editor.get_by_test_id("editor-tab-finalize").click()
     page.wait_for_timeout(500)
@@ -5712,7 +5806,7 @@ def test_paid_marketing_watermark(browser):
             and editor.get_by_role("switch", name="Show infinity mark").count() == 0,
         )
         check(
-            "branding sections are collapsible",
+            "choosing Logo keeps the other branding tools hidden",
             editor.get_by_test_id("branding-font-section").locator("button").first.get_attribute("aria-expanded") == "false"
             and editor.get_by_test_id("branding-style-section").locator("button").first.get_attribute("aria-expanded") == "false",
         )
@@ -5760,10 +5854,11 @@ def test_paid_marketing_watermark(browser):
         )
         editor.get_by_test_id("watermark-text").blur()
         page.wait_for_timeout(500)
-        preview_src = editor.get_by_role("img", name="Edited output preview").get_attribute("src") or ""
+        preview = editor_preview(editor)
         check(
             "branding text renders in the live preview",
-            preview_src.startswith("data:image"),
+            orange_bbox(preview)[4] > 100 and editor.get_by_test_id("branding-overlay").is_visible(),
+            preview.size,
         )
 
         # The final (branded) download is only unlocked after Save photo.
@@ -5790,16 +5885,17 @@ def test_paid_marketing_watermark(browser):
         clean = Image.open(clean_path).convert("RGB")
         promo = Image.open(edited_path).convert("RGB")
         check(
-            "branding is baked into the downloaded final PNG",
-            clean.size == promo.size
+            "branding is baked into the full-resolution final PNG",
+            clean.size == promo.size == (1200, 1600)
             and ImageChops.difference(clean, promo).getbbox() is not None,
             (clean.size, promo.size),
         )
         hist = page.request.get(BASE + "/api/history").json()
-        saved_wm = hist["items"][0]["edits"][0]["watermark_config"]
+        saved_edit = hist["items"][0]["edits"][0]
+        saved_wm = saved_edit["watermark_config"]
         check(
-            "finalized recipe persists text and logo branding",
-            bool(
+            "finalized recipe persists native dimensions, text and logo branding",
+            native_edit_matches(saved_edit, clean.size) and bool(
                 saved_wm
                 and saved_wm.get("enabled")
                 and saved_wm.get("text") == "E2E Brand"
@@ -5828,14 +5924,14 @@ def test_paid_marketing_watermark(browser):
         page.wait_for_timeout(400)
         history_editor.get_by_test_id("editor-tab-branding").click()
         page.wait_for_timeout(400)
-        restored_text = history_editor.get_by_test_id("watermark-text").input_value() == "E2E Brand"
+        restored_text = history_editor.get_by_test_id("watermark-text").input_value()
         history_editor.get_by_test_id("branding-logo-section").locator("button").first.click()
         check(
             "history Edit restores branding text and logo",
-            restored_text
+            restored_text == "E2E Brand"
             and history_editor.get_by_role("img", name="Branding logo preview").count() == 1,
             (
-                history_editor.get_by_test_id("watermark-text").input_value(),
+                restored_text,
                 history_editor.get_by_role("img", name="Branding logo preview").count(),
             ),
         )
@@ -6791,6 +6887,20 @@ def test_admin_ui(browser):
         wm_btn.first.click()
         editor = page.locator('[role="dialog"][aria-label="Edit and crop image"]')
         editor.wait_for(state="visible", timeout=8000)
+        editor.get_by_test_id("editor-crop").wait_for(state="visible", timeout=5000)
+        steps = editor.get_by_role("tablist", name="Editing steps").get_by_role("tab")
+        check(
+            "the admin copy editor keeps native Crop & ratio, Branding and Save edited copy",
+            [tab.get_attribute("aria-label") for tab in steps.all()] == ["Crop & ratio", "Branding"]
+            and editor.get_by_test_id("editor-crop").is_visible()
+            and editor.get_by_test_id("editor-apply").inner_text().strip() == "Save edited copy",
+            steps.all_inner_texts(),
+        )
+        source = next(e["after"] for e in public_after_approve if e["display_name"] == "Golden Buddha")
+        copy_side = min(source["width"], source["height"])
+        copy_size = (copy_side, copy_side)
+        check_ratio_menu(editor).select_option("instagram-post")
+        check_crop_dimensions(editor, copy_size, "Admin marketing square")
         editor.get_by_test_id("editor-tab-branding").click()
         editor.get_by_test_id("branding-add").click()
         editor.get_by_test_id("watermark-text").fill("E2E Promo")
@@ -6801,20 +6911,23 @@ def test_admin_ui(browser):
             editor.get_by_test_id("watermark-text").input_value() == "E2E Promo",
         )
         editor.get_by_test_id("branding-font-section").locator("button").first.click()
+        check("Brand includes a font catalog", editor.get_by_test_id("watermark-font-catalog").is_visible())
         editor.get_by_test_id("branding-style-section").locator("button").first.click()
+        check(
+            "Style offers outline settings",
+            editor.get_by_role("switch", name="Enable text outline").is_visible()
+            and editor.locator("#watermark-outline-width").count() == 1,
+        )
         editor.get_by_test_id("branding-position-section").locator("button").first.click()
         check(
-            "branding editor exposes deep customization controls",
-            editor.get_by_test_id("watermark-font-catalog").count() == 1
-            and editor.locator("#watermark-weight").count() == 1
-            and editor.locator("#watermark-letter-spacing").count() == 1
-            and editor.locator("#watermark-opacity").count() == 1
-            and editor.locator("#watermark-outline-width").count() == 1
-            and editor.locator("#watermark-rotation").count() == 1
-            and editor.locator('[role="switch"][aria-label="Enable text outline"]').count() == 1
-            and editor.locator('[role="switch"][aria-label="Snap to guides"]').count() == 1
-            and editor.get_by_text("guides magnet at center and thirds", exact=False).count() >= 1,
+            "Layout exposes deep customization controls",
+            editor.locator("#watermark-weight").is_visible()
+            and editor.locator("#watermark-letter-spacing").is_visible()
+            and editor.locator("#watermark-opacity").is_visible()
+            and editor.locator("#watermark-rotation").is_visible()
+            and editor.get_by_role("switch", name="Snap to guides").is_visible(),
         )
+        check_editor_help(page, editor, "Snap to guides", "hover", "center and thirds")
         editor.wait_for(state="visible", timeout=5000)
         editor.get_by_test_id("editor-apply").click()
         page.get_by_text("Edited copy saved", exact=False).first.wait_for(timeout=10000)
@@ -6826,11 +6939,21 @@ def test_admin_ui(browser):
         admin_entries = page.request.get(BASE + "/api/admin/showcase").json()["entries"]
         golden = next(e for e in admin_entries if e["display_name"] == "Golden Buddha")
         check(
-            "showcase entry stays clean while marketing copy exists",
+            "showcase entry stays clean while a native square marketing copy exists",
             golden["after"]["is_modified"] is False
-            and golden["marketing"]["available"] is True,
-            golden,
+            and golden["marketing"]["available"] is True
+            and (golden["marketing"]["width"], golden["marketing"]["height"]) == copy_size
+            and (golden["after"]["width"], golden["after"]["height"]) == (source["width"], source["height"]),
+            (golden["marketing"], golden["after"]),
         )
+        with page.expect_download(timeout=30000) as marketing_copy:
+            golden_card.get_by_role("button", name="Download copy", exact=True).click()
+        with Image.open(marketing_copy.value.path()) as downloaded:
+            check(
+                "Download copy returns the full cropped PNG",
+                downloaded.format == "PNG" and downloaded.size == copy_size,
+                (downloaded.size, copy_size),
+            )
         page.wait_for_timeout(500)
 
     # Landing demo tab: How it works uploads + position numbers.
@@ -7064,6 +7187,8 @@ def test_public_gallery_updates_and_ordering(browser):
     golden_edited_before = page.request.get(BASE + golden_before["edited"]["download_url"]).body()
     golden_display_before = page.request.get(BASE + golden_before["edited"]["display_url"]).body()
     golden_raw_before = page.request.get(BASE + golden_before["after"]["download_url"]).body()
+    golden_side = min(image_size(golden_raw_before))
+    golden_size = (golden_side, golden_side)
 
     # ── Admin update: published immediately and moves to the front ─────────
     admin_history = page.request.get(BASE + "/api/history").json()["items"]
@@ -7090,21 +7215,13 @@ def test_public_gallery_updates_and_ordering(browser):
     editor = page.get_by_role("dialog", name="Edit and crop image")
     editor.wait_for(state="visible", timeout=15000)
     page.wait_for_timeout(600)
-    editor.get_by_test_id("editor-tab-size").click()
+    editor.get_by_test_id("editor-tab-crop").click()
     page.wait_for_timeout(300)
     editor.get_by_test_id("editor-preset").select_option("instagram-post")
-    page.wait_for_timeout(500)
+    check_crop_dimensions(editor, golden_size, "Admin Community crop")
     editor.get_by_test_id("editor-tab-adjust").click()
     page.wait_for_timeout(500)
-    page.locator("#editor-rotation").evaluate(
-        """(el, v) => {
-            const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
-            setter.call(el, v);
-            el.dispatchEvent(new Event('input', { bubbles: true }));
-            el.dispatchEvent(new Event('change', { bubbles: true }));
-        }""",
-        str(target_rotation),
-    )
+    set_range_value(open_adjustment(editor, "rotation"), target_rotation)
     page.get_by_text(f"{target_rotation:+.1f}°", exact=True).first.wait_for(timeout=3000)
     editor.get_by_test_id("editor-tab-finalize").click()
     page.wait_for_timeout(500)
@@ -7141,8 +7258,8 @@ def test_public_gallery_updates_and_ordering(browser):
     )
     with Image.open(io.BytesIO(base64.b64decode(upd_preview_src.split(",", 1)[1]))) as upd_im:
         check(
-            "admin update modal preview is the recropped 1000px square final edit, not the raw thumb",
-            max(upd_im.size) == 1000 and abs(upd_im.width - upd_im.height) <= 2,
+            "admin update preview is capped at 1000px and follows the new square crop",
+            max(upd_im.size) == min(1000, golden_side) and abs(upd_im.width - upd_im.height) <= 2,
             upd_im.size,
         )
     update_modal.get_by_test_id("showcase-caption").fill(
@@ -7164,15 +7281,16 @@ def test_public_gallery_updates_and_ordering(browser):
         and golden_after["caption"] == "Updated final edit caption from admin.",
         [e["display_name"] for e in after_admin[:3]],
     )
+    golden_edited_after = page.request.get(BASE + golden_after["edited"]["download_url"]).body()
     check(
-        "admin update stores the new 1080×1080 final edit over the untouched raw 8K",
-        (golden_after["edited"]["width"], golden_after["edited"]["height"]) == (1080, 1080)
+        "admin update stores the native square final edit over the untouched raw 8K",
+        (golden_after["edited"]["width"], golden_after["edited"]["height"]) == golden_size
+        and image_size(golden_edited_after) == golden_size
         and golden_after["after"]["width"] == golden_before["after"]["width"]
         and golden_after["after"]["height"] == golden_before["after"]["height"]
         and page.request.get(BASE + golden_after["after"]["download_url"]).body()
         == golden_raw_before
-        and page.request.get(BASE + golden_after["edited"]["download_url"]).body()
-        != golden_edited_before
+        and golden_edited_after != golden_edited_before
         and page.request.get(BASE + golden_after["edited"]["display_url"]).body()
         != golden_display_before,
         (golden_after["edited"], golden_before["edited"], golden_after["after"]),
@@ -7202,6 +7320,8 @@ def test_public_gallery_updates_and_ordering(browser):
     jamie_id = jamie_before["id"]
     jamie_edited_before = page.request.get(BASE + jamie_before["edited"]["download_url"]).body()
     jamie_raw_before = page.request.get(BASE + jamie_before["after"]["download_url"]).body()
+    jamie_side = min(image_size(jamie_raw_before))
+    jamie_size = (jamie_side, jamie_side)
 
     page.goto(BASE + "/history", wait_until="domcontentloaded")
     page.get_by_role("heading", name="My photos", exact=True).wait_for(timeout=10000)
@@ -7226,21 +7346,13 @@ def test_public_gallery_updates_and_ordering(browser):
     editor = page.get_by_role("dialog", name="Edit and crop image")
     editor.wait_for(state="visible", timeout=15000)
     page.wait_for_timeout(600)
-    editor.get_by_test_id("editor-tab-size").click()
+    editor.get_by_test_id("editor-tab-crop").click()
     page.wait_for_timeout(300)
     editor.get_by_test_id("editor-preset").select_option("instagram-post")
-    page.wait_for_timeout(500)
+    check_crop_dimensions(editor, jamie_size, "Customer Community crop")
     editor.get_by_test_id("editor-tab-adjust").click()
     page.wait_for_timeout(500)
-    page.locator("#editor-tilt-side").evaluate(
-        """(el, v) => {
-            const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
-            setter.call(el, v);
-            el.dispatchEvent(new Event('input', { bubbles: true }));
-            el.dispatchEvent(new Event('change', { bubbles: true }));
-        }""",
-        str(target_tilt_side),
-    )
+    set_range_value(open_adjustment(editor, "tilt-side"), target_tilt_side)
     page.get_by_text(f"{target_tilt_side:+.1f}°", exact=True).first.wait_for(timeout=3000)
     editor.get_by_test_id("editor-tab-finalize").click()
     page.wait_for_timeout(500)
@@ -7336,13 +7448,14 @@ def test_public_gallery_updates_and_ordering(browser):
         and jamie_final is not None
         and jamie_final.get("caption") == "Customer updated caption — pending review"
         and (jamie_final.get("edited", {}).get("width"), jamie_final.get("edited", {}).get("height"))
-        == (1080, 1080),
+        == jamie_size,
         [(e["display_name"], e.get("caption")) for e in public_final[:3]],
     )
+    jamie_edited_after = page.request.get(BASE + jamie_final["edited"]["download_url"]).body()
     check(
-        "customer update replaces the final edit but keeps the raw 8K untouched",
-        page.request.get(BASE + jamie_final["edited"]["download_url"]).body()
-        != jamie_edited_before
+        "customer update preserves every pixel inside the crop and keeps the raw 8K untouched",
+        jamie_edited_after != jamie_edited_before
+        and image_size(jamie_edited_after) == jamie_size
         and page.request.get(BASE + jamie_final["after"]["download_url"]).body()
         == jamie_raw_before,
     )
@@ -7453,8 +7566,15 @@ def test_admin_promo_watermark_preview_export_parity(browser):
             (page.locator("#watermark-x").input_value(), page.locator("#watermark-y").input_value()),
         )
         page.wait_for_timeout(400)
-        preview_src = editor.get_by_role("img", name="Edited output preview").get_attribute("src") or ""
-        check("branding preview renders on the editor stage", preview_src.startswith("data:image"))
+        preview = editor_preview(editor)
+        left, top, right, bottom, orange_count = orange_bbox(preview)
+        check(
+            "the branded preview renders at the snapped center",
+            orange_count > 100
+            and abs((left + right) / 2 - preview.width / 2) < preview.width * 0.05
+            and abs((top + bottom) / 2 - preview.height / 2) < preview.height * 0.05,
+            (preview.size, (left, top, right, bottom), orange_count),
+        )
         editor.get_by_test_id("editor-tab-finalize").click()
         page.wait_for_timeout(500)
         editor.get_by_test_id("editor-finalize").click()
@@ -7469,9 +7589,10 @@ def test_admin_promo_watermark_preview_export_parity(browser):
         saved_edit = hist["items"][0]["edits"][0]
         saved_wm = saved_edit["watermark_config"]
         check(
-            "saved edit keeps deep branding customization",
+            "saved edit keeps full resolution and deep branding customization",
             saved_wm
             and saved_edit.get("finalized") is True
+            and native_edit_matches(saved_edit, (1200, 1600))
             and saved_wm["text"] == "Parity Promo"
             and saved_wm["outline"] is True
             and abs(saved_wm["x"] - 0.5) < 0.001
@@ -7695,8 +7816,8 @@ def test_mobile_responsive(browser):
                     const r = el.getBoundingClientRect();
                     return { x: r.x, y: r.y, w: r.width, h: r.height };
                 };
-                const tablist = document.querySelector('[role="tablist"]');
-                const tabs = Array.from(document.querySelectorAll('[role="tab"]'));
+                const tablist = document.querySelector('[data-testid="editor-tab-crop"]').closest('[role="tablist"]');
+                const tabs = Array.from(tablist.querySelectorAll('[role="tab"]'));
                 return {
                     stage: rect('[data-testid="editor-stage"]'),
                     stageArea: rect('[data-testid="editor-stage-area"]'),
@@ -7737,9 +7858,9 @@ def test_mobile_responsive(browser):
         "mobile editor fits the viewport with a bottom tab rail and top actions",
         geo["overflow"]["sw"] <= geo["overflow"]["iw"] + 1
         and geo["tabScroll"]["sw"] <= geo["tabScroll"]["cw"] + 1
-        and len(geo["tabs"]) == 5
+        and len(geo["tabs"]) == 4
         and [tab["label"] for tab in geo["tabs"]]
-        == ["Size", "Crop", "Adjust", "Brand", "Finish"]
+        == ["Crop", "Adjust", "Brand", "Finish"]
         and all(
             tab["w"] > 0 and tab["h"] >= 40 and tab["y"] > geo["controls"]["y"]
             for tab in geo["tabs"]
@@ -7771,17 +7892,27 @@ def test_mobile_responsive(browser):
         and collapsed["controls"]["h"] <= 64
         and collapsed["stageArea"]["h"] >= open_h * 1.15
         and collapsed["stageArea"]["h"] >= vp["h"] * 0.7
-        and not editor.get_by_test_id("editor-panel-size").is_visible(),
+        and not editor.get_by_test_id("editor-panel-crop").is_visible(),
         (open_h, collapsed["stageArea"], collapsed["controls"]),
     )
     editor.get_by_test_id("editor-sheet-toggle").tap()
+    check(
+        "the sheet handle restores the same crop controls",
+        editor.get_by_test_id("editor-sheet-toggle").get_attribute("aria-expanded") == "true"
+        and editor.get_by_test_id("editor-panel-crop").is_visible(),
+    )
+    editor.get_by_test_id("editor-sheet-toggle").tap()
+    editor.get_by_test_id("editor-tab-adjust").tap()
+    editor.get_by_test_id("editor-panel-adjust").wait_for(state="visible", timeout=4000)
+    check(
+        "selecting another tab brings the collapsed controls back",
+        editor.get_by_test_id("editor-sheet-toggle").get_attribute("aria-expanded") == "true"
+        and editor.get_by_test_id("editor-tool-rotation").is_visible(),
+    )
+    editor.get_by_test_id("editor-tab-crop").tap()
     page.wait_for_timeout(450)
 
-    stage_box = editor.get_by_test_id("editor-stage").bounding_box()
-    page.touchscreen.tap(
-        stage_box["x"] + stage_box["width"] / 2,
-        stage_box["y"] + stage_box["height"] / 2,
-    )
+    page.touchscreen.tap(*centre_of(editor.get_by_test_id("editor-crop")))
     page.wait_for_timeout(450)
     fs = editor_geometry()
     check(
@@ -7796,11 +7927,7 @@ def test_mobile_responsive(browser):
         ),
         (fs, vp),
     )
-    stage_box = editor.get_by_test_id("editor-stage").bounding_box()
-    page.touchscreen.tap(
-        stage_box["x"] + stage_box["width"] / 2,
-        stage_box["y"] + stage_box["height"] / 2,
-    )
+    page.touchscreen.tap(*centre_of(editor.get_by_test_id("editor-stage")))
     page.wait_for_timeout(450)
     back = editor_geometry()
     check(
@@ -7824,26 +7951,41 @@ def test_mobile_responsive(browser):
 
     editor.get_by_test_id("editor-tab-branding").tap()
     page.wait_for_timeout(500)
-    check(
-        "branding sections act as a single-open accordion",
-        editor.get_by_test_id("branding-content-section").locator("button").first.get_attribute("aria-expanded") == "true"
-        and editor.get_by_test_id("branding-logo-section").locator("button").first.get_attribute("aria-expanded") == "false"
-        and editor.get_by_test_id("branding-position-section").locator("button").first.get_attribute("aria-expanded") == "false",
-    )
-    if editor.get_by_test_id("branding-add").count():
+    if editor.get_by_test_id("branding-add").is_visible():
+        check_editor_help(page, editor, "Add branding", "tap", "download")
         editor.get_by_test_id("branding-add").tap()
-        page.wait_for_timeout(900)
-    editor.get_by_test_id("branding-logo-section").locator("button").first.tap()
-    page.wait_for_timeout(250)
-    editor.get_by_test_id("branding-position-section").locator("button").first.tap()
-    page.wait_for_timeout(300)
+    brand_tools = editor.get_by_role("tablist", name="Branding tools")
+    brand_tabs = brand_tools.get_by_role("tab")
+    brand_panels = editor.get_by_test_id("branding-panel").get_by_role("tabpanel")
     check(
-        "opening one branding section closes the previous one",
-        editor.get_by_test_id("branding-position-section").locator("button").first.get_attribute("aria-expanded") == "true"
-        and editor.get_by_test_id("branding-logo-section").locator("button").first.get_attribute("aria-expanded") == "false"
-        and editor.get_by_test_id("branding-content-section").locator("button").first.get_attribute("aria-expanded") == "false"
-        and editor.get_by_test_id("quick-position-2-0").count() == 1,
+        "mobile Brand offers five touch-sized tools starting on Text",
+        brand_tabs.all_inner_texts() == ["Text", "Logo", "Font", "Style", "Layout"]
+        and all(tab.bounding_box()["height"] >= 40 for tab in brand_tabs.all())
+        and brand_tools.get_by_role("tab", name="Text").get_attribute("aria-selected") == "true"
+        and brand_panels.count() == 1
+        and editor.get_by_test_id("watermark-text").is_visible()
+        and editor.get_by_test_id("branding-remove").is_visible(),
+        brand_tabs.all_inner_texts(),
     )
+    brand_tools.get_by_role("tab", name="Logo").tap()
+    check(
+        "choosing Logo hides Text and keeps the editor on Brand",
+        editor.get_by_role("switch", name="Show logo with branding").is_visible()
+        and editor.get_by_test_id("watermark-text").is_hidden()
+        and editor.get_by_test_id("editor-tab-branding").get_attribute("aria-selected") == "true",
+    )
+    brand_tools.get_by_role("tab", name="Layout").tap()
+    check(
+        "Layout shows the nine quick positions with one visible panel",
+        brand_tools.get_by_role("tab", name="Layout").get_attribute("aria-selected") == "true"
+        and brand_panels.count() == 1
+        and editor.get_by_role("switch", name="Show logo with branding").is_hidden()
+        and editor.get_by_role("group", name="Quick branding position").locator("button").count() == 9,
+    )
+    check_editor_help(page, editor, "Layout", "tap", "position")
+    # Start centered so this drag is independent of the last saved position.
+    editor.get_by_test_id("quick-position-1-1").tap()
+    page.wait_for_timeout(300)
     overlay = editor.get_by_test_id("branding-overlay")
     overlay.wait_for(state="visible", timeout=8000)
     ob = overlay.bounding_box()
@@ -7853,36 +7995,7 @@ def test_mobile_responsive(browser):
     y1 = ob["y"] + ob["height"] / 2
     x2 = x1 - min(50, vp["w"] * 0.14)
     y2 = y1 - min(70, vp["h"] * 0.1)
-    used_touch = False
-    try:
-        cdp = page.context.new_cdp_session(page)
-        cdp.send(
-            "Input.dispatchTouchEvent",
-            {"type": "touchStart", "touchPoints": [{"x": x1, "y": y1, "id": 1}]},
-        )
-        for step in range(1, 9):
-            cdp.send(
-                "Input.dispatchTouchEvent",
-                {
-                    "type": "touchMove",
-                    "touchPoints": [
-                        {
-                            "x": x1 + (x2 - x1) * step / 8,
-                            "y": y1 + (y2 - y1) * step / 8,
-                            "id": 1,
-                        }
-                    ],
-                },
-            )
-            page.wait_for_timeout(20)
-        cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
-        cdp.detach()
-        used_touch = True
-    except Exception:
-        page.mouse.move(x1, y1)
-        page.mouse.down()
-        page.mouse.move(x2, y2, steps=10)
-        page.mouse.up()
+    touch_drag(page, (x1, y1, x2 - x1, y2 - y1))
     page.wait_for_timeout(450)
     after_x = float(page.locator("#watermark-x").input_value())
     after_y = float(page.locator("#watermark-y").input_value())
@@ -7890,9 +8003,9 @@ def test_mobile_responsive(browser):
         "branding can be positioned by dragging it directly on the image",
         abs(after_x - before_x) > 0.01
         and abs(after_y - before_y) > 0.01,
-        (before_x, before_y, after_x, after_y, used_touch),
+        (before_x, before_y, after_x, after_y),
     )
-    editor.get_by_role("button", name="Close editor").click()
+    editor.get_by_role("button", name="Close editor", exact=True).click()
     editor.wait_for(state="detached", timeout=5000)
 
     ui.check_errors("mobile responsive")

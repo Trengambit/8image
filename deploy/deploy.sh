@@ -3,10 +3,11 @@
 #   bash /srv/8image/app/deploy/deploy.sh
 #
 # Pulls the current branch (fast-forward only), installs Python dependencies,
-# rebuilds the frontend with a backup of the previous dist, runs the backend
+# builds a private candidate from tracked files, runs the backend
 # test suite against that fresh build (skip with SKIP_TESTS=1), runs the
 # Playwright UI deploy gate against a fresh isolated tests/e2e_server.py on
-# 127.0.0.1:5566, restarts 8image.service and verifies /api/health. If the
+# 127.0.0.1:5566, restarts 8image.service, verifies /api/health and only
+# then makes the tested frontend live. If the
 # build, backend tests, UI gate or restart fails, the script aborts/rolls back
 # and restores the previous frontend build; it does not revert DB data,
 # migrations or media.
@@ -37,6 +38,7 @@ E2E_BASE_URL="http://127.0.0.1:${E2E_PORT}"
 E2E_FIREFOX_ONLY="test_public_pages,test_editor_preview_pipeline_and_branding,test_paid_generator_editor_and_history,test_paid_marketing_watermark"
 SUDO_CMD="${SUDO_CMD:-}"
 BACKUP_DIR=""
+CANDIDATE_DIR=""
 UI_LOG_DIR=""
 UI_SERVER_PID=""
 DIST_RESTORE_PENDING=0
@@ -68,10 +70,8 @@ cleanup() {
     wait "$UI_SERVER_PID" 2>/dev/null || true
     UI_SERVER_PID=""
   fi
-  if [ "$DIST_RESTORE_PENDING" = "1" ] && [ -d "$BACKUP_DIR/dist" ]; then
-    echo "==> Restoring previous frontend build" >&2
-    rm -rf "$DIST_DIR" || true
-    cp -a "$BACKUP_DIR/dist" "$DIST_DIR" || true
+  if [ "$DIST_RESTORE_PENDING" = "1" ]; then
+    restore_previous_dist || true
   fi
   if [ -n "$UI_LOG_DIR" ] && [ -d "$UI_LOG_DIR" ] && [ "$UI_GATE_OK" = "1" ]; then
     rm -rf "$UI_LOG_DIR" || true
@@ -86,10 +86,26 @@ trap 'exit 143' TERM
 trap 'exit 129' HUP
 
 restore_previous_dist() {
-  if [ -n "$BACKUP_DIR" ] && [ -d "$BACKUP_DIR/dist" ]; then
+  if [ -n "$BACKUP_DIR" ] && [ -d "$BACKUP_DIR/dist" ] && [ ! -e "$DIST_DIR" ]; then
     echo "==> Restoring previous frontend build" >&2
-    rm -rf "$DIST_DIR"
-    cp -a "$BACKUP_DIR/dist" "$DIST_DIR"
+    if ! mv "$BACKUP_DIR/dist" "$DIST_DIR"; then
+      echo "ERROR: previous build preserved at $BACKUP_DIR/dist" >&2
+      BACKUP_DIR=""
+      return 1
+    fi
+  fi
+  DIST_RESTORE_PENDING=0
+}
+
+publish_frontend() {
+  echo "==> Publishing tested frontend"
+  DIST_RESTORE_PENDING=1
+  if [ -d "$DIST_DIR" ]; then
+    mv "$DIST_DIR" "$BACKUP_DIR/dist" || return 1
+  fi
+  if ! mv "$CANDIDATE_DIR/frontend/dist" "$DIST_DIR"; then
+    restore_previous_dist
+    return 1
   fi
   DIST_RESTORE_PENDING=0
 }
@@ -224,7 +240,7 @@ run_ui_suite() {
 run_ui_gate() {
   UI_LOG_DIR="$(mktemp -d "${TMPDIR:-/tmp}/8image-ui-gate.XXXXXX")" || return 1
   echo "==> UI gate logs: $UI_LOG_DIR"
-  cd "$APP_DIR" || return 1
+  cd "$CANDIDATE_DIR" || return 1
   if ! run_ui_suite chromium "" "chromium-full"; then
     return 1
   fi
@@ -284,23 +300,20 @@ else
   fi
 fi
 
-cd "$APP_DIR/frontend"
+# The service serves frontend/dist directly. Keep live clients on the
+# matching editor and API while the new build and both UI suites run.
+# Use the same filesystem for the move and only extract tracked files.
+BACKUP_DIR="$(mktemp -d "$APP_DIR/frontend/.8image-release.XXXXXX")"
+CANDIDATE_DIR="$BACKUP_DIR/candidate"
+mkdir "$CANDIDATE_DIR"
+git archive "$NEW_COMMIT" | tar -x -C "$CANDIDATE_DIR"
+
+cd "$CANDIDATE_DIR/frontend"
 echo "==> Installing frontend dependencies"
 npm ci --no-audit --no-fund
-
-BACKUP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/8image-dist-prev.XXXXXX")"
-if [ -d "$DIST_DIR" ]; then
-  cp -a "$DIST_DIR" "$BACKUP_DIR/dist"
-  echo "==> Backed up previous frontend build"
-else
-  echo "WARNING: no previous $DIST_DIR to back up." >&2
-fi
-DIST_RESTORE_PENDING=1
-
-echo "==> Building frontend"
-if ! npm run build; then
-  echo "ERROR: frontend build failed; deployment aborted before tests/restart." >&2
-  restore_previous_dist
+echo "==> Building frontend in isolation"
+if ! npm run build || [ ! -s dist/index.html ]; then
+  echo "ERROR: frontend build failed. Live frontend unchanged." >&2
   exit 1
 fi
 
@@ -314,14 +327,13 @@ else
   # gate runs as the checkout owner, who may not be able to read the
   # root:8image .env, so TEST_ENV supplies test-only admin credentials.
   # The suite exercises the built SPA/help assets, so build first (as CI does).
-  cd "$APP_DIR"
+  cd "$CANDIDATE_DIR"
   TEST_LOG="$(mktemp)"
   if ! env "${TEST_ENV[@]}" "$VENV/bin/python" tests/test_saas_backend.py >"$TEST_LOG" 2>&1; then
-    echo "ERROR: backend tests failed; deployment aborted before restart; restoring previous frontend build." >&2
+    echo "ERROR: backend tests failed. Live frontend unchanged." >&2
     echo "--- last 80 lines of test output ---" >&2
     tail -n 80 "$TEST_LOG" >&2 || true
     rm -f "$TEST_LOG"
-    restore_previous_dist
     exit 1
   fi
   tail -n 3 "$TEST_LOG"
@@ -334,22 +346,21 @@ else
   echo "==> Running UI deploy gate (full Chromium + targeted Firefox, fresh e2e_server per suite)"
   if ! run_ui_gate; then
     echo "ERROR: UI deploy gate failed; deployment aborted before restart." >&2
-    restore_previous_dist
     exit 1
   fi
   UI_GATE_OK=1
 fi
-DIST_RESTORE_PENDING=0
+cd "$APP_DIR"
 
 echo "==> Restarting 8image.service"
-if restart_service && health_ok; then
+if restart_service && health_ok && publish_frontend; then
   echo "8image is healthy on 127.0.0.1:8230 (commit $NEW_COMMIT)"
   rm -rf "$BACKUP_DIR"
   BACKUP_DIR=""
   exit 0
 fi
 
-echo "ERROR: 8image did not become healthy after restarting." >&2
+echo "ERROR: restart, health check or frontend activation failed." >&2
 show_logs
 
 echo "==> Attempting automatic code/frontend rollback to $PREV_COMMIT" >&2
@@ -371,21 +382,12 @@ rollback_deploy() {
   if ! "$VENV/bin/pip" install --quiet --disable-pip-version-check -r "$APP_DIR/requirements.txt"; then
     return 1
   fi
-  cd "$APP_DIR/frontend" || return 1
-  echo "==> Reinstalling frontend dependencies for rollback" >&2
-  if ! npm ci --no-audit --no-fund; then
-    return 1
-  fi
-  echo "==> Rebuilding frontend for rollback" >&2
-  if ! npm run build; then
-    echo "ERROR: rollback frontend build failed." >&2
-    if [ -d "$BACKUP_DIR/dist" ]; then
-      echo "==> Restoring saved previous frontend build as a fallback" >&2
-      rm -rf "$DIST_DIR"
-      cp -a "$BACKUP_DIR/dist" "$DIST_DIR" || return 1
-    else
-      return 1
-    fi
+  # A failed restart leaves the previous frontend in place. Only rebuild if
+  # this checkout had no previous dist, or restoring its directory failed.
+  if [ ! -s "$DIST_DIR/index.html" ]; then
+    cd "$APP_DIR/frontend" || return 1
+    npm ci --no-audit --no-fund || return 1
+    npm run build || return 1
   fi
   echo "==> Restarting 8image.service after rollback" >&2
   if ! restart_service; then

@@ -1,41 +1,41 @@
 {
-  "generatedAt": "2027-01-01T04:25:12Z",
+  "generatedAt": "2027-01-01T06:21:24Z",
   "base": "http://127.0.0.1:5573",
   "demos": {
     "enhance-desktop": {
-      "durationSec": 17.46,
+      "durationSec": 16.71,
       "width": 1280,
       "height": 800,
-      "webmBytes": 750193,
-      "gifBytes": 1936748,
-      "posterBytes": 67347,
+      "webmBytes": 790675,
+      "gifBytes": 1905214,
+      "posterBytes": 67354,
       "capturedAt": "2027-01-01"
     },
     "editor-desktop": {
-      "durationSec": 37.92,
+      "durationSec": 37.54,
       "width": 1280,
       "height": 800,
-      "webmBytes": 1186526,
-      "gifBytes": 5000849,
-      "posterBytes": 60406,
+      "webmBytes": 1269877,
+      "gifBytes": 4949522,
+      "posterBytes": 64319,
       "capturedAt": "2027-01-01"
     },
     "branding-logo-edge": {
-      "durationSec": 26.33,
+      "durationSec": 30.38,
       "width": 1280,
       "height": 800,
-      "webmBytes": 806812,
-      "gifBytes": 3459095,
-      "posterBytes": 62604,
+      "webmBytes": 807457,
+      "gifBytes": 3392466,
+      "posterBytes": 65373,
       "capturedAt": "2027-01-01"
     },
     "download-history": {
-      "durationSec": 23.71,
+      "durationSec": 32.42,
       "width": 1280,
       "height": 800,
-      "webmBytes": 682995,
-      "gifBytes": 2172243,
-      "posterBytes": 63020,
+      "webmBytes": 814080,
+      "gifBytes": 3130451,
+      "posterBytes": 55488,
       "capturedAt": "2027-01-01"
     },
     "gallery-desktop": {
@@ -48,30 +48,30 @@
       "capturedAt": "2027-01-01"
     },
     "mobile-editor": {
-      "durationSec": 43.33,
+      "durationSec": 50.17,
       "width": 390,
       "height": 844,
-      "webmBytes": 585448,
-      "gifBytes": 3854356,
-      "posterBytes": 46631,
+      "webmBytes": 1099611,
+      "gifBytes": 4913628,
+      "posterBytes": 45093,
       "capturedAt": "2027-01-01"
     },
     "submit-gallery": {
-      "durationSec": 48.67,
+      "durationSec": 59.33,
       "width": 1280,
       "height": 800,
-      "webmBytes": 947291,
-      "gifBytes": 5221308,
-      "posterBytes": 48898,
+      "webmBytes": 1206213,
+      "gifBytes": 5224658,
+      "posterBytes": 49508,
       "capturedAt": "2027-01-01"
     }
   },
   "totals": {
     "clips": 7,
-    "webmBytes": 5952015,
-    "gifBytes": 26638248,
-    "posterBytes": 412970,
-    "totalBytes": 33003233
+    "webmBytes": 6980663,
+    "gifBytes": 28509588,
+    "posterBytes": 411199,
+    "totalBytes": 35901450
   },
   "thisRun": {
     "selected": [
@@ -79,7 +79,6 @@
       "editor-desktop",
       "branding-logo-edge",
       "download-history",
-      "gallery-desktop",
       "mobile-editor",
       "submit-gallery"
     ],
@@ -88,7 +87,6 @@
       "editor-desktop",
       "branding-logo-edge",
       "download-history",
-      "gallery-desktop",
       "mobile-editor",
       "submit-gallery"
     ],

@@ -12,42 +12,44 @@ import { drawPromoWatermark } from "@/lib/watermark";
 
 export const FULL_CROP = { x: 0, y: 0, w: 1, h: 1 };
 export const ORIGINAL_PRESET = "original";
-export const CUSTOM_PRESET = "custom";
-export const MIN_CUSTOM_DIM = 64;
-export const MAX_CUSTOM_DIM = 8192;
+// Only legacy edits may have an arbitrary aspect. No preset sets pixel dimensions.
+export const SAVED_CROP = "saved-crop";
+
+function shape(id, label, w, h) {
+  return { id, label, ratio: `${w}:${h}`, aspect: w / h };
+}
 
 export const CROP_GROUPS = [
   {
     label: "Social",
     presets: [
-      { id: "instagram-post", label: "Instagram Post", ratio: "1:1", w: 1080, h: 1080 },
-      { id: "instagram-portrait", label: "Instagram Portrait", ratio: "4:5", w: 1080, h: 1350 },
-      { id: "instagram-landscape", label: "Instagram Landscape", ratio: "1.91:1", w: 1080, h: 566 },
-      { id: "instagram-story", label: "Instagram Story / Reels", ratio: "9:16", w: 1080, h: 1920 },
-      { id: "facebook-post", label: "Facebook Post", ratio: "1.91:1", w: 1200, h: 630 },
-      { id: "facebook-cover", label: "Facebook Cover", ratio: "2.7:1", w: 851, h: 315 },
-      { id: "x-post", label: "X (Twitter) Post", ratio: "16:9", w: 1600, h: 900 },
-      { id: "x-header", label: "X (Twitter) Header", ratio: "3:1", w: 1500, h: 500 },
-      { id: "linkedin-post", label: "LinkedIn Post", ratio: "1.91:1", w: 1200, h: 627 },
-      { id: "linkedin-banner", label: "LinkedIn Banner", ratio: "4:1", w: 1584, h: 396 },
-      { id: "pinterest-pin", label: "Pinterest Pin", ratio: "2:3", w: 1000, h: 1500 },
+      shape("instagram-post", "Instagram Post", 1, 1),
+      shape("instagram-portrait", "Instagram Portrait", 4, 5),
+      shape("instagram-landscape", "Instagram Landscape", 1.91, 1),
+      shape("instagram-story", "Instagram Story / Reels", 9, 16),
+      shape("facebook-post", "Facebook Post", 1.91, 1),
+      shape("facebook-cover", "Facebook Cover", 2.7, 1),
+      shape("x-post", "X (Twitter) Post", 16, 9),
+      shape("x-header", "X (Twitter) Header", 3, 1),
+      shape("linkedin-post", "LinkedIn Post", 1.91, 1),
+      shape("linkedin-banner", "LinkedIn Banner", 4, 1),
+      shape("pinterest-pin", "Pinterest Pin", 2, 3),
     ],
   },
   {
     label: "Video",
     presets: [
-      { id: "youtube-thumbnail", label: "YouTube Thumbnail", ratio: "16:9", w: 1280, h: 720 },
-      { id: "youtube-banner", label: "YouTube Banner", ratio: "16:9", w: 2560, h: 1440 },
-      { id: "youtube-shorts", label: "YouTube Shorts", ratio: "9:16", w: 1080, h: 1920 },
-      { id: "tiktok", label: "TikTok", ratio: "9:16", w: 1080, h: 1920 },
+      shape("youtube-thumbnail", "YouTube Thumbnail", 16, 9),
+      shape("youtube-banner", "YouTube Banner", 16, 9),
+      shape("youtube-shorts", "YouTube Shorts", 9, 16),
+      shape("tiktok", "TikTok", 9, 16),
     ],
   },
   {
     label: "Screens & Wallpapers",
     presets: [
-      { id: "hd-wallpaper", label: "HD Wallpaper", ratio: "16:9", w: 1920, h: 1080 },
-      { id: "4k-wallpaper", label: "4K Wallpaper", ratio: "16:9", w: 3840, h: 2160 },
-      { id: "phone-wallpaper", label: "Phone Wallpaper", ratio: "9:19.5", w: 1170, h: 2532 },
+      shape("4k-wallpaper", "Desktop Wallpaper", 16, 9),
+      shape("phone-wallpaper", "Phone Wallpaper", 9, 19.5),
     ],
   },
 ];
@@ -55,7 +57,8 @@ export const CROP_GROUPS = [
 export const CROP_PRESETS = CROP_GROUPS.flatMap((group) => group.presets);
 
 export function presetById(id) {
-  return CROP_PRESETS.find((preset) => preset.id === id) || null;
+  const key = id === "hd-wallpaper" ? "4k-wallpaper" : id;
+  return CROP_PRESETS.find((preset) => preset.id === key) || null;
 }
 
 export function clamp(value, min, max) {
@@ -101,44 +104,22 @@ export function normalizedCropAspect(width, height, aspect) {
 }
 
 /** Resize a crop from a corner handle while preserving the target aspect ratio. */
-export function resizeCrop(startCrop, handle, dx, dy, normAspect, minSize = 0.04) {
+export function resizeCrop(startCrop, handle, dx, dy, normAspect, stageAspect = 1) {
   const west = handle.includes("w");
   const north = handle.includes("n");
   const anchorX = west ? startCrop.x + startCrop.w : startCrop.x;
   const anchorY = north ? startCrop.y + startCrop.h : startCrop.y;
-  const movingX = west ? startCrop.x : startCrop.x + startCrop.w;
-  const movingY = north ? startCrop.y : startCrop.y + startCrop.h;
-  const px = clamp(movingX + dx, 0, 1);
-  const py = clamp(movingY + dy, 0, 1);
-
-  let w = Math.max(minSize, west ? anchorX - px : px - anchorX);
-  let h = Math.max(minSize, north ? anchorY - py : py - anchorY);
-  if (w / h > normAspect) {
-    h = w / normAspect;
-  } else {
-    w = h * normAspect;
-  }
-  if (w < minSize) {
-    w = minSize;
-    h = w / normAspect;
-  }
-  if (h < minSize) {
-    h = minSize;
-    w = h * normAspect;
-  }
-
+  // Project the pointer movement onto the diagonal in screen coordinates.
+  // Either axis can shrink or enlarge the frame, even on a narrow portrait.
+  const aspect = normAspect * stageAspect;
+  const delta = ((west ? -dx : dx) * stageAspect * aspect + (north ? -dy : dy)) /
+    (aspect * aspect + 1);
   const maxW = west ? anchorX : 1 - anchorX;
   const maxH = north ? anchorY : 1 - anchorY;
-  if (w > maxW) {
-    w = maxW;
-    h = w / normAspect;
-  }
-  if (h > maxH) {
-    h = maxH;
-    w = h * normAspect;
-  }
-  w = Math.max(w, 0.0001);
-  h = Math.max(h, 0.0001);
+  const maxHeight = Math.min(maxH, maxW / normAspect);
+  const minHeight = Math.min(maxHeight, Math.max(0.04, 0.04 / normAspect));
+  const h = clamp(startCrop.h + delta, minHeight, maxHeight);
+  const w = h * normAspect;
   return {
     x: clamp(west ? anchorX - w : anchorX, 0, Math.max(0, 1 - w)),
     y: clamp(north ? anchorY - h : anchorY, 0, Math.max(0, 1 - h)),
@@ -152,36 +133,28 @@ export function defaultEdit(width, height) {
   return {
     rotation: 0,
     zoom: 1,
+    panX: 0,
+    panY: 0,
     tilt: 0,
     tiltSide: 0,
     crop: { ...FULL_CROP },
     presetId: ORIGINAL_PRESET,
     outW: width,
     outH: height,
-    customW: String(width),
-    customH: String(height),
+    exportMode: "max",
     label: "Original",
     finalized: false,
   };
 }
 
-/** Clamp custom dimensions to the supported range while preserving aspect ratio. */
-export function capCustomDimensions(width, height) {
-  const maxSide = Math.max(width, height);
-  const scale = maxSide > MAX_CUSTOM_DIM ? MAX_CUSTOM_DIM / maxSide : 1;
+/** Pixel dimensions of the frame on the enhanced master. Matches showcase.native_crop_dimensions. */
+export function cropDimensions(width, height, crop) {
   return {
-    w: Math.max(MIN_CUSTOM_DIM, Math.round(width * scale)),
-    h: Math.max(MIN_CUSTOM_DIM, Math.round(height * scale)),
+    outW: Math.max(1, Math.round(width * crop.w)),
+    outH: Math.max(1, Math.round(height * crop.h)),
   };
 }
 
-/**
- * Render the edited image to a canvas using an exact affine transform for the
- * rotation + auto-zoom + crop. Never introduces letterboxing.
- *
- * `edit`: { rotation, crop, outW, outH }
- * `maxDimension`: optional preview cap; export passes null for full resolution.
- */
 function matMul(a, b) {
   return a.map((row) =>
     [0, 1, 2].map((j) => row[0] * b[0][j] + row[1] * b[1][j] + row[2] * b[2][j])
@@ -206,16 +179,79 @@ function imagePixelSize(image) {
   };
 }
 
+// Keep these in sync with showcase._edit_homography. Pan is a fraction
+// of the spare margin on each side so no movement can expose a blank edge.
+function photoCenter(edit, zoom) {
+  return {
+    cx: (1 + (zoom - 1) * Number(edit?.panX ?? edit?.pan_x ?? 0)) / 2,
+    cy: (1 + (zoom - 1) * Number(edit?.panY ?? edit?.pan_y ?? 0)) / 2,
+  };
+}
+
+function perspectiveMatrix(edit) {
+  const v = (Number(edit?.tilt || 0) * Math.PI) / 180;
+  const h = (Number(edit?.tiltSide ?? edit?.tilt_side ?? 0) * Math.PI) / 180;
+  const sv = Math.sin(v) / 3;
+  const sh = Math.sin(h) / 3;
+  return matMul(
+    [[Math.cos(v), 0, 0], [0, 1, 0], [0, -sv, 1 + Math.abs(sv)]],
+    [[1, 0, 0], [0, Math.cos(h), 0], [-sh, 0, 1 + Math.abs(sh)]]
+  );
+}
+
+function inverse([[a, b, c], [d, e, f], [g, h, i]]) {
+  const det = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g);
+  return [
+    [e * i - f * h, c * h - b * i, b * f - c * e],
+    [f * g - d * i, a * i - c * g, c * d - a * f],
+    [d * h - e * g, b * g - a * h, a * e - b * d],
+  ].map((row) => row.map((n) => n / det));
+}
+
+/**
+ * Move the photo so the source point at "from" stays under the fingers at
+ * "to". Both points are fractions of the uncropped stage. Work in the plane
+ * before perspective, then consume any remaining movement in the crop.
+ */
+export function reframe(edit, from, to, zoom) {
+  const tilt = perspectiveMatrix(edit);
+  const start = applyH(tilt, 2 * from.x - 1, 2 * from.y - 1);
+  const end = applyH(tilt, 2 * to.x - 1, 2 * to.y - 1);
+  const relative = zoom / edit.zoom;
+  const wantedX = (start.x - (edit.panX || 0) * (edit.zoom - 1)) * relative;
+  const wantedY = (start.y - (edit.panY || 0) * (edit.zoom - 1)) * relative;
+  const panX = zoom > 1 ? clamp((end.x - wantedX) / (zoom - 1), -1, 1) : 0;
+  const panY = zoom > 1 ? clamp((end.y - wantedY) / (zoom - 1), -1, 1) : 0;
+  const actual = applyH(inverse(tilt), wantedX + panX * (zoom - 1), wantedY + panY * (zoom - 1));
+  const { x, y, w, h } = edit.crop;
+  return {
+    zoom, panX, panY,
+    crop: {
+      x: clamp(x + (actual.x + 1) / 2 - to.x, 0, 1 - w),
+      y: clamp(y + (actual.y + 1) / 2 - to.y, 0, 1 - h),
+      w, h,
+    },
+  };
+}
+
+/** GPU-composited version of the exact output transform for live gestures.
+ * The source canvas fills the stage before CSS transforms are applied. */
+export function previewTransform(source, edit, width, height) {
+  const { W, H } = imagePixelSize(source);
+  const map = editHomography(W, H, edit, width, height);
+  const [[a, b, c], [d, e, f], [g, h, i]] = inverse(matMul(
+    [[width / W, 0, 0], [0, height / H, 0], [0, 0, 1]], map
+  ));
+  return "matrix3d(" + [a, d, 0, g, b, e, 0, h, 0, 0, 1, 0, c, f, 0, i].join(",") + ")";
+}
+
 function editHomography(W, H, edit, outW, outH) {
   const crop = edit?.crop || FULL_CROP;
   const cw = Math.max(0.0001, crop.w);
   const ch = Math.max(0.0001, crop.h);
   const rotation = Number(edit?.rotation || 0);
   const zoom = Math.max(1, Number(edit?.zoom || 1));
-  const tilt = Number(edit?.tilt || 0);
-  // Accept the API snake_case name too so callers cannot silently drop the
-  // side tilt when passing a saved recipe through.
-  const tiltSide = Number(edit?.tiltSide ?? edit?.tilt_side ?? 0);
+  const { cx, cy } = photoCenter(edit, zoom);
   const rad = (rotation * Math.PI) / 180;
   const cosR = Math.cos(rad);
   const sinR = Math.sin(rad);
@@ -231,51 +267,7 @@ function editHomography(W, H, edit, outW, outH) {
     [0, 2 / H, -1],
     [0, 0, 1],
   ];
-  // Forward/back tilt (existing): vertical perspective around the stage
-  // centre, with per-axis z auto-cover so the frame never shows source edges.
-  const tiltM = (() => {
-    if (Math.abs(tilt) <= 1e-6) {
-      return [
-        [1, 0, 0],
-        [0, 1, 0],
-        [0, 0, 1],
-      ];
-    }
-    const theta = (tilt * Math.PI) / 180;
-    const c = Math.cos(theta);
-    const s = Math.sin(theta);
-    const d = 3;
-    const z = (1 + Math.abs(s) / d) / Math.max(0.0001, c);
-    return [
-      [c, 0, 0],
-      [0, 1, 0],
-      [0, -s / d, z * c],
-    ];
-  })();
-  // Side-to-side tilt: Y-axis twin of tiltM (mirrors the vertical
-  // perspective onto X). Must stay byte-identical to the backend
-  // `_edit_homography` side_m matrix; both compose as tiltM · sideM.
-  const sideM = (() => {
-    if (Math.abs(tiltSide) <= 1e-6) {
-      return [
-        [1, 0, 0],
-        [0, 1, 0],
-        [0, 0, 1],
-      ];
-    }
-    const theta = (tiltSide * Math.PI) / 180;
-    const c = Math.cos(theta);
-    const s = Math.sin(theta);
-    const d = 3;
-    const z = (1 + Math.abs(s) / d) / Math.max(0.0001, c);
-    return [
-      [1, 0, 0],
-      [0, c, 0],
-      [-s / d, 0, z * c],
-    ];
-  })();
-  // Forward/back applied after side-to-side (matches backend order).
-  const tiltCombined = matMul(tiltM, sideM);
+  const tiltCombined = perspectiveMatrix(edit);
   const unnorm = [
     [W / 2, 0, W / 2],
     [0, H / 2, H / 2],
@@ -285,12 +277,12 @@ function editHomography(W, H, edit, outW, outH) {
     [
       k * cosR,
       k * sinR,
-      W / 2 - k * cosR * (W / 2) - k * sinR * (H / 2),
+      W / 2 - k * cosR * W * cx - k * sinR * H * cy,
     ],
     [
       -k * sinR,
       k * cosR,
-      H / 2 + k * sinR * (W / 2) - k * cosR * (H / 2),
+      H / 2 + k * sinR * W * cx - k * cosR * H * cy,
     ],
     [0, 0, 1],
   ];
@@ -298,103 +290,14 @@ function editHomography(W, H, edit, outW, outH) {
   const total = matMul(invRot, preTilt);
   const denom = Math.abs(total[2][2]) < 1e-12 ? 1 : total[2][2];
   const normalized = total.map((row) => row.map((v) => v / denom));
-  return { total: normalized, preTilt };
-}
-
-function renderTiltedCanvas(image, edit, outW, outH, W, H) {
-  const zoom = Math.max(1, Number(edit?.zoom || 1));
-  const rotation = Number(edit?.rotation || 0);
-  const rad = (rotation * Math.PI) / 180;
-  const cosR = Math.cos(rad);
-  const sinR = Math.sin(rad);
-  const z = coverScale(rotation, W, H) * zoom;
-  const { preTilt } = editHomography(W, H, edit, outW, outH);
-
-  // Bounding box of the output rectangle in pre-tilt stage pixels.
-  const corners = [
-    applyH(preTilt, 0, 0),
-    applyH(preTilt, outW, 0),
-    applyH(preTilt, 0, outH),
-    applyH(preTilt, outW, outH),
-  ];
-  let minX = Math.min(...corners.map((c) => c.x));
-  let maxX = Math.max(...corners.map((c) => c.x));
-  let minY = Math.min(...corners.map((c) => c.y));
-  let maxY = Math.max(...corners.map((c) => c.y));
-  const pad = Math.max(1, Math.max(maxX - minX, maxY - minY) * 0.004);
-  minX = Math.max(-2, minX - pad);
-  maxX = Math.min(W + 2, maxX + pad);
-  minY = Math.max(-2, minY - pad);
-  maxY = Math.min(H + 2, maxY + pad);
-  const bboxW = Math.max(1, maxX - minX);
-  const bboxH = Math.max(1, maxY - minY);
-  // Intermediate stage image resolution: enough to cover the preview output,
-  // never larger than the source's own detail for the selected region.
-  const targetMax = Math.max(outW, outH);
-  const density = Math.min(1, Math.max(0.05, (targetMax * 1.05) / Math.max(bboxW, bboxH)));
-  const midW = Math.max(2, Math.ceil(bboxW * density));
-  const midH = Math.max(2, Math.ceil(bboxH * density));
-  const mid = document.createElement("canvas");
-  mid.width = midW;
-  mid.height = midH;
-  const mctx = mid.getContext("2d");
-  mctx.imageSmoothingEnabled = true;
-  mctx.imageSmoothingQuality = "high";
-  const a = density * z * cosR;
-  const c = -density * z * sinR;
-  const e =
-    density * (W / 2 - minX - z * cosR * (W / 2) + z * sinR * (H / 2));
-  const b = density * z * sinR;
-  const d = density * z * cosR;
-  const f =
-    density * (H / 2 - minY - z * sinR * (W / 2) - z * cosR * (H / 2));
-  mctx.setTransform(a, b, c, d, e, f);
-  mctx.drawImage(image, 0, 0);
-  mctx.setTransform(1, 0, 0, 1, 0, 0);
-
-  const out = document.createElement("canvas");
-  out.width = outW;
-  out.height = outH;
-  const ctx = out.getContext("2d");
-  ctx.imageSmoothingEnabled = true;
-  ctx.imageSmoothingQuality = "high";
-  const stripH = Math.max(1, Math.round(outH / 520));
-  const toMid = (p) => ({ x: (p.x - minX) * density, y: (p.y - minY) * density });
-  for (let y = 0; y < outH; y += stripH) {
-    const yNext = Math.min(outH, y + stripH);
-    const ym = (y + yNext) / 2;
-    const left = toMid(applyH(preTilt, 0, ym));
-    const right = toMid(applyH(preTilt, outW, ym));
-    const top = toMid(applyH(preTilt, outW / 2, y));
-    const bottom = toMid(applyH(preTilt, outW / 2, yNext));
-    const sx0 = Math.max(0, Math.min(midW - 1, left.x));
-    const sx1 = Math.max(sx0 + 0.01, Math.min(midW, right.x));
-    const sy0 = Math.max(0, Math.min(midH - 1, top.y));
-    const sy1 = Math.max(sy0 + 0.01, Math.min(midH, bottom.y));
-    // drawImage accepts fractional source rects in modern browsers; fall back
-    // safely if the strip is degenerate.
-    if (!(sx1 > sx0) || !(sy1 > sy0)) continue;
-    ctx.drawImage(mid, sx0, sy0, sx1 - sx0, sy1 - sy0, 0, y, outW, yNext - y);
-  }
-  return out;
+  return normalized;
 }
 
 const EXACT_TILT_MAX_PIXELS = 1100000;
 const EXACT_TILT_SOURCE_EDGE = 2000;
 
-/**
- * Exact perspective renderer for edits that include a side-to-side tilt.
- *
- * The strip renderer above is an approximation that only works when the
- * perspective denominator depends on y (forward/back tilt). Side tilt makes
- * the denominator depend on x, so a full-width strip would use the wrong
- * vertical scale on one side. This renderer instead walks every output pixel,
- * maps it back through the same output->source homography used by the backend
- * (`editHomography`), and bilinearly samples the (downscaled) source. It
- * therefore matches the server bake's geometry for tilt and tiltSide combined.
- * Only previews / client thumbnails use this; final exports are baked by the
- * backend at full resolution.
- */
+// Render the settled preview with the same projective transform as the
+// server. Keeping this off the gesture path avoids per-frame pixel reads.
 function renderExactTiltCanvas(image, edit, outW, outH) {
   const { W, H } = imagePixelSize(image);
   const area = outW * outH;
@@ -419,7 +322,7 @@ function renderExactTiltCanvas(image, edit, outW, outH) {
 
   // Same crop/rotation/zoom/tilt/tiltSide homography as the backend, evaluated
   // in the downscaled source's pixel space.
-  const { total: m } = editHomography(sw, sh, edit, rw, rh);
+  const m = editHomography(sw, sh, edit, rw, rh);
   const out = document.createElement("canvas");
   out.width = rw;
   out.height = rh;
@@ -465,10 +368,25 @@ function renderExactTiltCanvas(image, edit, outW, outH) {
       const i10 = i00 + 4;
       const i01 = i00 + stride;
       const i11 = i01 + 4;
-      const w00 = (1 - fx) * (1 - fy);
-      const w10 = fx * (1 - fy);
-      const w01 = (1 - fx) * fy;
-      const w11 = fx * fy;
+      let w00 = (1 - fx) * (1 - fy);
+      let w10 = fx * (1 - fy);
+      let w01 = (1 - fx) * fy;
+      let w11 = fx * fy;
+      // Preserve source transparency and interpolate premultiplied colours
+      // at cutout edges. Opaque photos take the fast path.
+      let alpha = 255;
+      if ((srcData[i00+3] & srcData[i10+3] & srcData[i01+3] & srcData[i11+3]) !== 255) {
+        w00 *= srcData[i00 + 3];
+        w10 *= srcData[i10 + 3];
+        w01 *= srcData[i01 + 3];
+        w11 *= srcData[i11 + 3];
+        alpha = w00 + w10 + w01 + w11;
+        if (!alpha) continue;
+        w00 /= alpha;
+        w10 /= alpha;
+        w01 /= alpha;
+        w11 /= alpha;
+      }
       dst[di] =
         srcData[i00] * w00 + srcData[i10] * w10 + srcData[i01] * w01 + srcData[i11] * w11;
       dst[di + 1] =
@@ -481,7 +399,7 @@ function renderExactTiltCanvas(image, edit, outW, outH) {
         srcData[i10 + 2] * w10 +
         srcData[i01 + 2] * w01 +
         srcData[i11 + 2] * w11;
-      dst[di + 3] = 255;
+      dst[di + 3] = alpha;
     }
   }
   octx.putImageData(outImg, 0, 0);
@@ -508,10 +426,7 @@ export function renderEditedCanvas(
 
   const tilt = Number(edit?.tilt || 0);
   const tiltSide = Number(edit?.tiltSide ?? edit?.tilt_side ?? 0);
-  // Side tilt needs the exact projective sampling path (the strip renderer
-  // only handles the vertical-tilt case accurately). tiltSide=0 keeps the
-  // previous tilt-only path, so existing edits render exactly as before.
-  if (Math.abs(tiltSide) > 1e-6) {
+  if (Math.abs(tilt) > 1e-6 || Math.abs(tiltSide) > 1e-6) {
     const tilted = renderExactTiltCanvas(image, edit, outW, outH);
     if (watermark && watermark.enabled) {
       try {
@@ -524,20 +439,6 @@ export function renderEditedCanvas(
     }
     return tilted;
   }
-  if (Math.abs(tilt) > 1e-6 || Math.abs(tiltSide) > 1e-6) {
-    const tilted = renderTiltedCanvas(image, edit, outW, outH, W, H);
-    if (watermark && watermark.enabled) {
-      try {
-        drawPromoWatermark(tilted.getContext("2d"), outW, outH, watermark, {
-          logoImage: options?.logoImage || null,
-        });
-      } catch {
-        // A watermark drawing failure must not lose the edited image preview.
-      }
-    }
-    return tilted;
-  }
-
   const canvas = document.createElement("canvas");
   canvas.width = outW;
   canvas.height = outH;
@@ -555,7 +456,8 @@ export function renderEditedCanvas(
   const sin = Math.sin(rad);
   const scaleCover = coverScale(rotation, W, H) * zoom;
 
-  // Source (u,v) -> output (ox,oy), derived in editor.js header comments.
+  // Source (u,v) -> output (ox,oy), the affine inverse of editHomography.
+  const { cx, cy } = photoCenter(edit, zoom);
   const kx = outW / (cw * W);
   const ky = outH / (ch * H);
   const a = kx * scaleCover * cos;
@@ -563,11 +465,11 @@ export function renderEditedCanvas(
   const c = -kx * scaleCover * sin;
   const d = ky * scaleCover * cos;
   const e =
-    ((0.5 - crop.x) * outW) / cw -
+    ((cx - crop.x) * outW) / cw -
     kx * scaleCover * cos * (W / 2) +
     kx * scaleCover * sin * (H / 2);
   const f =
-    ((0.5 - crop.y) * outH) / ch -
+    ((cy - crop.y) * outH) / ch -
     ky * scaleCover * sin * (W / 2) -
     ky * scaleCover * cos * (H / 2);
 

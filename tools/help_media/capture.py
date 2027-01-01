@@ -98,7 +98,7 @@ DEMO_SPECS = {
         "platform": "desktop",
         "signed_in": True,
         "needs_result": True,
-        "poster_at": 35.8,
+        "poster_at": 15.0,
     },
     "branding-logo-edge": {
         "platform": "desktop",
@@ -122,7 +122,7 @@ DEMO_SPECS = {
         "platform": "phone",
         "signed_in": True,
         "needs_result": True,
-        "poster_at": 12.2,
+        "poster_at": 14.0,
     },
     "submit-gallery": {
         "platform": "desktop",
@@ -317,6 +317,7 @@ class E2EServer:
         env = os.environ.copy()
         env["E2E_PORT"] = str(urlparse(self.base).port)
         env["E2E_DATA_DIR"] = str(self.data_dir)
+        env["E2E_FULL_RES_RESULT"] = "1"
         env.pop("E2E_BASE", None)
         env["PYTHONUNBUFFERED"] = "1"
         self.proc = subprocess.Popen(
@@ -491,31 +492,56 @@ def touch_drag(page, x1: float, y1: float, x2: float, y2: float, steps: int = 12
     pause(page, 260)
 
 
-def touch_state(page, selector: str) -> str:
-    return page.evaluate(
-        """(sel) => {
-            const el = document.querySelector(sel);
-            return el ? el.closest('.touch-slider')?.dataset.touchState || '' : '';
-        }""",
-        selector,
-    )
+def pinch_out(page, target) -> None:
+    """Spread two real touch points inside the crop, then lift them together."""
+    box = target.bounding_box()
+    cx = box["x"] + box["width"] / 2
+    cy = box["y"] + box["height"] / 2
+    radius = min(box["width"], box["height"]) * 0.16
+    cdp = page.context.new_cdp_session(page)
+    try:
+        for step in range(17):
+            distance = radius * (1 + 0.35 * step / 16)
+            cdp.send(
+                "Input.dispatchTouchEvent",
+                {
+                    "type": "touchMove" if step else "touchStart",
+                    "touchPoints": [
+                        {"id": 1, "x": cx - distance, "y": cy},
+                        {"id": 2, "x": cx + distance, "y": cy},
+                    ],
+                },
+            )
+            pause(page, 25)
+        cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+    finally:
+        cdp.detach()
+    pause(page, 450)
 
 
-def double_tap_slider(page, selector: str) -> None:
-    """Two quick taps on a locked slider: arms it without changing the value."""
+def drag_ruler(page, selector: str, distance: int, *, touch: bool = False) -> None:
+    """Move the active Adjust ruler by a relative number of CSS pixels."""
     loc = page.locator(selector)
     loc.scroll_into_view_if_needed()
-    pause(page, 260)
+    pause(page, 250)
     box = loc.bounding_box()
     if not box:
-        raise RuntimeError(f"slider {selector} has no bounding box")
-    cx = box["x"] + box["width"] * 0.5
+        raise RuntimeError(f"ruler {selector} has no bounding box")
+    before = float(loc.input_value())
+    cx = box["x"] + box["width"] / 2
     cy = box["y"] + box["height"] / 2
-    pause(page, 620)  # > DOUBLE_TAP_MS after any previous tap
-    page.touchscreen.tap(cx, cy)
-    pause(page, 95)
-    page.touchscreen.tap(cx, cy)
-    pause(page, 320)
+    if touch:
+        touch_drag(page, cx, cy, cx + distance, cy, steps=16, delay=25)
+    else:
+        page.mouse.move(cx, cy)
+        page.mouse.down()
+        page.mouse.move(cx + distance, cy, steps=20)
+        page.mouse.up()
+    pause(page, 400)
+    after = float(loc.input_value())
+    if before == after:
+        raise RuntimeError(f"Drag left {selector} unchanged at {before:g}")
+    print(f"    ruler {selector}: {before:g} -> {after:g}", flush=True)
 
 
 # ───────────────────────────── demo scenes ─────────────────────────────
@@ -569,40 +595,6 @@ def _show_download_options(page, panel, rec: Recorder, prefix: str) -> None:
     pause(page, 450)
 
 
-def touch_unlock_and_drag(
-    page,
-    selector: str,
-    frac_from: float = 0.5,
-    frac_to: float = 0.56,
-    toast_pause: int = 900,
-) -> tuple[str, str]:
-    """First tap (toast) → press again to unlock → drag → release re-locks."""
-    loc = page.locator(selector)
-    loc.scroll_into_view_if_needed()
-    pause(page, 300)
-    box = loc.bounding_box()
-    if not box:
-        raise RuntimeError(f"slider {selector} has no bounding box")
-    y = box["y"] + box["height"] / 2
-    cx = box["x"] + box["width"] * 0.5
-    pause(page, 480)
-    page.touchscreen.tap(cx, y)  # first tap: toast only, value unchanged
-    pause(page, toast_pause)
-    page.touchscreen.tap(cx, y)  # second press within the window: unlock
-    pause(page, 420)
-    armed = touch_state(page, selector)
-    touch_drag(
-        page,
-        box["x"] + box["width"] * frac_from,
-        y,
-        box["x"] + box["width"] * frac_to,
-        y,
-    )
-    locked = touch_state(page, selector)
-    print(f"    {selector}: unlocked state={armed!r}, after drag state={locked!r}", flush=True)
-    return armed, locked
-
-
 def rec_enhance_desktop(page, base: str, rec: Recorder) -> None:
     page.goto(base + "/", wait_until="domcontentloaded")
     page.get_by_role("heading", name="Enhance a photo").wait_for(timeout=20000)
@@ -632,6 +624,31 @@ def rec_enhance_desktop(page, base: str, rec: Recorder) -> None:
     pause(page, 1000)
 
 
+def choose_square(editor, *, touch: bool = False) -> None:
+    """Check that the demo keeps the full short edge of the freshly opened photo."""
+    readout = editor.get_by_test_id("editor-crop-target-dims")
+
+    def dimensions() -> tuple[int, int]:
+        # Some browsers group thousands with commas, periods or narrow spaces.
+        text = readout.inner_text()
+        match = re.search(r"(\d+)[×x](\d+)", re.sub(r"[,\.\s]", "", text))
+        if not match:
+            raise RuntimeError(f"Could not read the crop dimensions from {text!r}")
+        return int(match[1]), int(match[2])
+
+    original = dimensions()
+    square = editor.get_by_test_id("editor-preset-instagram-post")
+    if touch:
+        square.tap()
+    else:
+        square.click()
+    result = dimensions()
+    side = min(original)
+    if result != (side, side):
+        raise RuntimeError(f"Expected a full-resolution square from {original}, got {result}")
+    print(f"    full-resolution crop: {original} -> {result}", flush=True)
+
+
 def rec_editor_desktop(page, base: str, rec: Recorder) -> None:
     edit_btn = _open_history_editor(page, base)
     rec.beat("Open My photos and choose Edit & download on a new paid result.")
@@ -640,17 +657,13 @@ def rec_editor_desktop(page, base: str, rec: Recorder) -> None:
     dialog = page.get_by_role("dialog", name="Edit and crop image")
     dialog.wait_for(state="visible", timeout=20000)
     pause(page, 1400)
-    rec.beat("The editor opens on Size: one list sets the format, aspect and pixels.")
+    rec.beat("Crop opens first. Choose a shape or open Aspect ratio for more options.")
     pause(page, 1700)
 
-    dialog.get_by_test_id("editor-preset").select_option("instagram-post")
-    pause(page, 1600)
-    rec.beat("Pick Instagram Post: 1:1 at 1080 × 1080 px. The crop frame refits to that aspect.")
-    pause(page, 1800)
-
-    dialog.get_by_test_id("editor-tab-crop").click()
-    pause(page, 700)
-    rec.beat("Crop is locked to the Size target's aspect — drag the frame to frame the shot.")
+    choose_square(dialog)
+    rec.beat("Choose Square for a 1:1 crop. Full resolution shows how many pixels you’ll keep.")
+    pause(page, 2200)
+    rec.beat("Drag the photo under the frame. Use the grid to line up your shot.")
     pause(page, 700)
     crop = dialog.get_by_test_id("editor-crop")
     cb = crop.bounding_box()
@@ -662,22 +675,28 @@ def rec_editor_desktop(page, base: str, rec: Recorder) -> None:
 
     dialog.get_by_test_id("editor-tab-adjust").click()
     pause(page, 800)
-    rec.beat("Adjust has four sliders: Tilt forward/back, Rotate, Tilt side-to-side and Zoom.")
-    pause(page, 700)
-    for testid in ("editor-tilt-plus1", "editor-tilt-plus1", "editor-rotation-minus1", "editor-tilt-side-plus1"):
-        dialog.get_by_test_id(testid).click()
-        pause(page, 360)
-    pause(page, 350)
-    drag_range(page, "#editor-rotation", -180, 180, 7)
-    pause(page, 350)
-    drag_range(page, "#editor-zoom", 1, 3, 1.32)
-    pause(page, 900)
-    rec.beat("Quick rows nudge each angle by −1°, −0.1°, +0.1° or +1°; 0° resets it. Values step in 0.1°.")
-    pause(page, 1800)
+    rec.beat("In Adjust, choose Rotate and drag the ruler to straighten the photo.")
+    dialog.get_by_test_id("editor-tool-rotation").click()
+    pause(page, 650)
+    drag_ruler(page, "#editor-rotation", 22)
+    pause(page, 600)
+    rec.beat("Choose Vertical or Horizontal for perspective. Use the buttons to fine-tune each angle.")
+    for tool in ("tilt", "tilt-side"):
+        dialog.get_by_test_id(f"editor-tool-{tool}").click()
+        pause(page, 650)
+        dialog.get_by_test_id(f"editor-{tool}-plus1").click()
+        pause(page, 500)
+        dialog.get_by_test_id(f"editor-{tool}-plus01").click()
+        pause(page, 650)
+    rec.beat("Choose Zoom and drag the ruler for a closer view.")
+    dialog.get_by_test_id("editor-tool-zoom").click()
+    pause(page, 650)
+    drag_ruler(page, "#editor-zoom", 25)
+    pause(page, 1000)
 
     dialog.get_by_test_id("editor-tab-branding").click()
     pause(page, 700)
-    rec.beat("Brand: add branding, turn on Show logo, then place the block bottom-left.")
+    rec.beat("In Brand, add your logo. Open Layout to place it at the bottom left.")
     pause(page, 600)
     dialog.get_by_test_id("branding-add").click()
     pause(page, 950)
@@ -698,7 +717,7 @@ def rec_editor_desktop(page, base: str, rec: Recorder) -> None:
 
     dialog.get_by_test_id("editor-tab-finalize").click()
     pause(page, 850)
-    rec.beat("In Finish, check the preview, output size, adjustments and branding.")
+    rec.beat("In Finish, check the crop dimensions, adjustments and branding.")
     pause(page, 2000)
     rec.beat("Choose Save photo to confirm your edits.")
     pause(page, 550)
@@ -731,7 +750,7 @@ def rec_branding_logo_edge(page, base: str, rec: Recorder) -> None:
     toggle.click()
     pause(page, 1250)
 
-    rec.beat("Clear the text and the mark becomes logo-only — no fallback domain.")
+    rec.beat("Open Text and clear the wording to keep just the logo.")
     dialog.get_by_test_id("branding-content-section").locator("button").first.click()
     pause(page, 550)
     textarea = dialog.get_by_test_id("watermark-text")
@@ -745,7 +764,7 @@ def rec_branding_logo_edge(page, base: str, rec: Recorder) -> None:
     logo_only_note = dialog.get_by_test_id("branding-logo-only-note").count()
     print(f"    logo-only note present: {logo_only_note}, text value: {textarea.input_value()!r}", flush=True)
 
-    rec.beat("Scale it down with Size (overlay width) so the mark sits neatly in the corner.")
+    rec.beat("Open Layout and reduce Size to make the logo smaller.")
     dialog.get_by_test_id("branding-position-section").locator("button").first.click()
     pause(page, 600)
     drag_range(page, "#watermark-scale", 0.05, 0.95, 0.24)
@@ -763,7 +782,7 @@ def rec_branding_logo_edge(page, base: str, rec: Recorder) -> None:
     stage = dialog.get_by_test_id("editor-stage")
     sb = stage.bounding_box()
     ob = overlay.bounding_box()
-    rec.beat("Drag it further: the visible ink reaches the exact image edge, never beyond.")
+    rec.beat("Drag the logo until its edge touches the corner of the photo.")
     page.mouse.move(ob["x"] + ob["width"] / 2, ob["y"] + ob["height"] / 2)
     page.mouse.down()
     page.mouse.move(sb["x"] + 8, sb["y"] + sb["height"] - 8, steps=20)
@@ -924,76 +943,61 @@ def rec_mobile_editor(page, base: str, rec: Recorder) -> None:
     editor = page.get_by_role("dialog", name="Edit and crop image")
     editor.wait_for(state="visible", timeout=20000)
     pause(page, 1200)
-    rec.beat("The five tabs at the bottom are Size, Crop, Adjust, Brand and Finish.")
-    pause(page, 900)
-
-    editor.get_by_test_id("editor-preset").select_option("instagram-post")
+    rec.beat("In Crop, tap Square for a full-resolution 1:1 crop.")
     pause(page, 1100)
-    rec.beat("Size sets the format and pixels — Instagram Post, 1080 × 1080. Crop frames inside that aspect.")
-    pause(page, 600)
-    editor.get_by_test_id("editor-tab-crop").tap()
-    pause(page, 700)
+
+    choose_square(editor, touch=True)
+    pause(page, 1400)
     crop = editor.get_by_test_id("editor-crop")
+    rec.beat("Pinch to zoom. Spread two fingers to get closer, then drag the photo under the frame.")
+    pause(page, 500)
+    pinch_out(page, crop)
     cb = crop.bounding_box()
     touch_drag(
         page,
         cb["x"] + cb["width"] / 2,
         cb["y"] + cb["height"] / 2,
-        cb["x"] + cb["width"] / 2 - 20,
-        cb["y"] + cb["height"] / 2 - 14,
+        cb["x"] + cb["width"] / 2 - 27,
+        cb["y"] + cb["height"] / 2 - 24,
+        steps=16,
+        delay=25,
     )
     pause(page, 700)
 
+    rec.beat("Tap the handle to hide the controls. Tap Adjust to bring them back.")
     editor.get_by_test_id("editor-sheet-toggle").tap()
-    pause(page, 650)
-    rec.beat("Tap the sheet handle to hide the controls; tapping a tab opens the sheet again.")
-    pause(page, 500)
+    pause(page, 1300)
     editor.get_by_test_id("editor-tab-adjust").tap()
     pause(page, 850)
 
-    rec.beat("Adjust: sliders are locked red. A single swipe leaves the value alone.")
-    zoom = page.locator("#editor-zoom")
-    zoom.scroll_into_view_if_needed()
-    pause(page, 250)
-    zb = zoom.bounding_box()
-    zoom_before = float(zoom.input_value())
-    touch_drag(page, zb["x"] + zb["width"] * 0.3, zb["y"] + zb["height"] / 2, zb["x"] + zb["width"] * 0.8, zb["y"] + zb["height"] / 2)
-    pause(page, 500)
-    zoom_after_single = float(zoom.input_value())
-    print(f"    locked single swipe on zoom: {zoom_before:g} -> {zoom_after_single:g}", flush=True)
-
-    rec.beat("First tap: “Press one more time to unlock”. Press again, drag — release re-locks.")
-    pause(page, 300)
-    page.touchscreen.tap(zb["x"] + zb["width"] * 0.5, zb["y"] + zb["height"] / 2)
-    pause(page, 500)
-    toast = page.get_by_test_id("slider-unlock-toast")
-    toast.wait_for(state="visible", timeout=4000)
-    print(f"    unlock toast: {toast.inner_text()!r}", flush=True)
-    pause(page, 1100)
-    page.touchscreen.tap(zb["x"] + zb["width"] * 0.5, zb["y"] + zb["height"] / 2)
-    pause(page, 420)
-    armed = touch_state(page, "#editor-zoom")
-    touch_drag(page, zb["x"] + zb["width"] * 0.5, zb["y"] + zb["height"] / 2, zb["x"] + zb["width"] * 0.56, zb["y"] + zb["height"] / 2)
-    pause(page, 600)
-    locked = touch_state(page, "#editor-zoom")
-    print(f"    zoom after unlock+drag: {float(zoom.input_value()):g}, states={armed!r}->{locked!r}", flush=True)
-    pause(page, 400)
-
-    rot = page.locator("#editor-rotation")
-    rot.scroll_into_view_if_needed()
-    pause(page, 300)
-    armed, locked = touch_unlock_and_drag(page, "#editor-rotation", 0.5, 0.545)
-    rot_value = float(rot.input_value())
-    print(f"    rotation after unlock+drag: {rot_value:g}°, states={armed!r}->{locked!r}", flush=True)
-    pause(page, 450)
-
-    editor.get_by_test_id("editor-tilt-side-plus1").tap()
-    pause(page, 350)
-    editor.get_by_test_id("editor-tilt-side-plus1").tap()
+    rec.beat("Choose Rotate and drag the ruler sideways. Tap the angle buttons for small changes.")
+    editor.get_by_test_id("editor-tool-rotation").tap()
     pause(page, 550)
+    drag_ruler(page, "#editor-rotation", 23, touch=True)
+    editor.get_by_test_id("editor-rotation-minus01").tap()
+    pause(page, 850)
 
-    rec.beat("Tap the preview for fullscreen; tap again (or the exit button) to return.")
+    rec.beat("Choose Horizontal and swipe across the photo to correct its perspective.")
+    editor.get_by_test_id("editor-tool-tilt-side").tap()
+    pause(page, 700)
     stage = editor.get_by_test_id("editor-stage")
+    sb = stage.bounding_box()
+    x, y = sb["x"] + sb["width"] / 2, sb["y"] + sb["height"] / 2
+    touch_drag(page, x, y, x - 30, y, steps=16, delay=25)
+    if float(page.locator("#editor-tilt-side").input_value()) == 0:
+        raise RuntimeError("Swiping the preview did not change Horizontal")
+    pause(page, 800)
+    rec.beat("Choose Zoom to check the magnification and drag the photo to reframe it.")
+    editor.get_by_test_id("editor-tool-zoom").tap()
+    pause(page, 800)
+    if float(page.locator("#editor-zoom").input_value()) <= 1:
+        raise RuntimeError("The two-finger gesture did not zoom into the photo")
+    sb = stage.bounding_box()
+    x, y = sb["x"] + sb["width"] / 2, sb["y"] + sb["height"] / 2
+    touch_drag(page, x, y, x + 24, y + 20, steps=16, delay=25)
+    pause(page, 750)
+
+    rec.beat("Tap the preview for fullscreen. Tap again to return.")
     sb = stage.bounding_box()
     page.touchscreen.tap(sb["x"] + sb["width"] / 2, sb["y"] + sb["height"] / 2)
     pause(page, 1100)
@@ -1003,7 +1007,7 @@ def rec_mobile_editor(page, base: str, rec: Recorder) -> None:
     page.touchscreen.tap(sb["x"] + sb["width"] / 2, sb["y"] + sb["height"] / 2)
     pause(page, 800)
 
-    rec.beat("Brand: add branding, turn on Show logo, then drag the block with a finger to the edge.")
+    rec.beat("In Brand, turn on Show logo. Pick a corner in Layout, then drag the mark to the edge.")
     editor.get_by_test_id("editor-tab-branding").tap()
     pause(page, 700)
     editor.get_by_test_id("branding-add").tap()
@@ -1415,7 +1419,7 @@ def write_manifest(manifest: dict, base: str, started_at: str, selected: list[st
     manifest["backend"] = f"isolated tests/e2e_server.py (mocked Kie/Stripe/email) at {base}"
     manifest["note"] = (
         "Real recordings of the 8image UI against the seeded, mocked local E2E backend "
-        "(pwuser@example.com, sample photos). Desktop clips are 1440x900; the phone clip is "
+        "(sample photos, 6144×8192 mock editor result). Desktop clips are 1440x900; the phone clip is "
         "390x844 with touch. All clips are muted single-frame video with no audio track; "
         "captions + transcript are the text alternative."
     )

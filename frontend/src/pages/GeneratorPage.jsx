@@ -566,10 +566,11 @@ export default function GeneratorPage({ user, refreshUser, config }) {
     img.onload = () => {
       if (cancelled) return;
       setBaseImage(img);
-      const restored = currentGenerationRef.current?.edits?.at(-1);
+      const result = currentGenerationRef.current;
+      const restored = result?.edits?.at(-1);
       setEdit(restored
         ? editorEditFromSaved(restored)
-        : { ...defaultEdit(img.naturalWidth, img.naturalHeight), exportMode: "max" }
+        : defaultEdit(result?.result_width || img.naturalWidth, result?.result_height || img.naturalHeight)
       );
       setEditorOpen(false);
     };
@@ -1394,10 +1395,12 @@ export default function GeneratorPage({ user, refreshUser, config }) {
     preset_id: next.presetId || "custom",
     rotation: Number(next.rotation || 0),
     zoom: Math.max(1, Number(next.zoom || 1)),
+    pan_x: Number(next.panX || 0),
+    pan_y: Number(next.panY || 0),
     tilt: Number(next.tilt || 0),
     tilt_side: Number(next.tiltSide || 0),
     crop: next.crop,
-    export_mode: next.exportMode || "max",
+    export_mode: "max",
     out_w: Math.max(1, Math.round(next.outW)),
     out_h: Math.max(1, Math.round(next.outH)),
     watermark:
@@ -1410,7 +1413,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
     zoom: Math.max(1, Number(next.zoom || 1)),
     tilt: Number(next.tilt || 0),
     tiltSide: Number(next.tiltSide || 0),
-    exportMode: next.exportMode || "max",
+    exportMode: "max",
     watermark: next.watermark ? normalizeWatermarkConfig(next.watermark) : null,
     finalized: !!next.finalized,
     finalizedAt: next.finalizedAt || next.finalized_at || null,
@@ -1433,6 +1436,8 @@ export default function GeneratorPage({ user, refreshUser, config }) {
       typeof saved?.finalized === "boolean" ? saved.finalized : !!finalized;
     const nextLocal = {
       ...local,
+      outW: saved?.out_w || local.outW,
+      outH: saved?.out_h || local.outH,
       finalized: savedFinalized,
       finalizedAt:
         saved?.finalized_at || (savedFinalized ? local?.finalizedAt || null : null),
@@ -1675,8 +1680,6 @@ export default function GeneratorPage({ user, refreshUser, config }) {
     edit.crop.y !== 0 ||
     edit.crop.w !== 1 ||
     edit.crop.h !== 1 ||
-    edit.outW !== baseImage.naturalWidth ||
-    edit.outH !== baseImage.naturalHeight ||
     promoActive
   );
   const showcaseInfo = currentGeneration?.showcase || null;
@@ -1971,7 +1974,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
                   ? "Verify your email address to unlock them. "
                   : ""}
                 Free trial images include a watermark and can&apos;t be edited;
-                top up for clean 8K images you can edit, brand and resize.
+                top up for clean 8K images you can crop, straighten and brand.
               </p>
             )}
             {quotaMode === "free" && freeBlocked && (
@@ -2424,7 +2427,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
                   <span className="font-semibold text-orange-200">
                     Free trial images are watermarked and can&apos;t be edited.
                   </span>{" "}
-                  Upgrade for clean 8K images you can edit, crop, brand and resize.
+                  Upgrade for clean 8K images you can crop, straighten and brand.
                 </p>
                 <Button
                   type="button"
@@ -2542,8 +2545,8 @@ export default function GeneratorPage({ user, refreshUser, config }) {
         open={editorOpen && !freeTrialResult}
         image={baseImage}
         value={edit}
-        sourceWidth={baseImage?.naturalWidth}
-        sourceHeight={baseImage?.naturalHeight}
+        sourceWidth={currentGeneration?.result_width || baseImage?.naturalWidth}
+        sourceHeight={currentGeneration?.result_height || baseImage?.naturalHeight}
         isAdmin={isAdmin}
         allowBranding
         user={user}

@@ -32,19 +32,29 @@ export function ActionHelp({ label, children, className }) {
 
   useLayoutEffect(() => {
     if (!open) return;
+    const viewport = window.visualViewport;
     const position = () => {
+      if (!trigger.current || !tip.current) return;
       const anchor = trigger.current.getBoundingClientRect();
-      if (anchor.bottom < 0 || anchor.top > window.innerHeight) {
+      const bounds = trigger.current.closest(".edit-controls")?.getBoundingClientRect();
+      const top = viewport?.offsetTop || 0;
+      const bottom = top + (viewport?.height || window.innerHeight);
+      const start = viewport?.offsetLeft || 0;
+      const end = start + (viewport?.width || window.innerWidth);
+      if (anchor.bottom <= Math.max(top, bounds?.top ?? top) ||
+          anchor.top >= Math.min(bottom, bounds?.bottom ?? bottom) ||
+          anchor.right <= start || anchor.left >= end) {
         hide();
         return;
       }
       const node = tip.current;
       const { width, height } = node.getBoundingClientRect();
       const center = anchor.left + anchor.width / 2;
-      const left = Math.max(10, Math.min(center - width / 2, window.innerWidth - width - 10));
-      const above = anchor.top >= height + 12;
+      const left = Math.max(start + 10, Math.min(center - width / 2, end - width - 10));
+      const above = anchor.top - top >= height + 12;
+      const y = above ? anchor.top - height - 4 : anchor.bottom + 4;
       node.style.left = left + "px";
-      node.style.top = (above ? anchor.top - height - 4 : anchor.bottom + 4) + "px";
+      node.style.top = Math.max(top + 6, Math.min(y, bottom - height - 6)) + "px";
       node.style.setProperty("--arrow-x", (center - left) + "px");
       node.dataset.side = above ? "top" : "bottom";
     };
@@ -60,6 +70,8 @@ export function ActionHelp({ label, children, className }) {
     };
     position();
     window.addEventListener("resize", position);
+    viewport?.addEventListener("resize", position);
+    viewport?.addEventListener("scroll", position);
     // Browsers can scroll a focused help button into view after opening it.
     window.addEventListener("scroll", position, true);
     window.addEventListener("keydown", escape, true);
@@ -69,6 +81,8 @@ export function ActionHelp({ label, children, className }) {
     return () => {
       clearTimeout(timer.current);
       window.removeEventListener("resize", position);
+      viewport?.removeEventListener("resize", position);
+      viewport?.removeEventListener("scroll", position);
       window.removeEventListener("scroll", position, true);
       window.removeEventListener("keydown", escape, true);
       document.removeEventListener("8image:action-help", hide);

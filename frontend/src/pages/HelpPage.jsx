@@ -86,11 +86,11 @@ const ICONS = {
 
 const DEMO_TOC_LABEL = {
   "enhance-desktop": "New photo → Edit & download",
-  "editor-desktop": "Five-step editor",
+  "editor-desktop": "Four-tab editor",
   "branding-logo-edge": "Logo-only & exact edge",
   "download-history": "Save & download",
   "gallery-desktop": "Community downloads",
-  "mobile-editor": "Phone editor & touch lock",
+  "mobile-editor": "Phone editor & gestures",
   "submit-gallery": "Community share & update",
 };
 
@@ -433,7 +433,7 @@ function Hero({ signedIn, onStart, onGallery, manifest }) {
                     Watch the editor
                   </span>
                   <span className="mt-1 block font-display text-lg font-bold leading-tight text-white sm:text-xl">
-                    Five steps. One final image.
+                    From Crop to Finish
                   </span>
                 </span>
                 <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-orange-500 text-black shadow-[0_10px_35px_rgba(249,115,22,0.45)] transition-transform duration-200 group-hover:scale-110">
@@ -1217,7 +1217,7 @@ function EditorSection({ number }) {
       <Callout className="mt-4" icon="shield" tone="green">
         <strong className="font-semibold text-emerald-100">Drafts save automatically.</strong>{" "}
         Save photo in Finish confirms the version you can download or share. After a change,
-        choose Save photo again. To switch steps with the keyboard, focus a tab and use ← / →,
+        choose Save photo again. To switch tabs with the keyboard, focus a tab and use ← / →,
         Home or End. Esc closes the editor unless you’re typing in a field.
       </Callout>
 
@@ -1483,16 +1483,12 @@ function MobileSection({ number }) {
       <div className="mt-3.5 flex flex-wrap items-center gap-2 rounded-2xl border border-orange-500/30 bg-orange-500/[0.06] px-3.5 py-3 text-[12px] leading-relaxed text-orange-50/90">
         <span className="inline-flex items-center gap-1.5 rounded-full bg-orange-500 px-2.5 py-1 font-display text-[10px] font-bold uppercase tracking-[0.12em] text-black">
           <Smartphone className="h-3 w-3" aria-hidden="true" />
-          Touch rule
+          Quick tip
         </span>
         <span>
-          Sliders are <strong className="font-semibold">locked red by default</strong> and show the
-          hint <strong className="font-semibold">“Locked — tap twice to adjust”</strong>. The first
-          tap changes nothing and shows the corner toast{" "}
-          <strong className="font-semibold">“Press one more time to unlock”</strong>. Press again to
-          unlock (“Drag to adjust now”), drag to set the value, then lift your finger to re-lock. A
-          scroll started on a locked slider scrolls the page. Mouse and keyboard on desktop are
-          never locked.
+          <strong className="font-semibold">Pinch to zoom</strong> without changing the pixel
+          dimensions. Drag a corner in Crop to trim the edges and check{" "}
+          <strong className="font-semibold">Full resolution</strong> to see how many pixels remain.
         </span>
       </div>
 

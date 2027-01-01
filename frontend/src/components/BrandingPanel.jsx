@@ -3,7 +3,7 @@ import {
   AlignCenter,
   AlignLeft,
   AlignRight,
-  ChevronDown,
+  Check,
   Magnet,
   Move,
   RotateCcw,
@@ -12,6 +12,7 @@ import {
   Trash2,
   Upload,
 } from "lucide-react";
+import { ActionHelp } from "@/components/PhotoActions";
 import { Button } from "@/components/ui/button";
 import { TouchRange } from "@/components/ui/TouchRange";
 import { BusyProgress, InlineProgress } from "@/components/ProgressBar";
@@ -75,6 +76,89 @@ function weightLabel(weight) {
   return "Black";
 }
 
+const BRAND_TOOLS = [
+  { id: "content", label: "Text", help: "Type a name or message. To use only a logo, turn it on in Logo and clear the text." },
+  { id: "logo", label: "Logo", help: "Use the built-in infinity mark or upload your own logo. You can show it with or without text." },
+  { id: "font", label: "Font", help: "Choose a typeface for your text. Open Layout to change how bold the letters look." },
+  { id: "style", label: "Style", help: "Choose a color, add a background or outline the letters to make them stand out." },
+  { id: "position", label: "Layout", help: "Change size, position, opacity or spacing. You can also drag your branding directly on the photo." },
+];
+
+function BrandTools({ active, onSelect, buttonRef }) {
+  const handleKey = (event, index) => {
+    const count = BRAND_TOOLS.length;
+    const next = {
+      ArrowLeft: (index + count - 1) % count,
+      ArrowRight: (index + 1) % count,
+      Home: 0,
+      End: count - 1,
+    }[event.key];
+    if (next === undefined) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const row = event.currentTarget.closest('[role="tablist"]');
+    row.querySelectorAll('[role="tab"]')[next].focus({ preventScroll: true });
+    onSelect(BRAND_TOOLS[next].id);
+  };
+
+  return (
+    <div className="edit-brand-tools sticky top-0 z-10 flex items-center gap-1 border-b border-white/10 bg-[#0b0b0c] shadow-[0_-24px_0_#0b0b0c]">
+      <div role="tablist" aria-label="Branding tools" className="grid min-w-0 flex-1 grid-cols-[repeat(4,minmax(0,1fr))_minmax(0,1.18fr)] gap-0.5">
+        {BRAND_TOOLS.map(({ id, label, help }, index) => (
+          <div key={id} data-testid={`branding-${id}-section`} role="presentation" className="flex min-w-0 items-center">
+            <button
+              ref={id === active ? buttonRef : undefined}
+              type="button"
+              role="tab"
+              id={`brand-tool-${id}`}
+              aria-selected={id === active}
+              aria-expanded={id === active}
+              aria-controls={`brand-panel-${id}`}
+              tabIndex={id === active ? 0 : -1}
+              onClick={() => onSelect(id)}
+              onKeyDown={(event) => handleKey(event, index)}
+              className={cn(
+                "h-11 min-w-0 flex-1 rounded-lg text-[11px] font-medium transition-colors min-[380px]:text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-orange-400",
+                id === active
+                  ? "bg-orange-500/15 text-orange-300"
+                  : "text-zinc-300 hover:bg-white/5 hover:text-white"
+              )}
+            >
+              {label}
+            </button>
+            <ActionHelp label={label} className="w-6 min-[380px]:w-7 [&>svg]:h-3.5 [&>svg]:w-3.5">
+              {help}
+            </ActionHelp>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function ToolPanel({ id, active, children }) {
+  return (
+    <section
+      id={`brand-panel-${id}`}
+      role="tabpanel"
+      aria-labelledby={`brand-tool-${id}`}
+      hidden={active !== id}
+      className="space-y-1 py-1 [&_button]:scroll-mt-14 [&_input]:scroll-mt-14 [&_textarea]:scroll-mt-14"
+    >
+      {children}
+    </section>
+  );
+}
+
+function ControlLabel({ label, help, htmlFor }) {
+  return (
+    <div className="flex items-center text-xs font-medium text-foreground">
+      {htmlFor ? <label htmlFor={htmlFor}>{label}</label> : <span>{label}</span>}
+      <ActionHelp label={label} className="h-8">{help}</ActionHelp>
+    </div>
+  );
+}
+
 function Toggle({ checked, onChange, label, disabled = false }) {
   return (
     <button
@@ -84,17 +168,17 @@ function Toggle({ checked, onChange, label, disabled = false }) {
       aria-label={label}
       disabled={disabled}
       onClick={() => onChange(!checked)}
-      className={cn(
-        "relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/40 disabled:opacity-40",
-        checked ? "border-orange-500/60 bg-orange-500/80" : "border-border bg-black/50"
-      )}
+      className="inline-flex h-11 w-11 shrink-0 items-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 disabled:opacity-40"
     >
-      <span
-        className={cn(
-          "inline-block h-4 w-4 rounded-full bg-white shadow transition-transform",
+      <span className={cn(
+        "flex h-6 w-full items-center rounded-full border transition-colors",
+        checked ? "border-orange-500 bg-orange-500" : "border-white/20 bg-zinc-700"
+      )}>
+        <span className={cn(
+          "h-4 w-4 rounded-full bg-white shadow transition-transform",
           checked ? "translate-x-[22px]" : "translate-x-[3px]"
-        )}
-      />
+        )} />
+      </span>
     </button>
   );
 }
@@ -109,7 +193,7 @@ function ChoiceButton({ active, onClick, children, disabled = false, title, clas
       onClick={onClick}
       disabled={disabled}
       className={cn(
-        "inline-flex min-h-10 items-center justify-center rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/40 disabled:opacity-40",
+        "inline-flex min-h-11 items-center justify-center rounded-lg border px-1.5 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/40 disabled:opacity-40",
         active
           ? "border-orange-500/60 bg-orange-500/15 text-orange-300"
           : "border-border bg-black/40 text-muted-foreground hover:border-orange-500/40 hover:text-foreground",
@@ -121,48 +205,12 @@ function ChoiceButton({ active, onClick, children, disabled = false, title, clas
   );
 }
 
-function CollapsibleSection({ title, hint, open, onToggle, children, "data-testid": testId }) {
+function RangeField({ id, label, value, min, max, step = 0.01, display, help, disabled, onChange, onKeyDown }) {
   return (
-    <section
-      data-testid={testId}
-      className="overflow-hidden rounded-xl border border-border/70 bg-black/30"
-    >
-      <button
-        type="button"
-        onClick={onToggle}
-        aria-expanded={open}
-        className="flex w-full items-center justify-between gap-3 px-3 py-2.5 text-left transition-colors hover:bg-white/[0.03] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-orange-500/40"
-      >
-        <span className="min-w-0">
-          <span className="block text-xs font-semibold text-foreground">{title}</span>
-          {hint && (
-            <span className="mt-0.5 block text-[10px] leading-relaxed text-muted-foreground">
-              {hint}
-            </span>
-          )}
-        </span>
-        <ChevronDown
-          className={cn(
-            "h-4 w-4 shrink-0 text-muted-foreground transition-transform",
-            open && "rotate-180"
-          )}
-        />
-      </button>
-      <div className={cn("border-t border-border/60 px-3 py-3", !open && "hidden")}>
-        {children}
-      </div>
-    </section>
-  );
-}
-
-function RangeField({ id, label, value, min, max, step = 0.01, display, hint, disabled, onChange }) {
-  return (
-    <div>
-      <div className="flex items-center justify-between gap-2">
-        <label htmlFor={id} className="text-xs font-medium text-foreground">
-          {label}
-        </label>
-        <span className="font-display text-[11px] tabular-nums text-orange-300">{display}</span>
+    <div className="min-w-0">
+      <div className="flex items-center justify-between gap-1">
+        <ControlLabel htmlFor={id} label={label} help={help} />
+        <span className="text-right text-xs font-medium tabular-nums text-orange-300">{display}</span>
       </div>
       <TouchRange
         id={id}
@@ -172,78 +220,76 @@ function RangeField({ id, label, value, min, max, step = 0.01, display, hint, di
         value={value}
         disabled={disabled}
         aria-valuetext={display != null ? String(display) : undefined}
+        onKeyDown={onKeyDown}
         onChange={(event) => onChange(Number(event.target.value))}
-        className="mt-1 h-11 w-full touch-pan-y rounded accent-orange-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/40 disabled:opacity-40 lg:h-10"
       />
-      {hint && <p className="mt-0.5 text-[10px] leading-relaxed text-muted-foreground">{hint}</p>}
     </div>
   );
 }
 
-function HexColorControl({ value, onChange, disabled = false, allowNone = false, inputLabel }) {
-  const [draft, setDraft] = useState(value);
-  useEffect(() => setDraft(value), [value]);
+function HexColorControl({ value, onChange, disabled, inputLabel }) {
+  const [draft, setDraft] = useState(null);
   const safeHex = normalizeHexColor(value) || "#000000";
   return (
-    <label className="inline-flex h-10 items-center gap-2 rounded-lg border border-border bg-black/40 px-2 text-[11px] text-muted-foreground focus-within:border-orange-500/50">
+    <div className="inline-flex items-center gap-1 rounded-lg border border-border bg-black/40 pr-1 focus-within:border-orange-400">
       <input
         type="color"
         value={safeHex}
-        disabled={disabled || (allowNone && value === "none")}
-        onChange={(event) => {
-          setDraft(event.target.value);
-          onChange(event.target.value);
-        }}
-        aria-label={inputLabel || "Pick custom color"}
-        className="h-6 w-6 cursor-pointer rounded border-0 bg-transparent p-0 disabled:cursor-not-allowed"
+        disabled={disabled}
+        onChange={(event) => onChange(event.target.value)}
+        aria-label={inputLabel}
+        className="h-11 w-11 cursor-pointer rounded border-0 bg-transparent p-2 disabled:cursor-not-allowed"
       />
       <input
         type="text"
-        value={draft}
-        disabled={disabled || allowNone}
-        aria-label={`${inputLabel || "Custom color"} hex value`}
+        value={draft ?? safeHex}
+        disabled={disabled}
+        aria-label={`${inputLabel} hex value`}
         onChange={(event) => {
           const next = event.target.value;
           setDraft(next);
-          if (allowNone && next.trim().toLowerCase() === "none") {
-            onChange("none");
-            return;
-          }
           const normalized = normalizeHexColor(next);
           if (normalized) onChange(normalized);
         }}
-        onBlur={() => setDraft(normalizeHexColor(draft) || (allowNone ? value : safeHex))}
+        onBlur={() => setDraft(null)}
         spellCheck={false}
-        className="w-[72px] bg-transparent text-xs text-foreground outline-none placeholder:text-muted-foreground/60 disabled:opacity-50"
+        maxLength={7}
+        className="h-11 w-[5rem] bg-transparent font-mono text-sm text-foreground outline-none disabled:opacity-50"
       />
-    </label>
+    </div>
   );
 }
 
-function SwatchRow({ value, onChange, disabled, swatches = WATERMARK_COLOR_SWATCHES, labelPrefix = "Text color" }) {
+function ColorField({ label, help, value, onChange, disabled }) {
   return (
-    <div className="flex flex-wrap items-center gap-1">
-      {swatches.map((swatch) => (
-        <button
-          key={swatch.value}
-          type="button"
-          title={swatch.label}
-          aria-label={`${labelPrefix}: ${swatch.label}`}
-          aria-pressed={value === swatch.value}
-          disabled={disabled}
-          onClick={() => onChange(swatch.value)}
-          className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 disabled:opacity-40"
-        >
-          <span
-            aria-hidden="true"
-            className={cn(
-              "block h-6 w-6 rounded-full border border-white/25",
-              value === swatch.value && "ring-2 ring-orange-400 ring-offset-2 ring-offset-[#0b0b0c]"
-            )}
-            style={{ backgroundColor: swatch.value }}
-          />
-        </button>
-      ))}
+    <div>
+      <div className="flex flex-wrap items-center justify-between gap-x-1">
+        <ControlLabel label={label} help={help} />
+        <HexColorControl value={value} onChange={onChange} disabled={disabled} inputLabel={label} />
+      </div>
+      <div role="group" aria-label={label} className="grid grid-cols-6 justify-items-center py-0.5">
+        {WATERMARK_COLOR_SWATCHES.map((swatch) => (
+          <button
+            key={swatch.value}
+            type="button"
+            title={swatch.label}
+            aria-label={`${label}: ${swatch.label}`}
+            aria-pressed={value === swatch.value}
+            disabled={disabled}
+            onClick={() => onChange(swatch.value)}
+            className="inline-flex h-11 w-10 shrink-0 items-center justify-center rounded-full transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-orange-400 disabled:opacity-40"
+          >
+            <span
+              aria-hidden="true"
+              className={cn(
+                "block h-6 w-6 rounded-full border border-white/25",
+                value === swatch.value && "ring-2 ring-orange-400 ring-offset-2 ring-offset-[#0b0b0c]"
+              )}
+              style={{ backgroundColor: swatch.value }}
+            />
+          </button>
+        ))}
+      </div>
     </div>
   );
 }
@@ -262,11 +308,12 @@ export function BrandingPanel({
   onChange,
   busy = false,
   logoUrl = "",
-  logoImage = null,
   logoBusy = false,
   logoError = "",
   onLogoFile,
   layoutPct = null,
+  snapEnabled,
+  setSnapEnabled,
   signedIn = false,
 }) {
   const [fontSearch, setFontSearch] = useState("");
@@ -278,8 +325,7 @@ export function BrandingPanel({
   const [fontLoadingMore, setFontLoadingMore] = useState(false);
   const [fontLoadError, setFontLoadError] = useState("");
   const [readyFonts, setReadyFonts] = useState({});
-  const [fontTick, setFontTick] = useState(0);
-  const [snapEnabled, setSnapEnabled] = useState(true);
+  const [, setFontTick] = useState(0);
   const [openSection, setOpenSection] = useState("content");
   const fontGenerationRef = useRef(0);
   const fontLoadingMoreRef = useRef(false);
@@ -287,19 +333,41 @@ export function BrandingPanel({
   const fontSentinelRef = useRef(null);
   const fontPreviewRequestedRef = useRef(new Set());
   const logoInputRef = useRef(null);
+  const activeToolRef = useRef(null);
+  const addButtonRef = useRef(null);
+  const focusAfterToggle = useRef(false);
+
+  useEffect(() => {
+    if (!focusAfterToggle.current) return;
+    focusAfterToggle.current = false;
+    const target = cfg.enabled ? activeToolRef.current : addButtonRef.current;
+    target?.focus({ preventScroll: true });
+  }, [cfg.enabled]);
 
   const fontOpt = watermarkFontOption(cfg.font);
   const effectiveWeight = nearestWatermarkWeight(cfg.font, cfg.weight);
   const hasBackground = cfg.background !== "none";
-  const text = cfg.text;
+  // The saved recipe trims text and falls back to the domain. Keep a draft
+  // while typing so spaces, line breaks and clearing the field work naturally.
+  const [textDraft, setTextDraft] = useState(null);
+  const text = textDraft ?? cfg.text;
   const defaultLogoPreview = useMemo(
     () => infinityLogoDataUrl(cfg.color),
     [cfg.color]
   );
 
   const patch = (next) => onChange({ ...cfg, ...next });
-  const toggleSection = (section) =>
-    setOpenSection((previous) => (previous === section ? "" : section));
+  const selectTool = (section) => {
+    const scroller = activeToolRef.current?.closest('[data-testid="editor-controls"]');
+    if (scroller) scroller.scrollTop = 0;
+    setTextDraft(null);
+    setOpenSection(section);
+  };
+  const setBranding = (enabled) => {
+    focusAfterToggle.current = true;
+    selectTool("content");
+    patch({ enabled });
+  };
 
   const preloadDynamicFont = useCallback((fontId) => {
     const id = String(fontId || "").trim();
@@ -545,6 +613,14 @@ export function BrandingPanel({
     patch({ x: next.x, y: next.y });
   };
 
+  const nudgePosition = (event, axis) => {
+    const step = event.shiftKey ? 0.05 : 0.01;
+    const delta = { ArrowLeft: -step, ArrowDown: -step, ArrowRight: step, ArrowUp: step }[event.key];
+    if (!delta) return;
+    event.preventDefault();
+    setPosition(cfg.x + (axis === "x" ? delta : 0), cfg.y + (axis === "y" ? delta : 0), false);
+  };
+
   const quickPositions = useMemo(() => {
     const metrics = layoutPct || {
       boxW: Math.min(0.94, cfg.scale + 0.04),
@@ -562,119 +638,106 @@ export function BrandingPanel({
       : cfg.font);
 
   return (
-    <div className="space-y-3" data-testid="branding-panel">
-      {/* Add / remove branding without an extra on/off switch */}
-      <div
-        className={cn(
-          "rounded-xl border p-2.5 sm:p-3",
-          cfg.enabled
-            ? "border-orange-500/40 bg-orange-500/[0.08]"
-            : "border-border/70 bg-black/30"
-        )}
-      >
-        {cfg.enabled ? (
-          <div className="flex items-center justify-between gap-2">
-            <div className="min-w-0 flex-1">
-              <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-orange-200">
-                <Sparkles className="h-3.5 w-3.5" />
-                Branding on
-              </p>
-              <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground">
-      Your download includes branding when it’s on.
-              </p>
-            </div>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => patch({ enabled: false })}
-              disabled={busy}
-              className="min-h-10 shrink-0 border-red-500/30 px-2.5 text-red-300 hover:border-red-400/60 hover:text-red-200"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-              Remove branding
-            </Button>
+    <div data-testid="branding-panel" className="min-w-0">
+      {!cfg.enabled && (
+        <div className="flex flex-col items-center gap-3 px-2 py-4 text-center">
+          <div className="space-y-1">
+            <p className="text-sm font-semibold">Sign your photo</p>
+            <p className="text-xs leading-relaxed text-zinc-400">Add text or a logo to your download.</p>
           </div>
-        ) : (
-          <div className="flex items-center justify-between gap-2">
-            <div className="min-w-0 flex-1">
-              <p className="text-xs font-semibold text-foreground">Branding watermark</p>
-              <p className="mt-0.5 hidden text-[11px] leading-relaxed text-muted-foreground sm:block">
-                Add your text and/or logo. Your settings are prefilled from your last use
-                {signedIn ? " and saved to your profile." : "."}
-              </p>
-            </div>
+          <div className="flex items-center gap-1">
             <Button
               type="button"
-              size="sm"
-              onClick={() => patch({ enabled: true })}
+              ref={addButtonRef}
+              onClick={() => setBranding(true)}
               disabled={busy}
               data-testid="branding-add"
-              className="min-h-10"
             >
-              <Sparkles className="h-3.5 w-3.5" />
+              <Sparkles className="h-4 w-4" aria-hidden="true" />
               Add branding
             </Button>
+            <ActionHelp label="Add branding">
+              Your branding appears on your download. Other versions and Community photos leave it out.
+              {signedIn && " Your last settings are saved to your profile."}
+            </ActionHelp>
           </div>
-        )}
-      </div>
+        </div>
+      )}
 
-      <fieldset disabled={busy || !cfg.enabled} className={cn("space-y-3", !cfg.enabled && "opacity-60")}>
-        <CollapsibleSection
-          title="Content"
-          hint="Text appears exactly as typed — leave it empty for logo-only branding"
-          open={openSection === "content"}
-          onToggle={() => toggleSection("content")}
-          data-testid="branding-content-section"
-        >
-          <label htmlFor="watermark-text" className="sr-only">
-            Branding text
-          </label>
+      {/* Keep the catalog mounted so its lazy previews and paging observers survive tab switches. */}
+      <fieldset disabled={busy || !cfg.enabled} hidden={!cfg.enabled} className="min-w-0">
+        <BrandTools active={openSection} onSelect={selectTool} buttonRef={activeToolRef} />
+
+        <ToolPanel id="content" active={openSection}>
+          <div className="flex items-center justify-between gap-2">
+            <ControlLabel
+              label="Branding text"
+              htmlFor="watermark-text"
+              help={`Type up to 200 characters on six lines. Clear the text to show only your logo. Without a logo, empty text uses ${WATERMARK_BASE_TEXT}.`}
+            />
+            <span className="text-xs tabular-nums text-muted-foreground">{text.length}/200</span>
+          </div>
           <textarea
             id="watermark-text"
             data-testid="watermark-text"
             rows={2}
-            value={cfg.text}
+            value={text}
             maxLength={200}
             disabled={busy || !cfg.enabled}
-            onChange={(event) => patch({ text: event.target.value })}
+            onChange={(event) => {
+              const next = event.target.value.split("\n").slice(0, 6).join("\n");
+              setTextDraft(next);
+              patch({ text: next });
+            }}
+            onBlur={() => setTextDraft(null)}
             placeholder={
               cfg.logo || cfg.mark ? "Logo only — type to add text" : WATERMARK_BASE_TEXT
             }
-            className="w-full resize-y rounded-lg border border-border bg-black/50 px-3 py-2 text-sm text-white outline-none placeholder:text-muted-foreground/50 focus:border-orange-500/60 focus:ring-2 focus:ring-orange-500/20 disabled:opacity-50"
+            className="block w-full resize-y rounded-xl border border-border bg-black/40 px-3 py-2 text-sm text-white outline-none placeholder:text-muted-foreground focus:border-orange-400 focus:ring-2 focus:ring-orange-500/20 disabled:opacity-50"
           />
-          {!text.trim() && (cfg.logo || cfg.mark) && (
-            <p
-              data-testid="branding-logo-only-note"
-              className="mt-1.5 inline-flex items-center gap-1 rounded-md border border-orange-500/30 bg-orange-500/10 px-2 py-1 text-[10px] font-medium text-orange-200"
-            >
-              Logo-only branding — no text will be drawn
-            </p>
-          )}
-          <p className="mt-1.5 text-[10px] leading-relaxed text-muted-foreground">
-            Prefilled with your saved text, or {WATERMARK_BASE_TEXT} on your first use. Clear
-            the text while Show logo is on for a logo-only mark; without text or logo the
-            default domain is used.
-          </p>
-        </CollapsibleSection>
+          <div className="flex flex-wrap items-center justify-between gap-x-1">
+            {!text.trim() && (cfg.logo || cfg.mark) ? (
+              <span role="status" data-testid="branding-logo-only-note" className="text-xs text-orange-300">
+                Logo-only branding
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 text-xs text-zinc-400">
+                <Move className="h-3.5 w-3.5" aria-hidden="true" /> Drag on photo
+              </span>
+            )}
+            <div className="ml-auto flex items-center">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => setBranding(false)}
+                disabled={busy}
+                className="min-h-11 gap-1.5 px-1.5"
+                data-testid="branding-remove"
+              >
+                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                Remove branding
+              </Button>
+              <ActionHelp label="Remove branding">Leave text and logo off this photo. Add them again to reuse these settings.</ActionHelp>
+            </div>
+          </div>
+        </ToolPanel>
 
-        <CollapsibleSection
-          title="Logo"
-          hint="Built-in infinity mark or your own SVG logo — works with or without text"
-          open={openSection === "logo"}
-          onToggle={() => toggleSection("logo")}
-          data-testid="branding-logo-section"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="min-w-0 flex-1">
-              <p className="text-xs font-medium text-foreground">Show logo</p>
-              <p className="mt-0.5 text-[10px] leading-relaxed text-muted-foreground">
-                {logoUrl
-                  ? signedIn
-                    ? "Your SVG logo is saved to your profile and reused next time; replace it anytime."
-                    : "Sign in to save your logo to your profile. You can still use it for this download."
-                  : "Without an upload, the built-in infinity mark is used — it takes your text color and scales with your text. Works with or without branding text."}
-              </p>
+        <ToolPanel id="logo" active={openSection}>
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex h-11 w-16 shrink-0 items-center justify-center rounded-lg border border-border bg-black/40 p-1">
+              <img
+                src={logoUrl || defaultLogoPreview}
+                alt="Branding logo preview"
+                data-testid={logoUrl ? undefined : "branding-default-logo-preview"}
+                className={cn("max-h-full max-w-full object-contain", !cfg.logo && "opacity-60")}
+              />
+            </div>
+            <div className="flex-1">
+              <ControlLabel
+                label="Show logo"
+                help="Use the infinity mark in your text color or upload your own logo. For just a logo, clear the text in Text."
+              />
             </div>
             <Toggle
               checked={!!cfg.logo}
@@ -683,83 +746,36 @@ export function BrandingPanel({
               disabled={busy || !cfg.enabled}
             />
           </div>
-          <div className="mt-3 flex flex-wrap items-center gap-2.5">
-            <div className="flex h-14 w-24 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-border bg-[#111] p-1">
-              {logoUrl ? (
-                <img src={logoUrl} alt="Branding logo preview" className="max-h-full max-w-full object-contain" />
-              ) : (
-                <img
-                  src={defaultLogoPreview}
-                  alt="Branding logo preview"
-                  data-testid="branding-default-logo-preview"
-                  className={cn(
-                    "max-h-full max-w-full object-contain transition-opacity",
-                    !cfg.logo && "opacity-40"
-                  )}
-                />
-              )}
-            </div>
-            <div className="min-w-0 flex-1 space-y-1.5">
-              <input
-                ref={logoInputRef}
-                type="file"
-                accept=".svg,image/svg+xml"
-                className="hidden"
-                data-testid="branding-logo-input"
-                onChange={(event) => {
-                  const file = event.target.files?.[0];
-                  event.target.value = "";
-                  if (file) onLogoFile?.(file);
-                }}
-              />
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => logoInputRef.current?.click()}
-                disabled={busy || logoBusy || !cfg.enabled}
-                className="min-h-10"
-                data-testid="branding-logo-upload"
-              >
-                {logoBusy ? (
-                  <InlineProgress active estimateMs={2400} />
-                ) : logoUrl ? (
-                  <Upload className="h-3.5 w-3.5" />
-                ) : (
-                  <Upload className="h-3.5 w-3.5" />
-                )}
-                {logoBusy ? "Uploading logo…" : logoUrl ? "Replace SVG logo" : "Upload SVG logo"}
-              </Button>
-              <p className="text-[10px] leading-relaxed text-muted-foreground">
-                SVG only (max 512 KB). Transparent background works best.
-              </p>
-            </div>
+          <div className="flex items-center gap-1">
+            <input
+              ref={logoInputRef}
+              type="file"
+              accept=".svg,image/svg+xml"
+              className="hidden"
+              data-testid="branding-logo-input"
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                event.target.value = "";
+                if (file) onLogoFile?.(file);
+              }}
+            />
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => logoInputRef.current?.click()}
+              disabled={busy || logoBusy || !cfg.enabled}
+              className="min-h-11 flex-1"
+              data-testid="branding-logo-upload"
+            >
+              {logoBusy ? <InlineProgress active estimateMs={2400} /> : <Upload className="h-4 w-4" aria-hidden="true" />}
+              {logoBusy ? "Uploading logo…" : logoUrl ? "Replace SVG logo" : "Upload SVG logo"}
+            </Button>
+            <ActionHelp label={logoUrl ? "Replace SVG logo" : "Upload SVG logo"}>
+              Choose an SVG up to 512 KB. A transparent background works best.
+              {signedIn ? " Your logo is saved to your profile." : " Sign in to reuse it next time."}
+            </ActionHelp>
           </div>
-          {cfg.logo && (
-            <div className="mt-3">
-              <p className="text-xs font-medium text-foreground">Logo position</p>
-              <p className="mt-0.5 text-[10px] leading-relaxed text-muted-foreground">
-                Put the logo on either side of the text. It aligns and scales with the branding;
-                with no text it sits centred on its own.
-              </p>
-              <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label="Logo position">
-                {[
-                  { value: "left", label: "Left of text" },
-                  { value: "right", label: "Right of text" },
-                ].map((option) => (
-                  <ChoiceButton
-                    key={option.value}
-                    active={cfg.logo_side === option.value}
-                    disabled={busy || !cfg.enabled}
-                    onClick={() => patch({ logo_side: option.value })}
-                    testId={`branding-logo-side-${option.value}`}
-                  >
-                    {option.label}
-                  </ChoiceButton>
-                ))}
-              </div>
-            </div>
-          )}
           {logoBusy && (
             <BusyProgress
               active
@@ -774,22 +790,31 @@ export function BrandingPanel({
               {logoError}
             </p>
           )}
-          {cfg.logo && !logoUrl && (
-            <p className="mt-2 text-[10px] leading-relaxed text-muted-foreground">
-              Using the built-in infinity mark. Upload an SVG to replace it with your own logo.
-            </p>
+          {cfg.logo && (
+            <div className="flex items-center gap-1" role="group" aria-label="Logo position">
+              {[
+                { value: "left", label: "Left of text" },
+                { value: "right", label: "Right of text" },
+              ].map((option) => (
+                <ChoiceButton
+                  key={option.value}
+                  active={cfg.logo_side === option.value}
+                  disabled={busy || !cfg.enabled}
+                  onClick={() => patch({ logo_side: option.value })}
+                  testId={`branding-logo-side-${option.value}`}
+                  className="flex-1"
+                >
+                  {option.label}
+                </ChoiceButton>
+              ))}
+              <ActionHelp label="Logo position">Choose which side of the text the logo sits on. Without text, the logo stands alone.</ActionHelp>
+            </div>
           )}
-        </CollapsibleSection>
+        </ToolPanel>
 
-        <CollapsibleSection
-          title="Font"
-          hint={`${selectedFontLabel} · browse thousands of open-source fonts`}
-          open={openSection === "font"}
-          onToggle={() => toggleSection("font")}
-          data-testid="branding-font-section"
-        >
-          <div className="rounded-xl border border-border/70 bg-black/30 p-3">
-            <label className="relative block">
+        <ToolPanel id="font" active={openSection}>
+          <div className="flex items-center gap-1">
+            <label className="relative min-w-0 flex-1">
               <Search
                 className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground"
                 aria-hidden="true"
@@ -802,12 +827,15 @@ export function BrandingPanel({
                   setFontCategory("");
                   setFontSearch(event.target.value);
                 }}
-                placeholder="Search fonts — e.g. Bebas, Oswald, Lobster…"
+                placeholder="Search fonts"
                 aria-label="Search fonts"
-                className="h-10 w-full rounded-lg border border-border bg-black/50 pl-8 pr-3 text-xs text-white outline-none placeholder:text-muted-foreground/50 focus:border-orange-500/60 focus:ring-2 focus:ring-orange-500/20 disabled:opacity-40"
+                className="h-11 w-full rounded-lg border border-border bg-black/40 pl-9 pr-3 text-sm text-white outline-none placeholder:text-muted-foreground focus:border-orange-400 focus:ring-2 focus:ring-orange-500/20 disabled:opacity-40"
               />
             </label>
-            <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label="Font categories">
+            <ActionHelp label="Search fonts">Search by name across all fonts. Type a few letters, then select a result to try it on your photo.</ActionHelp>
+          </div>
+          <div className="flex items-start gap-1">
+            <div className="flex min-w-0 flex-1 gap-1 overflow-x-auto lg:flex-wrap" role="group" aria-label="Font categories">
               {categoryOptions.map((option) => (
                 <button
                   key={option.value || "all"}
@@ -816,7 +844,7 @@ export function BrandingPanel({
                   disabled={busy || !cfg.enabled}
                   onClick={() => setFontCategory(option.value)}
                   className={cn(
-                    "min-h-8 rounded-lg border px-2.5 py-1 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/40 disabled:opacity-40",
+                    "min-h-10 shrink-0 rounded-lg border px-3 text-xs lg:px-2 font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-orange-500/40 disabled:opacity-40",
                     fontCategory === option.value
                       ? "border-orange-500/60 bg-orange-500/15 text-orange-300"
                       : "border-border bg-black/40 text-muted-foreground hover:border-orange-500/40 hover:text-foreground"
@@ -826,169 +854,115 @@ export function BrandingPanel({
                 </button>
               ))}
             </div>
-            {fontLoadError && (
-              <p className="mt-2 text-[11px] leading-relaxed text-amber-300">{fontLoadError}</p>
-            )}
-            {fontLoading && fontResults.length === 0 && (
-              <BusyProgress
-                active
-                label="Loading fonts"
-                estimateMs={1800}
-                size="sm"
-                className="mt-3"
-              />
-            )}
-            <div
-              ref={fontListRef}
-              data-testid="watermark-font-catalog"
-              className="mt-2 pr-1 lg:max-h-72 lg:overflow-y-auto"
-            >
-              {!fontLoading && fontResults.length === 0 ? (
-                <p className="py-3 text-center text-xs text-muted-foreground">
-                  {fontSearch.trim() ? "No fonts match that search." : "No fonts in this category."}
-                </p>
-              ) : (
-                <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
-                  {fontResults.map((font) => {
-                    const selected = cfg.font === font.id;
-                    const loaded = font.builtin || readyFonts[font.id];
-                    const option = watermarkFontOption(font.id);
-                    return (
-                      <button
-                        key={font.id}
-                        type="button"
-                        data-font-preview-id={font.id}
-                        aria-label={`Use font ${font.family}`}
-                        aria-pressed={selected}
-                        disabled={busy || !cfg.enabled}
-                        onClick={() => selectFont(font.id)}
-                        style={{
-                          fontFamily: loaded ? option.stack : undefined,
-                          fontWeight: loaded
-                            ? nearestWatermarkWeight(font.id, FONT_PREVIEW_WEIGHT)
-                            : undefined,
-                        }}
-                        className={cn(
-                          "flex min-h-10 items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-left text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/40 disabled:opacity-40",
-                          selected
-                            ? "border-orange-500/60 bg-orange-500/15 text-orange-200"
-                            : "border-border bg-black/40 text-muted-foreground hover:border-orange-500/40 hover:text-foreground"
-                        )}
-                      >
-                        <span className="truncate">{font.family}</span>
-                        <span className="shrink-0 text-[9px] uppercase tracking-wider text-muted-foreground/60">
-                          {(CATEGORY_LABELS[font.category] || font.category || "font").replace(/-/g, " ")}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-              {fontResults.length < fontTotal && (
-                <div ref={fontSentinelRef} className="pt-2">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={loadMoreFonts}
-                    disabled={busy || !cfg.enabled || fontLoadingMore}
-                    className="min-h-10 w-full"
-                  >
-                    {fontLoadingMore && <InlineProgress active estimateMs={1800} />}
-                    {fontLoadingMore
-                      ? "Loading more fonts…"
-                      : `Load more fonts (${Math.max(0, fontTotal - fontResults.length)} left)`}
-                  </Button>
-                </div>
-              )}
-              {fontTotal > 0 && fontResults.length >= fontTotal && (
-                <p className="mt-2 text-center text-[10px] text-muted-foreground/70">
-                  All {fontTotal} fonts loaded
-                </p>
-              )}
-            </div>
-            {fontTotal > 0 && (
-              <p className="mt-2 text-[10px] leading-relaxed text-muted-foreground/70">
-                Showing {fontResults.length} of {fontTotal} fonts — sorted by popularity in each
-                category.
+            <ActionHelp label="Font categories">Choose a style to narrow the list or All to see every category. Swipe sideways to see more styles.</ActionHelp>
+          </div>
+          {fontLoadError && (
+            <p className="mt-2 text-[11px] leading-relaxed text-amber-300">{fontLoadError}</p>
+          )}
+          {fontLoading && fontResults.length === 0 && (
+            <BusyProgress
+              active
+              label="Loading fonts"
+              estimateMs={1800}
+              size="sm"
+              className="mt-3"
+            />
+          )}
+          <div
+            ref={fontListRef}
+            data-testid="watermark-font-catalog"
+            className="pr-1 lg:max-h-72 lg:overflow-y-auto"
+          >
+            {!fontLoading && fontResults.length === 0 ? (
+              <p className="py-3 text-center text-xs text-muted-foreground">
+                {fontSearch.trim() ? "No fonts match that search." : "No fonts in this category."}
               </p>
+            ) : (
+              <div className="grid grid-cols-2 gap-1.5">
+                {fontResults.map((font) => {
+                  const selected = cfg.font === font.id;
+                  const loaded = font.builtin || readyFonts[font.id];
+                  const option = watermarkFontOption(font.id);
+                  return (
+                    <button
+                      key={font.id}
+                      type="button"
+                      data-font-preview-id={font.id}
+                      aria-label={`Use font ${font.family}`}
+                      aria-pressed={selected}
+                      disabled={busy || !cfg.enabled}
+                      onClick={() => selectFont(font.id)}
+                      style={{
+                        fontFamily: loaded ? option.stack : undefined,
+                        fontWeight: loaded
+                          ? nearestWatermarkWeight(font.id, FONT_PREVIEW_WEIGHT)
+                          : undefined,
+                      }}
+                      className={cn(
+                        "flex min-h-11 min-w-0 items-center justify-center rounded-lg border px-2 py-1.5 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-orange-500/60 disabled:opacity-40",
+                        selected
+                          ? "border-orange-500/60 bg-orange-500/15 text-orange-200"
+                          : "border-border bg-black/40 text-muted-foreground hover:border-orange-500/40 hover:text-foreground"
+                      )}
+                    >
+                      <span className="line-clamp-2 break-words">{font.family}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+            {fontResults.length < fontTotal && (
+              <div ref={fontSentinelRef} className="flex items-center gap-1 pt-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={loadMoreFonts}
+                  disabled={busy || !cfg.enabled || fontLoadingMore}
+                  className="min-h-11 flex-1"
+                >
+                  {fontLoadingMore && <InlineProgress active estimateMs={1800} />}
+                  {fontLoadingMore
+                    ? "Loading more fonts…"
+                    : `Load more fonts (${Math.max(0, fontTotal - fontResults.length)} left)`}
+                </Button>
+                <ActionHelp label="Load more fonts">Show the next group without losing your search or category.</ActionHelp>
+              </div>
             )}
           </div>
-        </CollapsibleSection>
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="min-w-0 flex-1 truncate text-xs text-zinc-300">
+              <Check className="mr-1 inline h-4 w-4 text-orange-400" aria-hidden="true" />{selectedFontLabel}
+            </span>
+            {fontTotal > 0 && <span className="text-xs tabular-nums text-zinc-400">{fontResults.length} of {fontTotal}</span>}
+            <ActionHelp label="Font previews">Pick a font to see it on your photo. More choices load as you scroll.</ActionHelp>
+          </div>
+        </ToolPanel>
 
-        <CollapsibleSection
-          title="Style"
-          hint="Color, outline and background box"
-          open={openSection === "style"}
-          onToggle={() => toggleSection("style")}
-          data-testid="branding-style-section"
-        >
-          <p className="mb-1.5 text-[11px] font-medium text-foreground">Text color</p>
+        <ToolPanel id="style" active={openSection}>
           <div data-testid="watermark-color">
-            <SwatchRow
+            <ColorField
+              label="Text color"
+              help="Pick a swatch, open the color square or type a code like #FF8800. The built-in infinity mark uses this color too."
               value={cfg.color}
               onChange={(value) => patch({ color: value })}
               disabled={busy || !cfg.enabled}
             />
-            <div className="mt-2 flex flex-wrap items-center gap-2">
+          </div>
+          <div data-testid="watermark-background" className="space-y-1 border-t border-white/10 pt-2">
+            <div className="flex flex-wrap items-center justify-between gap-x-1">
+              <ControlLabel
+                label="Background box"
+                help="Pick a preset or set a custom color with the square or hex code. Presets also set a contrasting text color. Choose None to remove the box."
+              />
               <HexColorControl
-                value={cfg.color}
-                onChange={(value) => patch({ color: value })}
+                value={cfg.background === "none" ? "#000000" : cfg.background}
+                onChange={(value) => patch({ background: value })}
                 disabled={busy || !cfg.enabled}
-                inputLabel="Text color"
-              />
-              <span className="text-[10px] text-muted-foreground">{cfg.color}</span>
-            </div>
-          </div>
-          <div className="mt-4 border-t border-border/50 pt-3">
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <p className="text-xs font-medium text-foreground">Text outline</p>
-                <p className="mt-0.5 text-[10px] text-muted-foreground">
-                  Stroke around glyphs for contrast on busy photos.
-                </p>
-              </div>
-              <Toggle
-                checked={cfg.outline}
-                onChange={(value) => patch({ outline: value })}
-                label="Enable text outline"
-                disabled={busy || !cfg.enabled}
+                inputLabel="Background color"
               />
             </div>
-            <div className={cn("mt-2 space-y-2", !cfg.outline && "opacity-60")}>
-              <SwatchRow
-                value={cfg.outline_color}
-                onChange={(value) => patch({ outline_color: value })}
-                disabled={busy || !cfg.enabled || !cfg.outline}
-                labelPrefix="Outline color"
-              />
-              <div className="flex flex-wrap items-center gap-2">
-                <HexColorControl
-                  value={cfg.outline_color}
-                  onChange={(value) => patch({ outline_color: value })}
-                  disabled={busy || !cfg.enabled || !cfg.outline}
-                  inputLabel="Outline color"
-                />
-                <span className="font-display text-[11px] tabular-nums text-orange-300">
-                  {(cfg.outline_width * 100).toFixed(0)}%
-                </span>
-              </div>
-              <RangeField
-                id="watermark-outline-width"
-                label="Outline thickness"
-                value={cfg.outline_width}
-                min={0}
-                max={0.35}
-                step={0.005}
-                display={`${(cfg.outline_width * 100).toFixed(1)}%`}
-                disabled={busy || !cfg.enabled || !cfg.outline}
-                onChange={(value) => patch({ outline_width: round4(clampValue(value, 0, 0.35)) })}
-              />
-            </div>
-          </div>
-          <div className="mt-4 border-t border-border/50 pt-3">
-            <p className="mb-1.5 text-xs font-medium text-foreground">Background box</p>
-            <div data-testid="watermark-background" className="flex flex-wrap items-center gap-1.5">
+            <div className="grid grid-cols-4 gap-1" role="group" aria-label="Background box">
               {WATERMARK_BACKGROUND_PRESETS.map((option) => (
                 <ChoiceButton
                   key={option.value}
@@ -1008,10 +982,10 @@ export function BrandingPanel({
                     })
                   }
                 >
-                  <span className="inline-flex items-center gap-1.5">
+                  <span className="inline-flex items-center gap-1">
                     {option.value !== "none" && (
                       <span
-                        className="h-2.5 w-2.5 rounded-full border border-white/30"
+                        className="h-2 w-2 rounded-full border border-white/30"
                         style={{ backgroundColor: option.value }}
                       />
                     )}
@@ -1019,125 +993,262 @@ export function BrandingPanel({
                   </span>
                 </ChoiceButton>
               ))}
-              <HexColorControl
-                value={cfg.background === "none" ? "#000000" : cfg.background}
-                onChange={(value) => patch({ background: value })}
+            </div>
+          </div>
+          <div className="border-t border-white/10 pt-1">
+            <div className="flex items-center justify-between gap-2">
+              <ControlLabel label="Text outline" help="Draw a border around each letter so it stays legible against a busy photo." />
+              <Toggle
+                checked={cfg.outline}
+                onChange={(value) => patch({ outline: value })}
+                label="Enable text outline"
                 disabled={busy || !cfg.enabled}
-                inputLabel="Background color"
               />
             </div>
-            <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div hidden={!cfg.outline} className="space-y-1">
+              <ColorField
+                label="Outline color"
+                help="Try a dark outline on light text, or the reverse. Pick a swatch, use the color square or enter a hex code."
+                value={cfg.outline_color}
+                onChange={(value) => patch({ outline_color: value })}
+                disabled={busy || !cfg.enabled || !cfg.outline}
+              />
               <RangeField
-                id="watermark-background-opacity"
-                label="Background opacity"
-                value={cfg.background_opacity}
+                id="watermark-outline-width"
+                label="Outline thickness"
+                help="Drag right for thicker edges around the letters. A small amount adds contrast."
+                value={cfg.outline_width}
                 min={0}
+                max={0.35}
+                step={0.005}
+                display={`${(cfg.outline_width * 100).toFixed(1)}%`}
+                disabled={busy || !cfg.enabled || !cfg.outline}
+                onChange={(value) => patch({ outline_width: round4(clampValue(value, 0, 0.35)) })}
+              />
+            </div>
+          </div>
+          <div className="border-t border-white/10 pt-1">
+            <RangeField
+              id="watermark-background-opacity"
+              label="Background opacity"
+              help="Choose a background first, then drag left to let more of the photo show through."
+              value={cfg.background_opacity}
+              min={0}
+              max={1}
+              step={0.01}
+              display={`${Math.round(cfg.background_opacity * 100)}%`}
+              disabled={busy || !cfg.enabled || !hasBackground}
+              onChange={(value) =>
+                patch({ background_opacity: round4(clampValue(value, 0, 1)) })
+              }
+            />
+            <RangeField
+              id="watermark-radius"
+              label="Corner radius"
+              help="Round the corners of the background box. Keep this at zero for square corners."
+              value={cfg.radius}
+              min={0}
+              max={1.5}
+              step={0.01}
+              display={`${(cfg.radius * 100).toFixed(0)}%`}
+              disabled={busy || !cfg.enabled}
+              onChange={(value) => patch({ radius: round4(clampValue(value, 0, 1.5)) })}
+            />
+            <RangeField
+              id="watermark-padding-x"
+              label="Box padding X"
+              help="Add space inside the box to the left and right of your branding."
+              value={cfg.padding_x}
+              min={0}
+              max={1.5}
+              step={0.01}
+              display={`${(cfg.padding_x * 100).toFixed(0)}%`}
+              disabled={busy || !cfg.enabled}
+              onChange={(value) => patch({ padding_x: round4(clampValue(value, 0, 1.5)) })}
+            />
+            <RangeField
+              id="watermark-padding-y"
+              label="Box padding Y"
+              help="Add space above and below your branding inside the box."
+              value={cfg.padding_y}
+              min={0}
+              max={1.5}
+              step={0.01}
+              display={`${(cfg.padding_y * 100).toFixed(0)}%`}
+              disabled={busy || !cfg.enabled}
+              onChange={(value) => patch({ padding_y: round4(clampValue(value, 0, 1.5)) })}
+            />
+            <ControlLabel label="Text alignment in box" help="Line up text on the left, in the center or on the right. This is most visible with multiple lines." />
+            <div className="grid grid-cols-3 gap-1" role="group" aria-label="Text alignment in box">
+              {WATERMARK_ALIGN_OPTIONS.map((option) => {
+                const Icon =
+                  option.value === "left"
+                    ? AlignLeft
+                    : option.value === "right"
+                    ? AlignRight
+                    : AlignCenter;
+                return (
+                  <ChoiceButton
+                    key={option.value}
+                    active={cfg.align === option.value}
+                    disabled={busy || !cfg.enabled}
+                    onClick={() => patch({ align: option.value })}
+                  >
+                    <span className="inline-flex items-center gap-1.5">
+                      <Icon className="h-3.5 w-3.5" />
+                      {option.label}
+                    </span>
+                  </ChoiceButton>
+                );
+              })}
+            </div>
+          </div>
+        </ToolPanel>
+
+        <ToolPanel id="position" active={openSection}>
+          <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3">
+            <div className="min-w-0">
+              <RangeField
+                id="watermark-scale"
+                label="Size"
+                help="Set the width of your branding as a share of the photo. The logo scales with the text."
+                value={cfg.scale}
+                min={0.05}
+                max={0.95}
+                step={0.01}
+                display={`${Math.round(cfg.scale * 100)}%`}
+                disabled={busy || !cfg.enabled}
+                onChange={(value) => patch({ scale: round4(clampValue(value, 0.05, 0.95)) })}
+              />
+              <RangeField
+                id="watermark-opacity"
+                label="Opacity"
+                help="Drag left to make the entire mark more transparent. Drag right for stronger branding."
+                value={cfg.opacity}
+                min={0.05}
                 max={1}
                 step={0.01}
-                display={`${Math.round(cfg.background_opacity * 100)}%`}
-                disabled={busy || !cfg.enabled || !hasBackground}
-                onChange={(value) =>
-                  patch({ background_opacity: round4(clampValue(value, 0, 1)) })
-                }
-              />
-              <RangeField
-                id="watermark-radius"
-                label="Corner radius"
-                value={cfg.radius}
-                min={0}
-                max={1.5}
-                step={0.01}
-                display={`${(cfg.radius * 100).toFixed(0)}%`}
+                display={`${Math.round(cfg.opacity * 100)}%`}
                 disabled={busy || !cfg.enabled}
-                onChange={(value) => patch({ radius: round4(clampValue(value, 0, 1.5)) })}
-              />
-              <RangeField
-                id="watermark-padding-x"
-                label="Box padding X"
-                value={cfg.padding_x}
-                min={0}
-                max={1.5}
-                step={0.01}
-                display={`${(cfg.padding_x * 100).toFixed(0)}%`}
-                disabled={busy || !cfg.enabled}
-                onChange={(value) => patch({ padding_x: round4(clampValue(value, 0, 1.5)) })}
-              />
-              <RangeField
-                id="watermark-padding-y"
-                label="Box padding Y"
-                value={cfg.padding_y}
-                min={0}
-                max={1.5}
-                step={0.01}
-                display={`${(cfg.padding_y * 100).toFixed(0)}%`}
-                disabled={busy || !cfg.enabled}
-                onChange={(value) => patch({ padding_y: round4(clampValue(value, 0, 1.5)) })}
+                onChange={(value) => patch({ opacity: round4(clampValue(value, 0.05, 1)) })}
               />
             </div>
-            <div className="mt-3">
-              <p className="text-xs font-medium text-foreground">Text alignment in box</p>
-              <div className="mt-2 flex flex-wrap gap-1.5">
-                {WATERMARK_ALIGN_OPTIONS.map((option) => {
-                  const Icon =
-                    option.value === "left"
-                      ? AlignLeft
-                      : option.value === "right"
-                      ? AlignRight
-                      : AlignCenter;
-                  return (
-                    <ChoiceButton
-                      key={option.value}
-                      active={cfg.align === option.value}
-                      disabled={busy || !cfg.enabled}
-                      onClick={() => patch({ align: option.value })}
-                    >
-                      <span className="inline-flex items-center gap-1.5">
-                        <Icon className="h-3.5 w-3.5" />
-                        {option.label}
-                      </span>
-                    </ChoiceButton>
-                  );
-                })}
+            <div>
+              <ControlLabel
+                label="Quick position"
+                help={`Tap a spot to align your branding with a ${Math.round(QUICK_MARGIN * 100)}% margin. Drag on the photo to reach the exact edge.`}
+              />
+              <div className="grid w-fit grid-cols-3 gap-0.5" role="group" aria-label="Quick branding position">
+                {QUICK_ROWS.map((_rowName, row) =>
+                  QUICK_COLUMNS.map((colName, col) => {
+                    const x = quickPositions.xs[col];
+                    const y = quickPositions.ys[row];
+                    const active =
+                      Math.abs(cfg.x - x) < 0.015 &&
+                      Math.abs(cfg.y - y) < 0.015 &&
+                      cfg.align === colName;
+                    return (
+                      <button
+                        key={`${row}-${col}`}
+                        type="button"
+                        data-testid={`quick-position-${row}-${col}`}
+                        title={positionLabel(row, col)}
+                        aria-label={`Move branding ${positionLabel(row, col)}`}
+                        aria-pressed={active}
+                        disabled={busy || !cfg.enabled}
+                        onClick={() =>
+                          patch({ x: round4(x), y: round4(y), align: colName })
+                        }
+                        className={cn(
+                          "grid h-10 w-10 place-items-center rounded-lg border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 disabled:opacity-40",
+                          active
+                            ? "border-orange-500/70 bg-orange-500/20 text-orange-300"
+                            : "border-border bg-white/[0.03] text-zinc-500 hover:border-orange-400"
+                        )}
+                      >
+                        <span aria-hidden="true" className={cn("rounded-full bg-current", active ? "h-3 w-3" : "h-1.5 w-1.5")} />
+                      </button>
+                    );
+                  })
+                )}
               </div>
             </div>
           </div>
-        </CollapsibleSection>
-
-        <CollapsibleSection
-          title="Size, weight & position"
-          hint="Drag the branding on the image to position it"
-          open={openSection === "position"}
-          onToggle={() => toggleSection("position")}
-          data-testid="branding-position-section"
-        >
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="flex items-center gap-2 border-y border-white/10">
+            <Magnet className="h-4 w-4 text-orange-400" aria-hidden="true" />
+            <ControlLabel
+              label="Snap to guides"
+              help="Dragging the mark or using its sliders lines it up with the center and thirds of your photo. Turn this off for precise placement."
+            />
+            <span className="ml-auto text-xs text-orange-300">
+              {snappedGuideX !== null || snappedGuideY !== null ? "Snapped" : ""}
+            </span>
+            <Toggle
+              checked={snapEnabled}
+              onChange={setSnapEnabled}
+              label="Snap to guides"
+              disabled={busy || !cfg.enabled}
+            />
+          </div>
+          <div>
+            <RangeField
+              id="watermark-x"
+              label="Horizontal position"
+              help="Move the whole mark left or right. The slider stops when the mark reaches the photo edge."
+              value={cfg.x}
+              min={positionLimits.minX}
+              max={positionLimits.maxX}
+              step="any"
+              display={`${Math.round(cfg.x * 100)}%`}
+              disabled={busy || !cfg.enabled}
+              onKeyDown={(e) => nudgePosition(e, "x")}
+              onChange={(value) => setPosition(value, cfg.y)}
+            />
+            <RangeField
+              id="watermark-y"
+              label="Vertical position"
+              help="Drag left to move the mark up or right to move it down. You can also drag directly on the photo."
+              value={cfg.y}
+              min={positionLimits.minY}
+              max={positionLimits.maxY}
+              step="any"
+              display={`${Math.round(cfg.y * 100)}%`}
+              disabled={busy || !cfg.enabled}
+              onKeyDown={(e) => nudgePosition(e, "y")}
+              onChange={(value) => setPosition(cfg.x, value)}
+            />
+            <RangeField
+              id="watermark-rotation"
+              label="Rotation"
+              help="Turn the text and logo together. The middle of the slider keeps them level."
+              value={cfg.rotation}
+              min={-180}
+              max={180}
+              step={0.1}
+              display={`${(Number(cfg.rotation) || 0).toFixed(1)}°`}
+              disabled={busy || !cfg.enabled}
+              onChange={(value) => patch({ rotation: Math.round(value * 10) / 10 })}
+            />
+          </div>
+          <div className="border-t border-white/10 pt-1">
             <RangeField
               id="watermark-weight"
               label="Boldness"
+              help="Drag right for heavier letters. Available weights depend on the font."
               value={cfg.weight}
               min={fontOpt.minWeight}
               max={fontOpt.maxWeight}
               step={10}
               display={`${effectiveWeight} · ${weightLabel(effectiveWeight)}`}
-              disabled={busy || !cfg.enabled}
+              disabled={busy || !cfg.enabled || fontOpt.minWeight === fontOpt.maxWeight}
               onChange={(value) =>
                 patch({ weight: nearestWatermarkWeight(cfg.font, value) })
               }
             />
             <RangeField
-              id="watermark-scale"
-              label="Size (overlay width)"
-              value={cfg.scale}
-              min={0.05}
-              max={0.95}
-              step={0.01}
-              display={`${Math.round(cfg.scale * 100)}%`}
-              disabled={busy || !cfg.enabled}
-              onChange={(value) => patch({ scale: round4(clampValue(value, 0.05, 0.95)) })}
-            />
-            <RangeField
               id="watermark-letter-spacing"
               label="Letter spacing"
+              help="Increase the gap between letters or bring them closer together."
               value={cfg.letter_spacing}
               min={-0.08}
               max={0.5}
@@ -1149,6 +1260,7 @@ export function BrandingPanel({
             <RangeField
               id="watermark-line-height"
               label="Line height"
+              help="Set the space between lines when your text spans more than one line."
               value={cfg.line_height}
               min={0.8}
               max={2}
@@ -1157,122 +1269,9 @@ export function BrandingPanel({
               disabled={busy || !cfg.enabled}
               onChange={(value) => patch({ line_height: round4(clampValue(value, 0.8, 2)) })}
             />
-            <RangeField
-              id="watermark-opacity"
-              label="Opacity"
-              value={cfg.opacity}
-              min={0.05}
-              max={1}
-              step={0.01}
-              display={`${Math.round(cfg.opacity * 100)}%`}
-              disabled={busy || !cfg.enabled}
-              onChange={(value) => patch({ opacity: round4(clampValue(value, 0.05, 1)) })}
-            />
-            <RangeField
-              id="watermark-rotation"
-              label="Rotation"
-              value={cfg.rotation}
-              min={-180}
-              max={180}
-              step={0.1}
-              display={`${(Number(cfg.rotation) || 0).toFixed(1)}°`}
-              disabled={busy || !cfg.enabled}
-              onChange={(value) => patch({ rotation: Math.round(value * 10) / 10 })}
-            />
           </div>
-          <div className="mt-4 border-t border-border/50 pt-3">
-            <div className="flex flex-wrap items-start justify-between gap-4">
-              <div>
-                <p className="mb-1.5 text-[11px] text-muted-foreground">Quick position</p>
-                <div className="grid w-fit grid-cols-3 gap-1" role="group" aria-label="Quick branding position">
-                  {QUICK_ROWS.map((_rowName, row) =>
-                    QUICK_COLUMNS.map((colName, col) => {
-                      const x = quickPositions.xs[col];
-                      const y = quickPositions.ys[row];
-                      const active =
-                        Math.abs(cfg.x - x) < 0.015 &&
-                        Math.abs(cfg.y - y) < 0.015 &&
-                        cfg.align === colName;
-                      return (
-                        <button
-                          key={`${row}-${col}`}
-                          type="button"
-                          data-testid={`quick-position-${row}-${col}`}
-                          title={positionLabel(row, col)}
-                          aria-label={`Move branding ${positionLabel(row, col)}`}
-                          aria-pressed={active}
-                          disabled={busy || !cfg.enabled}
-                          onClick={() =>
-                            patch({ x: round4(x), y: round4(y), align: colName })
-                          }
-                          className={cn(
-                            "h-10 w-10 rounded-md border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/40 disabled:opacity-40",
-                            active
-                              ? "border-orange-500/70 bg-orange-500/25"
-                              : "border-border bg-black/40 hover:border-orange-500/40"
-                          )}
-                        />
-                      );
-                    })
-                  )}
-                </div>
-              </div>
-              <div className="min-w-[180px] flex-1 space-y-3">
-                <div className="flex items-center justify-between gap-3 rounded-lg border border-border/70 bg-black/30 px-3 py-2">
-                  <span className="inline-flex items-center gap-1.5 text-xs text-foreground">
-                    <Magnet className="h-3.5 w-3.5 text-orange-400" />
-                    Snap to guides
-                  </span>
-                  <Toggle
-                    checked={snapEnabled}
-                    onChange={setSnapEnabled}
-                    label="Snap to guides"
-                    disabled={busy || !cfg.enabled}
-                  />
-                </div>
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <RangeField
-                    id="watermark-x"
-                    label="Horizontal position"
-                    value={cfg.x}
-                    min={positionLimits.minX}
-                    max={positionLimits.maxX}
-                    step="any"
-                    display={`${Math.round(cfg.x * 100)}%`}
-                    disabled={busy || !cfg.enabled}
-                    onChange={(value) => setPosition(value, cfg.y)}
-                  />
-                  <RangeField
-                    id="watermark-y"
-                    label="Vertical position"
-                    value={cfg.y}
-                    min={positionLimits.minY}
-                    max={positionLimits.maxY}
-                    step="any"
-                    display={`${Math.round(cfg.y * 100)}%`}
-                    disabled={busy || !cfg.enabled}
-                    onChange={(value) => setPosition(cfg.x, value)}
-                  />
-                </div>
-              </div>
-            </div>
-            <div className="mt-2 flex items-center justify-between gap-2 text-[10px] text-muted-foreground">
-              <span className="inline-flex items-center gap-1">
-                <Move className="h-3 w-3 text-orange-400" />
-                Quick cells align the visible branding {Math.round(QUICK_MARGIN * 100)}% inside
-                the corner, including the logo · drag on the preview for free placement with
-                guides magnet at center and thirds · position sliders run edge to edge and
-                include rotation
-              </span>
-              <span className="shrink-0 font-display tabular-nums">
-                {snappedGuideX !== null || snappedGuideY !== null ? "snapped" : ""}
-              </span>
-            </div>
-          </div>
-          <div className="mt-3 flex items-center justify-between gap-2 border-t border-border/50 pt-3">
-            <p className="min-w-0 truncate text-[10px] text-muted-foreground">
-              Preview: {selectedFontLabel} · {effectiveWeight}
-            </p>
+          <div className="flex items-center gap-1 border-t border-white/10 pt-1">
+            <p className="mr-auto min-w-0 truncate text-xs text-muted-foreground">{selectedFontLabel}</p>
             <Button
               type="button"
               variant="ghost"
@@ -1289,13 +1288,14 @@ export function BrandingPanel({
                 })
               }
               disabled={busy || !cfg.enabled}
-              className="shrink-0"
+              className="min-h-11 shrink-0"
             >
               <RotateCcw className="h-3.5 w-3.5" />
               Reset style
             </Button>
+            <ActionHelp label="Reset style">Restore the default font, colors, size and placement while keeping your text and logo.</ActionHelp>
           </div>
-        </CollapsibleSection>
+        </ToolPanel>
       </fieldset>
     </div>
   );

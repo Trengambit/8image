@@ -3199,7 +3199,8 @@ class SaasBackendTest(unittest.TestCase):
                 self.assertEqual(r.status_code, 201, r.get_json())
                 edit = r.get_json()["edit"]
                 self.assertEqual(edit["label"], "Instagram Post")
-                self.assertEqual(edit["out_w"], 1080)
+                self.assertEqual((edit["out_w"], edit["out_h"]), (320, 270))
+                self.assertEqual(edit["export_mode"], "max")
                 self.assertAlmostEqual(edit["rotation"], 37.5)
                 # Paid non-admins can attach a marketing watermark to saved edits.
                 self.assertIsNotNone(edit["watermark_config"])
@@ -3299,6 +3300,8 @@ class SaasBackendTest(unittest.TestCase):
         self.assertEqual(len(payload["generations"]), 1)
         self.assertEqual(len(payload["generations"][0]["edits"]), 1)
         exported_edit = payload["generations"][0]["edits"][0]
+        self.assertEqual((exported_edit["out_w"], exported_edit["out_h"]), (38, 38))
+        self.assertEqual(exported_edit["export_mode"], "max")
         self.assertEqual(exported_edit["tilt_side"], 0.0)
         self.assertFalse(exported_edit["finalized"])
         self.assertIsNone(exported_edit["finalized_at"])
@@ -4037,7 +4040,11 @@ class SaasBackendTest(unittest.TestCase):
             self.assertGreater(len(guide_text), 10000)
             self.assertIn("Save photo", guide_text)
             self.assertIn("Other versions", guide_text)
-            self.assertIn("Press one more time to unlock", guide_text)
+            guide_copy = " ".join(guide_text.split())
+            self.assertIn("Crop → Adjust → Brand → Finish", guide_copy)
+            self.assertIn("pinch to zoom", guide_copy.lower())
+            self.assertIn("drag the ruler", guide_copy.lower())
+            self.assertNotIn("Press one more time to unlock", guide_copy)
             self.assertIn("Enhanced 8K", guide_text)
             self.assertIn("logo-only", guide_text.lower())
             guide.close()
@@ -4740,7 +4747,7 @@ class SaasBackendTest(unittest.TestCase):
                     row["name"]
                     for row in conn.execute("PRAGMA table_info(generation_edits)")
                 }
-                for col in ("tilt_side", "finalized_at", "finalized_ts"):
+                for col in ("pan_x", "pan_y", "tilt_side", "finalized_at", "finalized_ts"):
                     self.assertIn(col, edit_cols)
                 showcase_cols = {
                     row["name"]
@@ -4782,6 +4789,7 @@ class SaasBackendTest(unittest.TestCase):
                 edit_data = generation.serialize_edit(legacy_edit)
                 self.assertEqual(edit_data["tilt"], 7.0)
                 self.assertEqual(edit_data["tilt_side"], 0.0)
+                self.assertEqual((edit_data["pan_x"], edit_data["pan_y"]), (0.0, 0.0))
                 self.assertFalse(edit_data["finalized"])
                 self.assertIsNone(edit_data["finalized_at"])
                 legacy_entry = conn.execute(
@@ -9664,7 +9672,7 @@ class SaasBackendTest(unittest.TestCase):
         self.assertEqual(r.status_code, 400)
 
         # Paid generations are always clean, even when an old client asks for on.
-        with self.mock_kie() as (calls, state):
+        with self.mock_kie(result_bytes=make_png(size=(400, 300))) as (calls, state):
             r = self.enhance(watermark="on")
             self.assertEqual(r.status_code, 202, r.get_json())
             self.assertFalse(r.get_json()["generation"]["watermark"])
@@ -9681,8 +9689,8 @@ class SaasBackendTest(unittest.TestCase):
                 "tilt_side": 10,
                 "crop": {"x": 0.1, "y": 0.1, "w": 0.8, "h": 0.8},
                 "export_mode": "custom",
-                "out_w": 320,
-                "out_h": 240,
+                "out_w": 160,
+                "out_h": 120,
                 "watermark": {
                     "enabled": True,
                     "text": "My Brand",
@@ -9704,7 +9712,8 @@ class SaasBackendTest(unittest.TestCase):
             self.assertAlmostEqual(edit["zoom"], 1.35)
             self.assertAlmostEqual(edit["tilt"], 15)
             self.assertAlmostEqual(edit["tilt_side"], 10)
-            self.assertEqual(edit["export_mode"], "custom")
+            self.assertEqual(edit["export_mode"], "max")
+            self.assertEqual((edit["out_w"], edit["out_h"]), (320, 240))
             self.assertTrue(edit["watermark_config"]["logo"])
             self.assertFalse(edit["finalized"])
             self.assertIsNone(edit["finalized_at"])
@@ -9816,7 +9825,7 @@ class SaasBackendTest(unittest.TestCase):
             self.assertEqual(r.status_code, 200, r.get_json())
             self.assertIn("8image-edited-", r.headers.get("Content-Disposition", ""))
             with Image.open(io.BytesIO(r.data)) as pub_edit:
-                self.assertEqual(pub_edit.size, (300, 300))
+                self.assertEqual(pub_edit.size, (320, 240))
             listed = anon.get("/api/showcase?limit=100").get_json()["items"]
             pub = next(item for item in listed if item["id"] == entry_id)
             self.assertEqual(
@@ -10400,11 +10409,125 @@ class SaasBackendTest(unittest.TestCase):
                     pass
 
 
+    def test_native_crop_dimensions_at_8k_and_rounding_boundaries(self):
+        from showcase import native_crop_dimensions
+
+        # A centered 4:5 crop keeps all 6144 columns of a portrait 8K master.
+        portrait = {"x": 0.0, "y": 1 / 32, "w": 1.0, "h": 15 / 16}
+        self.assertEqual(native_crop_dimensions(6144, 8192, portrait), (6144, 7680))
+
+        # Match the browser's round-half-up rule on both axes, including .5
+        # values for which Python's round() would otherwise round down.
+        half = {"x": 0.25, "y": 0.25, "w": 0.5, "h": 0.5}
+        self.assertEqual(native_crop_dimensions(405, 305, half), (203, 153))
+        self.assertEqual(native_crop_dimensions(64, 48, {**half, "w": 0.001}), (1, 24))
+
+        full = {"x": 0.0, "y": 0.0, "w": 1.0, "h": 1.0}
+        self.assertEqual(native_crop_dimensions(9984, 6656, full), (9984, 6656))
+        # A wide 8K photo can exceed the old 9,984-pixel edge limit
+        # while staying under the existing area limit in either orientation.
+        for size in ((10880, 6120), (6120, 10880)):
+            self.assertEqual(native_crop_dimensions(*size, full), size)
+        # A 9:16 Story retains 3442.5 columns. Storing only four decimal
+        # places in the admin crop would round it down to 3442 instead.
+        from showcase import normalize_watermark_config
+        story = {"x": 0.1, "y": 0.0, "w": 3442.5 / 10880, "h": 1.0}
+        saved_crop = normalize_watermark_config({"crop": story})["crop"]
+        self.assertEqual(native_crop_dimensions(10880, 6120, saved_crop), (3443, 6120))
+        for size in ((10881, 100), (100, 10881), (9984, 9984)):
+            with self.subTest(size=size), self.assertRaises(ValueError):
+                native_crop_dimensions(*size, full)
+
+    def test_ratio_only_edit_saves_and_downloads_the_exact_master_crop(self):
+        self.logout()
+        self.login_admin()
+        master = make_gradient_png(size=(400, 300))
+        try:
+            with self.mock_kie(result_bytes=master):
+                r = self.enhance()
+                self.assertEqual(r.status_code, 202, r.get_json())
+                gen = self.wait_generation(r.get_json()["generation"]["id"])
+                self.assertEqual(gen["status"], "success")
+                gid = gen["id"]
+                crop = {"x": 0.2, "y": 0.0, "w": 0.6, "h": 1.0}
+                payload = {"label": "4:5", "preset_id": "instagram-portrait", "crop": crop}
+                hinted = {**payload, "out_w": 120, "out_h": 150, "export_mode": "platform"}
+                # The actual crop is 72,000 pixels, regardless of the small hint.
+                with self.patched_attr(rate_limit, "EDIT_MAX_OUTPUT_PIXELS", 70_000):
+                    for action in ("edits", "finalize"):
+                        r = self.client.post(
+                            f"/api/generations/{gid}/{action}",
+                            json=hinted,
+                            headers=self.headers(),
+                        )
+                        self.assertEqual(r.status_code, 400, r.get_json())
+                        self.assertEqual(r.get_json()["code"], "invalid_edit")
+
+                for action, expected in (("edits", 201), ("finalize", 200)):
+                    r = self.client.post(
+                        f"/api/generations/{gid}/{action}",
+                        json=payload,
+                        headers=self.headers(),
+                    )
+                    self.assertEqual(r.status_code, expected, r.get_json())
+                    edit = r.get_json()["edit"]
+                    self.assertEqual(edit["crop"], crop)
+                    self.assertEqual((edit["out_w"], edit["out_h"]), (240, 300))
+                    self.assertEqual(edit["export_mode"], "max")
+                    self.assertEqual(edit["finalized"], action == "finalize")
+
+                with db.db_connection() as conn:
+                    row = conn.execute(
+                        "SELECT out_w, out_h, export_mode FROM generation_edits WHERE generation_id = ?",
+                        (gid,),
+                    ).fetchone()
+                self.assertEqual(tuple(row), (240, 300, "max"))
+
+                # A preset chooses shape only. Plain cropping should preserve
+                # every source pixel, including those along all four edges.
+                with Image.open(io.BytesIO(master)) as src:
+                    expected_pixels = src.crop((80, 0, 320, 300)).tobytes()
+
+                def check_native_download():
+                    r = self.client.post(
+                        f"/api/generations/{gid}/render",
+                        json={"format": "png"},
+                        headers=self.headers(),
+                    )
+                    self.assertEqual(r.status_code, 200, r.get_json())
+                    with Image.open(io.BytesIO(r.data)) as out:
+                        self.assertEqual(out.size, (240, 300))
+                        self.assertEqual(out.convert("RGB").tobytes(), expected_pixels)
+                    r.close()
+
+                check_native_download()
+
+                # Legacy rows can have only a provider result. Saving needs a
+                # size hint until the renderer can read the master itself.
+                with db.db_connection() as conn:
+                    with db.transaction(conn):
+                        conn.execute(
+                            "UPDATE generations SET result_media_path = NULL WHERE id = ?",
+                            (gid,),
+                        )
+                r = self.client.post(
+                    f"/api/generations/{gid}/finalize", json=payload, headers=self.headers()
+                )
+                self.assertEqual(r.status_code, 400, r.get_json())
+                self.assertEqual(r.get_json()["code"], "invalid_edit")
+                r = self.client.post(
+                    f"/api/generations/{gid}/finalize", json=hinted, headers=self.headers()
+                )
+                self.assertEqual(r.status_code, 200, r.get_json())
+                check_native_download()
+        finally:
+            self.logout()
+
     # ── render resource caps, rate limits and concurrency guards ──────
     def test_edit_output_caps_and_render_limits(self):
         import showcase as showcase_mod
 
-        self.assertEqual(rate_limit.EDIT_MAX_OUTPUT_DIMENSION, 9984)
+        self.assertEqual(rate_limit.EDIT_MAX_OUTPUT_DIMENSION, 10880)
         self.assertEqual(rate_limit.EDIT_MAX_OUTPUT_PIXELS, 8192 * 8192)
 
         crop = {"x": 0.0, "y": 0.0, "w": 1.0, "h": 1.0}
@@ -10415,32 +10538,28 @@ class SaasBackendTest(unittest.TestCase):
                 {**base, "out_w": out_w, "out_h": out_h}
             )
 
-        # Native 8K and the UI custom maximum both remain valid.
-        native = parse(9984, 6656)
-        self.assertEqual((native["out_w"], native["out_h"]), (9984, 6656))
+        # Well-formed legacy size hints remain valid when master size is unavailable.
+        for size in ((9984, 6656), (10880, 6120), (6120, 10880)):
+            native = parse(*size)
+            self.assertEqual((native["out_w"], native["out_h"]), size)
         custom = parse(8192, 8192)
         self.assertEqual((custom["out_w"], custom["out_h"]), (8192, 8192))
         for out_w, out_h in (
             (16384, 16384),
             (9984, 9984),
             (9000, 9000),
-            (9990, 100),
+            (10881, 100),
             (0, 100),
         ):
             with self.subTest(parse=(out_w, out_h)), self.assertRaises(ValueError):
                 parse(out_w, out_h)
 
-        # normalize_edit_recipe applies the same caps: sides are clamped to the
-        # shared max and explicit over-area output is rejected.
+        # Standalone recipes must enforce both the side and area limits.
         norm_native = showcase_mod.normalize_edit_recipe({"out_w": 9984, "out_h": 6656})
         self.assertEqual((norm_native["out_w"], norm_native["out_h"]), (9984, 6656))
         norm_custom = showcase_mod.normalize_edit_recipe({"out_w": 8192, "out_h": 8192})
         self.assertEqual((norm_custom["out_w"], norm_custom["out_h"]), (8192, 8192))
-        self.assertEqual(
-            showcase_mod.normalize_edit_recipe({"out_w": 20000, "out_h": 100})["out_w"],
-            9984,
-        )
-        for out_w, out_h in ((16384, 16384), (9984, 9984), (9000, 9000)):
+        for out_w, out_h in ((20000, 100), (16384, 16384), (9984, 9984), (9000, 9000)):
             with self.subTest(normalize=(out_w, out_h)), self.assertRaises(ValueError):
                 showcase_mod.normalize_edit_recipe({"out_w": out_w, "out_h": out_h})
 
@@ -10456,6 +10575,7 @@ class SaasBackendTest(unittest.TestCase):
             for recipe in (
                 {"out_w": 16384, "out_h": 16384},
                 {"out_w": 9000, "out_h": 9000},
+                {"out_w": 20000, "out_h": 100},
             ):
                 with self.subTest(bake=recipe), self.assertRaises(
                     showcase_mod.ShowcaseError
@@ -10476,8 +10596,18 @@ class SaasBackendTest(unittest.TestCase):
                         master, out, {"crop": crop, "out_w": 40, "out_h": 40}
                     )
                 self.assertFalse(os.path.exists(out))
+                # A small size hint cannot bypass the actual output budget.
+                with self.assertRaises(showcase_mod.ShowcaseError) as ctx:
+                    showcase_mod.bake_edit_file(
+                        master, out, {"crop": crop, "out_w": 30, "out_h": 30}
+                    )
+                self.assertEqual(ctx.exception.code, "invalid_edit")
+                self.assertFalse(os.path.exists(out))
+
+                # A real 30 × 30 crop fits, even if a legacy client asks for less.
                 meta = showcase_mod.bake_edit_file(
-                    master, out, {"crop": crop, "out_w": 30, "out_h": 30}
+                    master, out,
+                    {"crop": {**crop, "w": 0.75, "h": 0.75}, "out_w": 10, "out_h": 10},
                 )
                 self.assertEqual((meta["width"], meta["height"]), (30, 30))
         finally:
@@ -10521,7 +10651,8 @@ class SaasBackendTest(unittest.TestCase):
                     )
                     self.assertEqual(r.status_code, 201, r.get_json())
                     edit = r.get_json()["edit"]
-                    self.assertEqual((edit["out_w"], edit["out_h"]), (out_w, out_h))
+                    self.assertEqual((edit["out_w"], edit["out_h"]), (64, 48))
+                    self.assertEqual(edit["export_mode"], "max")
 
                 for out_w, out_h in ((16384, 16384), (9984, 9984), (9000, 9000)):
                     for path in ("edits", "finalize"):
@@ -10560,7 +10691,7 @@ class SaasBackendTest(unittest.TestCase):
                 )
                 self.assertEqual(r.status_code, 409, r.get_json())
                 self.assertEqual(r.get_json()["code"], "edit_not_finalized")
-                # Finalize the last saved recipe (8192x8192); render never writes.
+                # Finalization stores actual master pixels despite an 8192² hint.
                 r = self.client.post(
                     f"/api/generations/{gid}/finalize",
                     json={**base, "out_w": 8192, "out_h": 8192},
@@ -10569,8 +10700,7 @@ class SaasBackendTest(unittest.TestCase):
                 self.assertEqual(r.status_code, 200, r.get_json())
                 self.assertTrue(r.get_json()["finalized"])
 
-                # Stub the heavy bake so legitimate 8K/custom-max payloads can
-                # be exercised at the API layer without allocating 66 MP images.
+                # Check the recipe passed to the renderer and count gated calls.
                 baked = []
                 orig_bake = showcase_mod.bake_edit_file
 
@@ -10588,9 +10718,7 @@ class SaasBackendTest(unittest.TestCase):
 
                 showcase_mod.bake_edit_file = fake_bake
                 try:
-                    # /render always uses the finalized saved recipe: even
-                    # over-cap request out dims are ignored and only ``format``
-                    # is read, so every call bakes the saved 8192x8192 recipe.
+                    # Only format is read. Every call uses the saved 64 × 48 recipe.
                     for out_w, out_h in ((9984, 6656), (8192, 8192)):
                         r = self.client.post(
                             f"/api/generations/{gid}/render",
@@ -10621,12 +10749,9 @@ class SaasBackendTest(unittest.TestCase):
                     )
                     self.assertEqual(r.status_code, 200)
                     r.close()
-                    self.assertEqual(
-                        baked, [(8192, 8192), (8192, 8192), (8192, 8192)]
-                    )
+                    self.assertEqual(baked, [(64, 48)] * 3)
 
-                    # A finalized native-8K saved recipe renders too (the
-                    # request body is still ignored; only the saved row is used).
+                    # A different valid legacy hint still resolves to the same master.
                     r = self.client.post(
                         f"/api/generations/{gid}/edits",
                         json={**base, "out_w": 9984, "out_h": 6656},
@@ -10646,7 +10771,7 @@ class SaasBackendTest(unittest.TestCase):
                     )
                     self.assertEqual(r.status_code, 200)
                     r.close()
-                    self.assertEqual(baked[-1], (9984, 6656))
+                    self.assertEqual(baked[-1], (64, 48))
 
                     # Held per-user slot -> busy 429 + Retry-After, no bake.
                     rate_limit.render_rate_limiter.reset()
@@ -10695,6 +10820,49 @@ class SaasBackendTest(unittest.TestCase):
         finally:
             rate_limit.reset_all()
             self.logout()
+
+    def test_edit_pinch_focus_and_pan_limits(self):
+        import generation
+        import showcase
+
+        size = (400, 300)
+        edit = {"crop": {"x": 0, "y": 0, "w": 1, "h": 1}, "out_w": 400, "out_h": 300}
+        centered = {**edit, "zoom": 2}
+        moved = {**centered, "pan_x": 1, "pan_y": -1}
+
+        def transform(raw):
+            return showcase._edit_homography(*size, raw, *size)
+
+        # A two-fold pinch on the lower left keeps that corner under the fingers.
+        self.assertEqual(transform(moved), (0.5, 0, 0, 0, 0.5, 150, 0, 0))
+        self.assertEqual(transform(centered), transform({**centered, "pan_x": 0, "pan_y": 0}))
+        self.assertEqual(transform(edit), transform({**moved, "zoom": 1}))
+        parsed = generation._parse_edit_payload({**moved, "zoom": 1})
+        self.assertEqual((parsed["pan_x"], parsed["pan_y"]), (0.0, 0.0))
+        for axis in ("pan_x", "pan_y"):
+            for bad in (-1.01, 1.01, "nan", "inf", "abc", None):
+                with self.assertRaises(ValueError, msg=(axis, bad)):
+                    generation._parse_edit_payload({**centered, axis: bad})
+
+        # A valid 8192 × 64 banner on a 1200 × 1600 photo must keep its
+        # exact crop height all the way from the saved edit to the render.
+        banner = {"x": 0.0, "y": 0.36, "w": 1.0, "h": 0.75 * 64 / 8192}
+        self.assertEqual(showcase.normalize_edit_recipe({"crop": banner})["crop"], banner)
+
+        # A rotated, perspective-corrected and zoomed frame must always be
+        # covered by the source, including all four extreme pan positions.
+        for rotation in (-171.5, -90, -7, 0, 12.5, 90, 180):
+            for x in (-1, 1):
+                for y in (-1, 1):
+                    raw = {
+                        **centered, "pan_x": x, "pan_y": y,
+                        "rotation": rotation, "tilt": y * 30, "tilt_side": x * 30,
+                    }
+                    a, b, c, d, e, f, g, h = transform(raw)
+                    for u, v in ((0, 0), (0, 300), (400, 0), (400, 300)):
+                        k = g * u + h * v + 1
+                        self.assertTrue(-1e-6 <= (a * u + b * v + c) / k <= 400 + 1e-6)
+                        self.assertTrue(-1e-6 <= (d * u + e * v + f) / k <= 300 + 1e-6)
 
     # ── Phase 2: tilt_side + finalize gate + edited gallery versions ──────
     def test_edit_tilt_side_validation_math_render_and_finalize_gating(self):
@@ -10938,6 +11106,8 @@ class SaasBackendTest(unittest.TestCase):
                 **edit_payload,
                 "rotation": 5,
                 "zoom": 1.1,
+                "pan_x": 0.3,
+                "pan_y": -0.75,
                 "tilt": 10,
                 "tilt_side": 20,
                 "watermark": {
@@ -10956,6 +11126,9 @@ class SaasBackendTest(unittest.TestCase):
             draft = r.get_json()["edit"]
             self.assertAlmostEqual(draft["tilt"], 10)
             self.assertAlmostEqual(draft["tilt_side"], 20)
+            self.assertEqual((draft["pan_x"], draft["pan_y"]), (0.3, -0.75))
+            self.assertEqual((draft["out_w"], draft["out_h"]), (400, 300))
+            self.assertEqual(draft["export_mode"], "max")
             self.assertFalse(draft["finalized"])
             self.assertIsNone(draft["finalized_at"])
 
@@ -10982,6 +11155,7 @@ class SaasBackendTest(unittest.TestCase):
             self.assertIsNotNone(body["edit"]["finalized_at"])
             self.assertEqual(body["edit"]["id"], draft["id"])
             self.assertAlmostEqual(body["edit"]["tilt_side"], 20)
+            self.assertEqual((body["edit"]["pan_x"], body["edit"]["pan_y"]), (0.3, -0.75))
 
             # Render now works from the finalized saved recipe (keeping the
             # creator's saved branding); a request body with different geometry,
@@ -10995,7 +11169,7 @@ class SaasBackendTest(unittest.TestCase):
             branded = r.data
             self.assertEqual(r.mimetype, "image/png")
             with Image.open(io.BytesIO(branded)) as rendered:
-                self.assertEqual(rendered.size, (360, 270))
+                self.assertEqual(rendered.size, (400, 300))
             tampered = self.client.post(
                 f"/api/generations/{gid}/render",
                 json={
@@ -11184,6 +11358,8 @@ class SaasBackendTest(unittest.TestCase):
                     "preset_id": "custom",
                     "rotation": 8,
                     "zoom": 1.2,
+                    "pan_x": 0.65,
+                    "pan_y": -0.4,
                     "tilt": 10,
                     "tilt_side": 16,
                     "crop": {"x": 0.1, "y": 0.1, "w": 0.8, "h": 0.8},
@@ -11222,6 +11398,31 @@ class SaasBackendTest(unittest.TestCase):
                 self.assertEqual(r.status_code, 200, r.get_json())
                 self.assertEqual(r.get_json()["edit"]["id"], draft_edit["id"])
                 self.assertTrue(r.get_json()["edit"]["finalized"])
+                self.assertEqual((draft_edit["out_w"], draft_edit["out_h"]), (320, 240))
+                self.assertEqual(draft_edit["export_mode"], "max")
+                saved = r.get_json()["edit"]
+                self.assertEqual((saved["out_w"], saved["out_h"]), (320, 240))
+                self.assertEqual(saved["export_mode"], "max")
+
+                # Simulate a finalized recipe from a client that resized after
+                # cropping. Reading and rendering it must retain the saved
+                # crop but report and bake its full native pixel dimensions.
+                with db.db_connection() as conn:
+                    with db.transaction(conn):
+                        conn.execute(
+                            """UPDATE generation_edits SET out_w = 160, out_h = 120,
+                                   export_mode = 'custom' WHERE id = ?""",
+                            (saved["id"],),
+                        )
+                detail = user_client.get(f"/api/generations/{gid}").get_json()["generation"]
+                history = user_client.get("/api/history").get_json()["items"]
+                for item in (detail, next(item for item in history if item["id"] == gid)):
+                    legacy = item["edits"][0]
+                    self.assertEqual(legacy["id"], saved["id"])
+                    self.assertEqual(legacy["crop"], edit_payload["crop"])
+                    self.assertEqual((legacy["out_w"], legacy["out_h"]), (320, 240))
+                    self.assertEqual(legacy["export_mode"], "max")
+                    self.assertEqual(legacy["finalized_at"], saved["finalized_at"])
 
                 # Shrink derivative caps so edited display/thumb sizes prove
                 # they honour SHOWCASE_DISPLAY_MAX_DIM / THUMB_MAX_DIM.
@@ -11249,7 +11450,7 @@ class SaasBackendTest(unittest.TestCase):
                 self.assertEqual(entry["status"], "pending")
                 self.assertTrue(entry["edited"]["has_edit"])
                 self.assertEqual(
-                    (entry["edited"]["width"], entry["edited"]["height"]), (360, 270)
+                    (entry["edited"]["width"], entry["edited"]["height"]), (320, 240)
                 )
                 self.assertGreater(entry["edited"]["bytes"], 0)
                 # Raw after dims stay the unedited 8K master's.
@@ -11265,6 +11466,8 @@ class SaasBackendTest(unittest.TestCase):
                 )
                 self.assertEqual(r.status_code, 200, r.get_json())
                 creator_branded_render = r.data
+                with Image.open(io.BytesIO(creator_branded_render)) as private_img:
+                    self.assertEqual(private_img.size, (320, 240))
 
                 entry_dir = os.path.join(config.MEDIA_DIR, "showcase", entry_id)
                 conn = db.connect()
@@ -11278,9 +11481,12 @@ class SaasBackendTest(unittest.TestCase):
                 self.assertNotIn("watermark", recipe)
                 self.assertNotIn("brand", json.dumps(recipe).lower())
                 self.assertAlmostEqual(recipe["tilt_side"], 16.0)
+                self.assertEqual((recipe["pan_x"], recipe["pan_y"]), (0.65, -0.4))
                 self.assertAlmostEqual(recipe["tilt"], 10.0)
                 self.assertAlmostEqual(recipe["rotation"], 8.0)
-                self.assertEqual((recipe["out_w"], recipe["out_h"]), (360, 270))
+                self.assertEqual((recipe["out_w"], recipe["out_h"]), (320, 240))
+                self.assertEqual(recipe["crop"], edit_payload["crop"])
+                self.assertEqual(recipe["export_mode"], "max")
                 self.assertIsNone(row["watermark_config"])
                 edited_files = sorted(
                     name for name in os.listdir(entry_dir) if name.startswith("edited-")
@@ -11310,7 +11516,7 @@ class SaasBackendTest(unittest.TestCase):
                 self.assertTrue(pub_entry["edited"]["has_edit"])
                 self.assertEqual(
                     (pub_entry["edited"]["width"], pub_entry["edited"]["height"]),
-                    (360, 270),
+                    (320, 240),
                 )
                 for key in ("display_url", "thumb_url", "download_url"):
                     self.assertIn(
@@ -11372,7 +11578,7 @@ class SaasBackendTest(unittest.TestCase):
                 dl_edit.close()
                 self.assertNotEqual(edited_bytes, creator_branded_render)
                 with Image.open(io.BytesIO(edited_bytes)) as edited_img:
-                    self.assertEqual(edited_img.size, (360, 270))
+                    self.assertEqual(edited_img.size, (320, 240))
 
                 # Independent reference bakes: public edited == unbranded bake,
                 # and differs from the same recipe with the edit's enabled
@@ -11382,6 +11588,8 @@ class SaasBackendTest(unittest.TestCase):
                     "crop": recipe["crop"],
                     "rotation": recipe["rotation"],
                     "zoom": recipe["zoom"],
+                    "pan_x": recipe["pan_x"],
+                    "pan_y": recipe["pan_y"],
                     "tilt": recipe["tilt"],
                     "tilt_side": recipe["tilt_side"],
                     "out_w": recipe["out_w"],
@@ -11535,7 +11743,7 @@ class SaasBackendTest(unittest.TestCase):
                 )
                 self.assertEqual(
                     (detail_item["after_width"], detail_item["after_height"]),
-                    (360, 270),
+                    (320, 240),
                 )
                 pub_demo = anon.get("/api/landing/demo").get_json()["items"]
                 demo_pub = next(
@@ -11565,7 +11773,7 @@ class SaasBackendTest(unittest.TestCase):
                 )
                 self.assertEqual(
                     (detail_pub["after"]["width"], detail_pub["after"]["height"]),
-                    (360, 270),
+                    (320, 240),
                 )
                 detail_media = anon.get(detail_pub["after"]["src"])
                 self.assertEqual(detail_media.status_code, 200)
@@ -12014,7 +12222,7 @@ class SaasBackendTest(unittest.TestCase):
                 self.assertEqual(updated["caption"], "Second caption")
                 self.assertEqual(
                     (updated["edited"]["width"], updated["edited"]["height"]),
-                    (350, 262),
+                    (360, 270),
                 )
                 self.assertIn("review", body["message"].lower())
                 self.assertIn("user", body)
@@ -12044,8 +12252,8 @@ class SaasBackendTest(unittest.TestCase):
                 self.assertIsNone(row["approved_by_user_id"])
                 self.assertEqual(row["credit_awarded"], 0)
                 self.assertIn("edited-", row["edited_full_path"])
-                self.assertEqual(row["edited_width"], 350)
-                self.assertEqual(row["edited_height"], 262)
+                self.assertEqual(row["edited_width"], 360)
+                self.assertEqual(row["edited_height"], 270)
                 recipe = json.loads(row["edit_recipe"])
                 self.assertAlmostEqual(recipe["tilt_side"], 9.0)
                 self.assertNotIn("watermark", recipe)
@@ -12090,8 +12298,13 @@ class SaasBackendTest(unittest.TestCase):
                 self.assertTrue(pub_entry["edited"]["has_edit"])
                 self.assertEqual(
                     (pub_entry["edited"]["width"], pub_entry["edited"]["height"]),
-                    (350, 262),
+                    (360, 270),
                 )
+                published_url = pub_entry["edited"]["download_url"]
+                r = anon.get(published_url)
+                self.assertEqual(r.status_code, 200)
+                published_bytes = r.data
+                r.close()
                 conn = db.connect()
                 try:
                     row = conn.execute(
@@ -12120,8 +12333,9 @@ class SaasBackendTest(unittest.TestCase):
                 # does not award credit twice.
                 third_edit = {
                     **new_edit,
-                    "out_w": 300,
-                    "out_h": 225,
+                    "crop": {"x": 0.125, "y": 0.125, "w": 0.75, "h": 0.75},
+                    "out_w": 240,
+                    "out_h": 180,
                     "tilt_side": 4,
                 }
                 r = user_client.post(
@@ -12136,6 +12350,11 @@ class SaasBackendTest(unittest.TestCase):
                     headers=self.headers(user_client),
                 )
                 self.assertEqual(r.status_code, 200, r.get_json())
+                # Updating a private recipe alone must not replace a published file.
+                r = anon.get(published_url)
+                self.assertEqual(r.status_code, 200)
+                self.assertEqual(r.data, published_bytes)
+                r.close()
                 r = user_client.post(
                     "/api/showcase/submissions",
                     json={
@@ -12271,6 +12490,9 @@ class SaasBackendTest(unittest.TestCase):
                     headers=self.headers(),
                 )
                 self.assertEqual(r.status_code, 200, r.get_json())
+                saved = r.get_json()["edit"]
+                self.assertEqual((saved["out_w"], saved["out_h"]), (320, 240))
+                self.assertEqual(saved["export_mode"], "max")
                 r = self.client.post(
                     "/api/showcase/submissions",
                     json={
@@ -12287,7 +12509,7 @@ class SaasBackendTest(unittest.TestCase):
                 self.assertEqual(admin_entry["status"], "published")
                 self.assertEqual(
                     (admin_entry["edited"]["width"], admin_entry["edited"]["height"]),
-                    (300, 225),
+                    (320, 240),
                 )
                 conn = db.connect()
                 try:
@@ -12309,6 +12531,7 @@ class SaasBackendTest(unittest.TestCase):
                     **admin_edit,
                     "rotation": 4,
                     "tilt_side": 3,
+                    "crop": {"x": 0.2, "y": 0.1, "w": 0.6, "h": 0.8},
                     "out_w": 280,
                     "out_h": 210,
                 }
@@ -12361,7 +12584,7 @@ class SaasBackendTest(unittest.TestCase):
                         admin_updated["edited"]["width"],
                         admin_updated["edited"]["height"],
                     ),
-                    (280, 210),
+                    (240, 240),
                 )
                 self.assertIn("updated", admin_body["message"].lower())
                 self.assertNotIn("review", admin_body["message"].lower())
@@ -12378,7 +12601,10 @@ class SaasBackendTest(unittest.TestCase):
                 self.assertEqual(row["approved_by_user_id"], admin_uid)
                 self.assertEqual(row["credit_awarded"], 0)
                 self.assertGreater(row["published_ts"], first_published_ts)
-                self.assertEqual(row["edited_width"], 280)
+                self.assertEqual((row["edited_width"], row["edited_height"]), (240, 240))
+                recipe = json.loads(row["edit_recipe"])
+                self.assertEqual((recipe["out_w"], recipe["out_h"]), (240, 240))
+                self.assertEqual(recipe["export_mode"], "max")
                 # Admin updates keep the featured flag (only customer updates
                 # clear it); the admin branch also has no credit award.
                 self.assertEqual(row["featured"], 1)
@@ -12389,8 +12615,13 @@ class SaasBackendTest(unittest.TestCase):
                 )
                 self.assertEqual(
                     (admin_pub["edited"]["width"], admin_pub["edited"]["height"]),
-                    (280, 210),
+                    (240, 240),
                 )
+                r = anon.get(admin_pub["edited"]["download_url"])
+                self.assertEqual(r.status_code, 200)
+                with Image.open(io.BytesIO(r.data)) as rendered:
+                    self.assertEqual(rendered.size, (240, 240))
+                r.close()
 
                 # Race #2: the entry vanishes while the render is failing ->
                 # still 404 (not 500), old files untouched, no partial new
@@ -12706,7 +12937,7 @@ class SaasBackendTest(unittest.TestCase):
             self.assertEqual(rate_limit.marketing_rate_limiter.limit, 40)
             self.assertEqual(rate_limit.marketing_rate_limiter.window_seconds, 3600.0)
 
-            for out_w, out_h in ((16384, 16384), (9984, 9984), (9000, 9000)):
+            for out_w, out_h in ((20000, 100), (16384, 16384), (9984, 9984), (9000, 9000)):
                 r = anon.post(
                     f"/api/showcase/{entry_id}/marketing-copy",
                     json={

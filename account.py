@@ -27,12 +27,12 @@ def _require_user():
     return user, None
 
 
-def _edits_for(conn, generation_id: str) -> list[dict]:
+def _edits_for(conn, master: dict) -> list[dict]:
     rows = conn.execute(
         "SELECT * FROM generation_edits WHERE generation_id = ? ORDER BY created_ts ASC",
-        (generation_id,),
+        (master["id"],),
     ).fetchall()
-    return [generation.serialize_edit(row) for row in rows]
+    return [generation.serialize_edit(row, master=master) for row in rows]
 
 
 @account_bp.get("/export")
@@ -56,7 +56,7 @@ def export_data():
     generations = []
     for row in generation_rows:
         payload = generation.serialize_generation(row, user=user, conn=conn)
-        payload["edits"] = _edits_for(conn, row["id"])
+        payload["edits"] = _edits_for(conn, payload)
         generations.append(payload)
     showcase_rows = conn.execute(
         "SELECT * FROM showcase_entries WHERE user_id = ? ORDER BY created_ts DESC",

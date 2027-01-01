@@ -295,14 +295,14 @@ function normalizeWatermarkCrop(raw) {
   if (![x, y, w, h].every((value) => Number.isFinite(value))) return null;
   const width = clampNumber(w, 0.01, 1, 1);
   const height = clampNumber(h, 0.01, 1, 1);
-  const left = round4(clampNumber(x, 0, Math.max(0, 1 - width), 0));
-  const top = round4(clampNumber(y, 0, Math.max(0, 1 - height), 0));
-  if (width >= 0.999 && height >= 0.999 && left <= 0.001 && top <= 0.001) return null;
+  // Preserve the crop until it can be resolved on the full master. Rounding
+  // a normalized coordinate to four decimals can lose a pixel at 8K.
+  if (width === 1 && height === 1) return null;
   return {
-    x: left,
-    y: top,
-    w: round4(width),
-    h: round4(height),
+    x: clampNumber(x, 0, Math.max(0, 1 - width), 0),
+    y: clampNumber(y, 0, Math.max(0, 1 - height), 0),
+    w: width,
+    h: height,
   };
 }
 

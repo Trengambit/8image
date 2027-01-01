@@ -7,8 +7,6 @@ import {
   Crop,
   Expand,
   Minimize2,
-  Move,
-  Scaling,
   SlidersHorizontal,
   Sparkles,
   Stamp,
@@ -17,7 +15,10 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { BrandingPanel } from "@/components/BrandingPanel";
-import { AdjustControls } from "@/components/editor/AdjustControls";
+import { AdjustControls, adjustmentValue } from "@/components/editor/AdjustControls";
+import { CropControls } from "@/components/editor/CropControls";
+import { PhotoStage } from "@/components/editor/PhotoStage";
+import "@/components/editor/editor.css";
 import { ActionHelp, ShareHelp } from "@/components/PhotoActions";
 import { FinalizePanel } from "@/components/editor/FinalizePanel";
 import { BusyProgress, InlineProgress, ProgressBar } from "@/components/ProgressBar";
@@ -33,57 +34,35 @@ import {
   uploadBrandingLogo,
 } from "@/lib/branding";
 import {
-  CROP_GROUPS,
-  CUSTOM_PRESET,
+  SAVED_CROP,
   FULL_CROP,
-  MAX_CUSTOM_DIM,
-  MIN_CUSTOM_DIM,
   ORIGINAL_PRESET,
-  capCustomDimensions,
+  cropDimensions,
   clamp,
   fitCropToAspect,
   normalizedCropAspect,
   presetById,
   renderEditedCanvas,
-  resizeCrop,
+  reframe,
 } from "@/lib/editor";
 import {
   clampWatermarkPosition,
-  computeWatermarkLayout,
-  ensureWatermarkFont,
   normalizeWatermarkConfig,
   snapWatermarkPosition,
-  watermarkLayoutPct,
 } from "@/lib/watermark";
 import { cn } from "@/lib/utils";
 
-const NUMBER_INPUT =
-  "w-full rounded-xl border border-border bg-black/50 px-3 py-2 text-sm text-white outline-none transition-colors focus:border-orange-500/60 focus:ring-2 focus:ring-orange-500/20";
+const STEP_HELP = {
+  crop: "Drag the photo under the frame. Pinch to zoom or pull a white corner to resize. Only the area inside the grid is saved.",
+  adjust: "Choose an adjustment, then move the ruler or swipe across the photo. The grid helps you line things up and stays out of the saved photo.",
+  branding: "Add your name or logo. Drag it on the photo to move it. Your Community version stays free of personal branding.",
+  finalize: "Review your photo and choose Save photo. You can then download it or share it with the Community.",
+};
 
 const DRAFT_DEBOUNCE_MS = 600;
 
-function isWholeNumber(text) {
-  return /^\d+$/.test(String(text).trim());
-}
-
-function draftLabel(presetId, customValid, customW, customH, cropOnly = false) {
-  if (presetId === ORIGINAL_PRESET) return cropOnly ? "Full image" : "Original";
-  if (presetId === CUSTOM_PRESET) {
-    return customValid ? `Custom ${customW} × ${customH}` : "Custom";
-  }
-  return presetById(presetId)?.label || "Crop";
-}
-
 function formatDims(w, h) {
   return `${Math.round(w).toLocaleString()} × ${Math.round(h).toLocaleString()} px`;
-}
-
-function round1(value) {
-  return Math.round(Number(value) * 10) / 10;
-}
-
-function round2(value) {
-  return Math.round(Number(value) * 100) / 100;
 }
 
 function sameAspect(a, b) {
@@ -173,7 +152,6 @@ export function ImageEditor({
   applying = false,
   sourceWidth,
   sourceHeight,
-  isAdmin = false,
   cropOnly = false,
   allowWatermark = true,
   allowBranding = true,
@@ -196,16 +174,17 @@ export function ImageEditor({
 }) {
   const [rotation, setRotation] = useState(0);
   const [zoom, setZoom] = useState(1);
+  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [adjustTool, setAdjustTool] = useState("rotation");
+  const [rulerMoving, setRulerMoving] = useState(false);
   const [tilt, setTilt] = useState(0);
   const [tiltSide, setTiltSide] = useState(0);
   const [presetId, setPresetId] = useState(ORIGINAL_PRESET);
-  const [customW, setCustomW] = useState("1080");
-  const [customH, setCustomH] = useState("1080");
   const [crop, setCrop] = useState({ ...FULL_CROP });
   const [watermarkCfg, setWatermarkCfg] = useState(() =>
     defaultBrandingConfig()
   );
-  const [activeTab, setActiveTab] = useState(cropOnly ? "crop" : "size");
+  const [activeTab, setActiveTab] = useState("crop");
   const [finalized, setFinalized] = useState(false);
   const [finalizedAt, setFinalizedAt] = useState(null);
   const [finalizingLocal, setFinalizingLocal] = useState(false);
@@ -213,13 +192,10 @@ export function ImageEditor({
   const [immersive, setImmersive] = useState(false);
   const [sheetCollapsed, setSheetCollapsed] = useState(false);
   const [stageBox, setStageBox] = useState({ w: 0, h: 0 });
-  const [stagePreviewUrl, setStagePreviewUrl] = useState("");
-  const [outputPreviewUrl, setOutputPreviewUrl] = useState("");
-  const [brandingHitPct, setBrandingHitPct] = useState({ w: 30, h: 12 });
   const [brandingLayoutPct, setBrandingLayoutPct] = useState(null);
   const [previewSource, setPreviewSource] = useState(null);
-  const [dragging, setDragging] = useState(false);
   const [brandDragging, setBrandDragging] = useState(false);
+  const [snapEnabled, setSnapEnabled] = useState(true);
   const [localError, setLocalError] = useState("");
   const [savingLocal, setSavingLocal] = useState(false);
   const [downloadingLocal, setDownloadingLocal] = useState(false);
@@ -235,7 +211,6 @@ export function ImageEditor({
   const stageRef = useRef(null);
   const stageAreaRef = useRef(null);
   const controlsRef = useRef(null);
-  const stagePointerStartRef = useRef(null);
   const immersiveRef = useRef(false);
   const valueRef = useRef(value);
   const dialogRef = useRef(null);
@@ -257,7 +232,6 @@ export function ImageEditor({
   const draftChainRef = useRef(Promise.resolve());
   const draftPendingRef = useRef(false);
   const sessionRef = useRef(0);
-  const customFallbackRef = useRef({ w: 1080, h: 1080 });
   // Focus hand-offs for the Finalize gate and the Download complete view.
   const focusAfterFinalizeRef = useRef(false);
   const focusFinalizeAfterFailureRef = useRef(false);
@@ -276,11 +250,7 @@ export function ImageEditor({
   const localBusy = savingLocal || finalizingLocal || downloadingLocal || logoState.loading;
   const busy = applying || localBusy;
 
-  const showWatermarkTab = allowBranding && allowWatermark && !freeTrialHidden();
-
-  function freeTrialHidden() {
-    return false;
-  }
+  const showWatermarkTab = allowBranding && allowWatermark;
 
   const tabs = useMemo(() => {
     if (cropOnly) {
@@ -292,7 +262,6 @@ export function ImageEditor({
       ];
     }
     return [
-      { id: "size", label: "Size", icon: Scaling },
       { id: "crop", label: "Crop", icon: Crop },
       { id: "adjust", label: "Adjust", icon: SlidersHorizontal },
       ...(showWatermarkTab
@@ -312,94 +281,27 @@ export function ImageEditor({
     // value would reset the active tab and fullscreen preview right before
     // "Keep editing" returns the user to the editor.
     const current = valueRef.current || {};
-    const initialPreset = current.presetId || ORIGINAL_PRESET;
-    const safePreset =
-      initialPreset === ORIGINAL_PRESET ||
-      initialPreset === CUSTOM_PRESET ||
-      presetById(initialPreset)
-        ? initialPreset
-        : ORIGINAL_PRESET;
-
     setRotation(cropOnly ? 0 : clamp(Number(current.rotation || 0), -180, 180));
     setZoom(cropOnly ? 1 : Math.max(1, Number(current.zoom || 1)));
+    setPan({
+      x: cropOnly ? 0 : clamp(Number(current.panX ?? current.pan_x ?? 0), -1, 1),
+      y: cropOnly ? 0 : clamp(Number(current.panY ?? current.pan_y ?? 0), -1, 1),
+    });
+    setAdjustTool("rotation");
+    setRulerMoving(false);
     setTilt(cropOnly ? 0 : clamp(Number(current.tilt || 0), -30, 30));
     setTiltSide(cropOnly ? 0 : clamp(Number(current.tiltSide ?? current.tilt_side ?? 0) || 0, -30, 30));
 
-    // Restore the target from preset_id/out_w/out_h. New recipes carry an
-    // export_mode that matches the Size step; legacy recipes saved a platform
-    // preset with exportMode "max" and native crop pixels, so keep those exact
-    // pixels as a custom target rather than silently rescaling them.
-    let restoredPreset = safePreset;
-    let restoredW = String(
-      current.customW || current.outW || Math.min(W, MAX_CUSTOM_DIM)
-    );
-    let restoredH = String(
-      current.customH || current.outH || Math.min(H, MAX_CUSTOM_DIM)
-    );
-    const savedMode = current.exportMode || current.export_mode || "";
-    const savedOutW = Number(current.outW || 0);
-    const savedOutH = Number(current.outH || 0);
-    if (!cropOnly) {
-      if (safePreset === ORIGINAL_PRESET) {
-        if (savedMode === "custom" && savedOutW > 0 && savedOutH > 0) {
-          restoredPreset = CUSTOM_PRESET;
-          restoredW = String(savedOutW);
-          restoredH = String(savedOutH);
-        }
-      } else if (safePreset !== CUSTOM_PRESET) {
-        const savedPreset = presetById(safePreset);
-        const matchesPreset =
-          savedPreset && savedOutW === savedPreset.w && savedOutH === savedPreset.h;
-        if (!matchesPreset && savedMode !== "platform" && savedOutW > 0 && savedOutH > 0) {
-          restoredPreset = CUSTOM_PRESET;
-          restoredW = String(savedOutW);
-          restoredH = String(savedOutH);
-        }
-      }
-      if (restoredPreset === CUSTOM_PRESET) {
-        const rw = Math.max(
-          MIN_CUSTOM_DIM,
-          Math.min(MAX_CUSTOM_DIM, Math.round(Number(restoredW) || Math.min(W, MAX_CUSTOM_DIM)))
-        );
-        const rh = Math.max(
-          MIN_CUSTOM_DIM,
-          Math.min(MAX_CUSTOM_DIM, Math.round(Number(restoredH) || Math.min(H, MAX_CUSTOM_DIM)))
-        );
-        const capped = capCustomDimensions(rw, rh);
-        restoredW = String(capped.w);
-        restoredH = String(capped.h);
-      }
-    }
-    setPresetId(restoredPreset);
-    setCustomW(restoredW);
-    setCustomH(restoredH);
-    customFallbackRef.current = {
-      w: Math.max(1, Number(restoredW) || Math.min(W, MAX_CUSTOM_DIM)),
-      h: Math.max(1, Number(restoredH) || Math.min(H, MAX_CUSTOM_DIM)),
-    };
-
-    // The crop must match the restored target aspect. Legacy edits that framed
-    // a different aspect are fitted to the target instead of distorting.
-    const savedCrop = current.crop ? { ...current.crop } : { ...FULL_CROP };
-    if (cropOnly) {
-      setCrop(savedCrop);
-    } else {
-      let restoredAspect = W / H;
-      if (restoredPreset === CUSTOM_PRESET) {
-        restoredAspect = Number(restoredW) / Number(restoredH) || W / H;
-      } else if (restoredPreset !== ORIGINAL_PRESET) {
-        const restoredPresetDef = presetById(restoredPreset);
-        if (restoredPresetDef) restoredAspect = restoredPresetDef.w / restoredPresetDef.h;
-      }
-      const savedCropAspect =
-        (Math.max(0.0001, Number(savedCrop.w) || 1) * W) /
-        (Math.max(0.0001, Number(savedCrop.h) || 1) * H);
-      setCrop(
-        sameAspect(savedCropAspect, restoredAspect)
-          ? savedCrop
-          : fitCropToAspect(W, H, restoredAspect)
-      );
-    }
+    // A previous fixed-size target must never resize a reopened crop. Preserve
+    // the framing, including old arbitrary crops, even when the preset changed.
+    const savedCrop = { ...(current.crop || FULL_CROP) };
+    const savedPreset = presetById(current.presetId);
+    const savedAspect = (savedCrop.w * W) / (savedCrop.h * H);
+    const original = !current.presetId || current.presetId === ORIGINAL_PRESET;
+    const matches = savedPreset && sameAspect(savedAspect, savedPreset.aspect);
+    setPresetId(matches ? savedPreset.id :
+      original && sameAspect(savedAspect, W / H) ? ORIGINAL_PRESET : SAVED_CROP);
+    setCrop(savedCrop);
 
     setFinalized(!cropOnly && Boolean(current.finalized));
     finalizedRef.current = !cropOnly && Boolean(current.finalized);
@@ -428,19 +330,16 @@ export function ImageEditor({
       normalizedWm.enabled = false;
     }
     setWatermarkCfg(normalizedWm);
-    setActiveTab(cropOnly ? "crop" : "size");
+    setActiveTab("crop");
     setImmersive(false);
     setSheetCollapsed(false);
-    stagePointerStartRef.current = null;
-    setOutputPreviewUrl("");
     setBrandingLayoutPct(null);
-    setStagePreviewUrl("");
     setSuccessInfo(null);
     setLocalError("");
     setSavingLocal(false);
     setDownloadingLocal(false);
-    setDragging(false);
     setBrandDragging(false);
+    setSnapEnabled(true);
 
     // Reset the draft pipeline: opening is never a save, and a pending draft
     // from a previous session must not land against this one.
@@ -516,8 +415,12 @@ export function ImageEditor({
   }, [open, successInfo, immersive, activeTab]);
 
   useEffect(() => {
+    const changed = immersiveRef.current !== immersive;
     immersiveRef.current = immersive;
-  }, [immersive]);
+    if (!changed || !open) return;
+    const target = immersive ? "editor-fullscreen-exit" : "editor-fullscreen-toggle";
+    dialogRef.current?.querySelector(`[data-testid="${target}"]`)?.focus({ preventScroll: true });
+  }, [immersive, open]);
 
   // Each step starts at the top of the controls sheet/column so a step's
   // heading (and the Finalize summary) is not left scrolled under the sticky
@@ -525,6 +428,27 @@ export function ImageEditor({
   useEffect(() => {
     controlsRef.current?.scrollTo?.({ top: 0 });
   }, [activeTab]);
+
+  // The keyboard can shrink and offset Safari’s visual viewport even while
+  // 100dvh is unchanged. Keep the active setting above it without trapping zoom.
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    const root = dialogRef.current;
+    if (!open || !viewport || !root) return;
+    function fitVisibleArea() {
+      if (viewport.scale !== 1) return;
+      root.style.setProperty("--edit-height", viewport.height + "px");
+      root.style.setProperty("--edit-top", viewport.offsetTop + "px");
+      root.toggleAttribute("data-keyboard", window.innerHeight - viewport.height > 100);
+    }
+    fitVisibleArea();
+    viewport.addEventListener("resize", fitVisibleArea);
+    viewport.addEventListener("scroll", fitVisibleArea);
+    return () => {
+      viewport.removeEventListener("resize", fitVisibleArea);
+      viewport.removeEventListener("scroll", fitVisibleArea);
+    };
+  }, [open]);
 
   // Keep open/close effects (focus trap, Escape, body scroll lock).
   useEffect(() => {
@@ -607,93 +531,29 @@ export function ImageEditor({
   const H = sourceHeight || image?.naturalHeight || image?.height || 1;
   const stageAspect = W / H;
 
-  const customWidth = isWholeNumber(customW) ? Number.parseInt(customW, 10) : NaN;
-  const customHeight = isWholeNumber(customH) ? Number.parseInt(customH, 10) : NaN;
-  const customValid =
-    Number.isInteger(customWidth) &&
-    Number.isInteger(customHeight) &&
-    customWidth >= MIN_CUSTOM_DIM &&
-    customWidth <= MAX_CUSTOM_DIM &&
-    customHeight >= MIN_CUSTOM_DIM &&
-    customHeight <= MAX_CUSTOM_DIM;
-  if (customValid) {
-    customFallbackRef.current = { w: customWidth, h: customHeight };
-  }
   const preset = presetById(presetId);
-  const nativeCropW = Math.max(1, Math.round(W * crop.w));
-  const nativeCropH = Math.max(1, Math.round(H * crop.h));
-  // Target-first: the Size choice alone decides both aspect and pixels.
-  const exportMode = cropOnly
-    ? "max"
-    : presetId === ORIGINAL_PRESET
-    ? "max"
-    : presetId === CUSTOM_PRESET
-    ? "custom"
-    : "platform";
-  const customTarget = !cropOnly && presetId === CUSTOM_PRESET;
-  const customTargetW = customValid ? customWidth : customFallbackRef.current.w;
-  const customTargetH = customValid ? customHeight : customFallbackRef.current.h;
-  let targetW;
-  let targetH;
-  let targetAspect;
-  if (cropOnly) {
-    targetW = nativeCropW;
-    targetH = nativeCropH;
-    targetAspect = targetW / targetH;
-  } else if (presetId === ORIGINAL_PRESET) {
-    // Source aspect, native cropped resolution.
-    targetW = nativeCropW;
-    targetH = nativeCropH;
-    targetAspect = stageAspect;
-  } else if (presetId === CUSTOM_PRESET) {
-    targetW = Math.max(1, Math.round(customTargetW));
-    targetH = Math.max(1, Math.round(customTargetH));
-    targetAspect = targetW / targetH;
-  } else if (preset) {
-    targetW = preset.w;
-    targetH = preset.h;
-    targetAspect = targetW / targetH;
-  } else {
-    targetW = nativeCropW;
-    targetH = nativeCropH;
-    targetAspect = stageAspect;
-  }
-  const canApply = cropOnly || !customTarget || customValid;
-  const label = draftLabel(presetId, customValid, customWidth, customHeight, cropOnly);
+  const targetAspect = preset?.aspect || (presetId === SAVED_CROP
+    ? (W * crop.w) / (H * crop.h) : stageAspect);
+  const { outW: targetW, outH: targetH } = cropDimensions(W, H, crop);
+  const label = preset?.label || (presetId === SAVED_CROP ? "Saved crop" :
+    cropOnly ? "Full image" : "Original");
   const normAspect = normalizedCropAspect(W, H, targetAspect);
-  const outputAspect = targetAspect;
-  const showCropOverlay = activeTab === "crop";
-  const cropLocked = activeTab !== "crop";
-  const currentStageAspect = showCropOverlay ? stageAspect : outputAspect;
   const wmActive = !!watermarkCfg?.enabled;
   const previewWatermark = activeTab === "branding" || activeTab === "finalize";
-  let stageFitW = 0;
-  let stageFitH = 0;
-  if (stageBox.w > 0 && stageBox.h > 0) {
-    const availW = Math.max(0, stageBox.w);
-    const availH = Math.max(0, stageBox.h);
-    if (availW / Math.max(1, availH) > currentStageAspect) {
-      stageFitH = availH;
-      stageFitW = availH * currentStageAspect;
-    } else {
-      stageFitW = availW;
-      stageFitH = availW / currentStageAspect;
-    }
-  }
 
   const fullEdit = useMemo(
     () => ({
       rotation: cropOnly ? 0 : rotation,
       zoom: cropOnly ? 1 : zoom,
+      panX: pan.x,
+      panY: pan.y,
       tilt: cropOnly ? 0 : tilt,
       tiltSide: cropOnly ? 0 : tiltSide,
       crop,
       presetId,
-      exportMode,
+      exportMode: "max",
       outW: targetW,
       outH: targetH,
-      customW: String(targetW),
-      customH: String(targetH),
       label,
       watermark: showWatermarkTab && watermarkCfg ? watermarkCfg : null,
     }),
@@ -701,11 +561,11 @@ export function ImageEditor({
     [
       rotation,
       zoom,
+      pan,
       tilt,
       tiltSide,
       crop,
       presetId,
-      exportMode,
       targetW,
       targetH,
       cropOnly,
@@ -714,104 +574,6 @@ export function ImageEditor({
       showWatermarkTab,
     ]
   );
-
-  // Stage preview for Crop (full stage with rotation/zoom/tilt, crop frame overlay).
-  useEffect(() => {
-    if (!open || !previewSource || !showCropOverlay) return undefined;
-    let cancelled = false;
-    const timer = window.setTimeout(() => {
-      try {
-        const canvas = renderEditedCanvas(
-          previewSource,
-          {
-            rotation: cropOnly ? 0 : rotation,
-            zoom: cropOnly ? 1 : zoom,
-            tilt: cropOnly ? 0 : tilt,
-            tiltSide: cropOnly ? 0 : tiltSide,
-            crop: FULL_CROP,
-            outW: W,
-            outH: H,
-          },
-          1500
-        );
-        if (!cancelled) {
-          setStagePreviewUrl(canvas.toDataURL("image/jpeg", 0.92));
-          canvas.width = 0;
-          canvas.height = 0;
-        }
-      } catch {
-        // Keep the previous preview if a frame fails.
-      }
-    }, 16);
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
-  }, [open, previewSource, showCropOverlay, rotation, zoom, tilt, tiltSide, cropOnly, W, H]);
-
-  // Output preview for Size / Adjust / Brand / Finalize: crop + rotation + zoom
-  // + both tilts applied. Branding is drawn only on the Brand and Finalize
-  // steps (Adjust shows the cropped geometry on its own).
-  useEffect(() => {
-    if (!open || !previewSource || showCropOverlay) return undefined;
-    let cancelled = false;
-    const render = async () => {
-      try {
-        const useWm = wmActive && previewWatermark ? watermarkCfg : null;
-        if (useWm) {
-          await ensureWatermarkFont(watermarkCfg.font, watermarkCfg.weight);
-        }
-        if (cancelled) return;
-        const canvas = renderEditedCanvas(
-          previewSource,
-          fullEdit,
-          1500,
-          useWm,
-          { logoImage: logoState.image }
-        );
-        if (cancelled) return;
-        setOutputPreviewUrl(canvas.toDataURL("image/jpeg", 0.92));
-        if (useWm) {
-          try {
-            const ctx = canvas.getContext("2d");
-            const layout = computeWatermarkLayout(ctx, canvas.width, canvas.height, useWm, {
-              logoImage: logoState.image,
-            });
-            if (layout) {
-              const layoutPct = watermarkLayoutPct(layout, canvas.width, canvas.height);
-              setBrandingHitPct({
-                w: Math.max(1, (layoutPct?.inkRight - layoutPct?.inkLeft) * 100 || 30),
-                h: Math.max(1, (layoutPct?.inkBottom - layoutPct?.inkTop) * 100 || 12),
-              });
-              setBrandingLayoutPct(layoutPct);
-            }
-          } catch {
-            // keep default hit box
-          }
-        } else {
-          setBrandingLayoutPct(null);
-        }
-        canvas.width = 0;
-        canvas.height = 0;
-      } catch {
-        // Keep the previous preview if a frame fails.
-      }
-    };
-    const timer = window.setTimeout(render, 16);
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
-  }, [
-    open,
-    previewSource,
-    showCropOverlay,
-    fullEdit,
-    wmActive,
-    previewWatermark,
-    watermarkCfg,
-    logoState.image,
-  ]);
 
   // Keep the branding centre valid after layout-affecting changes (rotation,
   // scale, text, outline, background): the rotated *visible* bounds must never
@@ -964,7 +726,6 @@ export function ImageEditor({
 
   const updateWatermark = (next) => {
     if (busy || finalizingLocal) return;
-    markEdited();
     const normalized = normalizeWatermarkConfig({
       ...next,
       case: "original",
@@ -978,7 +739,10 @@ export function ImageEditor({
       normalized.y,
       normalized.rotation
     );
-    setWatermarkCfg({ ...normalized, x: clamped.x, y: clamped.y });
+    const updated = { ...normalized, x: clamped.x, y: clamped.y };
+    if (JSON.stringify(updated) === JSON.stringify(watermarkCfg)) return;
+    markEdited();
+    setWatermarkCfg(updated);
   };
 
   // Tight overlay around the *visible* branding (glyphs + logo/mark + outline,
@@ -1007,191 +771,71 @@ export function ImageEditor({
     return {
       left: `${watermarkCfg.x * 100}%`,
       top: `${watermarkCfg.y * 100}%`,
-      width: `${brandingHitPct.w}%`,
-      height: `${brandingHitPct.h}%`,
+      width: "30%",
+      height: "12%",
       transform: `translate(-50%, -50%) rotate(${watermarkCfg.rotation || 0}deg)`,
     };
   })();
 
-  // CropOnly admin path: keep the old "Crop & ratio" preset select behavior
-  // (changing the preset only refits the crop; output stays native crop size).
   const applyPreset = (nextId) => {
-    if (busy || finalizingLocal) return;
+    if (busy || nextId === presetId) return;
+    const shape = presetById(nextId);
+    if (!shape && nextId !== ORIGINAL_PRESET) return;
+    const aspect = shape?.aspect || stageAspect;
     markEdited();
-    if (cropOnly) {
-      setPresetId(nextId);
-      if (nextId === ORIGINAL_PRESET) {
-        setCrop(fitCropToAspect(W, H, W / H));
-        return;
-      }
-      const nextPreset = presetById(nextId);
-      if (nextPreset) setCrop(fitCropToAspect(W, H, nextPreset.w / nextPreset.h));
-      return;
-    }
-    const previousAspect = targetAspect;
-    if (nextId === ORIGINAL_PRESET) {
-      setPresetId(ORIGINAL_PRESET);
-      if (!sameAspect(previousAspect, stageAspect)) {
-        setCrop(fitCropToAspect(W, H, stageAspect));
-      }
-      return;
-    }
-    if (nextId === CUSTOM_PRESET) {
-      const capped = capCustomDimensions(
-        clamp(Math.round(targetW), MIN_CUSTOM_DIM, MAX_CUSTOM_DIM),
-        clamp(Math.round(targetH), MIN_CUSTOM_DIM, MAX_CUSTOM_DIM)
-      );
-      setPresetId(CUSTOM_PRESET);
-      setCustomW(String(capped.w));
-      setCustomH(String(capped.h));
-      if (!sameAspect(previousAspect, capped.w / capped.h)) {
-        setCrop(fitCropToAspect(W, H, capped.w / capped.h));
-      }
-      return;
-    }
-    const nextPreset = presetById(nextId);
-    if (!nextPreset) return;
     setPresetId(nextId);
-    setCustomW(String(nextPreset.w));
-    setCustomH(String(nextPreset.h));
-    if (!sameAspect(previousAspect, nextPreset.w / nextPreset.h)) {
-      setCrop(fitCropToAspect(W, H, nextPreset.w / nextPreset.h));
+    // Keep a carefully composed frame when switching platforms with the same shape.
+    if (!sameAspect(targetAspect, aspect) || nextId === ORIGINAL_PRESET) {
+      setCrop(fitCropToAspect(W, H, aspect));
     }
   };
 
-  const updateCustom = (which, raw) => {
-    if (busy || finalizingLocal) return;
+  const reframePhoto = (next) => {
+    if (busy) return;
+    const different = (a, b) => Math.abs(a - b) > 1e-7;
+    const frameChanged = ["x", "y", "w", "h"].some((key) => different(crop[key], next.crop[key]));
+    const moved = different(pan.x, next.panX) || different(pan.y, next.panY);
+    if (!moved && !frameChanged && zoom === next.zoom) return;
     markEdited();
-    const nextWText = which === "w" ? raw : customW;
-    const nextHText = which === "h" ? raw : customH;
-    if (which === "w") setCustomW(raw);
-    else setCustomH(raw);
-    if (!isWholeNumber(nextWText) || !isWholeNumber(nextHText)) return;
-    const w = Number.parseInt(nextWText, 10);
-    const h = Number.parseInt(nextHText, 10);
-    if (
-      w < MIN_CUSTOM_DIM ||
-      w > MAX_CUSTOM_DIM ||
-      h < MIN_CUSTOM_DIM ||
-      h > MAX_CUSTOM_DIM
-    ) {
+    if (moved) setPan({ x: next.panX, y: next.panY });
+    if (frameChanged) setCrop(next.crop);
+    if (zoom !== next.zoom) setZoom(next.zoom);
+  };
+
+  const adjust = (key, raw) => {
+    if (busy || !Number.isFinite(raw)) return;
+    const value = adjustmentValue(key, raw);
+    if (fullEdit[key] === value) return;
+    if (key === "zoom") {
+      const centre = { x: crop.x + crop.w / 2, y: crop.y + crop.h / 2 };
+      // Moving the zoom ruler (including reset) must not move a crop the
+      // user already positioned. Only a direct pan can move the frame.
+      reframePhoto({ ...reframe(fullEdit, centre, centre, value), crop });
       return;
     }
-    const nextAspect = w / h;
-    if (!sameAspect(targetAspect, nextAspect)) {
-      setCrop(fitCropToAspect(W, H, nextAspect));
-    }
-  };
-
-  const changeRotation = (raw) => {
-    if (busy || finalizingLocal) return;
     markEdited();
-    const n = Number(raw);
-    setRotation(Number.isFinite(n) ? round1(clamp(n, -180, 180)) : 0);
-  };
-  const changeTilt = (raw) => {
-    if (busy || finalizingLocal) return;
-    markEdited();
-    const n = Number(raw);
-    setTilt(Number.isFinite(n) ? round1(clamp(n, -30, 30)) : 0);
-  };
-  const changeTiltSide = (raw) => {
-    if (busy || finalizingLocal) return;
-    markEdited();
-    const n = Number(raw);
-    setTiltSide(Number.isFinite(n) ? round1(clamp(n, -30, 30)) : 0);
-  };
-  const changeZoom = (raw) => {
-    if (busy || finalizingLocal) return;
-    markEdited();
-    const n = Number(raw);
-    if (!Number.isFinite(n)) return;
-    setZoom(round2(clamp(n, 1, 3)));
-  };
-  const nudgeAngle = (key, delta) => {
-    if (busy || finalizingLocal) return;
-    markEdited();
-    if (key === "rotation") setRotation((v) => round1(clamp(v + delta, -180, 180)));
-    else if (key === "tilt") setTilt((v) => round1(clamp(v + delta, -30, 30)));
-    else if (key === "tiltSide") setTiltSide((v) => round1(clamp(v + delta, -30, 30)));
-  };
-  const resetAngle = (key) => {
-    if (busy || finalizingLocal) return;
-    markEdited();
-    if (key === "rotation") setRotation(0);
-    else if (key === "tilt") setTilt(0);
-    else if (key === "tiltSide") setTiltSide(0);
-  };
-
-  const startDrag = (e, action) => {
-    if (!stageRef.current || busy || finalizingLocal) return;
-    e.preventDefault();
-    e.stopPropagation();
-    if (dragCleanupRef.current) dragCleanupRef.current();
-    const rect = stageRef.current.getBoundingClientRect();
-    const startX = e.clientX;
-    const startY = e.clientY;
-    const startCrop = crop;
-    let moved = false;
-    const onMove = (ev) => {
-      if (busyRef.current) return;
-      if (ev.cancelable) ev.preventDefault();
-      if (!moved && Math.hypot(ev.clientX - startX, ev.clientY - startY) > 6) {
-        moved = true;
-      }
-      markEdited();
-      const dx = (ev.clientX - startX) / rect.width;
-      const dy = (ev.clientY - startY) / rect.height;
-      if (action === "move") {
-        setCrop({
-          ...startCrop,
-          x: clamp(startCrop.x + dx, 0, Math.max(0, 1 - startCrop.w)),
-          y: clamp(startCrop.y + dy, 0, Math.max(0, 1 - startCrop.h)),
-        });
-      } else {
-        setCrop(resizeCrop(startCrop, action, dx, dy, normAspect));
-      }
-    };
-    const cleanup = (ev) => {
-      window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", cleanup);
-      window.removeEventListener("pointercancel", cleanup);
-      dragCleanupRef.current = null;
-      setDragging(false);
-      if (
-        action === "move" &&
-        !moved &&
-        ev &&
-        ev.type === "pointerup" &&
-        isMobileViewport() &&
-        !busy
-      ) {
-        setImmersive((value) => !value);
-      }
-    };
-    dragCleanupRef.current = cleanup;
-    setDragging(true);
-    window.addEventListener("pointermove", onMove, { passive: false });
-    window.addEventListener("pointerup", cleanup);
-    window.addEventListener("pointercancel", cleanup);
+    if (key === "rotation") setRotation(value);
+    if (key === "tilt") setTilt(value);
+    if (key === "tiltSide") setTiltSide(value);
   };
 
   const startBrandDrag = (e) => {
-    if (!stageRef.current || !wmActive || busy || finalizingLocal) return;
+    if (!stageRef.current || !wmActive || busy || e.button !== 0 || !e.isPrimary) return;
     e.preventDefault();
     e.stopPropagation();
     const rect = stageRef.current.getBoundingClientRect();
     const startX = e.clientX;
     const startY = e.clientY;
     const startCfg = watermarkCfg;
+    let last = startCfg;
     let moved = false;
     const onMove = (ev) => {
-      if (busyRef.current) return;
+      if (busyRef.current || ev.pointerId !== e.pointerId) return;
       if (ev.cancelable) ev.preventDefault();
       if (!moved && Math.hypot(ev.clientX - startX, ev.clientY - startY) > 6) {
         moved = true;
       }
-      markEdited();
+      if (!moved) return;
       // Clamp against the rotated visible ink bounds; invisible padding never
       // stops the branding at the image edge, and it can never leave the image.
       const next = snapWatermarkPosition(
@@ -1199,13 +843,15 @@ export function ImageEditor({
         startCfg.x + (ev.clientX - startX) / rect.width,
         startCfg.y + (ev.clientY - startY) / rect.height,
         startCfg.rotation || 0,
-        { snapX: !ev.altKey, snapY: !ev.altKey, threshold: 0.022 }
+        { snapX: snapEnabled && !ev.altKey, snapY: snapEnabled && !ev.altKey }
       );
-      setWatermarkCfg((prev) =>
-        normalizeWatermarkConfig({ ...prev, x: next.x, y: next.y })
-      );
+      if (next.x === last.x && next.y === last.y) return;
+      last = next;
+      markEdited();
+      setWatermarkCfg((prev) => ({ ...prev, ...next }));
     };
     const cleanup = (ev) => {
+      if (ev && ev.pointerId !== e.pointerId) return;
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", cleanup);
       window.removeEventListener("pointercancel", cleanup);
@@ -1241,83 +887,34 @@ export function ImageEditor({
     else return;
     e.preventDefault();
     e.stopPropagation();
+    // A one-percent nudge must be able to leave a two-percent snap zone.
+    const next = clampWatermarkPosition(
+      brandingLayoutPct, watermarkCfg.x + dx, watermarkCfg.y + dy, watermarkCfg.rotation
+    );
+    if (next.x === watermarkCfg.x && next.y === watermarkCfg.y) return;
     markEdited();
-    setWatermarkCfg((prev) => {
-      const next = snapWatermarkPosition(
-        brandingLayoutPct,
-        Number(prev.x || 0) + dx,
-        Number(prev.y || 0) + dy,
-        prev.rotation || 0,
-        { snapX: !e.altKey, snapY: !e.altKey, threshold: 0.022 }
-      );
-      return normalizeWatermarkConfig({ ...prev, x: next.x, y: next.y });
-    });
-  };
-
-  const handleStagePointerDown = (e) => {
-    if (!isMobileViewport()) return;
-    stagePointerStartRef.current = { x: e.clientX, y: e.clientY };
-  };
-
-  const handleStageClick = (e) => {
-    const start = stagePointerStartRef.current;
-    stagePointerStartRef.current = null;
-    if (!start || !isMobileViewport() || busy) return;
-    if (Math.hypot(e.clientX - start.x, e.clientY - start.y) > 10) return;
-    setImmersive((value) => !value);
-  };
-
-  const handleCropKeyDown = (e) => {
-    if (e.target !== e.currentTarget || busy || finalizingLocal) return;
-    const step = e.shiftKey ? 0.05 : 0.01;
-    let dx = 0;
-    let dy = 0;
-    if (e.key === "ArrowLeft") dx = -step;
-    else if (e.key === "ArrowRight") dx = step;
-    else if (e.key === "ArrowUp") dy = -step;
-    else if (e.key === "ArrowDown") dy = step;
-    else return;
-    e.preventDefault();
-    markEdited();
-    if (e.altKey) {
-      setCrop((prev) => resizeCrop(prev, "se", dx, dy, normAspect));
-      return;
-    }
-    setCrop((prev) => ({
-      ...prev,
-      x: clamp(prev.x + dx, 0, Math.max(0, 1 - prev.w)),
-      y: clamp(prev.y + dy, 0, Math.max(0, 1 - prev.h)),
-    }));
-  };
-
-  const handleCornerKeyDown = (e, pos) => {
-    if (busy || finalizingLocal) return;
-    const step = e.shiftKey ? 0.05 : 0.01;
-    let dx = 0;
-    let dy = 0;
-    if (e.key === "ArrowLeft") dx = -step;
-    else if (e.key === "ArrowRight") dx = step;
-    else if (e.key === "ArrowUp") dy = -step;
-    else if (e.key === "ArrowDown") dy = step;
-    else return;
-    e.preventDefault();
-    e.stopPropagation();
-    markEdited();
-    setCrop((prev) => resizeCrop(prev, pos, dx, dy, normAspect));
+    setWatermarkCfg({ ...watermarkCfg, ...next });
   };
 
   const handleReset = () => {
-    if (busy || finalizingLocal) return;
+    if (busy || (rotation === 0 && zoom === 1 && tilt === 0 && tiltSide === 0 &&
+      presetId === ORIGINAL_PRESET && crop.w === 1 && crop.h === 1)) return;
     markEdited();
     setRotation(0);
     setZoom(1);
+    setPan({ x: 0, y: 0 });
     setTilt(0);
     setTiltSide(0);
     setPresetId(ORIGINAL_PRESET);
-    setCustomW(String(Math.min(W, MAX_CUSTOM_DIM)));
-    setCustomH(String(Math.min(H, MAX_CUSTOM_DIM)));
     setCrop({ ...FULL_CROP });
     setLocalError("");
+  };
+
+  const selectStep = (id) => {
+    if (busy) return;
+    if (id !== activeTab) setAdjustTool("rotation");
+    setActiveTab(id);
+    setSheetCollapsed(false);
   };
 
   // WAI-ARIA tabs keyboard support: roving tabindex + arrow/Home/End.
@@ -1351,8 +948,7 @@ export function ImageEditor({
     event.preventDefault();
     event.stopPropagation();
     const next = tabs[nextIndex];
-    setActiveTab(next.id);
-    setSheetCollapsed(false);
+    selectStep(next.id);
     document.getElementById(tabElementId(next.id))?.focus();
   };
 
@@ -1430,18 +1026,7 @@ export function ImageEditor({
   };
 
   const buildEdit = () => ({
-    rotation: cropOnly ? 0 : rotation,
-    zoom: cropOnly ? 1 : zoom,
-    tilt: cropOnly ? 0 : tilt,
-    tiltSide: cropOnly ? 0 : tiltSide,
-    crop,
-    presetId,
-    exportMode: cropOnly ? "max" : exportMode,
-    outW: targetW,
-    outH: targetH,
-    customW: String(targetW),
-    customH: String(targetH),
-    label,
+    ...fullEdit,
     watermark: showWatermarkTab ? normalizeWatermarkConfig(watermarkCfg) : null,
     logoPngBase64: logoState.pngBase64 || null,
     logoUrl: logoState.url || "",
@@ -1477,12 +1062,12 @@ export function ImageEditor({
   };
 
   const handleApply = () => {
-    if (!canApply || busy) return;
+    if (busy) return;
     onApply?.(buildEdit());
   };
 
   const handleSave = async () => {
-    if (!canApply || busy || !onSave) return;
+    if (busy || !onSave) return;
     setSavingLocal(true);
     setLocalError("");
     try {
@@ -1496,7 +1081,7 @@ export function ImageEditor({
   };
 
   const handleFinalize = async () => {
-    if (cropOnly || !canApply || busy || finalizingLocal || typeof onFinalize !== "function") {
+    if (cropOnly || busy || finalizingLocal || typeof onFinalize !== "function") {
       return;
     }
     setFinalizingLocal(true);
@@ -1536,7 +1121,7 @@ export function ImageEditor({
   };
 
   const handleDownload = async () => {
-    if (!canApply || busy || !onDownload) return;
+    if (busy || !onDownload) return;
     if (!cropOnly && !finalizedRef.current) return;
     setDownloadingLocal(true);
     setLocalError("");
@@ -1572,8 +1157,22 @@ export function ImageEditor({
   // Legacy cropOnly admin flow keeps its Save/Download/Apply actions; the
   // normal user flow has no pre-Finalize download/submit actions at all.
   const hasAsyncActions = cropOnly && !!(onSave || onDownload);
-  const activeTabMeta = tabs.find((tab) => tab.id === activeTab);
-  const activeTabLabel = activeTabMeta?.label || "Controls";
+  const adminApplyHelp = "Save a separate copy with this crop and branding. The published Community photo stays the same.";
+  const canPan = crop.w < 1 || crop.h < 1 || zoom > 1;
+  const cropHintText = cropOnly || desktopLayout
+    ? canPan ? "Drag photo or corners" : "Drag corners to crop"
+    : zoom > 1
+    ? `Drag to move · ${zoom.toFixed(2)}×`
+    : canPan ? "Drag photo · Pinch to zoom" : "Pinch to zoom · Drag corners";
+  const adjustHint = adjustTool === "zoom"
+    ? desktopLayout ? "Drag the ruler to zoom" : "Pinch or drag the photo"
+    : desktopLayout ? "Drag the photo or ruler" : "Swipe photo or ruler";
+  const gestureHint = {
+    crop: cropHintText,
+    adjust: adjustHint,
+    branding: wmActive ? "Drag your name or logo" : "Brand",
+    finalize: "Finish",
+  }[activeTab];
 
   // Applying-progress display (used by admin/public server-baked copy flows).
   const progressPhase = applyingProgress?.phase || "preparing";
@@ -1648,10 +1247,7 @@ export function ImageEditor({
       id={tabPanelId}
       aria-labelledby={tabElementId(activeTab)}
       data-testid="editor-tabpanel"
-      className={cn(
-        "p-3 pt-2 pb-5 sm:p-5 sm:pt-3 lg:p-0",
-        sheetCollapsed && "hidden lg:block"
-      )}
+      className="edit-panel"
     >
       {(errorMessage || localError) && (
         <div
@@ -1664,189 +1260,15 @@ export function ImageEditor({
       )}
 
       {activeTab === "crop" && (
-        <div className="space-y-4" data-testid="editor-panel-crop">
-          {cropOnly ? (
-            <section>
-              <label
-                htmlFor="editor-preset"
-                className="mb-1.5 block font-display text-[10px] font-medium uppercase tracking-[0.18em] text-muted-foreground"
-              >
-                Platform / crop ratio
-              </label>
-              <select
-                id="editor-preset"
-                data-testid="editor-preset"
-                value={presetId}
-                onChange={(e) => applyPreset(e.target.value)}
-                disabled={busy}
-                className="h-11 w-full rounded-xl border border-border bg-black/50 px-3 text-sm text-foreground outline-none transition-colors focus:border-orange-500/60 sm:h-10"
-              >
-                <option value={ORIGINAL_PRESET}>Full image — {formatDims(W, H)}</option>
-                {CROP_GROUPS.map((group) => (
-                  <optgroup key={group.label} label={group.label}>
-                    {group.presets.map((presetOption) => (
-                      <option key={presetOption.id} value={presetOption.id}>
-                        {presetOption.label} — {presetOption.ratio}
-                      </option>
-                    ))}
-                  </optgroup>
-                ))}
-              </select>
-            </section>
-          ) : (
-            <section className="rounded-xl border border-border/60 bg-black/30 p-3">
-              <p className="text-[10px] uppercase tracking-[0.16em] text-muted-foreground">
-                Crop target
-              </p>
-              <p
-                data-testid="editor-crop-target-dims"
-                className="mt-1 font-display text-lg font-semibold tabular-nums text-orange-300"
-              >
-                {formatDims(targetW, targetH)}
-              </p>
-              <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
-                {label} — the frame is locked to this aspect. Change the target in Size to change
-                the aspect or pixel dimensions.
-              </p>
-            </section>
-          )}
-          <p className="flex items-start gap-1.5 rounded-xl border border-border/60 bg-black/30 p-3 text-[11px] leading-relaxed text-muted-foreground">
-            <Move className="mt-0.5 h-3.5 w-3.5 shrink-0 text-orange-400/80" />
-            <span>
-              {cropOnly
-                ? cropHint ||
-                  "Drag the orange frame or a corner to choose the framing. The rest of the image stays untouched."
-                : "Drag the orange frame to move the crop, or drag a corner to resize it while keeping the chosen aspect. Later steps use this crop automatically."}
-            </span>
-          </p>
-        </div>
-      )}
-
-      {activeTab === "size" && !cropOnly && (
-        <div className="space-y-4" data-testid="editor-panel-size">
-          <section>
-            <label
-              htmlFor="editor-preset"
-              className="mb-1.5 block font-display text-[10px] font-medium uppercase tracking-[0.18em] text-muted-foreground"
-            >
-              Target format, aspect &amp; pixels
-            </label>
-            <select
-              id="editor-preset"
-              data-testid="editor-preset"
-              value={presetId}
-              onChange={(e) => applyPreset(e.target.value)}
-              disabled={busy}
-              className="h-11 w-full rounded-xl border border-border bg-black/50 px-3 text-sm text-foreground outline-none transition-colors focus:border-orange-500/60 sm:h-10"
-            >
-              <option value={ORIGINAL_PRESET}>Original — {formatDims(W, H)}</option>
-              {CROP_GROUPS.map((group) => (
-                <optgroup key={group.label} label={group.label}>
-                  {group.presets.map((presetOption) => (
-                    <option key={presetOption.id} value={presetOption.id}>
-                      {presetOption.label} — {presetOption.ratio} · {presetOption.w} ×{" "}
-                      {presetOption.h} px
-                    </option>
-                  ))}
-                </optgroup>
-              ))}
-              <option value={CUSTOM_PRESET}>Custom size…</option>
-            </select>
-            {presetId === CUSTOM_PRESET && (
-              <div className="mt-3 grid grid-cols-2 gap-2.5">
-                <div>
-                  <label
-                    htmlFor="editor-custom-w"
-                    className="mb-1 block text-[11px] text-muted-foreground"
-                  >
-                    Width (px)
-                  </label>
-                  <input
-                    id="editor-custom-w"
-                    data-testid="editor-custom-w"
-                    type="number"
-                    min={MIN_CUSTOM_DIM}
-                    max={MAX_CUSTOM_DIM}
-                    step="1"
-                    inputMode="numeric"
-                    value={customW}
-                    onChange={(e) => updateCustom("w", e.target.value)}
-                    disabled={busy}
-                    className={NUMBER_INPUT}
-                  />
-                </div>
-                <div>
-                  <label
-                    htmlFor="editor-custom-h"
-                    className="mb-1 block text-[11px] text-muted-foreground"
-                  >
-                    Height (px)
-                  </label>
-                  <input
-                    id="editor-custom-h"
-                    data-testid="editor-custom-h"
-                    type="number"
-                    min={MIN_CUSTOM_DIM}
-                    max={MAX_CUSTOM_DIM}
-                    step="1"
-                    inputMode="numeric"
-                    value={customH}
-                    onChange={(e) => updateCustom("h", e.target.value)}
-                    disabled={busy}
-                    className={NUMBER_INPUT}
-                  />
-                </div>
-                {!customValid && (
-                  <p className="col-span-2 text-[11px] text-red-300">
-                    Enter whole numbers between {MIN_CUSTOM_DIM} and {MAX_CUSTOM_DIM} px.
-                  </p>
-                )}
-              </div>
-            )}
-            <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
-              {presetId === ORIGINAL_PRESET
-                ? "Keeps the source aspect and uses the native pixel size of the crop — no downscaling."
-                : presetId === CUSTOM_PRESET
-                ? "Uses your custom width and height; the crop frame fits this aspect."
-                : `Outputs the platform size${
-                    preset ? ` (${preset.w} × ${preset.h} px)` : ""
-                  } and fits the crop to its aspect.`}
-            </p>
-          </section>
-          <div
-            data-testid="editor-size-output"
-            className="rounded-xl border border-border/60 bg-black/30 p-3"
-          >
-            <p className="text-[10px] uppercase tracking-[0.16em] text-muted-foreground">Output</p>
-            <p className="mt-1 font-display text-lg font-semibold tabular-nums text-orange-300">
-              {targetW} × {targetH} px
-            </p>
-            <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
-              {label}
-              {presetId === ORIGINAL_PRESET ? " · native crop resolution" : ""}. Changing the
-              target fits the crop to the new aspect; framing is preserved when the aspect stays
-              the same.
-            </p>
-          </div>
-        </div>
+        <CropControls
+          presetId={presetId} onPreset={applyPreset} width={W} height={H}
+          targetW={targetW} targetH={targetH} busy={busy} cropOnly={cropOnly} cropHint={cropHint}
+        />
       )}
 
       {activeTab === "adjust" && !cropOnly && (
-        <div className="space-y-4" data-testid="editor-panel-adjust">
-          <AdjustControls
-            rotation={rotation}
-            zoom={zoom}
-            tilt={tilt}
-            tiltSide={tiltSide}
-            busy={busy}
-            onRotationChange={changeRotation}
-            onZoomChange={changeZoom}
-            onTiltChange={changeTilt}
-            onTiltSideChange={changeTiltSide}
-            onNudge={nudgeAngle}
-            onResetAngle={resetAngle}
-          />
-        </div>
+        <AdjustControls edit={fullEdit} active={adjustTool} onSelect={setAdjustTool}
+          busy={busy} onChange={adjust} onDrag={setRulerMoving} />
       )}
 
       {activeTab === "branding" && showWatermarkTab && (
@@ -1861,6 +1283,7 @@ export function ImageEditor({
             logoError={logoState.error}
             onLogoFile={handleLogoFile}
             layoutPct={brandingLayoutPct}
+            snapEnabled={snapEnabled} setSnapEnabled={setSnapEnabled}
             signedIn={!!user || signedIn}
           />
         </div>
@@ -1877,13 +1300,11 @@ export function ImageEditor({
             tilt={tilt}
             tiltSide={tiltSide}
             brandEnabled={showWatermarkTab && wmActive}
-            previewUrl={outputPreviewUrl}
             finalized={finalized}
             finalizedAt={finalizedAt}
             finalizing={finalizingLocal}
             downloading={downloadingLocal}
             busy={busy}
-            canApply={canApply}
             onFinalize={handleFinalize}
             onDownload={onDownload ? handleDownload : null}
             onSuccessSubmit={onSuccessSubmit ? handleSuccessSubmit : null}
@@ -1901,17 +1322,20 @@ export function ImageEditor({
   return (
     <div
       ref={dialogRef}
-      className="fixed inset-0 z-[85] flex flex-col bg-[#080809]"
+      className="photo-editor fixed inset-0 z-[85] flex flex-col bg-[#080809]"
+      data-immersive={immersive}
+      data-admin-crop={cropOnly}
+      data-step={activeTab}
       role="dialog"
       aria-modal="true"
       aria-label="Edit and crop image"
       onClick={() => {
-        if (!dragging && !brandDragging && !busy) handleClose();
+        if (!brandDragging && !busy) handleClose();
       }}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="relative flex h-[100dvh] w-full flex-col overflow-hidden bg-[#0b0b0c]"
+        className="relative flex h-full w-full flex-col overflow-hidden bg-[#0b0b0c]"
       >
         {successInfo ? (
           <div
@@ -1996,27 +1420,15 @@ export function ImageEditor({
           </div>
         ) : (
           <>
-            {/* Top bar: title, target dims, reset icon (normal) or legacy cropOnly actions, close */}
-            <div
-              className={cn(
-                "flex shrink-0 items-center gap-2 border-b border-border/70 px-2 py-1.5 pt-[max(0.45rem,env(safe-area-inset-top))] sm:gap-3 sm:px-5 sm:py-3",
-                immersive && "hidden"
-              )}
-            >
-              <div className="min-w-0 flex-1">
-                <h2 className="flex items-center gap-2 font-display text-base font-semibold text-white">
+            <div className="edit-header">
+              <div className="edit-title">
+                <h2 className="flex items-center gap-2 font-display font-semibold">
                   <Crop className="h-4 w-4 shrink-0 text-orange-400" />
-                  <span className="truncate sm:hidden">Edit</span>
-                  <span className="hidden truncate sm:inline">{modalTitle}</span>
+                  <span className="truncate">{modalTitle}</span>
                 </h2>
-                <p className="mt-0.5 hidden truncate text-xs text-muted-foreground sm:block">
-                  {modalSubtitle}
-                </p>
+                <p className="truncate text-xs text-zinc-400">{modalSubtitle}</p>
               </div>
-              <span
-                data-testid="editor-target-dims"
-                className="shrink-0 font-display text-[10px] font-medium tabular-nums text-orange-300 sm:text-xs"
-              >
+              <span data-testid="editor-target-dims" className="edit-target">
                 {formatDims(targetW, targetH)}
               </span>
               {cropOnly ? (
@@ -2031,6 +1443,7 @@ export function ImageEditor({
                   >
                     <Undo2 className="h-4 w-4" />
                   </button>
+                  <ActionHelp label="Reset crop">Restore the full frame without changing the branding.</ActionHelp>
                   {hasAsyncActions ? (
                     <>
                       {onSave && (
@@ -2042,7 +1455,7 @@ export function ImageEditor({
                           aria-label="Save edit"
                           title="Save edit"
                           onClick={handleSave}
-                          disabled={!canApply || busy}
+                          disabled={busy}
                           className="min-h-11 px-2.5"
                         >
                           {savingLocal ? (
@@ -2057,7 +1470,7 @@ export function ImageEditor({
                           type="button"
                           data-testid="editor-download-mobile"
                           onClick={handleDownload}
-                          disabled={!canApply || busy}
+                          disabled={busy}
                           className="min-h-11 px-3"
                         >
                           {downloadingLocal ? (
@@ -2076,7 +1489,7 @@ export function ImageEditor({
                       type="button"
                       data-testid="editor-apply-mobile"
                       onClick={handleApply}
-                      disabled={!canApply || busy}
+                      disabled={busy}
                       className="min-h-11 px-3"
                     >
                       {applying ? (
@@ -2089,284 +1502,124 @@ export function ImageEditor({
                       </span>
                     </Button>
                   )}
+                  {!hasAsyncActions && <ActionHelp label="Apply">{adminApplyHelp}</ActionHelp>}
                 </div>
               ) : (
-                <button
-                  type="button"
-                  onClick={handleReset}
-                  disabled={busy}
-                  aria-label="Reset crop, size & adjustments"
-                  title="Reset crop, size & adjustments"
-                  data-testid="editor-reset-mobile"
-                  className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-border text-muted-foreground transition-colors hover:border-orange-500/50 hover:text-foreground disabled:opacity-40"
-                >
-                  <Undo2 className="h-4 w-4" />
-                </button>
+                <div className="edit-reset">
+                  <button type="button" onClick={handleReset} disabled={busy}
+                    aria-label="Reset crop and adjustments" data-testid="editor-reset-mobile">
+                    <Undo2 aria-hidden="true" size={17} />
+                    Reset
+                  </button>
+                  <ActionHelp label="Reset">
+                    Restore the full photo and reset zoom, rotation and perspective. Your branding stays in place.
+                  </ActionHelp>
+                </div>
               )}
-              <button
-                ref={closeButtonRef}
-                type="button"
-                onClick={handleClose}
-                disabled={busy}
-                aria-label="Close editor"
-                data-testid={cropOnly ? "editor-close" : "editor-cancel"}
-                className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-border text-muted-foreground transition-colors hover:border-orange-500/50 hover:text-foreground disabled:opacity-40"
-              >
-                <X className="h-4 w-4" />
-              </button>
+              <div className="edit-close">
+                <button ref={closeButtonRef} type="button" onClick={handleClose} disabled={busy}
+                  aria-label="Close editor" data-testid={cropOnly ? "editor-close" : "editor-cancel"}>
+                  <X size={20} aria-hidden="true" />
+                </button>
+                <ActionHelp label="Close editor">
+                  {cropOnly
+                    ? "Close without saving the changes to this copy."
+                    : onDraftSave
+                    ? "Return to your photos. Valid changes save as a draft. Open Finish to save a version for download."
+                    : "Leave the editor. Save your changes in Finish before closing."}
+                </ActionHelp>
+              </div>
             </div>
 
-            {/* Body: steps rail beside the stage on desktop, bottom rail on mobile */}
-            <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
-              <div
-                role="tablist"
-                aria-label="Editing steps"
+            <div className="edit-body">
+              <div role="tablist" aria-label="Editing steps" className="edit-nav"
                 aria-orientation={desktopLayout ? "vertical" : "horizontal"}
-                onKeyDown={handleTabListKeyDown}
-                className={cn(
-                  "order-4 flex shrink-0 gap-1 overflow-x-auto border-t border-border/70 bg-[#0b0b0c] px-1.5 py-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] lg:order-none lg:w-36 lg:flex-col lg:gap-1.5 lg:overflow-visible lg:border-r lg:border-t-0 lg:bg-black/40 lg:px-2.5 lg:py-4",
-                  immersive && "hidden"
-                )}
-              >
-                {tabs.map((tab, index) => {
+                onKeyDown={handleTabListKeyDown}>
+                {tabs.map((tab) => {
                   const Icon = tab.icon;
                   const active = activeTab === tab.id;
                   return (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      id={tabElementId(tab.id)}
-                      role="tab"
-                      aria-selected={active}
-                      aria-disabled={busy ? "true" : undefined}
-                      aria-controls={tabPanelId}
-                      aria-label={tab.label}
-                      tabIndex={active ? 0 : -1}
-                      disabled={busy}
-                      data-tab-id={tab.id}
-                      data-testid={`editor-tab-${tab.id}`}
-                      onClick={() => {
-                        if (busy || finalizingLocal) return;
-                        setActiveTab(tab.id);
-                        setSheetCollapsed(false);
-                      }}
-                      className={cn(
-                        "inline-flex min-h-11 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-lg px-1.5 py-1.5 text-[10px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/40 disabled:cursor-not-allowed disabled:opacity-50 sm:flex-row sm:gap-1.5 sm:px-3 sm:text-xs lg:w-full lg:flex-none lg:flex-row lg:justify-start lg:gap-2 lg:text-xs",
-                        active
-                          ? "bg-orange-500/15 text-orange-300"
-                          : "text-muted-foreground hover:bg-white/5 hover:text-foreground"
-                      )}
-                    >
-                      <span className="hidden h-5 w-5 shrink-0 items-center justify-center rounded-full border border-current/30 text-[10px] font-semibold lg:inline-flex">
-                        {index + 1}
-                      </span>
-                      <Icon className="h-3.5 w-3.5 shrink-0" />
-                      <span>{tab.label}</span>
-                    </button>
+                    <div className="edit-nav-item" key={tab.id}>
+                      <button type="button" id={tabElementId(tab.id)}
+                        role="tab" aria-selected={active} aria-disabled={busy || undefined}
+                        aria-controls={tabPanelId} aria-label={tab.label}
+                        tabIndex={active ? 0 : -1} disabled={busy} data-tab-id={tab.id}
+                        data-testid={`editor-tab-${tab.id}`} onClick={() => selectStep(tab.id)}>
+                        <Icon size={20} aria-hidden="true" />
+                        <span>{tab.label}</span>
+                      </button>
+                      <ActionHelp label={tab.label}>
+                        {cropOnly && tab.id === "crop"
+                          ? "Drag the photo under the frame or pull a corner to resize it. Choose Apply to keep the crop."
+                          : cropOnly
+                          ? "Add text or a logo to a separate copy. Drag the branding on the photo to move it."
+                          : STEP_HELP[tab.id]}
+                      </ActionHelp>
+                    </div>
                   );
                 })}
-                <span className="ml-auto hidden items-center self-center pr-2 font-display text-[10px] uppercase tracking-[0.16em] text-muted-foreground lg:ml-0 lg:mt-auto lg:block lg:self-start lg:px-1 lg:pr-0 lg:text-[9px] lg:leading-relaxed">
-                  Non-destructive · original stays clean
-                </span>
               </div>
 
-              <div className="order-2 flex min-h-0 flex-1 flex-col lg:order-none">
-                <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
-                  {/* Preview stage */}
-                  <div
-                    className={cn(
-                      "flex min-h-0 min-w-0 flex-1 items-center justify-center overflow-hidden bg-black/70 p-1 sm:p-3 lg:p-5",
-                      immersive && "bg-black p-0"
-                    )}
-                  >
-                    <div
-                      ref={stageAreaRef}
-                      data-testid="editor-stage-area"
-                      onPointerDown={handleStagePointerDown}
-                      onClick={handleStageClick}
-                      className="flex h-full w-full touch-none items-center justify-center overflow-hidden"
-                    >
-                      <div
-                        className="relative"
-                        style={
-                          stageFitW > 0 && stageFitH > 0
-                            ? { width: `${stageFitW}px`, height: `${stageFitH}px` }
-                            : {
-                                width: "100%",
-                                aspectRatio: `${currentStageAspect}`,
-                                maxHeight: "100%",
-                              }
-                        }
-                      >
-                        <div
-                          ref={stageRef}
-                          data-testid="editor-stage"
+              <div className="edit-workspace">
+                <div className="edit-work-row">
+                  <PhotoStage
+                    areaRef={stageAreaRef} stageRef={stageRef} box={stageBox} stageAspect={stageAspect}
+                    normAspect={normAspect} source={previewSource} edit={fullEdit} tab={activeTab} tool={adjustTool}
+                    busy={busy} immersive={immersive} cropOnly={cropOnly} rulerMoving={rulerMoving}
+                    watermark={wmActive && (previewWatermark || immersive) ? watermarkCfg : null}
+                    logoImage={logoState.image} onLayout={setBrandingLayoutPct}
+                    onReframe={reframePhoto} onAdjust={adjust}
+                    onTap={() => {
+                      if (immersive || isMobileViewport()) setImmersive(!immersive);
+                    }}>
+                    {activeTab === "branding" && wmActive && (
+                      <>
+                        {brandDragging && (
+                          <div className="edit-brand-guides" aria-hidden="true">
+                            {[1 / 3, 0.5, 2 / 3].map((guide) => (
+                              <div key={guide} style={{ "--guide": `${guide * 100}%` }} />
+                            ))}
+                          </div>
+                        )}
+                        <div role="group" tabIndex={0} data-testid="branding-overlay"
+                          aria-label="Branding overlay — drag to move, arrow keys to nudge"
+                          onPointerDown={startBrandDrag} onKeyDown={handleBrandKeyDown}
                           className={cn(
-                            "relative h-full w-full touch-none select-none overflow-hidden bg-black",
-                            immersive ? "rounded-none" : "rounded-md"
+                            "absolute z-20 cursor-grab touch-none rounded border border-dashed border-orange-400/80 bg-orange-500/[0.06] outline-none transition-colors after:absolute after:-inset-4 after:content-[''] focus-visible:ring-2 focus-visible:ring-orange-400",
+                            brandDragging && "cursor-grabbing bg-orange-500/15"
                           )}
-                          style={{ aspectRatio: `${currentStageAspect}` }}
-                        >
-                          {showCropOverlay ? (
-                            <>
-                              {stagePreviewUrl && (
-                                <img
-                                  src={stagePreviewUrl}
-                                  alt="Edited preview"
-                                  draggable={false}
-                                  className="pointer-events-none absolute inset-0 h-full w-full object-cover"
-                                />
-                              )}
-                              <div
-                                data-testid="editor-crop"
-                                role="group"
-                                tabIndex={cropLocked ? -1 : 0}
-                                aria-label={
-                                  cropLocked
-                                    ? "Crop frame locked while adjusting — change it in Crop & ratio"
-                                    : "Crop frame — drag to move, arrow keys to move, Alt+arrow keys to resize"
-                                }
-                                onKeyDown={cropLocked ? undefined : handleCropKeyDown}
-                                className={cn(
-                                  "absolute touch-none border-2 border-orange-500 shadow-[0_0_0_9999px_rgba(0,0,0,0.64)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-300",
-                                  cropLocked
-                                    ? "pointer-events-none cursor-default"
-                                    : dragging
-                                    ? "cursor-grabbing"
-                                    : "cursor-move"
-                                )}
-                                style={{
-                                  left: `${crop.x * 100}%`,
-                                  top: `${crop.y * 100}%`,
-                                  width: `${crop.w * 100}%`,
-                                  height: `${crop.h * 100}%`,
-                                }}
-                                onPointerDown={
-                                  cropLocked ? undefined : (e) => startDrag(e, "move")
-                                }
-                              >
-                                <span className="pointer-events-none absolute inset-y-0 left-1/3 w-px bg-white/20" />
-                                <span className="pointer-events-none absolute inset-y-0 left-2/3 w-px bg-white/20" />
-                                <span className="pointer-events-none absolute inset-x-0 top-1/3 h-px bg-white/20" />
-                                <span className="pointer-events-none absolute inset-x-0 top-2/3 h-px bg-white/20" />
-                                {!cropLocked &&
-                                  ["nw", "ne", "sw", "se"].map((pos) => (
-                                    <span
-                                      key={pos}
-                                      role="button"
-                                      tabIndex={0}
-                                      onPointerDown={(e) => startDrag(e, pos)}
-                                      onKeyDown={(e) => handleCornerKeyDown(e, pos)}
-                                      aria-label={`Resize crop from ${pos} corner — arrow keys resize`}
-                                      className={cn(
-                                        "absolute flex h-10 w-10 touch-none items-center justify-center rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-orange-300",
-                                        pos === "nw" && "left-0 top-0 cursor-nwse-resize",
-                                        pos === "ne" && "right-0 top-0 cursor-nesw-resize",
-                                        pos === "sw" && "bottom-0 left-0 cursor-nesw-resize",
-                                        pos === "se" && "bottom-0 right-0 cursor-nwse-resize"
-                                      )}
-                                    >
-                                      <span className="h-4 w-4 rounded-full border-2 border-orange-500 bg-black shadow-[0_0_0_2px_rgba(0,0,0,0.45)]" />
-                                    </span>
-                                  ))}
-                              </div>
-                            </>
-                          ) : (
-                            <>
-                              {outputPreviewUrl && (
-                                <img
-                                  src={outputPreviewUrl}
-                                  alt="Edited output preview"
-                                  draggable={false}
-                                  className="pointer-events-none absolute inset-0 h-full w-full object-contain"
-                                />
-                              )}
-                              {activeTab === "branding" && wmActive && (
-                                <>
-                                  <div
-                                    aria-hidden="true"
-                                    className="pointer-events-none absolute inset-0 z-[5]"
-                                  >
-                                    {[1 / 3, 0.5, 2 / 3].map((guide) => (
-                                      <span
-                                        key={`v-${guide}`}
-                                        className="absolute top-0 h-full w-px -translate-x-1/2 bg-white/15"
-                                        style={{ left: `${guide * 100}%` }}
-                                      />
-                                    ))}
-                                    {[1 / 3, 0.5, 2 / 3].map((guide) => (
-                                      <span
-                                        key={`h-${guide}`}
-                                        className="absolute left-0 h-px w-full -translate-y-1/2 bg-white/15"
-                                        style={{ top: `${guide * 100}%` }}
-                                      />
-                                    ))}
-                                  </div>
-                                  <div
-                                    role="group"
-                                    tabIndex={0}
-                                    data-testid="branding-overlay"
-                                    aria-label="Branding overlay — drag to move, arrow keys to nudge"
-                                    onPointerDown={startBrandDrag}
-                                    onKeyDown={handleBrandKeyDown}
-                                    className={cn(
-                                      "absolute z-20 cursor-grab touch-none rounded border border-dashed border-orange-400/80 bg-orange-500/[0.06] outline-none transition-colors after:absolute after:-inset-4 after:content-[''] focus-visible:ring-2 focus-visible:ring-orange-400",
-                                      brandDragging && "cursor-grabbing bg-orange-500/15"
-                                    )}
-                                    style={brandOverlayStyle}
-                                  />
-                                </>
-                              )}
-                            </>
-                          )}
-                        </div>
+                          style={brandOverlayStyle} />
+                      </>
+                    )}
+                  </PhotoStage>
+
+                  <div className="edit-sheet" data-collapsed={sheetCollapsed}>
+                    <div className="edit-sheet-bar">
+                      <div className="edit-fold">
+                        <button type="button" data-testid="editor-sheet-toggle"
+                          aria-expanded={!sheetCollapsed}
+                          aria-label={sheetCollapsed ? "Show editing controls" : "Hide editing controls"}
+                          onClick={() => setSheetCollapsed((value) => !value)}>
+                          <ChevronDown size={18} className={sheetCollapsed ? "rotate-180" : ""} />
+                        </button>
+                        <ActionHelp label="Editing controls">
+                          Hide the tools to give your photo more room. Tap the arrow or a step to bring them back.
+                        </ActionHelp>
+                      </div>
+                      <span className="edit-hint">{sheetCollapsed && !desktopLayout ? "Show tools" : gestureHint}</span>
+                      <div className="edit-expand">
+                        <button type="button" data-testid="editor-fullscreen-toggle"
+                          aria-label="Open fullscreen preview" onClick={() => setImmersive(true)}>
+                          <Expand size={17} />
+                        </button>
+                        <ActionHelp label="Fullscreen preview">
+                          See your cropped photo with your edits and branding, without the grid. Tap the photo to return.
+                        </ActionHelp>
                       </div>
                     </div>
-                  </div>
-
-                  {/* Controls: compact collapsible sheet on phones, side panel on desktop */}
-                  <div
-                    ref={controlsRef}
-                    data-testid="editor-controls"
-                    className={cn(
-                      "min-h-0 border-t border-border/70 lg:h-auto lg:min-h-0 lg:w-[350px] lg:shrink-0 lg:self-stretch lg:overflow-y-auto lg:border-l lg:border-t-0 lg:p-5 xl:w-[380px] 2xl:w-[420px]",
-                      sheetCollapsed
-                        ? "shrink-0 lg:max-h-none"
-                        : "max-h-[34dvh] overflow-y-auto lg:max-h-none",
-                      immersive && "hidden"
-                    )}
-                  >
-                    <div className="sticky top-0 z-10 flex items-center gap-1 border-b border-border/50 bg-[#0b0b0c]/95 px-2 py-1 backdrop-blur lg:hidden">
-                      <button
-                        type="button"
-                        data-testid="editor-sheet-toggle"
-                        aria-expanded={!sheetCollapsed}
-                        aria-label={
-                          sheetCollapsed ? "Show editing controls" : "Hide editing controls"
-                        }
-                        onClick={() => setSheetCollapsed((value) => !value)}
-                        className="flex min-h-10 flex-1 items-center justify-center gap-2 rounded-lg px-2 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-white/5 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/40"
-                      >
-                        <span aria-hidden="true" className="h-1 w-7 rounded-full bg-white/25" />
-                        <span>{activeTabLabel}</span>
-                        <ChevronDown
-                          className={cn(
-                            "h-4 w-4 transition-transform",
-                            !sheetCollapsed && "rotate-180"
-                          )}
-                        />
-                      </button>
-                      <button
-                        type="button"
-                        data-testid="editor-fullscreen-toggle"
-                        aria-label="Open fullscreen preview"
-                        onClick={() => setImmersive(true)}
-                        className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-border text-muted-foreground transition-colors hover:border-orange-500/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/40"
-                      >
-                        <Expand className="h-4 w-4" />
-                      </button>
+                    <div ref={controlsRef} data-testid="editor-controls" className="edit-controls">
+                      {renderedTabPanel}
                     </div>
-                    {renderedTabPanel}
                   </div>
                 </div>
 
@@ -2413,9 +1666,8 @@ export function ImageEditor({
               </div>
             </div>
 
-            {/* Legacy cropOnly admin action bar. The normal flow has no bar here:
-                Finalize is the only gate for download / gallery actions. */}
-            {cropOnly && (
+            {/* The separate admin copy keeps its own save action. */}
+            {cropOnly && !immersive && (
               <div
                 className={cn(
                   "order-5 hidden shrink-0 items-center gap-2 bg-[#0b0b0c] px-3 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] sm:px-5 sm:py-3 lg:order-none lg:flex",
@@ -2434,6 +1686,7 @@ export function ImageEditor({
                   <Undo2 className="h-3.5 w-3.5" />
                   <span className="hidden sm:inline">Reset</span>
                 </Button>
+                <ActionHelp label="Reset crop">Restore the full frame without changing the branding.</ActionHelp>
                 <Button
                   type="button"
                   variant="ghost"
@@ -2445,6 +1698,7 @@ export function ImageEditor({
                 >
                   Cancel
                 </Button>
+                <ActionHelp label="Cancel">Close without saving the changes to this copy.</ActionHelp>
 
                 {hasAsyncActions ? (
                   <>
@@ -2455,7 +1709,7 @@ export function ImageEditor({
                         size="sm"
                         data-testid="editor-save"
                         onClick={handleSave}
-                        disabled={!canApply || busy}
+                        disabled={busy}
                         className="ml-auto min-h-11 px-3"
                       >
                         {savingLocal ? (
@@ -2471,7 +1725,7 @@ export function ImageEditor({
                         type="button"
                         data-testid="editor-download"
                         onClick={handleDownload}
-                        disabled={!canApply || busy}
+                        disabled={busy}
                         className={cn(
                           "min-h-11 min-w-0 flex-1 px-3 sm:flex-none",
                           !onSave && "ml-auto"
@@ -2493,7 +1747,7 @@ export function ImageEditor({
                     type="button"
                     data-testid="editor-apply"
                     onClick={handleApply}
-                    disabled={!canApply || busy}
+                    disabled={busy}
                     className="ml-auto min-h-11 min-w-0 flex-1 px-3 sm:flex-none"
                   >
                     {applying ? (
@@ -2509,27 +1763,20 @@ export function ImageEditor({
                     )}
                   </Button>
                 )}
+                {!hasAsyncActions && <ActionHelp label={primaryActionLabel}>{adminApplyHelp}</ActionHelp>}
               </div>
             )}
 
             {immersive && (
-              <>
-                <button
-                  type="button"
-                  data-testid="editor-fullscreen-exit"
-                  aria-label="Exit fullscreen preview"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setImmersive(false);
-                  }}
-                  className="absolute right-3 top-[max(0.75rem,env(safe-area-inset-top))] z-30 inline-flex h-11 w-11 items-center justify-center rounded-full border border-white/20 bg-black/60 text-white backdrop-blur focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
-                >
-                  <Minimize2 className="h-4 w-4" />
+              <div className="edit-exit">
+                <button type="button" data-testid="editor-fullscreen-exit" aria-label="Exit fullscreen preview"
+                  onClick={() => setImmersive(false)}>
+                  <Minimize2 size={17} />
                 </button>
-                <span className="pointer-events-none absolute bottom-[max(0.75rem,env(safe-area-inset-bottom))] left-1/2 z-30 -translate-x-1/2 whitespace-nowrap rounded-full border border-white/10 bg-black/60 px-3 py-1.5 text-[11px] font-medium text-white/80 backdrop-blur">
-                  Tap image to exit fullscreen
-                </span>
-              </>
+                <ActionHelp label="Exit fullscreen">
+                  Go back to your editing tools. Your photo stays as you left it.
+                </ActionHelp>
+              </div>
             )}
           </>
         )}
