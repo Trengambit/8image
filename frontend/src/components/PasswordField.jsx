@@ -7,7 +7,7 @@ export const PASSWORD_INPUT_CLASS =
   "w-full rounded-xl border border-border bg-black/50 px-3.5 py-2.5 text-sm text-white placeholder:text-muted-foreground/60 outline-none transition-colors focus:border-orange-500/60 focus:ring-2 focus:ring-orange-500/20";
 
 const CHECKLIST_ITEMS = [
-  ["length", "At least 8 characters"],
+  ["length", "8–128 characters"],
   ["lower", "One lowercase letter"],
   ["upper", "One uppercase letter"],
   ["number", "One number"],
@@ -29,7 +29,7 @@ export function PasswordChecklist({ password, id, className }) {
             key={key}
             className={cn(
               "flex items-center gap-1.5 text-xs leading-tight transition-colors",
-              met ? "text-emerald-400" : "text-muted-foreground/70"
+              met ? "text-emerald-400" : "text-zinc-400"
             )}
           >
             {met ? (

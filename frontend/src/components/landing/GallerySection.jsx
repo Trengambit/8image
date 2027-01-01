@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { ArrowRight, BadgeCheck, Download, Images, Maximize2 } from "lucide-react";
+import { ArrowRight, BadgeCheck, Images, Maximize2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import {
@@ -17,50 +17,31 @@ function tileAspect(entry) {
   return Math.max(0.7, Math.min(1.7, ratio));
 }
 
-function measureColumns() {
-  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return 3;
-  if (window.matchMedia("(min-width: 1280px)").matches) return 3;
-  if (window.matchMedia("(min-width: 768px)").matches) return 2;
-  return 1;
+// Group by row in publication order. Phone previews use two equal columns,
+// tablets use the image proportions and wide screens fit another column.
+function gallerySize() {
+  if (typeof window === "undefined") return "normal";
+  if (window.innerWidth >= 1280) return "wide";
+  return window.innerWidth < 600 ? "phone" : "normal";
 }
 
-/**
- * Row-major justified gallery columns: 3 on wide desktops, 2 on tablets, 1 on
- * phones. Rows are grouped in server order, so reading the wall left-to-right,
- * top-to-bottom always follows the newest-first server sequence.
- */
-function useGalleryColumns() {
-  const [columns, setColumns] = useState(measureColumns);
+function useGallerySize() {
+  const [size, setSize] = useState(gallerySize);
   useEffect(() => {
-    if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
-      return undefined;
-    }
-    const queries = [
-      window.matchMedia("(min-width: 1280px)"),
-      window.matchMedia("(min-width: 768px)"),
-    ];
-    const update = () => setColumns(measureColumns());
-    update();
-    queries.forEach((query) => {
-      if (query.addEventListener) query.addEventListener("change", update);
-      else if (query.addListener) query.addListener(update);
-    });
-    return () => {
-      queries.forEach((query) => {
-        if (query.removeEventListener) query.removeEventListener("change", update);
-        else if (query.removeListener) query.removeListener(update);
-      });
-    };
+    const update = () => setSize(gallerySize());
+    window.addEventListener("resize", update);
+    return () => window.removeEventListener("resize", update);
   }, []);
-  return columns;
+  return size;
 }
 
-function GalleryTile({ entry, index, onOpen }) {
+function GalleryTile({ entry, small, onOpen }) {
+  // Phone tiles are less than 280 CSS pixels across. The existing thumbnail
+  // is large enough here. The viewer still requests the display image.
+  const before = entry.before || {};
   const beforeThumb =
-    entry.before?.display_url || entry.before?.thumb_url || entry.before?.displayUrl || "";
-  // The displayed "after" is the creator's final edit (falling back to the raw
-  // 8K for legacy payloads).
-  const afterThumb = publicEntryEditedUrl(entry, "display");
+    (small && before.thumb_url) || before.display_url || before.thumb_url || before.displayUrl || "";
+  const afterThumb = publicEntryEditedUrl(entry, small ? "thumb" : "display");
   const maker = (entry.display_name || "").trim();
   const title = maker || "Community photo";
   const rawLabel = (entry.label || "").trim();
@@ -75,10 +56,9 @@ function GalleryTile({ entry, index, onOpen }) {
       ? rawLabel
       : "";
   const caption = entry.caption || "";
-  const ratio = tileAspect(entry);
 
   return (
-    <article className="group min-w-0">
+    <article className="group min-w-0 break-words">
       <div className="relative">
         <CompareFrame
           beforeSrc={beforeThumb}
@@ -92,56 +72,39 @@ function GalleryTile({ entry, index, onOpen }) {
           beforeLabel="Before"
           afterLabel="Final edit"
           rangeLabel={`Reveal before and after for ${title}`}
-          aspectStyle={{ aspectRatio: String(ratio) }}
-          className="rounded-[1.25rem] ring-1 ring-white/10 transition-[box-shadow,transform] duration-500 ease-out group-hover:-translate-y-0.5 group-hover:ring-orange-500/40 group-hover:shadow-[0_30px_80px_-30px_rgba(0,0,0,0.9)]"
+          aspectClass="aspect-square md:aspect-[var(--photo-ratio)]"
+          className="rounded-xl md:rounded-[1.25rem] ring-1 ring-white/10 transition-[box-shadow,transform] duration-500 ease-out group-hover:-translate-y-0.5 group-hover:ring-orange-500/40 group-hover:shadow-[0_30px_80px_-30px_rgba(0,0,0,0.9)]"
         />
       </div>
 
-      <div className="mt-4 flex items-start justify-between gap-4">
-        <div className="min-w-0">
-          <p className="flex flex-wrap items-center gap-x-2 gap-y-1 font-display text-[10px] font-semibold uppercase tracking-[0.2em] text-orange-300">
-            <span className="inline-flex items-center gap-1.5">
+      <div className="flex items-center justify-between gap-2 md:mt-3">
+        <div className="min-w-0 flex-1">
+          <p className="max-md:sr-only flex flex-wrap items-center gap-x-2 gap-y-1 font-display text-[10px] font-semibold uppercase tracking-[0.16em] text-orange-300">
+            <span className="inline-flex items-center gap-1">
               <BadgeCheck className="h-3.5 w-3.5" aria-hidden="true" />
               Community photo
             </span>
-            {sceneLabel && (
-              <span className="font-medium tracking-[0.16em] text-muted-foreground/60">
-                / {sceneLabel}
-              </span>
-            )}
+            {sceneLabel && <span className="text-zinc-400">/ {sceneLabel}</span>}
           </p>
-          <h3 className="mt-2 font-display text-[1.3rem] font-semibold leading-snug tracking-[-0.015em] text-white transition-colors group-hover:text-orange-50 sm:text-[1.4rem]">
+          <h3 className="truncate font-display text-[13px] font-semibold text-white md:mt-1 md:text-lg" title={title}>
             {title}
           </h3>
-          {caption && (
-            <p className="mt-1.5 line-clamp-2 max-w-[48ch] text-sm leading-relaxed text-muted-foreground">
-              {caption}
-            </p>
-          )}
         </div>
-        <span
-          aria-hidden="true"
-          className="mt-0.5 shrink-0 font-display text-xs font-semibold tabular-nums tracking-[0.16em] text-white/25"
-        >
-          {String(index + 1).padStart(2, "0")}
-        </span>
-      </div>
-
-      <div className="mt-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-white/[0.07] pt-1.5">
         <button
           type="button"
           onClick={onOpen}
           aria-label={`Open fullscreen before and after viewer for ${title}`}
-          className="group/btn inline-flex min-h-11 items-center gap-2 rounded-md font-display text-[11px] font-semibold uppercase tracking-[0.16em] text-white/85 underline-offset-4 transition-colors hover:text-orange-300 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/70"
+          className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-2 rounded-full text-xs font-medium text-zinc-200 hover:text-orange-300 focus-visible:outline focus-visible:outline-orange-500 md:border md:border-white/15 lg:px-3"
         >
-          <Maximize2 className="h-3.5 w-3.5 text-orange-400" aria-hidden="true" />
-          Open fullscreen
+          <Maximize2 className="h-4 w-4 text-orange-400" aria-hidden="true" />
+          <span className="hidden xl:inline">Fullscreen</span>
         </button>
-        <span className="inline-flex items-center gap-1.5 text-[11px] text-muted-foreground/70">
-          <Download className="h-3.5 w-3.5 text-orange-400/70" aria-hidden="true" />
-          Open the preview to download or choose a version
-        </span>
       </div>
+      {caption && (
+        <p className="mt-1 hidden max-w-[48ch] text-sm leading-relaxed text-zinc-400 md:line-clamp-2">
+          {caption}
+        </p>
+      )}
     </article>
   );
 }
@@ -149,27 +112,19 @@ function GalleryTile({ entry, index, onOpen }) {
 function GallerySkeleton() {
   return (
     <div
-      className="mt-12 grid grid-cols-1 gap-6 md:grid-cols-2 xl:grid-cols-3"
+      className="mt-6 grid grid-cols-2 gap-3 md:gap-6 xl:grid-cols-3"
       aria-hidden="true"
     >
       {[0, 1, 2, 3, 4, 5].map((index) => (
         <div key={index} className="min-w-0">
-          <div className="aspect-[4/5] animate-pulse rounded-[1.25rem] bg-white/[0.045]" />
+          <div className="aspect-square animate-pulse rounded-[1.25rem] bg-white/[0.045]" />
           <div className="mt-4 h-3 w-28 animate-pulse rounded-full bg-white/[0.06]" />
-          <div className="mt-3 h-5 w-2/3 animate-pulse rounded-full bg-white/[0.06]" />
-          <div className="mt-3 h-3 w-full animate-pulse rounded-full bg-white/[0.04]" />
         </div>
       ))}
     </div>
   );
 }
 
-/**
- * The Community spread: a justified salon wall of real approved results
- * in the server's newest-first order. Each tile keeps its photo's own aspect ratio
- * (justified rows), so portrait and landscape results sit together without
- * letterboxing or hard crops.
- */
 export function GallerySection({
   results,
   resultsStatus,
@@ -178,7 +133,8 @@ export function GallerySection({
   setResultViewerIndex,
   mainCtaLabel,
 }) {
-  const columns = useGalleryColumns();
+  const size = useGallerySize();
+  const columns = size === "wide" ? 3 : 2;
   const rows = useMemo(() => {
     const grouped = [];
     for (let index = 0; index < results.length; index += columns) {
@@ -189,19 +145,18 @@ export function GallerySection({
 
   return (
     <section id="showcase" className="relative scroll-mt-24 border-t border-white/10">
-      <div className={cn(LANDING_SHELL, "py-20 sm:py-24 lg:py-28")}>
-        <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,0.62fr)] lg:items-end lg:gap-16">
+      <div className={cn(LANDING_SHELL, "py-10 sm:py-14 lg:py-20")}>
+        <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,0.62fr)] lg:items-end lg:gap-16">
           <div>
             <SectionKicker index="05">Community</SectionKicker>
-            <h2 className="mt-5 max-w-[15ch] font-display text-4xl font-bold leading-[1] tracking-[-0.03em] text-white sm:text-5xl lg:text-[3.6rem]">
-              Real photos from the Community
+            <h2 className="mt-3 max-w-[15ch] font-display text-4xl font-bold leading-[1] tracking-[-0.03em] text-white sm:text-5xl lg:text-[3.6rem]">
+              Photos you can use
             </h2>
           </div>
           <div className="lg:pb-1">
             <p className="text-[15px] leading-relaxed text-muted-foreground">
-              We review customer photos before publishing them. Each after image shows the
-              creator&apos;s final edit without added branding. Anyone can download the original,
-              enhanced 8K and final edit without an account.
+              Open a photo to download the original, the 8K enhancement or the creator&apos;s
+              final edit without branding. No account needed.
             </p>
             <DownscaleNotice className="mt-4" />
             {results.length > 0 && (
@@ -210,7 +165,7 @@ export function GallerySection({
                   type="button"
                   variant="outline"
                   onClick={() => goAllResults("showcase")}
-                  className="h-11 rounded-full border-white/15 px-5 text-xs"
+                  className="min-h-11 rounded-full border-white/15 px-5 text-xs"
                 >
                   Explore the Community
                   <ArrowRight className="h-4 w-4" aria-hidden="true" />
@@ -223,11 +178,14 @@ export function GallerySection({
         {resultsStatus === "loading" ? (
           <GallerySkeleton />
         ) : results.length > 0 ? (
-          <div className="mt-12 space-y-10 sm:mt-14 sm:space-y-12">
+          <div className="mt-6 space-y-2 md:mt-10 md:space-y-8">
+            <p className="pb-2 text-[13px] leading-relaxed text-zinc-300 md:hidden">
+              Drag to compare the original on the left with the final edit on the right.
+            </p>
             {rows.map((row, rowIndex) => (
               <div
                 key={rowIndex}
-                className="flex items-start gap-4 sm:gap-5 xl:gap-6"
+                className="flex items-start gap-3 sm:gap-5 xl:gap-6"
               >
                 {row.map((entry, cellIndex) => {
                   const index = rowIndex * columns + cellIndex;
@@ -235,12 +193,12 @@ export function GallerySection({
                   return (
                     <div
                       key={entry.id || `result-${index}`}
-                      className="min-w-0"
-                      style={{ flex: `${ratio} 1 0%` }}
+                      className="min-w-0 flex-1 md:grow-[var(--photo-ratio)]"
+                      style={{ "--photo-ratio": ratio }}
                     >
                       <GalleryTile
                         entry={entry}
-                        index={index}
+                        small={size === "phone"}
                         onOpen={() => setResultViewerIndex(index)}
                       />
                     </div>

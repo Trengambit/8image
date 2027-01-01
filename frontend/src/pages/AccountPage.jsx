@@ -79,14 +79,31 @@ export default function AccountPage({ user, config, refreshUser, onLogout }) {
   };
 
   return (
-    <div data-testid="account-hub" className="flex flex-col gap-5 sm:gap-6">
+    <div data-testid="account-hub" className="flex flex-col gap-3 sm:gap-6">
       <PageHeading
         eyebrow="Account"
         title="Your account"
-        description="Your profile and security, tokens and billing, and help — all in one place."
+        inlineActions
+        description={<span className="max-sm:sr-only">Your profile and security, tokens and billing, and help — all in one place.</span>}
+        actions={
+          <button
+            type="button"
+            data-testid="account-signout"
+            onClick={signOut}
+            disabled={signingOut}
+            className="inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-medium text-muted-foreground transition-colors hover:bg-red-500/10 hover:text-red-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60 disabled:opacity-60 sm:ml-1"
+          >
+            {signingOut ? (
+              <InlineProgress active estimateMs={1800} />
+            ) : (
+              <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+            )}
+            {signingOut ? "Signing out…" : "Sign out"}
+          </button>
+        }
       />
 
-      <div className="flex flex-col gap-2 rounded-2xl border border-border/70 bg-card/50 p-1.5 sm:flex-row sm:items-center">
+      <div className="rounded-2xl border border-border/70 bg-card/50 p-1.5">
         <div
           role="tablist"
           aria-label="Account sections"
@@ -95,7 +112,7 @@ export default function AccountPage({ user, config, refreshUser, onLogout }) {
             const index = TAB_IDS.indexOf(tab);
             if (index >= 0) handleTabKeyDown(event, index);
           }}
-          className="grid min-w-0 flex-1 grid-cols-3 gap-1 sm:flex"
+          className="grid min-w-0 grid-cols-3 gap-1 sm:flex"
         >
           {ACCOUNT_TABS.map((item) => {
             const Icon = item.icon;
@@ -131,20 +148,6 @@ export default function AccountPage({ user, config, refreshUser, onLogout }) {
             );
           })}
         </div>
-        <button
-          type="button"
-          data-testid="account-signout"
-          onClick={signOut}
-          disabled={signingOut}
-          className="inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-medium text-muted-foreground transition-colors hover:bg-red-500/10 hover:text-red-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60 disabled:opacity-60 sm:ml-1"
-        >
-          {signingOut ? (
-            <InlineProgress active estimateMs={1800} />
-          ) : (
-            <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-          )}
-          {signingOut ? "Signing out…" : "Sign out"}
-        </button>
       </div>
 
       {tab === "profile" && (

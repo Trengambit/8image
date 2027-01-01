@@ -339,46 +339,30 @@ export function Header({ user, path, onLogout }) {
   );
 }
 
-export function PublicHeader({ signedIn = false }) {
+export function PublicHeader({ signedIn = false, onSection, hasFree = true }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const pathname = typeof window !== "undefined" ? window.location.pathname : "/";
   const onHelp = pathname === "/help";
   const onCommunity = pathname === "/showcase" || pathname === "/testimonials";
-  const onLanding = pathname === "/" || pathname === "/landing";
-  const isOnLandingPage = () => {
-    const current = window.location.pathname;
-    return current === "/" || current === "/landing";
-  };
+  const onLanding = !!onSection;
   const landingPath = signedIn ? "/landing" : "/";
   const goHome = () => {
-    if (isOnLandingPage()) {
-      window.scrollTo({ top: 0, behavior: "smooth" });
-      return;
-    }
-    navigate(landingPath);
-  };
-
-  const scrollToSection = (id) => {
-    const target = document.getElementById(id);
-    if (target) {
-      const top = target.getBoundingClientRect().top + window.scrollY - 84;
-      window.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
-    }
-    window.history.replaceState(null, "", `#${id}`);
+    if (onLanding) onSection("");
+    else navigate(landingPath);
   };
 
   const goSection = (event, target) => {
     event?.preventDefault();
-    if (!isOnLandingPage()) {
+    if (!onLanding) {
       navigate(`${landingPath}#${target}`);
       return;
     }
-    scrollToSection(target);
+    onSection(target);
   };
 
   const goCommunity = (event) => {
     event?.preventDefault();
-    if (isOnLandingPage()) scrollToSection("showcase");
+    if (onLanding) onSection("showcase");
     else navigate("/showcase");
   };
 
@@ -393,19 +377,20 @@ export function PublicHeader({ signedIn = false }) {
       navigate("/help");
       return;
     }
-    if (target === "showcase" && !isOnLandingPage()) {
+    if (target === "showcase" && !onLanding) {
       navigate("/showcase");
       return;
     }
-    if (!isOnLandingPage()) {
+    if (!onLanding) {
       navigate(`${landingPath}#${target}`);
       return;
     }
     // Let the dialog close and unlock body scroll before scrolling.
-    window.setTimeout(() => scrollToSection(target), 80);
+    window.requestAnimationFrame(() => onSection(target));
   };
 
   const onNavClick = (event, target) => {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     if (target === "help") return goHelp(event);
     if (target === "showcase") return goCommunity(event);
     return goSection(event, target);
@@ -506,7 +491,7 @@ export function PublicHeader({ signedIn = false }) {
                 onClick={() => navigate("/signup")}
                 className="h-11 rounded-full px-3 text-xs sm:h-10 sm:px-4"
               >
-                Try it free
+                {hasFree ? "Try it free" : "Get started"}
                 <ArrowRight className="h-3.5 w-3.5" />
               </Button>
             </>
@@ -602,7 +587,7 @@ export function PublicHeader({ signedIn = false }) {
                   navigate("/signup");
                 }}
               >
-                Try it free
+                {hasFree ? "Try it free" : "Get started"}
                 <ArrowRight className="h-4 w-4" />
               </Button>
             </>
@@ -726,23 +711,28 @@ export function Notice({ notice, onDismiss }) {
   );
 }
 
-export function PageHeading({ eyebrow, title, description, actions }) {
+export function PageHeading({ eyebrow, title, description, actions, inlineActions = false }) {
   return (
-    <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-      <div>
-        {eyebrow && (
-          <p className="mb-1.5 font-display text-[10px] font-medium uppercase tracking-[0.24em] text-orange-400">
-            {eyebrow}
-          </p>
-        )}
-        <h1 className="font-display text-2xl font-bold tracking-tight text-white sm:text-3xl">
-          {title}
-        </h1>
+    <div className={cn(
+      "gap-3 sm:flex sm:flex-row sm:items-end sm:justify-between",
+      inlineActions ? "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-y-0" : "flex flex-col"
+    )}>
+      <div className={cn("min-w-0", inlineActions && "max-sm:contents")}>
+        <div>
+          {eyebrow && (
+            <p className="mb-1.5 font-display text-[10px] font-medium uppercase tracking-[0.24em] text-orange-400">
+              {eyebrow}
+            </p>
+          )}
+          <h1 className="font-display text-2xl font-bold tracking-tight text-white sm:text-3xl">
+            {title}
+          </h1>
+        </div>
         {description && (
-          <p className="mt-1.5 max-w-2xl text-sm text-muted-foreground">{description}</p>
+          <p className="col-span-2 mt-1.5 max-w-2xl text-sm text-muted-foreground">{description}</p>
         )}
       </div>
-      {actions && <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}
+      {actions && <div className="col-start-2 row-start-1 flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}
     </div>
   );
 }

@@ -15,7 +15,6 @@ import {
   Gift,
   ShieldCheck,
   ArrowRight,
-  Eye,
   ImagePlus,
   Clock,
 } from "lucide-react";
@@ -60,8 +59,6 @@ import { cn } from "@/lib/utils";
 
 const XHR_TIMEOUT_MS = 180000;
 const NETWORK_RETRY_DELAY_MS = 1500;
-const PHOTO_NOTICE_MS = 9000;
-const PREVIEW_HIGHLIGHT_MS = 1800;
 
 function clientLog(level, message) {
   fetch("/client-log", {
@@ -218,10 +215,8 @@ export default function GeneratorPage({ user, refreshUser, config }) {
   const lightboxCloseRef = useRef(null);
 
   // Photo pick UX, huge-photo handling and diagnostics state.
-  const previewCardRef = useRef(null);
+  const enhanceButtonRef = useRef(null);
   const enhancedCardRef = useRef(null);
-  const photoNoticeTimerRef = useRef(null);
-  const highlightTimerRef = useRef(null);
   const processingRef = useRef(false);
   const filePrepRef = useRef(false);
   const selectedFileOwnedRef = useRef(false);
@@ -234,8 +229,6 @@ export default function GeneratorPage({ user, refreshUser, config }) {
   const failedNetworkKeyRef = useRef(null);
   const failedNetworkFileRef = useRef(null);
   const lastProgressLogRef = useRef(-1);
-  const [photoNotice, setPhotoNotice] = useState(null);
-  const [previewHighlight, setPreviewHighlight] = useState(false);
   const [photoMeta, setPhotoMeta] = useState(null);
   const [isOptimizing, setIsOptimizing] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(null);
@@ -276,6 +269,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
     quotaMode === "free" && !freeBlocked && !!captcha.enabled && !!captcha.site_key;
   const isPhotoBusy = isConverting || isOptimizing || isPreparingPhoto;
   const uploadBusy = isPhotoBusy || isProcessing || isExporting;
+  const showingSelection = !!(selectedFile && originalUrl && !isPhotoBusy);
   const tokenPacks = Array.isArray(config?.tokenPacks) ? config.tokenPacks : [];
   const entryPack = tokenPacks.reduce((best, pack) => {
     if (!pack || !Number.isFinite(Number(pack.amount_usd))) return best;
@@ -460,49 +454,6 @@ export default function GeneratorPage({ user, refreshUser, config }) {
     };
   }, []);
 
-  useEffect(
-    () => () => {
-      if (photoNoticeTimerRef.current) clearTimeout(photoNoticeTimerRef.current);
-      if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
-    },
-    []
-  );
-
-  // ── Photo notice + preview scroll/highlight ──────────────────────────
-  const dismissPhotoNotice = () => {
-    if (photoNoticeTimerRef.current) {
-      clearTimeout(photoNoticeTimerRef.current);
-      photoNoticeTimerRef.current = null;
-    }
-    setPhotoNotice(null);
-  };
-
-  const scrollToPreview = ({ highlight = true } = {}) => {
-    const el = previewCardRef.current;
-    if (!el) return;
-    try {
-      const header =
-        document.querySelector("header.sticky") || document.querySelector("header");
-      const headerH = header ? Math.round(header.getBoundingClientRect().height) : 64;
-      el.style.scrollMarginTop = `${headerH + 12}px`;
-      const reduceMotion =
-        typeof window.matchMedia === "function" &&
-        window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      el.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "start" });
-      el.focus?.({ preventScroll: true });
-    } catch {
-      // Older browsers may not support scrollIntoView options.
-    }
-    if (highlight) {
-      setPreviewHighlight(true);
-      if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
-      highlightTimerRef.current = setTimeout(() => {
-        highlightTimerRef.current = null;
-        setPreviewHighlight(false);
-      }, PREVIEW_HIGHLIGHT_MS);
-    }
-  };
-
   const scrollToEnhanced = () => {
     const el = enhancedCardRef.current;
     if (!el) return;
@@ -544,11 +495,6 @@ export default function GeneratorPage({ user, refreshUser, config }) {
     dialogRef: lightboxDialogRef,
     initialFocusRef: lightboxCloseRef,
   });
-
-  useEffect(() => {
-    if (lightbox) dismissPhotoNotice();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lightbox]);
 
   // Load the generated image for editing.
   useEffect(() => {
@@ -708,7 +654,6 @@ export default function GeneratorPage({ user, refreshUser, config }) {
       return;
     }
 
-    dismissPhotoNotice();
     filePrepRef.current = true;
     setIsPreparingPhoto(true);
     setStatus({ type: "loading", message: "Preparing photo…" });
@@ -857,20 +802,16 @@ export default function GeneratorPage({ user, refreshUser, config }) {
         height: meta.height || null,
       });
 
-      // Toast + "View photo" action; auto-scroll the preview card into view only
-      // after the file is fully prepared (never for rejected files).
-      setPhotoNotice({
-        fileName: readyFile.name || "photo",
-        fileSize: readyFile.size,
-      });
-      if (photoNoticeTimerRef.current) clearTimeout(photoNoticeTimerRef.current);
-      photoNoticeTimerRef.current = setTimeout(() => {
-        photoNoticeTimerRef.current = null;
-        setPhotoNotice(null);
-      }, PHOTO_NOTICE_MS);
+      // Keep the next action within reach. Jumping straight to the large
+      // preview used to leave Enhance above the sticky header on phones.
       requestAnimationFrame(() => {
         requestAnimationFrame(() => {
-          if (aliveRef.current) scrollToPreview({ highlight: true });
+          if (!aliveRef.current || originalUrlRef.current !== nextUrl) return;
+          const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+          enhanceButtonRef.current?.scrollIntoView({
+            block: "nearest",
+            behavior: reduce ? "auto" : "smooth",
+          });
         });
       });
     } finally {
@@ -1353,7 +1294,6 @@ export default function GeneratorPage({ user, refreshUser, config }) {
     if (freeTrialResult || isExporting || savingEdit || editorApplying) return;
     if (!baseImage || !edit) return;
     const generationId = currentGenerationRef.current?.id;
-    dismissPhotoNotice();
     // Wait for any in-flight draft save first so the editor reopens with the
     // latest recipe (an older draft must not be restored and re-persisted).
     // The queue's tail always resolves, even after a failed draft.
@@ -1385,7 +1325,6 @@ export default function GeneratorPage({ user, refreshUser, config }) {
     setShowcasePreview(typeof preview === "string" ? preview : "");
     setEditorOpen(false);
     setShowcaseUpdate(isUpdate);
-    dismissPhotoNotice();
     setDownloadSuccess(null);
     setShowcaseOpen(true);
   };
@@ -1638,12 +1577,6 @@ export default function GeneratorPage({ user, refreshUser, config }) {
       URL.revokeObjectURL(originalUrlRef.current);
       originalUrlRef.current = null;
     }
-    if (highlightTimerRef.current) {
-      clearTimeout(highlightTimerRef.current);
-      highlightTimerRef.current = null;
-    }
-    dismissPhotoNotice();
-    setPreviewHighlight(false);
     setLightbox(null);
     resetOutput();
     setCurrentGeneration(null);
@@ -1739,7 +1672,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
     .join(" · ");
 
   return (
-    <div className="flex w-full flex-col gap-5 sm:gap-6">
+    <div className="photo-generator flex w-full flex-col gap-4 sm:gap-6">
       <motion.div
         initial={{ opacity: 0, y: -8 }}
         animate={{ opacity: 1, y: 0 }}
@@ -1754,8 +1687,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
             Enhance a photo
           </h1>
           <p className="mt-1.5 max-w-2xl text-sm text-muted-foreground">
-            Upload a photo to enhance the light, color and detail in an 8K PNG.
-            AI can change small details. Compare the result with your original before using it.
+            AI can change small details. Compare your 8K photo with the original before using it.
           </p>
         </div>
         <div className="hidden items-center gap-2 rounded-full border border-border bg-card/60 px-3 py-1.5 font-display text-[11px] text-muted-foreground sm:flex">
@@ -1770,16 +1702,18 @@ export default function GeneratorPage({ user, refreshUser, config }) {
         transition={{ duration: 0.45, delay: 0.08 }}
       >
         <div
-          role="button"
-          tabIndex={0}
-          aria-label={selectedFile ? "Change photo" : "Upload a photo"}
+          role={showingSelection ? "group" : "button"}
+          tabIndex={showingSelection ? undefined : 0}
+          aria-label={showingSelection ? "Selected photo" : "Upload a photo"}
           aria-busy={isPhotoBusy || isProcessing || undefined}
           aria-disabled={uploadBusy || undefined}
-          onClick={() => {
-            if (!uploadBusy) fileInputRef.current?.click();
+          onClick={(event) => {
+            if (!showingSelection && !uploadBusy && event.target !== fileInputRef.current) {
+              fileInputRef.current?.click();
+            }
           }}
           onKeyDown={(e) => {
-            if (e.target !== e.currentTarget) return;
+            if (showingSelection || e.target !== e.currentTarget) return;
             if (e.key === "Enter" || e.key === " ") {
               e.preventDefault();
               if (!uploadBusy) fileInputRef.current?.click();
@@ -1792,16 +1726,15 @@ export default function GeneratorPage({ user, refreshUser, config }) {
           onDragLeave={() => setIsDragging(false)}
           onDrop={handleDrop}
           className={cn(
-            "relative cursor-pointer rounded-2xl border border-dashed transition-all duration-200",
-            selectedFile && originalUrl
-              ? "p-3 text-left sm:p-6"
-              : "p-6 text-center sm:p-10",
-            "bg-card/40 hover:bg-card/70",
+            "relative rounded-2xl border bg-card/40 transition-colors duration-200 focus-visible:outline focus-visible:outline-orange-400",
+            showingSelection
+              ? "selected-upload p-3 text-left sm:p-5"
+              : "cursor-pointer border-dashed px-4 py-5 text-center hover:bg-card/70 sm:p-10",
             uploadBusy && "cursor-wait",
             uploadBusy && "hover:border-border",
             isDragging
               ? "border-orange-500 bg-orange-500/5 shadow-[0_0_40px_rgba(249,115,22,0.15)]"
-              : "border-border hover:border-orange-500/50"
+              : showingSelection ? "border-border" : "border-white/25 hover:border-orange-500/60"
           )}
         >
           <input
@@ -1841,59 +1774,51 @@ export default function GeneratorPage({ user, refreshUser, config }) {
               />
               <p className="text-xs text-muted-foreground">Hang tight — this only takes a moment.</p>
             </div>
-          ) : selectedFile && originalUrl ? (
-            <div className="flex items-center justify-between gap-2 text-left sm:gap-4">
-              <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
+          ) : showingSelection ? (
+            <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-2.5 min-[410px]:grid-cols-[auto_minmax(0,1fr)_auto] sm:gap-4">
+              <button
+                type="button"
+                aria-label="View photo"
+                title="View photo"
+                onClick={() => setLightbox({ mode: "single", src: originalUrl, label: "Original" })}
+                className="relative h-16 w-16 cursor-zoom-in overflow-hidden rounded-xl border border-border focus-visible:outline focus-visible:outline-orange-400 sm:h-20 sm:w-20"
+              >
                 <img
                   src={originalUrl}
                   alt="Selected photo thumbnail"
-                  className="h-12 w-12 shrink-0 rounded-xl border border-border object-cover sm:h-14 sm:w-14"
+                  className="h-full w-full object-cover"
                 />
-                <div className="min-w-0 max-w-full">
-                  <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2 py-0.5 text-[11px] font-medium text-emerald-300">
-                    Photo ready ✓
-                  </span>
-                  <p
-                    className="mt-1 max-w-[116px] truncate text-sm font-medium text-foreground sm:max-w-xs"
-                    title={selectedFile.name}
-                  >
-                    {selectedFile.name}
-                  </p>
-                  <p className="truncate text-[11px] text-muted-foreground sm:text-xs">
-                    {formatBytes(selectedFile.size)}
-                    {photoMeta?.optimized
-                      ? ` · optimized${photoMeta.width && photoMeta.height ? ` to ${photoMeta.width}×${photoMeta.height}` : ""} from ${formatBytes(photoMeta.originalBytes)}`
-                      : photoMeta?.width && photoMeta?.height
-                      ? ` · ${photoMeta.width}×${photoMeta.height}`
-                      : ""}
-                  </p>
-                </div>
-              </div>
-              <div className="flex shrink-0 flex-col items-center gap-1.5">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    if (!uploadBusy) fileInputRef.current?.click();
-                  }}
-                  onKeyDown={(e) => e.stopPropagation()}
-                  disabled={uploadBusy}
-                  title={
-                    isProcessing
-                      ? "Wait for the current enhancement to finish before changing the photo."
-                      : undefined
-                  }
-                  className="px-2.5 sm:px-3.5"
-                >
-                  <ImagePlus className="h-3.5 w-3.5" />
-                  Change photo
-                </Button>
-                <span className="hidden text-[11px] text-muted-foreground sm:inline">
-                  {isProcessing ? "Wait for this enhancement to finish" : "or drop a new photo here"}
+                <span className="absolute bottom-1 right-1 rounded-full bg-black/75 p-1.5 text-white">
+                  <Maximize2 className="h-3 w-3" aria-hidden="true" />
                 </span>
+              </button>
+              <div className="min-w-0" role="status" aria-live="polite">
+                <span className="text-xs font-medium text-emerald-300">
+                  Photo ready ✓
+                </span>
+                <p className="truncate text-sm font-medium text-foreground" title={selectedFile.name}>
+                  {selectedFile.name}
+                </p>
+                <p className="mt-0.5 flex flex-wrap gap-x-1.5 text-[11px] leading-relaxed text-zinc-400 sm:text-xs">
+                  <span>{formatBytes(selectedFile.size)}</span>
+                  {photoMeta?.width && photoMeta?.height && (
+                    <span className="whitespace-nowrap">{photoMeta.width} × {photoMeta.height} px</span>
+                  )}
+                  {photoMeta?.optimized && <span>Optimized from {formatBytes(photoMeta.originalBytes)}</span>}
+                </p>
               </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={uploadBusy}
+                title={isProcessing ? "Wait for the current enhancement to finish before changing the photo." : undefined}
+                className="col-span-2 min-h-11 px-2.5 min-[410px]:col-span-1 sm:px-3.5"
+              >
+                <ImagePlus className="h-3.5 w-3.5" />
+                Change photo
+              </Button>
             </div>
           ) : (
             <>
@@ -1907,22 +1832,20 @@ export default function GeneratorPage({ user, refreshUser, config }) {
                 <span className="sm:hidden">Tap to upload a photo</span>
                 <span className="hidden sm:inline">Click to upload </span>
                 <span className="hidden font-normal text-muted-foreground sm:inline">
-                  or drag &amp; drop a phone photo
+                  or drop a photo here
                 </span>
               </p>
               <p className="mt-1.5 text-xs text-muted-foreground">
                 JPEG, PNG, WebP, or HEIC · up to {maxUploadMb} MB
               </p>
               <p className="mx-auto mt-1.5 max-w-sm text-[11px] leading-relaxed text-muted-foreground">
-                Sharp, well-lit photos work best · avoid screenshots
+                For best results, use the original photo.
               </p>
               <p className="mx-auto mt-3 flex max-w-md items-start justify-center gap-1.5 text-[11px] leading-relaxed text-muted-foreground/90">
                 <Clock className="mt-0.5 h-3 w-3 shrink-0 text-orange-400/80" />
                 <span>
-                  Rendering continues if you close or refresh this tab —{" "}
-                  {readyEmailEnabled
-                    ? "we'll email you when your result is ready, and it will also appear in My photos."
-                    : "your result will appear in My photos."}
+                  Once processing starts, you can leave. Find the result in My photos.
+                  {readyEmailEnabled && " We’ll also email you when it’s ready."}
                 </span>
               </p>
             </>
@@ -1932,7 +1855,8 @@ export default function GeneratorPage({ user, refreshUser, config }) {
 
       <div
         className={cn(
-          "flex flex-col gap-2.5 rounded-2xl border px-3.5 py-3 text-xs sm:flex-row sm:items-center sm:justify-between",
+          "upload-credit flex gap-2.5 rounded-2xl border px-3 py-3 text-xs sm:flex-row sm:items-center sm:justify-between sm:px-3.5",
+          quotaMode === "paid" ? "items-center justify-between" : "flex-col",
           quotaMode === "free" &&
             !freeBlocked &&
             "border-orange-500/30 bg-orange-500/[0.06] text-orange-100",
@@ -1944,7 +1868,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
           quotaMode === "none" && "border-red-500/30 bg-red-500/[0.06] text-red-200"
         )}
       >
-        <div className="flex items-start gap-2.5">
+        <div className="flex min-w-0 items-start gap-2.5">
           <span
             className={cn(
               "mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border",
@@ -1973,8 +1897,8 @@ export default function GeneratorPage({ user, refreshUser, config }) {
                 {emailVerificationPending
                   ? "Verify your email address to unlock them. "
                   : ""}
-                Free trial images include a watermark and can&apos;t be edited.
-                Top up for clean 8K images you can crop, straighten and brand.
+                Trial photos are watermarked and can&apos;t be edited.
+                Top up for editable 8K photos without a watermark.
               </p>
             )}
             {quotaMode === "free" && freeBlocked && (
@@ -1992,7 +1916,8 @@ export default function GeneratorPage({ user, refreshUser, config }) {
                 <strong className="font-semibold text-foreground">
                   {tokenBalance} token{tokenBalance === 1 ? "" : "s"}
                 </strong>{" "}
-                available · 1 token per image · Crop, straighten and brand your clean 8K photo.
+                <span className="block sm:inline"><span className="hidden sm:inline"> · </span>1 token per photo</span>
+                <span className="hidden sm:inline"> · No watermark</span>
               </p>
             )}
             {quotaMode === "admin" && (
@@ -2021,7 +1946,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
             }
             size="sm"
             onClick={() => navigate("/account?tab=tokens")}
-            className="w-full shrink-0 sm:w-auto"
+            className={cn("min-h-11 shrink-0 sm:w-auto", quotaMode !== "paid" && "w-full")}
           >
             {quotaMode === "none"
               ? `Top up from ${entryPriceLabel}`
@@ -2051,8 +1976,9 @@ export default function GeneratorPage({ user, refreshUser, config }) {
         </div>
       )}
 
-      <div className="grid grid-cols-1 gap-2.5 sm:flex sm:flex-wrap sm:items-center sm:gap-3">
+      <div className="upload-actions grid grid-cols-1 gap-2.5 sm:flex sm:flex-wrap sm:items-center sm:gap-3">
         <Button
+          ref={enhanceButtonRef}
           onClick={() => runEnhance()}
           disabled={
             !selectedFile ||
@@ -2064,7 +1990,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
           }
           size="lg"
           variant={baseImage ? "outline" : "default"}
-          className="w-full sm:w-auto"
+          className="w-full scroll-mt-2 scroll-mb-1 sm:w-auto lg:scroll-mb-6"
           title={
             freeUnavailable
               ? "Top up to keep enhancing"
@@ -2101,7 +2027,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
             size="sm"
             onClick={handleReset}
             disabled={uploadBusy || isExporting}
-            className="w-full text-red-300/80 hover:bg-red-500/10 hover:text-red-200 sm:w-auto"
+            className="min-h-11 w-full text-red-300/80 hover:bg-red-500/10 hover:text-red-200 sm:w-auto"
           >
             <RotateCcw className="h-4 w-4" />
             Reset
@@ -2253,16 +2179,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
 
       {selectedFile && (
       <div className="grid grid-cols-1 gap-4 sm:gap-5 md:grid-cols-2">
-        <Card
-          ref={previewCardRef}
-          tabIndex={-1}
-          style={{ scrollMarginTop: "88px" }}
-          className={cn(
-            "outline-none transition-shadow duration-300",
-            previewHighlight &&
-              "ring-2 ring-orange-500/70 ring-offset-2 ring-offset-black shadow-[0_0_45px_rgba(249,115,22,0.22)]"
-          )}
-        >
+        <Card>
           <CardHeader className="flex-wrap gap-1">
             <CardTitle className="flex items-center gap-2">
               <ImageIcon className="h-3.5 w-3.5" /> Original
@@ -2640,51 +2557,6 @@ export default function GeneratorPage({ user, refreshUser, config }) {
           }
         }}
       />
-
-      <AnimatePresence>
-        {photoNotice && (
-          <motion.div
-            key="photo-notice"
-            initial={{ opacity: 0, y: 16 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 12 }}
-            className="pointer-events-none fixed inset-x-0 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-[90] flex justify-center px-4 md:bottom-4"
-          >
-            <div
-              role="status"
-              aria-live="polite"
-              className="pointer-events-auto flex w-full max-w-md items-center gap-2.5 rounded-xl border border-emerald-500/30 bg-[#07130d]/95 px-3.5 py-2.5 text-sm text-emerald-200 shadow-2xl backdrop-blur-xl"
-            >
-              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
-              <span className="min-w-0 flex-1 leading-snug">
-                <span className="font-medium">Photo added — ready to enhance</span>
-                <span className="mt-0.5 block truncate text-[11px] text-emerald-200/70">
-                  {photoNotice.fileName} · {formatBytes(photoNotice.fileSize)}
-                </span>
-              </span>
-              <button
-                type="button"
-                onClick={() => {
-                  dismissPhotoNotice();
-                  scrollToPreview({ highlight: true });
-                }}
-                className="inline-flex min-h-9 shrink-0 items-center gap-1 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1.5 text-xs font-medium text-emerald-200 transition-colors hover:bg-emerald-500/20"
-              >
-                <Eye className="h-3.5 w-3.5" />
-                View photo
-              </button>
-              <button
-                type="button"
-                onClick={dismissPhotoNotice}
-                aria-label="Dismiss notification"
-                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-emerald-200/70 transition-colors hover:text-emerald-100"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
     </div>
   );
 }

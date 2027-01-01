@@ -258,7 +258,9 @@ class UI:
         self.browser = browser
         self.ctx = browser.new_context(
             viewport=viewport or ({"width": 1440, "height": 950} if not mobile else {"width": 390, "height": 844}),
-            is_mobile=mobile,
+            # Firefox uses a touch-enabled phone viewport. Its mobile-mode
+            # emulation drops the mouse events used for single-pointer drags.
+            is_mobile=mobile and browser.browser_type.name != "firefox",
             has_touch=mobile,
             accept_downloads=True,
             locale="en-US",
@@ -327,7 +329,11 @@ class UI:
 
     def register(self, email, password, name="E2E User", path="/signup", expect_path="/"):
         page = self.page
-        self.goto(path)
+        # A pack selection has already opened the signup form in the SPA.
+        # Avoid interrupting that transition with a second full navigation.
+        if page.url != BASE + path:
+            self.goto(path)
+        page.locator("#auth-email").wait_for()
         if page.locator("#auth-name").count():
             page.locator("#auth-name").fill(name)
         page.locator("#auth-email").fill(email)
@@ -562,6 +568,36 @@ def test_public_pages(browser):
     meta_ui.check_errors("showcase metadata")
     meta_ui.close()
 
+    # A new section choice wins even while the layout above it settles.
+    page.emulate_media(reduced_motion="reduce")
+    page.goto(BASE + "/?source=test#pricing", wait_until="domcontentloaded")
+    page.wait_for_function(
+        """() => {
+            const price = document.querySelector('#pricing');
+            const header = document.querySelector('header');
+            return price && header && Math.abs(
+                price.getBoundingClientRect().top - header.getBoundingClientRect().bottom - 12
+            ) < 3;
+        }""",
+        timeout=12000,
+    )
+    public_nav.get_by_role("link", name="How it works", exact=True).click()
+    page.wait_for_function("() => location.hash === '#how-it-works'")
+    page.locator("#samples").evaluate("el => el.style.paddingBottom = '80px'")
+    page.wait_for_timeout(700)
+    check(
+        "a late photo resize follows the latest section instead of returning to Pricing",
+        page.evaluate("""() => location.hash === '#how-it-works' && Math.abs(
+            document.querySelector('#how-it-works').getBoundingClientRect().top -
+            document.querySelector('header').getBoundingClientRect().bottom - 12
+        ) < 3"""),
+        page.url,
+    )
+    header.get_by_role("button", name="8image home", exact=True).click()
+    page.wait_for_function("() => !location.hash && scrollY < 1", timeout=5000)
+    check("landing home clears the section and keeps the query", page.url.endswith("/?source=test"), page.url)
+    page.emulate_media(reduced_motion="no-preference")
+
     # Curated demo order with the old default sample ("street") at position 5
     # must still open on the first image, and the thumbnail strip must advance
     # automatically when the selected image reaches the strip edge.
@@ -652,6 +688,16 @@ def test_public_pages(browser):
         active_demo.get_attribute("title") == "Sport sedan",
         active_demo.get_attribute("title"),
     )
+    split = page.locator('#samples input[type="range"]')
+    split.press("Home")
+    check("keyboard can reveal the entire enhanced photo", split.input_value() == "0")
+    page.get_by_role("button", name="Next example", exact=True).click()
+    check(
+        "next example wraps to the first photo and centers the comparison",
+        active_demo.get_attribute("title") == "Alpine lake" and split.input_value() == "50",
+    )
+    page.get_by_role("button", name="Previous example", exact=True).click()
+    check("previous example wraps to the last photo", active_demo.get_attribute("title") == "Sport sedan")
     page.unroute("**/api/landing/demo")
 
     # Landing public showcase: 12 slots, requested with limit=12 and rendered in order.
@@ -2494,7 +2540,9 @@ def test_help_tutorial_page(browser):
     article = page.locator('article[data-demo-id="enhance-desktop"]')
     video = article.locator("video")
     video_attrs = video.evaluate(
-        """v => ({preload: v.preload, muted: v.muted, loop: v.loop, playsInline: v.playsInline})"""
+        # Firefox exposes the HTML attribute without the playsInline DOM property.
+        """v => ({preload: v.preload, muted: v.muted, loop: v.loop,
+            playsInline: v.hasAttribute('playsinline') && (v.playsInline ?? true)})"""
     )
     check(
         "demo video loads lazily, muted, looping and inline (no autoplay)",
@@ -2518,7 +2566,7 @@ def test_help_tutorial_page(browser):
             break
         page.wait_for_timeout(180)
     check(
-        "the enhance demo actually plays a real recorded WebM in Chromium",
+        f"the enhance demo plays a recorded WebM in {browser.browser_type.name}",
         state.get("w", 0) > 0
         and state.get("h", 0) > 0
         and state.get("dur", 0) > 5
@@ -2546,7 +2594,14 @@ def test_help_tutorial_page(browser):
     )
     format_group.get_by_role("button", name="Video", exact=True).click()
     page.wait_for_timeout(300)
-    check("video/GIF switch returns to the video element", article.locator("video").count() == 1)
+    replay = article.get_by_role("button", name=re.compile(r"^Play demo:"))
+    check("switching back from GIF restores the Play button", replay.is_visible())
+    replay.click()
+    started = "document.querySelector('article[data-demo-id=enhance-desktop] video')"
+    page.wait_for_function(f"() => {started}?.currentTime > 0.2", timeout=15000)
+    page.evaluate("window.scrollTo(0, document.documentElement.scrollHeight)")
+    page.wait_for_function(f"() => {started}?.paused", timeout=5000)
+    check("a reopened tutorial pauses when scrolled off screen", video.evaluate("v => v.paused"))
 
     # Manifest + asset checks: every clip ships WebM + GIF + poster.
     manifest_resp = page.request.get(BASE + "/help/media-manifest.json")
@@ -2800,9 +2855,8 @@ def test_help_tutorial_page(browser):
         overflow["sw"] <= overflow["iw"] + 1,
         overflow,
     )
-    hero_cta = mobile_page.locator("main button").filter(
-        has_text=re.compile(r"Try \d+ free enhancement|Get started|Open the app")
-    ).first
+    hero_cta = mobile_page.get_by_test_id("landing-start")
+    check("landing offers the free trial as its primary action", hero_cta.inner_text().strip() == "Try it free")
     hero_cta.wait_for(state="visible", timeout=8000)
     cta_box = hero_cta.bounding_box()
     check(
@@ -2810,6 +2864,77 @@ def test_help_tutorial_page(browser):
         bool(cta_box) and cta_box["y"] + cta_box["height"] <= 844 + 1,
         cta_box,
     )
+    # Keep the actual comparison, not just its call to action, in view.
+    mobile_page.emulate_media(reduced_motion="reduce")
+    mobile_page.evaluate("() => document.fonts.ready")
+    for width, height in ((320, 568), (360, 640), (844, 390), (1024, 768), (390, 844)):
+        mobile_page.set_viewport_size({"width": width, "height": height})
+        mobile_page.evaluate("window.scrollTo(0, 0)")
+        mobile_page.wait_for_timeout(150)
+        geometry = mobile_page.evaluate(
+            """() => {
+                const picture = document.querySelector('#samples input[type=range]').parentElement.getBoundingClientRect();
+                const cta = document.querySelector('[data-testid=landing-start]').getBoundingClientRect();
+                return {fraction: (innerHeight - picture.top) / picture.height, cta: cta.bottom,
+                        gap: Math.max(picture.left - cta.right, picture.top - cta.bottom),
+                        overflow: document.documentElement.scrollWidth - innerWidth};
+            }"""
+        )
+        check(
+            f"{width}×{height} keeps the call to action and comparison clear of one another",
+            geometry["fraction"] > (0.65 if width == 320 else 0.85)
+            and geometry["cta"] <= height and geometry["gap"] > 0 and geometry["overflow"] <= 1,
+            geometry,
+        )
+    # Native keyboard focus can leave a partly visible thumbnail covered by
+    # a neighbouring arrow. Check the focused centre without Playwright auto-scroll.
+    focused = mobile_page.locator('[aria-label="Choose a demo sample"]').evaluate(
+        """strip => {
+            const buttons = [...strip.querySelectorAll('button')];
+            const visible = buttons.every(b => {
+                b.focus();
+                const r = b.getBoundingClientRect();
+                return document.activeElement === b
+                    && b.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+            });
+            return {count: buttons.length, visible};
+        }"""
+    )
+    check("phone keyboard focus reveals every demo thumbnail", focused["count"] > 1 and focused["visible"], focused)
+    next_detail = mobile_page.get_by_role("button", name="Next detail", exact=True)
+    next_detail.click()
+    mobile_page.get_by_text(re.compile(r"^Detail 2 of \d+$")).wait_for(timeout=5000)
+    check(
+        "phone detail controls bring the next complete pair into view",
+        mobile_page.locator("#details article").nth(1).evaluate(
+            "(e) => e.getBoundingClientRect().left >= 0 && e.getBoundingClientRect().right <= innerWidth + 1"
+        ),
+    )
+    mobile_page.get_by_role("button", name="Open navigation menu").click()
+    mobile_page.locator("#public-mobile-menu").get_by_role("button", name="Pricing", exact=True).click()
+    mobile_page.wait_for_function("""() => location.hash === '#pricing'
+        && document.querySelector('#pricing').getBoundingClientRect().top >= 0
+        && document.querySelector('#pricing').getBoundingClientRect().top < 120""", timeout=6000)
+    price_options = mobile_page.locator("#pricing button").evaluate_all(
+        "(buttons) => buttons.filter(b => b.getBoundingClientRect().bottom <= innerHeight).length"
+    )
+    check("Pricing immediately shows multiple usable packs on a phone", price_options >= 3, price_options)
+    mobile_page.get_by_role("button", name="Choose Creator", exact=True).click()
+    mobile_page.locator("#auth-email").wait_for(timeout=12000)
+    mobile_page.locator("#auth-email").fill("visitor@example.com")
+    mobile_page.locator("#auth-password").fill("temporary")
+    auth_tabs = mobile_page.get_by_role("group", name="Account access")
+    auth_tabs.get_by_role("button", name="Sign in", exact=True).click()
+    mobile_page.get_by_role("heading", name="Welcome back").wait_for(timeout=6000)
+    check(
+        "switching to sign in preserves the requested pack and email and clears the password",
+        mobile_page.url.endswith("/login?pack=pack_10")
+        and mobile_page.locator("#auth-email").input_value() == "visitor@example.com"
+        and not mobile_page.locator("#auth-password").input_value()
+        and "Creator" in mobile_page.locator("main").inner_text(),
+        mobile_page.url,
+    )
+    mobile_page.goto(BASE + "/", wait_until="domcontentloaded")
     mobile_page.get_by_role("button", name="Open navigation menu").click()
     mobile_menu = mobile_page.locator("#public-mobile-menu")
     mobile_menu.wait_for(state="visible", timeout=5000)
@@ -4928,19 +5053,27 @@ def test_signup_verification_and_free_trial(browser):
     email = f"e2e-verify-{SUFFIX}@example.com"
     password = "StrongPass1!"
 
+    # An abandoned pack must not divert a later free signup into billing.
+    page.goto(BASE + "/#pricing", wait_until="networkidle")
+    page.get_by_role("button", name="Choose Creator", exact=True).click()
+    page.wait_for_url("**/signup?pack=pack_10", timeout=10000)
+    page.go_back(wait_until="domcontentloaded")
+    page.locator("header").get_by_role("button", name="Try it free", exact=True).click()
+    page.locator("#auth-email").wait_for()
+    check("choosing a free trial after Back drops the paid pack", page.url.endswith("/signup"), page.url)
+
     # Client-side validation: weak password and mismatch do not create an account.
-    page.goto(BASE + "/signup", wait_until="networkidle")
     page.locator("#auth-email").fill(email)
     page.locator("#auth-password").fill("weak")
     page.locator("#auth-confirm-password").fill("weak")
     page.locator("form").get_by_role("button", name="Create account", exact=True).click()
     page.get_by_text("Password doesn't meet all the requirements below.").wait_for(timeout=4000)
-    check("weak password is rejected client-side", True)
+    check("weak password is rejected and focused", page.locator("#auth-password").evaluate("e => e === document.activeElement"))
     page.locator("#auth-password").fill(password)
     page.locator("#auth-confirm-password").fill("DifferentPass2!")
     page.locator("form").get_by_role("button", name="Create account", exact=True).click()
     page.get_by_text("Passwords do not match.").wait_for(timeout=4000)
-    check("mismatched password confirmation is rejected", True)
+    check("mismatched password confirmation is rejected and focused", page.locator("#auth-confirm-password").evaluate("e => e === document.activeElement"))
     check("invalid signup stays on /signup", page.evaluate("location.pathname") == "/signup")
 
     # Successful signup with email verification enabled.
@@ -6778,7 +6911,7 @@ def test_account_flow_and_pack_intent(browser):
     # Second browser session then "Sign out other devices".
     other = UI(browser)
     other.login(email, password)
-    other.page.goto(BASE + "/account", wait_until="networkidle")
+    other.open_account_menu().get_by_test_id("account-menu-account").click()
     other.page.get_by_role("heading", name="Your account", exact=True).wait_for(timeout=8000)
     check("second browser session is signed in", other.page.request.get(BASE + "/api/auth/me").json()["user"]["email"] == email)
     page.get_by_role("button", name="Sign out other devices", exact=True).click()
@@ -7825,6 +7958,44 @@ def test_mobile_responsive(browser):
         and bottom_nav.get_by_role("button", name=re.compile("Add tokens", re.I)).count() == 0,
         nav_labels,
     )
+    # Check the immediate next action. Playwright click() would scroll it
+    # back into view and hide a regression in the upload flow.
+    page.emulate_media(reduced_motion="reduce")
+    enhance = page.get_by_role("button", name="Enhance to 8K", exact=True)
+    for width, height in ((320, 568), (568, 320), (390, 844)):
+        page.set_viewport_size({"width": width, "height": height})
+        page.evaluate("window.scrollTo(0, 0)")
+        page.locator('input[type="file"]').first.set_input_files(SAMPLE_BEFORE)
+        page.get_by_text("Photo ready ✓").wait_for(timeout=15000)
+        page.wait_for_timeout(450)
+        reach = enhance.evaluate("""b => {
+            const r = b.getBoundingClientRect();
+            const top = document.querySelector('header').getBoundingClientRect().bottom;
+            const bottom = document.querySelector('nav.fixed').getBoundingClientRect().top;
+            return {visible: r.top >= top && r.bottom <= bottom,
+                    tap: b.contains(document.elementFromPoint(r.left+r.width/2, r.top+r.height/2)),
+                    top, bottom, button: [r.top, r.bottom]};
+        }""")
+        check(
+            f"{width}×{height} Enhance is immediately tappable after choosing a file",
+            reach["visible"] and reach["tap"] and enhance.is_enabled(),
+            reach,
+        )
+        if width == 390:
+            page.get_by_role("button", name="View photo", exact=True).click()
+            page.get_by_role("button", name="Close maximized image").wait_for(timeout=5000)
+            page.keyboard.press("Escape")
+            page.get_by_role("button", name="Close maximized image").wait_for(state="hidden")
+            with page.expect_file_chooser(timeout=5000) as replacement:
+                page.get_by_role("button", name="Change photo", exact=True).click()
+            replacement.value.set_files(SAMPLE_BEFORE_2)
+            page.get_by_title(os.path.basename(SAMPLE_BEFORE_2), exact=True).wait_for(timeout=8000)
+            check("selected thumbnail opens the preview and Change photo swaps the file", enhance.is_enabled())
+        page.get_by_role("button", name="Reset", exact=True).click()
+        page.get_by_role("button", name="Upload a photo", exact=True).wait_for(timeout=5000)
+        check(f"{width}×{height} Reset clears the selected file", enhance.is_disabled())
+    page.emulate_media(reduced_motion="no-preference")
+
     account_tabs = {
         "/billing": "tokens",
         "/account": "profile",
@@ -7855,6 +8026,21 @@ def test_mobile_responsive(browser):
             overflow["sw"] <= overflow["iw"] + 1,
             overflow,
         )
+        if path == "/showcase":
+            # The help button belongs on the preview even when its height is
+            # limited by the short side of a landscape viewport.
+            for w, h in ((568, 320), (844, 390), (390, 844)):
+                page.set_viewport_size({"width": w, "height": h})
+                tip = page.get_by_role("button", name="Help for Compare", exact=True).first
+                tip.wait_for(timeout=5000)
+                hit = tip.evaluate("""b => {
+                    const image = b.parentElement.querySelector('img[alt^="Final edit preview"]');
+                    const r = b.getBoundingClientRect();
+                    const box = image?.getBoundingClientRect();
+                    return !!box && r.top >= box.top - 1 && r.bottom <= box.bottom + 1
+                        && r.right <= box.right + 1 && r.left >= box.left - 1;
+                }""")
+                check(f"{w}×{h} keeps Compare help on the Community photo", hit)
         if path in account_tabs:
             expected_tab = account_tabs[path]
             check(
@@ -7905,6 +8091,41 @@ def test_mobile_responsive(browser):
                 == "page",
                 bottom_nav.locator('button[aria-current="page"]').all_inner_texts(),
             )
+        if path == "/account?tab=tokens":
+            page.set_viewport_size({"width": 320, "height": 568})
+            page.get_by_test_id("pack-card").last.wait_for(timeout=5000)
+            page.wait_for_timeout(200)
+            geometry = page.evaluate("""() => ({
+                width: window.innerWidth, doc: document.documentElement.scrollWidth,
+                edge: Math.max(...[...document.querySelectorAll('#account-panel-tokens svg')].filter(
+                    svg => !svg.closest('table')
+                ).map(svg => svg.getBoundingClientRect().right))
+            })""")
+            check("smallest billing screen stays at its intended scale",
+                  geometry["width"] <= 321 and geometry["doc"] <= 321 and geometry["edge"] <= 321, geometry)
+            trial_label = page.locator("#pack-pack_1").inner_text().lower()
+            check("the paid Trial pack has the same name as on the landing page",
+                  "trial" in trial_label and "starter" not in trial_label, trial_label)
+            page.route("**/api/billing/checkout", lambda route: route.fulfill(
+                status=503, content_type="application/json",
+                body=json.dumps({"error": "Checkout temporarily offline. Please try again."}),
+            ))
+            last_pack = page.get_by_test_id("pack-card").last
+            last_pack.get_by_role("button").click()
+            failure = last_pack.get_by_role("alert")
+            failure.wait_for(timeout=6000)
+            page.wait_for_timeout(200)
+            check(
+                "a checkout failure is visible next to the chosen pack and can be retried",
+                failure.evaluate("""node => {
+                    const r = node.getBoundingClientRect();
+                    return r.top >= document.querySelector('header').getBoundingClientRect().bottom &&
+                           r.bottom <= document.querySelector('nav.fixed').getBoundingClientRect().top;
+                }""") and last_pack.get_by_role("button").is_enabled(),
+                failure.bounding_box(),
+            )
+            page.unroute("**/api/billing/checkout")
+            page.set_viewport_size({"width": 390, "height": 844})
         if path == "/showcase":
             tip_button = page.get_by_role("button", name="Help for Download", exact=True).first
             tip_button.tap()
@@ -8185,7 +8406,15 @@ def test_mobile_responsive(browser):
     y1 = ob["y"] + ob["height"] / 2
     x2 = x1 - min(50, vp["w"] * 0.14)
     y2 = y1 - min(70, vp["h"] * 0.1)
-    touch_drag(page, (x1, y1, x2 - x1, y2 - y1))
+    if browser.browser_type.name == "chromium":
+        touch_drag(page, (x1, y1, x2 - x1, y2 - y1))
+    else:
+        # Only Chromium exposes multi-touch CDP events. Exercise the
+        # same single-pointer drag on the other engines with a mouse.
+        page.mouse.move(x1, y1)
+        page.mouse.down()
+        page.mouse.move(x2, y2, steps=12)
+        page.mouse.up()
     page.wait_for_timeout(450)
     after_x = float(page.locator("#watermark-x").input_value())
     after_y = float(page.locator("#watermark-y").input_value())

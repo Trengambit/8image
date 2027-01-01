@@ -1,16 +1,11 @@
-import { Infinity as InfinityIcon, Lock } from "lucide-react";
+import { Infinity as InfinityIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { LANDING_SHELL, SectionKicker } from "./primitives";
 
-/**
- * "Enhancement, not reinvention." — a high-impact orange certificate band
- * with the four proof stats (data-stat) sitting on hairline dividers. This is
- * the page's single loud colour moment between two dark editorial spreads.
- */
 export function ProofBand({ stats }) {
   return (
     <section className="relative" aria-labelledby="landing-proof-heading">
-      <div className={cn(LANDING_SHELL, "pb-20 pt-14 sm:pb-24 sm:pt-16 lg:pb-28 lg:pt-20")}>
+      <div className={cn(LANDING_SHELL, "pb-10 pt-5 sm:pb-14 sm:pt-10 lg:pb-20 lg:pt-16")}>
         <div
           data-testid="landing-proof"
           className="relative isolate overflow-hidden rounded-[1.75rem] bg-[linear-gradient(130deg,#fb923c_0%,#f97316_46%,#ea580c_100%)] text-black shadow-[0_50px_120px_-45px_rgba(249,115,22,0.55)] sm:rounded-[2.5rem]"
@@ -29,31 +24,23 @@ export function ProofBand({ stats }) {
             }}
           />
 
-          <div className="grid gap-8 p-6 sm:p-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,0.78fr)] lg:items-end lg:gap-16 lg:p-14">
+          <div className="grid items-end gap-4 p-5 sm:p-9 lg:grid-cols-[minmax(0,1fr)_minmax(0,0.82fr)] lg:gap-14 lg:p-12">
             <div>
               <SectionKicker index="04" tone="dark">
                 Why 8image
               </SectionKicker>
               <h2
                 id="landing-proof-heading"
-                className="mt-5 max-w-[14ch] font-display text-[2.35rem] font-bold leading-[0.96] tracking-[-0.035em] text-black sm:text-5xl lg:text-[3.75rem]"
+                className="mt-4 max-w-[16ch] font-display text-[clamp(1.8rem,8vw,3rem)] font-bold leading-[1.03] tracking-[-0.035em] text-black xl:text-[3.55rem]"
               >
-                Enhancement, not reinvention.
+                Keep every pixel in your crop.
               </h2>
-              <p className="mt-4 max-w-md text-[15px] leading-relaxed text-black/80 sm:text-base">
-                Same face. Same scene. Better light — and a true 8K file at the end of it.
-              </p>
             </div>
-            <div className="flex flex-col items-start gap-4 lg:items-end lg:pb-1 lg:text-right">
-              <p className="max-w-sm text-sm leading-relaxed text-black/80">
-                <span className="font-semibold text-black">Nothing moved. Nothing replaced.</span>{" "}
-                Only light, color, clarity and texture are rebuilt.
-              </p>
-              <span className="inline-flex w-fit items-center gap-2 border border-black/30 px-3 py-1.5 font-display text-[10px] font-semibold uppercase tracking-[0.18em] text-black">
-                <Lock className="h-3.5 w-3.5" aria-hidden="true" />
-                Same face &amp; scene
-              </span>
-            </div>
+            <p className="max-w-lg text-[15px] leading-relaxed text-black/85 sm:text-base">
+              On paid photos, download the whole 8K image or frame a post or story at the
+              full resolution of your selection. AI can change fine details, so compare
+              faces and text with the original first.
+            </p>
           </div>
 
           <div className="grid grid-cols-2 border-t border-black/20 lg:grid-cols-4">
@@ -64,7 +51,7 @@ export function ProofBand({ stats }) {
                   key={stat.label}
                   data-stat={stat.label}
                   className={cn(
-                    "relative px-6 py-7 sm:px-10 sm:py-8 lg:px-12 lg:py-10",
+                    "relative min-w-0 px-3.5 py-5 min-[390px]:px-5 sm:px-8 sm:py-7 lg:px-7 xl:px-12 xl:py-9",
                     index % 2 === 1 && "border-l border-black/20",
                     index >= 2 && "border-t border-black/20",
                     index >= 1 && "lg:border-l lg:border-black/20",
@@ -72,16 +59,16 @@ export function ProofBand({ stats }) {
                   )}
                 >
                   <Icon
-                    className="absolute right-5 top-7 h-4 w-4 text-black/45 sm:right-8 sm:top-8"
+                    className="absolute right-4 top-5 hidden h-4 w-4 text-black/50 min-[390px]:block sm:right-7 sm:top-7"
                     aria-hidden="true"
                   />
-                  <p className="font-display text-[3rem] font-bold leading-none tracking-[-0.045em] text-black sm:text-6xl lg:text-[3.85rem]">
+                  <p className="font-display text-[2.4rem] font-bold leading-none tracking-[-0.045em] text-black min-[390px]:text-[2.7rem] sm:text-[3.4rem] xl:text-6xl">
                     {stat.value}
                   </p>
-                  <p className="mt-3 font-display text-[11px] font-bold uppercase tracking-[0.16em] text-black/90 sm:text-xs">
+                  <p className="mt-2 font-display text-[10px] font-bold uppercase tracking-[0.1em] text-black/90 min-[390px]:text-[11px] sm:text-xs sm:tracking-[0.14em]">
                     {stat.label}
                   </p>
-                  <p className="mt-1.5 max-w-[24ch] text-[13px] leading-relaxed text-black/75">
+                  <p className="mt-1.5 max-w-[24ch] text-[13px] leading-relaxed text-black/85">
                     {stat.detail}
                   </p>
                 </div>

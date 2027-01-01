@@ -1,19 +1,19 @@
 {
-  "generatedAt": "2027-01-01T15:02:22Z",
+  "generatedAt": "2027-01-01T16:28:11Z",
   "demos": {
     "enhance-desktop": {
       "title": "enhance-desktop",
       "platform": "desktop",
-      "durationSec": 20.25,
+      "durationSec": 20.13,
       "width": 1280,
       "height": 800,
       "webm": "enhance-desktop.webm",
-      "webmBytes": 720538,
+      "webmBytes": 641736,
       "poster": "enhance-desktop-poster.jpg",
-      "posterBytes": 67451,
+      "posterBytes": 66575,
       "posterAtSec": 12.4,
       "gif": "enhance-desktop.gif",
-      "gifBytes": 2327270,
+      "gifBytes": 2157162,
       "gifWidth": 420,
       "gifHeight": 262,
       "gifFps": 6,
@@ -23,30 +23,30 @@
         {
           "start": 0.0,
           "text": "Open New photo to get started.",
-          "end": 2.82
+          "end": 3.5
         },
         {
-          "start": 2.82,
-          "text": "Choose a photo from your device.",
-          "end": 4.78
+          "start": 3.5,
+          "text": "Choose a photo and check the thumbnail. Change photo lets you pick a different file.",
+          "end": 7.23
         },
         {
-          "start": 4.78,
+          "start": 7.23,
           "text": "Click Enhance to 8K. If the enhancement fails, you get your token back.",
-          "end": 14.06
+          "end": 13.86
         },
         {
-          "start": 14.06,
+          "start": 13.86,
           "text": "Choose Edit & download or Compare.",
-          "end": 16.22
+          "end": 16.05
         },
         {
-          "start": 16.22,
+          "start": 16.05,
           "text": "Compare shows both images side by side. Press Esc to return.",
-          "end": 20.2
+          "end": 20.04
         }
       ],
-      "rawDurationSec": 20.2
+      "rawDurationSec": 20.04
     },
     "editor-desktop": {
       "title": "editor-desktop",
@@ -200,16 +200,16 @@
     "download-history": {
       "title": "download-history",
       "platform": "desktop",
-      "durationSec": 38.33,
+      "durationSec": 38.75,
       "width": 1280,
       "height": 800,
       "webm": "download-history.webm",
-      "webmBytes": 898792,
+      "webmBytes": 906315,
       "poster": "download-history-poster.jpg",
-      "posterBytes": 54778,
+      "posterBytes": 54765,
       "posterAtSec": 14.2,
       "gif": "download-history.gif",
-      "gifBytes": 3673563,
+      "gifBytes": 3752487,
       "gifWidth": 420,
       "gifHeight": 262,
       "gifFps": 6,
@@ -219,59 +219,59 @@
         {
           "start": 0.0,
           "text": "In My photos, choose Edit & download on a new paid photo.",
-          "end": 5.33
+          "end": 4.97
         },
         {
-          "start": 5.33,
+          "start": 4.97,
           "text": "To skip editing, choose Finish → Save photo.",
-          "end": 8.47
+          "end": 8.25
         },
         {
-          "start": 8.47,
+          "start": 8.25,
           "text": "Hover over or tap the ? beside Download for help.",
-          "end": 11.05
+          "end": 10.92
         },
         {
-          "start": 11.05,
+          "start": 10.92,
           "text": "Open Other versions for Original photo or Enhanced 8K.",
-          "end": 13.94
+          "end": 13.82
         },
         {
-          "start": 13.94,
+          "start": 13.82,
           "text": "Choose Download for your saved photo, including any edits and branding.",
-          "end": 30.57
+          "end": 30.99
         },
         {
-          "start": 30.57,
+          "start": 30.99,
           "text": "Check the file details. Choose Keep editing to return.",
-          "end": 33.75
+          "end": 34.18
         },
         {
-          "start": 33.75,
+          "start": 34.18,
           "text": "Use a tab to edit or × to close.",
-          "end": 35.67
+          "end": 36.07
         },
         {
-          "start": 35.67,
+          "start": 36.07,
           "text": "Now choose Download or Edit in My photos.",
-          "end": 38.28
+          "end": 38.68
         }
       ],
-      "rawDurationSec": 38.28
+      "rawDurationSec": 38.68
     },
     "gallery-desktop": {
       "title": "gallery-desktop",
       "platform": "desktop",
-      "durationSec": 38.42,
+      "durationSec": 38.17,
       "width": 1280,
       "height": 800,
       "webm": "gallery-desktop.webm",
-      "webmBytes": 1089114,
+      "webmBytes": 1082215,
       "poster": "gallery-desktop-poster.jpg",
-      "posterBytes": 61946,
+      "posterBytes": 62794,
       "posterAtSec": 19.2,
       "gif": "gallery-desktop.gif",
-      "gifBytes": 5448245,
+      "gifBytes": 5286707,
       "gifWidth": 420,
       "gifHeight": 262,
       "gifFps": 6,
@@ -281,50 +281,50 @@
         {
           "start": 0.0,
           "text": "Community shows the newest posts first. Look for Photo by and Copy credit on the card.",
-          "end": 5.98
+          "end": 6.16
         },
         {
-          "start": 5.98,
+          "start": 6.16,
           "text": "Hover to see the original photo.",
-          "end": 8.23
+          "end": 8.42
         },
         {
-          "start": 8.23,
+          "start": 8.42,
           "text": "Drag the handle to compare the original photo with the creator’s edit.",
-          "end": 16.56
+          "end": 16.28
         },
         {
-          "start": 16.56,
+          "start": 16.28,
           "text": "Try Before, After and Both, then choose Side by side.",
-          "end": 20.44
+          "end": 20.21
         },
         {
-          "start": 20.44,
+          "start": 20.21,
           "text": "Hover over or tap the ? beside Download for help.",
-          "end": 23.12
+          "end": 22.91
         },
         {
-          "start": 23.12,
+          "start": 22.91,
           "text": "Open Other versions for Original photo or Enhanced 8K.",
-          "end": 26.0
+          "end": 25.8
         },
         {
-          "start": 26.0,
+          "start": 25.8,
           "text": "Download saves the creator’s edit without branding.",
-          "end": 29.31
+          "end": 29.13
         },
         {
-          "start": 29.31,
+          "start": 29.13,
           "text": "In “Using this photo?”, send a note or skip with No thanks.",
-          "end": 35.29
+          "end": 35.03
         },
         {
-          "start": 35.29,
+          "start": 35.03,
           "text": "Use the arrows to browse. Press Esc to return to the grid.",
-          "end": 38.36
+          "end": 38.12
         }
       ],
-      "rawDurationSec": 38.36
+      "rawDurationSec": 38.12
     },
     "mobile-editor": {
       "title": "mobile-editor",

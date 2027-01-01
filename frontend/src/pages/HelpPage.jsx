@@ -314,7 +314,7 @@ function QuietJump({ href, icon, children }) {
 
 /* ──────────────────────────────── hero ─────────────────────────────────── */
 
-function Hero({ signedIn, onStart, onGallery, manifest }) {
+function Hero({ signedIn, hasFree, onStart, onGallery, manifest }) {
   const demoCount = DEMOS.length;
   const phoneCount = DEMOS.filter((demo) => demo.platform === "phone").length;
   const editorDemo = DEMOS.find((demo) => demo.id === "editor-desktop");
@@ -354,7 +354,7 @@ function Hero({ signedIn, onStart, onGallery, manifest }) {
               onClick={onStart}
               className="h-12 rounded-full px-5 font-display text-sm font-semibold"
             >
-              {signedIn ? "Enhance a photo" : "Start free"}
+              {signedIn ? "Enhance a photo" : hasFree ? "Start free" : "Get started"}
               <ArrowRight className="h-4 w-4" aria-hidden="true" />
             </Button>
             <Button
@@ -1441,6 +1441,7 @@ function GallerySection({ number }) {
             <InlineLink
               key={href}
               href={href}
+              className="inline-flex min-h-11 items-center text-xs"
               onClick={(event) => {
                 event.preventDefault();
                 navigate(href);
@@ -1810,8 +1811,14 @@ export default function HelpPage({ auth, signedIn = false }) {
   useEffect(() => {
     const raw = window.location.hash.slice(1);
     if (!raw) return undefined;
-    const id = decodeURIComponent(raw);
+    let id;
+    try {
+      id = decodeURIComponent(raw);
+    } catch {
+      return undefined;
+    }
     const timer = window.setTimeout(() => {
+      if (window.location.hash.slice(1) !== raw) return;
       const el = document.getElementById(id);
       if (el) el.scrollIntoView({ block: "start", behavior: "auto" });
     }, 220);
@@ -1842,6 +1849,7 @@ export default function HelpPage({ auth, signedIn = false }) {
     <div id="top" className="help-page min-h-[60vh]">
       <Hero
         signedIn={signedIn}
+        hasFree={config.freeGenerations > 0}
         onStart={() => navigate(signedIn ? "/" : "/signup")}
         onGallery={() => navigate("/showcase")}
         manifest={manifest}

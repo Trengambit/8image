@@ -110,8 +110,10 @@ ruler to level the horizon. [Watch the phone walkthrough](https://image.8thfloor
 
 ### Explore the public site
 
-The public landing page lets visitors compare photos before and after enhancement,
-then open a Community post to inspect the creator’s edit.
+Drag the divider on the [landing page](https://image.8thfloorhq.com) to compare a photo
+before and after enhancement. Use the arrows or tap a thumbnail to change the example.
+Open a photo for a full view, or browse the [Community](https://image.8thfloorhq.com/showcase)
+to download the creator’s edit.
 
 <p align="center">
   <picture>
@@ -304,6 +306,9 @@ determines each pack’s price and token count.
 
 The public landing page shows the before-and-after carousel, detail spotlights,
 **Three steps to 8K**, the newest Community posts, pricing and an FAQ.
+Links to `#how-it-works`, `#showcase` and `#pricing` open the corresponding section.
+Choosing a pack carries it through sign-up or sign-in to **Tokens & billing**.
+If you go back and choose **Try it free**, sign-up opens **New photo** instead.
 [landing_demo.py](landing_demo.py) supplies the carousel and FAQ data for both the
 initial page and the API. The visible FAQ and the `FAQPage` structured data share the
 same questions and answers. [Help & tutorials](https://image.8thfloorhq.com/help)
@@ -405,6 +410,11 @@ has its own detailed guides.
   admins with a filter). Kie's own safety filter remains the second layer.
 
 ### Asynchronous generation pipeline
+
+Choose a photo on **New photo**. When **Photo ready ✓** appears, tap the thumbnail
+to inspect the photo or choose **Change photo** to replace it. **Enhance to 8K**
+starts the job. Once it is queued, you can check its progress in **My photos**.
+
 1. `POST /api/enhance` validates auth, image format/size (JPEG/PNG/WebP/**HEIC/HEIF**, 50 MB
    default) and image dimensions from headers before decoding (max 20,000 px per side and 80 MP,
    with decompression-bomb protection), plus optional pre-upload moderation. It checks CAPTCHA
@@ -801,14 +811,15 @@ deployment; counters reset on restart and are not shared across instances):
   a separate admin-only file server-side from the clean master. Community display/download
   URLs serve the final-edit files (or the legacy raw fallback), never the admin marketing copy.
 - The landing page Community grid requests `limit=12` from the Community API, so it shows
-  the **latest twelve** published posts in a responsive justified wall (three columns at
-  ≥1280px, two at ≥768px, one on phones) in the same newest-first server order — feature flags no
-  longer affect ordering. The hero carousel is curated separately in
+  the **latest twelve** published posts in newest-first server order. Phones show two
+  square previews per row. Larger screens use two columns, or three from 1280 px.
+  Open a tile to see the full image. The hero carousel is curated separately in
   **Admin → Landing demo** (see above) and is inlined into the SPA shell so the first curated image
   can load without waiting for a second request. The admin catalog also includes the
   built-in samples.
-- **Detail spotlight** section on the landing page (`#details`, just after the hero ticker): admin-curated
-  zoomed crops of the original and final-edit image, shown side by side with title and description.
+- **Detail spotlight** section on the landing page (`#details`) shows admin-curated
+  crops of the original and final edit side by side. Swipe between pairs or use the
+  previous and next buttons on a phone. Screens from 768 px show a grid.
   Tracking mode uses the same normalized crop on both; Free mode stores separate crops per side
   (the display trims both panes to the final-edit crop’s aspect ratio so they align cleanly). Loaded
   from `GET /api/landing/details` (hidden when no items are available; blank-title drafts are

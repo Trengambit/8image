@@ -15,6 +15,7 @@ import {
 } from "@/components/BeforeAfterViewer";
 import CommunityUsePrompt from "@/components/CommunityUsePrompt";
 import { DetailSpotlightSection } from "@/components/DetailSpotlightSection";
+import { useLandingNavigation } from "@/components/landing/useLandingNavigation";
 import { HeroSection } from "@/components/landing/HeroSection";
 import { LandingMarquee } from "@/components/landing/Marquee";
 import { PipelineSection } from "@/components/landing/PipelineSection";
@@ -24,31 +25,10 @@ import { PricingSection } from "@/components/landing/PricingSection";
 import { FaqSection } from "@/components/landing/FaqSection";
 import { FinalCta } from "@/components/landing/FinalCta";
 import { api, navigate } from "@/lib/api";
-import { formatUnitPrice } from "@/lib/editor";
 import { track } from "@/lib/analytics";
 import { publicEntryEditedUrl } from "@/lib/showcase";
 
-const HEADER_OFFSET = 84;
-const ANCHOR_IDS = ["samples", "details", "how-it-works", "showcase", "pricing", "faq"];
 const LANDING_SHOWCASE_LIMIT = 12;
-
-function scrollToId(id, { smooth = true } = {}) {
-  const element = document.getElementById(id);
-  if (!element) return;
-  const top = Math.max(
-    0,
-    element.getBoundingClientRect().top + window.scrollY - HEADER_OFFSET
-  );
-  const reduceMotion =
-    typeof window.matchMedia === "function" &&
-    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  window.scrollTo({ top, behavior: smooth && !reduceMotion ? "smooth" : "auto" });
-  try {
-    window.history.replaceState(null, "", `#${id}`);
-  } catch {
-    // History updates can fail in sandboxed frames; scrolling still works.
-  }
-}
 
 const makeSample = (id, label, note) => ({
   id,
@@ -234,26 +214,26 @@ function buildProofStats({ retentionDays }) {
     {
       icon: InfinityIcon,
       value: "8K",
-      label: "True PNG downloads",
-      detail: "Not upscaled previews. Clean on paid packs.",
+      label: "PNG downloads",
+      detail: "Paid photos have no watermark.",
     },
     {
       icon: Clock,
       value: `${retentionDays}d`,
-      label: "Full-res library",
-      detail: "Edit and download again from My photos.",
+      label: "My photos",
+      detail: "Reopen paid photos to edit or download.",
     },
     {
       icon: Zap,
       value: "0",
       label: "Subscriptions",
-      detail: "Prepaid tokens never expire. Failed renders refunded.",
+      detail: "Pay per photo. Tokens never expire.",
     },
     {
       icon: Images,
       value: "¼",
       label: "Community credit",
-      detail: "Opt in. 4 approved entries add 1 token.",
+      detail: "4 approved photos earn 1 token.",
     },
   ];
 }
@@ -280,7 +260,6 @@ export default function LandingPage({ auth }) {
   const [sampleId, setSampleId] = useState(
     () => initialDemoItems[0]?.id || SAMPLES[0].id
   );
-  const [position, setPosition] = useState(52);
   // Seed with the server-inlined curated demo (or the original built-in samples
   // if the shell had no bootstrap data); the API revalidates once loaded.
   const [demoItems, setDemoItems] = useState(initialDemoItems);
@@ -293,8 +272,8 @@ export default function LandingPage({ auth }) {
   const [usePromptEntry, setUsePromptEntry] = useState(null);
   const [results, setResults] = useState([]);
   const [resultsStatus, setResultsStatus] = useState("loading");
-  const initialAnchorRef = useRef(null);
-  const userScrolledRef = useRef(false);
+  const mainRef = useRef(null);
+  const scrollToId = useLandingNavigation(mainRef);
   const userPickedSampleRef = useRef(false);
   const thumbStripRef = useRef(null);
   const promptedIdsRef = useRef(new Set());
@@ -316,21 +295,17 @@ export default function LandingPage({ auth }) {
   const bestNumeric = Math.min(
     ...packs.map((p) => Number(p.unit_price_usd) || Infinity)
   );
-  const bestPrice = formatUnitPrice(auth?.bestUnitPriceUsd || bestNumeric);
   const entryPack = packs[0];
   const entryPrice = formatUsdAmount(entryPack?.amount_usd ?? 1);
   const popularPack =
     packs.find((p) => p.badge === "Most popular") || packs[Math.floor(packs.length / 2)] || entryPack;
-  const trialCta = hasFree
-    ? `Try ${freeCount} free enhancement${freeCount === 1 ? "" : "s"}`
-    : "Get started";
-  const mainCtaLabel = signedIn ? "Enhance a photo" : trialCta;
+  const mainCtaLabel = signedIn ? "Enhance a photo" : hasFree ? "Try it free" : "Get started";
   const verifyPhrase = emailVerificationRequired ? " after email verification" : "";
-  const trialHelper = hasFree
-    ? `No credit card required · up to ${freeCount} free ${
-        freeCount === 1 ? "image" : "images"
-      }${verifyPhrase} · then 1 token per image · free trial images are watermarked and limited per account, device and network (free trial isn't guaranteed). Free trial credits stay with your account across browsers and devices.`
-    : `1 token per image · prepaid packs from ${entryPrice} with no subscription.`;
+  const trialHelper = signedIn
+    ? "Open your saved results in My photos. Sharing is optional."
+    : hasFree
+    ? `Up to ${freeCount} free watermarked ${freeCount === 1 ? "photo" : "photos"}${verifyPhrase}. No card needed. Limits apply.`
+    : `1 token per image. Prepaid packs start at ${entryPrice}. No subscription.`;
   const steps = useMemo(
     () => buildSteps({ maxUploadMb, pipeline }),
     [maxUploadMb, pipeline]
@@ -378,7 +353,6 @@ export default function LandingPage({ auth }) {
         // admin-ordered list. A visitor's own selection still wins.
         if (!userPickedSampleRef.current) {
           setSampleId(nextItems[0].id);
-          setPosition(52);
         }
       })
       .catch(() => {
@@ -393,7 +367,6 @@ export default function LandingPage({ auth }) {
     if (demoItems.length === 0) return;
     if (!demoItems.some((item) => item.id === sampleId)) {
       setSampleId(demoItems[0].id);
-      setPosition(52);
     }
   }, [demoItems, sampleId]);
 
@@ -426,42 +399,6 @@ export default function LandingPage({ auth }) {
     });
   }, [sampleIndex, demoItems]);
 
-  // Scroll to a deep link on first load with the sticky-header offset applied.
-  // The spotlight section and the gallery are fetched asynchronously, so retry
-  // a few times until the target exists and the layout above it has settled
-  // (the gallery-results effect below re-aligns once that fetch completes).
-  useEffect(() => {
-    const rawHash = window.location.hash.slice(1);
-    const hash = rawHash === "results" ? "showcase" : rawHash;
-    if (!ANCHOR_IDS.includes(hash)) return undefined;
-    const markScrolled = () => {
-      if (initialAnchorRef.current) userScrolledRef.current = true;
-    };
-    window.addEventListener("wheel", markScrolled, { passive: true });
-    window.addEventListener("touchmove", markScrolled, { passive: true });
-    window.addEventListener("keydown", markScrolled);
-    let timer = null;
-    let attempts = 0;
-    const tryScroll = () => {
-      if (userScrolledRef.current) return;
-      attempts += 1;
-      if (document.getElementById(hash)) {
-        scrollToId(hash, { smooth: false });
-        initialAnchorRef.current = { id: hash, top: window.scrollY };
-      }
-      if (attempts < 10) {
-        timer = setTimeout(tryScroll, attempts < 4 ? 180 : 420);
-      }
-    };
-    timer = setTimeout(tryScroll, 120);
-    return () => {
-      clearTimeout(timer);
-      window.removeEventListener("wheel", markScrolled);
-      window.removeEventListener("touchmove", markScrolled);
-      window.removeEventListener("keydown", markScrolled);
-    };
-  }, []);
-
   // Public gallery order is purely newest-published-first (server default). The
   // landing grid shows the latest 12 entries in that order; an empty response
   // falls back to the CTA state.
@@ -487,20 +424,6 @@ export default function LandingPage({ auth }) {
     };
   }, []);
 
-  // The public gallery grid changes height once it settles. If a deep link to a lower
-  // section was scrolled before that happened, re-align it unless the visitor
-  // has already scrolled away on their own.
-  useEffect(() => {
-    if (resultsStatus === "loading") return;
-    const anchor = initialAnchorRef.current;
-    initialAnchorRef.current = null;
-    if (!anchor) return;
-    if (anchor.id === "samples" || anchor.id === "showcase") return;
-    if (window.location.hash !== `#${anchor.id}`) return;
-    if (userScrolledRef.current) return;
-    scrollToId(anchor.id, { smooth: false });
-  }, [resultsStatus]);
-
   const goSignup = (location) => {
     track("cta_click", { path: "/", meta: { location, label: "start_free" } });
     navigate(signedIn ? "/" : "/signup");
@@ -511,11 +434,6 @@ export default function LandingPage({ auth }) {
       path: "/",
       meta: { location: "pricing", label: "choose_pack", pack_id: pack?.id || "" },
     });
-    try {
-      if (pack?.id) window.sessionStorage.setItem("8image_intent_pack", pack.id);
-    } catch {
-      // Ignore storage errors.
-    }
     if (signedIn) {
       navigate(
         pack?.id
@@ -574,7 +492,6 @@ export default function LandingPage({ auth }) {
   const selectSample = (id) => {
     userPickedSampleRef.current = true;
     setSampleId(id);
-    setPosition(52);
   };
 
   const openHeroViewer = () => {
@@ -588,7 +505,6 @@ export default function LandingPage({ auth }) {
     if (nextSample) {
       userPickedSampleRef.current = true;
       setSampleId(nextSample.id);
-      setPosition(52);
     }
   }, [demoItems]);
 
@@ -644,17 +560,14 @@ export default function LandingPage({ auth }) {
         />
       </div>
 
-      <PublicHeader signedIn={signedIn} />
+      <PublicHeader signedIn={signedIn} hasFree={hasFree} onSection={scrollToId} />
 
-      <main>
+      <main ref={mainRef}>
         {/* 01 — Hero: the pitch + live before/after reel */}
         <HeroSection
           sample={sample}
           sampleIndex={sampleIndex}
           demoItems={demoItems}
-          sampleId={sampleId}
-          position={position}
-          onPosition={setPosition}
           onOpen={openHeroViewer}
           onSelectSample={selectSample}
           thumbStripRef={thumbStripRef}
@@ -693,11 +606,9 @@ export default function LandingPage({ auth }) {
           packs={packs}
           popularPack={popularPack}
           bestNumeric={bestNumeric}
-          bestPrice={bestPrice}
           entryPrice={entryPrice}
           freeCount={freeCount}
           hasFree={hasFree}
-          emailVerificationRequired={emailVerificationRequired}
           verifyPhrase={verifyPhrase}
           goPricing={goPricing}
         />

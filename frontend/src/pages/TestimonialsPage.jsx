@@ -104,14 +104,14 @@ function ShowcaseCard({
   const finalMeta = dimensionMeta(finalEdit);
 
   return (
-    <Card className="relative flex flex-col overflow-hidden rounded-2xl transition-colors [container-type:inline-size] hover:border-orange-500/40">
+    <Card className="relative flex flex-col overflow-hidden rounded-2xl transition-colors [container-type:inline-size] [--preview-height:75cqw] [@media(max-height:500px)]:[--preview-height:min(75cqw,55dvh)] hover:border-orange-500/40">
       <button
         type="button"
         onClick={() => onOpen(index)}
         aria-label={`Open fullscreen before and after viewer: ${title}`}
         className="group block w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-orange-500/60"
       >
-        <div className="relative aspect-[4/3] overflow-hidden bg-black/60">
+        <div className="relative aspect-[4/3] h-[var(--preview-height)] w-full overflow-hidden bg-black/60">
           {afterThumb ? (
             <LoadingImage
               src={afterThumb}
@@ -178,7 +178,7 @@ function ShowcaseCard({
 
       <ActionHelp
         label="Compare"
-        className="absolute right-2 top-[calc((100cqw*0.75)-2.5rem)] h-8 bg-black/75 text-zinc-100"
+        className="absolute right-2 top-[calc(var(--preview-height)-2.5rem)] h-8 bg-black/75 text-zinc-100"
       >
         See the original next to the creator’s finished photo.
       </ActionHelp>
@@ -427,6 +427,7 @@ export default function TestimonialsPage({ user, auth } = {}) {
   const promptedIdsRef = useRef(new Set());
   const currentUser = user || auth?.user || null;
   const signedIn = !!currentUser;
+  const hasFree = Number(auth?.freeGenerations ?? 2) > 0;
   const currentUserId = currentUser?.id ?? null;
 
   useEffect(() => {
@@ -614,34 +615,35 @@ export default function TestimonialsPage({ user, auth } = {}) {
   };
 
   return (
-    <div className="flex flex-col gap-5 sm:gap-6">
+    <div className="flex flex-col gap-3.5 sm:gap-6">
       <PageHeading
-        eyebrow="Community"
+        eyebrow={<span className="max-sm:sr-only">Community</span>}
         title="Community — real before & after results"
-        description="Download gives you the creator's own final edit without branding. Open Other versions for the original photo or the enhanced 8K without edits."
+        description="Download saves the creator's own final edit without branding. Find the original photo and enhanced 8K under Other versions."
         actions={
           <Button
             type="button"
             variant="outline"
             size="sm"
+            className="hidden min-h-11 sm:inline-flex"
             onClick={() => navigate(signedIn ? "/" : "/signup")}
           >
             <Sparkles className="h-3.5 w-3.5" />
-            {signedIn ? "Enhance a photo" : "Create yours free"}
+            {signedIn ? "Enhance a photo" : hasFree ? "Create yours free" : "Get started"}
           </Button>
         }
       />
 
-      <div className="flex flex-col gap-2.5 rounded-2xl border border-orange-500/25 bg-orange-500/[0.06] px-4 py-3.5 text-xs leading-relaxed text-orange-50/85 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-5 sm:gap-y-2">
+      <div className="flex flex-col gap-1.5 rounded-2xl border border-orange-500/25 bg-orange-500/[0.06] px-3 py-2.5 text-xs leading-relaxed text-orange-50/90 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-5 sm:gap-y-2">
         <span className="inline-flex items-start gap-1.5 font-medium text-orange-100 sm:items-center">
           <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-orange-400 sm:mt-0" />
-          These are downscaled previews. Full-resolution files are download-only.
+          Downscaled previews. Full resolution is download-only.
         </span>
         <span className="inline-flex items-start gap-1.5 sm:items-center">
           <BadgeCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-orange-400 sm:mt-0" />
-          All three versions are public and free to use, including commercially. No login, no credit required.
+          All three files are public and free to use, even commercially. No login, no credit required.
         </span>
-        <span className="text-orange-100/65">
+        <span className="text-orange-100/85">
           See the <InlineLink href="/terms">Terms</InlineLink> and{" "}
           <InlineLink href="/privacy">Privacy Policy</InlineLink>.
         </span>
@@ -704,7 +706,7 @@ export default function TestimonialsPage({ user, auth } = {}) {
             ) : (
               <>
                 <Button type="button" onClick={() => navigate("/signup")}>
-                  Sign up free
+                  {hasFree ? "Sign up free" : "Create account"}
                   <ArrowRight className="h-4 w-4" />
                 </Button>
                 <Button
@@ -740,7 +742,7 @@ export default function TestimonialsPage({ user, auth } = {}) {
           )}
 
           <div className="flex flex-wrap items-end justify-between gap-2">
-            <h2 className="font-display text-sm font-semibold uppercase tracking-[0.18em] text-muted-foreground">
+            <h2 className="font-display text-sm font-semibold uppercase tracking-[0.18em] text-muted-foreground max-sm:sr-only">
               Community photos
             </h2>
             <p className="text-xs text-muted-foreground">
@@ -754,7 +756,7 @@ export default function TestimonialsPage({ user, auth } = {}) {
             </p>
           </div>
 
-          <div className="grid grid-cols-1 gap-5 md:grid-cols-2 2xl:grid-cols-3">
+          <div className="grid grid-cols-1 gap-5 min-[600px]:grid-cols-2 2xl:grid-cols-3">
             {items.map((entry, index) => (
               <ShowcaseCard
                 key={entry.id || index}
@@ -805,7 +807,7 @@ export default function TestimonialsPage({ user, auth } = {}) {
               className="shrink-0"
               onClick={() => navigate(signedIn ? "/history" : "/signup")}
             >
-              {signedIn ? "Go to My photos" : "Start free"}
+              {signedIn ? "Go to My photos" : hasFree ? "Start free" : "Get started"}
               <ArrowRight className="h-3.5 w-3.5" />
             </Button>
           </section>

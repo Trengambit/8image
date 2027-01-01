@@ -65,21 +65,12 @@ export default function HelpDemoCard({ demo, manifest }) {
     setCaption(current?.text || "");
   }, [captions]);
 
+  // Switching back from GIF mounts a new video. Observe that element too
+  // and stop the previous player when switching formats or chapters.
   useEffect(() => {
-    if (mode !== "video") {
-      const video = videoRef.current;
-      if (video && !video.paused) video.pause();
-      setPlaying(false);
-      setCaption("");
-    }
-  }, [mode]);
-
-  // Pause background playback when the card leaves the viewport so only one
-  // demo is ever decoding/animating at a time.
-  useEffect(() => {
-    if (typeof IntersectionObserver === "undefined") return undefined;
     const el = videoRef.current;
-    if (!el) return undefined;
+    if (mode !== "video" || !el) return undefined;
+    if (typeof IntersectionObserver === "undefined") return () => el.pause();
     const observer = new IntersectionObserver(
       (entries) => {
         for (const obs of entries) {
@@ -91,8 +82,11 @@ export default function HelpDemoCard({ demo, manifest }) {
       { threshold: 0.05 }
     );
     observer.observe(el);
-    return () => observer.disconnect();
-  }, []);
+    return () => {
+      observer.disconnect();
+      el.pause();
+    };
+  }, [mode]);
 
   const handlePlay = () => {
     const video = videoRef.current;
@@ -102,6 +96,7 @@ export default function HelpDemoCard({ demo, manifest }) {
     const attempt = video.play();
     if (attempt && typeof attempt.catch === "function") {
       attempt.catch(() => {
+        if (videoRef.current !== video) return;
         setPlaying(false);
         setMediaError(
           "This clip could not start. Check your connection, or read the steps and transcript below."
@@ -111,8 +106,13 @@ export default function HelpDemoCard({ demo, manifest }) {
   };
 
   const selectMode = (next) => {
+    if (mode === next) return;
     setMode(next);
-    if (next === "video" && !started) setStarted(false);
+    setStarted(false);
+    setPlaying(false);
+    setCaption("");
+    setMediaError("");
+    setGifError("");
   };
 
   const aspect = `${width} / ${height}`;
@@ -266,7 +266,7 @@ export default function HelpDemoCard({ demo, manifest }) {
                 aria-pressed={mode === "video"}
                 onClick={() => selectMode("video")}
                 className={cn(
-                  "inline-flex min-h-8 items-center gap-1 rounded-full px-2.5 font-display text-[10px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60",
+                  "inline-flex min-h-10 items-center gap-1 rounded-full px-3 font-display text-[11px] sm:min-h-8 font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60",
                   mode === "video"
                     ? "bg-orange-500 text-black"
                     : "text-muted-foreground hover:text-white"
@@ -280,7 +280,7 @@ export default function HelpDemoCard({ demo, manifest }) {
                 aria-pressed={mode === "gif"}
                 onClick={() => selectMode("gif")}
                 className={cn(
-                  "inline-flex min-h-8 items-center gap-1 rounded-full px-2.5 font-display text-[10px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60",
+                  "inline-flex min-h-10 items-center gap-1 rounded-full px-3 font-display text-[11px] sm:min-h-8 font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60",
                   mode === "gif"
                     ? "bg-orange-500 text-black"
                     : "text-muted-foreground hover:text-white"

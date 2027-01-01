@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Coins,
   Gift,
@@ -51,7 +51,6 @@ async function postWithCsrfRetry(url, options = {}) {
 function packLabel(pack) {
   const label = String(pack?.label || "").trim();
   if (!label) return "Token pack";
-  if (label.toLowerCase() === "trial") return "Starter pack";
   return label;
 }
 
@@ -88,21 +87,12 @@ export default function TokensBillingPanel({ user, config, refreshUser }) {
   const [overview, setOverview] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [checkoutError, setCheckoutError] = useState("");
+  const [checkoutError, setCheckoutError] = useState(null);
+  const checkoutAlert = useRef(null);
   const [buyingPack, setBuyingPack] = useState("");
   const [portalBusy, setPortalBusy] = useState(false);
   const [portalError, setPortalError] = useState("");
-  const [intentPack] = useState(() => {
-    try {
-      const params = new URLSearchParams(window.location.search);
-      const fromUrl = params.get("pack") || "";
-      const fromSession = window.sessionStorage.getItem("8image_intent_pack") || "";
-      window.sessionStorage.removeItem("8image_intent_pack");
-      return fromUrl || fromSession;
-    } catch {
-      return "";
-    }
-  });
+  const intentPack = new URLSearchParams(window.location.search).get("pack");
 
   const load = async ({ silent = false } = {}) => {
     if (!silent) setLoading(true);
@@ -125,16 +115,18 @@ export default function TokensBillingPanel({ user, config, refreshUser }) {
 
   useEffect(() => {
     if (!intentPack || !overview) return undefined;
-    const timer = setTimeout(() => {
-      const el = document.getElementById(`pack-${intentPack}`);
-      if (el) el.scrollIntoView({ behavior: "smooth", block: "center" });
-    }, 180);
-    return () => clearTimeout(timer);
+    const el = document.getElementById(`pack-${intentPack}`);
+    const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+    el?.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "center" });
   }, [intentPack, overview]);
+
+  useEffect(() => {
+    if (checkoutError) checkoutAlert.current?.scrollIntoView({ block: "nearest" });
+  }, [checkoutError]);
 
   const handleBuy = async (pack) => {
     if (buyingPack) return;
-    setCheckoutError("");
+    setCheckoutError(null);
     setBuyingPack(pack.id);
     track("checkout_click", {
       path: window.location.pathname,
@@ -152,7 +144,10 @@ export default function TokensBillingPanel({ user, config, refreshUser }) {
       if (!data?.url) throw new Error("Stripe did not return a checkout URL.");
       window.location.href = data.url;
     } catch (err) {
-      setCheckoutError(err.message || "Could not start checkout. Please try again.");
+      setCheckoutError({
+        packId: pack.id,
+        message: err.message || "Could not start checkout. Please try again.",
+      });
       setBuyingPack("");
     }
   };
@@ -194,9 +189,7 @@ export default function TokensBillingPanel({ user, config, refreshUser }) {
     <div className="flex flex-col gap-5 sm:gap-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-6">
         <p className="max-w-3xl text-sm leading-relaxed text-muted-foreground">
-          1 token = 1 8K enhancement. Prepaid packs from ${entryPack?.amount_usd ?? 1}
-          {" — "}the bigger the pack, the cheaper each image (as low as {bestPrice}). No
-          subscription, and tokens never expire.
+          One token per successful 8K photo. Tokens never expire. No subscription.
         </p>
         {stripeEnabled && !isAdmin ? (
           <Button
@@ -242,7 +235,7 @@ export default function TokensBillingPanel({ user, config, refreshUser }) {
           className="flex items-start gap-2 rounded-xl border border-red-500/30 bg-red-500/5 px-3.5 py-2.5 text-sm text-red-300"
         >
           <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-          <span>{portalError}</span>
+          <span className="min-w-0 break-words">{portalError}</span>
         </div>
       )}
 
@@ -255,9 +248,9 @@ export default function TokensBillingPanel({ user, config, refreshUser }) {
       ) : (
         <>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-3.5">
-            <Card className="rounded-2xl p-3.5 sm:p-5">
+            <Card className="min-w-0 break-words rounded-2xl p-3 sm:p-4 lg:p-5">
               <div className="flex items-start justify-between gap-3">
-                <div>
+                <div className="min-w-0">
                   <p className="font-display text-[10px] font-medium uppercase tracking-[0.2em] text-muted-foreground">
                     Token balance
                   </p>
@@ -270,22 +263,22 @@ export default function TokensBillingPanel({ user, config, refreshUser }) {
                       : `${balance} image${balance === 1 ? "" : "s"} ready to generate`}
                   </p>
                 </div>
-                <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-orange-500/30 bg-orange-500/10 text-orange-400 sm:h-10 sm:w-10 sm:rounded-xl">
+                <span aria-hidden="true" className="hidden h-8 w-8 shrink-0 items-center justify-center rounded-lg border lg:inline-flex border-orange-500/30 bg-orange-500/10 text-orange-400 sm:h-10 sm:w-10 sm:rounded-xl">
                   {isAdmin ? <ShieldCheck className="h-5 w-5" /> : <Coins className="h-5 w-5" />}
                 </span>
               </div>
             </Card>
 
-            <Card className="rounded-2xl p-3.5 sm:p-5">
+            <Card className="min-w-0 break-words rounded-2xl p-3 sm:p-4 lg:p-5">
               <div className="flex items-start justify-between gap-3">
-                <div>
+                <div className="min-w-0">
                   <p className="font-display text-[10px] font-medium uppercase tracking-[0.2em] text-muted-foreground">
                     Free trial
                   </p>
                   <p className="mt-2 font-display text-3xl font-bold leading-none text-white sm:text-4xl">
                     {isAdmin ? "—" : `${freeLeft}`}
                     {!isAdmin && (
-                      <span className="ml-1.5 font-display text-base font-medium text-muted-foreground">
+                      <span className="ml-1.5 font-display text-sm font-medium text-muted-foreground sm:text-base">
                         / {freePerAccount} left
                       </span>
                     )}
@@ -293,18 +286,18 @@ export default function TokensBillingPanel({ user, config, refreshUser }) {
                   <p className="mt-2 text-xs text-muted-foreground">
                     {isAdmin
                       ? "Admins generate without using credits."
-                      : "Free trial images include the image.8thfloorhq.com watermark."}
+                      : "Trial photos include a watermark."}
                   </p>
                 </div>
-                <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border bg-black/40 text-orange-400 sm:h-10 sm:w-10 sm:rounded-xl">
+                <span aria-hidden="true" className="hidden h-8 w-8 shrink-0 items-center justify-center rounded-lg border lg:inline-flex border-border bg-black/40 text-orange-400 sm:h-10 sm:w-10 sm:rounded-xl">
                   <Gift className="h-5 w-5" />
                 </span>
               </div>
             </Card>
 
-            <Card className="col-span-2 rounded-2xl p-3.5 sm:col-span-1 sm:p-5">
+            <Card className="col-span-2 min-w-0 break-words rounded-2xl p-3 sm:col-span-1 sm:p-4 lg:p-5">
               <div className="flex items-start justify-between gap-3">
-                <div>
+                <div className="min-w-0">
                   <p className="font-display text-[10px] font-medium uppercase tracking-[0.2em] text-muted-foreground">
                     Best price per image
                   </p>
@@ -317,7 +310,7 @@ export default function TokensBillingPanel({ user, config, refreshUser }) {
                       : "volume pricing in bulk packs"}
                   </p>
                 </div>
-                <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border bg-black/40 text-orange-400 sm:h-10 sm:w-10 sm:rounded-xl">
+                <span aria-hidden="true" className="hidden h-8 w-8 shrink-0 items-center justify-center rounded-lg border lg:inline-flex border-border bg-black/40 text-orange-400 sm:h-10 sm:w-10 sm:rounded-xl">
                   <Sparkles className="h-5 w-5" />
                 </span>
               </div>
@@ -361,38 +354,28 @@ export default function TokensBillingPanel({ user, config, refreshUser }) {
                   Choose a top-up
                 </h2>
                 <p className="text-xs text-muted-foreground">
-                  Secure checkout by Stripe. Tokens are added to your balance instantly after
-                  payment.
+                  Pay securely with Stripe. Tokens appear in your balance after payment.
                 </p>
               </div>
-              <span className="font-display text-[11px] text-muted-foreground">
-                1 token = 1 image · from {entryPrice} to {bestPrice} per image
+              <span className="text-xs text-zinc-400">
+                {bestPrice} to {entryPrice} per photo · Prices in USD
               </span>
             </div>
 
-            {checkoutError && (
-              <div
-                role="alert"
-                className="flex items-start gap-2 rounded-xl border border-red-500/30 bg-red-500/5 px-3.5 py-2.5 text-sm text-red-300"
-              >
-                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-                <span>{checkoutError}</span>
-              </div>
-            )}
-
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+            <div className="grid grid-cols-2 gap-x-3 gap-y-5 lg:grid-cols-3 xl:grid-cols-6">
               {packs.map((pack) => {
                 const badge = pack.badge;
                 const hasBadge = Boolean(badge);
                 const isLowest = hasBadge && /lowest/i.test(String(badge));
                 const buying = buyingPack === pack.id;
+                const problem = checkoutError?.packId === pack.id ? checkoutError.message : "";
                 return (
                   <div
                     key={pack.id}
                     id={`pack-${pack.id}`}
                     data-testid="pack-card"
                     className={cn(
-                      "relative flex flex-col rounded-2xl border bg-card/80 p-3.5 transition-colors sm:p-4",
+                      "relative flex min-w-0 flex-col rounded-2xl border bg-card/80 px-2.5 py-3.5 transition-colors min-[370px]:px-3.5 sm:p-4",
                       intentPack === pack.id && "ring-2 ring-orange-500/60 ring-offset-2 ring-offset-black",
                       hasBadge && !isLowest
                         ? "border-orange-500/60 shadow-[0_0_35px_rgba(249,115,22,0.12)]"
@@ -440,7 +423,8 @@ export default function TokensBillingPanel({ user, config, refreshUser }) {
                         type="button"
                         variant={hasBadge ? "default" : "outline"}
                         size="sm"
-                        className="min-h-11 w-full px-2.5 sm:min-h-10 sm:px-3.5"
+                        className="min-h-11 w-full gap-1.5 px-1.5 sm:gap-2 sm:px-3.5"
+                        aria-describedby={problem ? "checkout-error" : undefined}
                         disabled={isAdmin || !stripeEnabled || !!buyingPack}
                         onClick={() => handleBuy(pack)}
                         title={
@@ -456,8 +440,18 @@ export default function TokensBillingPanel({ user, config, refreshUser }) {
                         ) : (
                           <CreditCard className="h-3.5 w-3.5" />
                         )}
-                        {buying ? "Opening Stripe…" : `Top up $${pack.amount_usd}`}
+                        {buying ? "Opening…" : `Top up $${pack.amount_usd}`}
                       </Button>
+                      {problem && (
+                        <p
+                          id="checkout-error"
+                          role="alert"
+                          ref={checkoutAlert}
+                          className="mt-2 scroll-mb-4 scroll-mt-4 break-words text-xs leading-relaxed text-red-300"
+                        >
+                          {problem}
+                        </p>
+                      )}
                     </div>
                   </div>
                 );
@@ -476,12 +470,14 @@ export default function TokensBillingPanel({ user, config, refreshUser }) {
             </p>
           </section>
 
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {[
               {
                 icon: Gift,
-                title: `Up to ${freePerAccount} free enhancements`,
-                body: "Try 8image on any photo. Free trial generations include the image.8thfloorhq.com watermark and are limited per account, device and network.",
+                title: freePerAccount > 0 ? `Up to ${freePerAccount} free ${freePerAccount === 1 ? "enhancement" : "enhancements"}` : "Free trial unavailable",
+                body: freePerAccount > 0
+                  ? "Free trial photos include the image.8thfloorhq.com watermark. Limits apply per account, device and network."
+                  : "Free trials are currently unavailable. You can use a prepaid pack to enhance photos.",
               },
               {
                 icon: Stamp,
@@ -503,7 +499,7 @@ export default function TokensBillingPanel({ user, config, refreshUser }) {
               return (
                 <div
                   key={item.title}
-                  className="rounded-2xl border border-border/70 bg-card/50 p-3.5"
+                  className="min-w-0 break-words rounded-2xl border border-border/70 bg-card/50 p-3.5"
                 >
                   <div className="flex items-center gap-2">
                     <Icon className="h-3.5 w-3.5 text-orange-400" />

@@ -397,7 +397,9 @@ export default function App() {
     const onPop = () => {
       const next = resolveAppPath();
       setPath(next);
-      window.scrollTo(0, 0);
+      // Firefox also sends popstate on a chapter link. A second scroll
+      // here would cancel the browser's jump to that heading.
+      if (!window.location.hash) window.scrollTo(0, 0);
     };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
@@ -482,17 +484,10 @@ export default function App() {
     applyAuthData(data);
     const params = new URLSearchParams(window.location.search);
     const packParam = params.get("pack");
-    let intentPack = "";
-    try {
-      intentPack = window.sessionStorage.getItem("8image_intent_pack") || "";
-      window.sessionStorage.removeItem("8image_intent_pack");
-    } catch {
-      intentPack = "";
-    }
+    // A pack belongs to this signup or login URL. Going Back and choosing
+    // a free trial must discard a previous visit to a paid pack.
     const packOptions = data.token_packs || auth.tokenPacks || [];
-    const chosenPack = [packParam, intentPack].find(
-      (id) => id && packOptions.some((pack) => pack.id === id)
-    );
+    const chosenPack = packOptions.some((pack) => pack.id === packParam) ? packParam : null;
     // Keep the query string of the page the visitor was trying to reach, so
     // protected deep links such as /account?tab=tokens (and legacy /billing)
     // survive the sign-in round-trip.
@@ -500,7 +495,7 @@ export default function App() {
     let targetPath = window.location.pathname;
     if (AUTH_PATHS.has(path)) {
       target =
-        path === "/signup" && chosenPack && !data.user?.is_admin
+        chosenPack && !data.user?.is_admin
           ? `/account?tab=tokens&pack=${encodeURIComponent(chosenPack)}`
           : "/";
       targetPath = target.split("?")[0];
@@ -607,7 +602,7 @@ export default function App() {
       <>
         <Notice notice={notice} onDismiss={() => setNotice(null)} />
         <div className="flex min-h-dvh flex-col">
-          <PublicHeader />
+          <PublicHeader hasFree={auth.freeGenerations > 0} />
           <main className="w-full flex-1 px-4 py-8 sm:px-6 sm:py-10 lg:px-8">
             <Suspense fallback={<InlineLoading label="Loading Community…" />}>
               <TestimonialsPage auth={auth} refreshUser={refreshUser} />
@@ -627,7 +622,7 @@ export default function App() {
       <>
         <Notice notice={notice} onDismiss={() => setNotice(null)} />
         <div className="flex min-h-dvh flex-col">
-          <PublicHeader />
+          <PublicHeader hasFree={auth.freeGenerations > 0} />
           <main className="w-full flex-1">
             <Suspense fallback={<InlineLoading label="Loading help & tutorials…" />}>
               <HelpPage auth={auth} signedIn={false} />
@@ -668,6 +663,7 @@ export default function App() {
             <LegalPage
               path={path}
               publicView
+              hasFree={auth.freeGenerations > 0}
               onBack={() => navigate("/", { replace: true })}
             />
           </Suspense>
@@ -679,7 +675,7 @@ export default function App() {
         <>
           <Notice notice={notice} onDismiss={() => setNotice(null)} />
           <div className="flex min-h-dvh flex-col">
-            <PublicHeader />
+            <PublicHeader hasFree={auth.freeGenerations > 0} />
             <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:px-6 sm:py-10">
               <Suspense fallback={<InlineLoading label="Loading contact…" />}>
                 <ContactPage
@@ -697,7 +693,7 @@ export default function App() {
       const mode = path === "/signup" ? "register" : "login";
       const pack = new URLSearchParams(window.location.search).get("pack");
       const nextPath =
-        mode === "register" && pack
+        pack && auth.tokenPacks?.some((option) => option.id === pack)
           ? `/account?tab=tokens&pack=${encodeURIComponent(pack)}`
           : "/";
       return (
@@ -705,7 +701,6 @@ export default function App() {
           <Notice notice={notice} onDismiss={() => setNotice(null)} />
           <Suspense fallback={<FullPageLoading />}>
             <AuthPage
-              key={path}
               auth={auth}
               initialMode={mode}
               nextPath={nextPath}

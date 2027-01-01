@@ -121,15 +121,16 @@ before deciding what to edit.
 Steps:
 1. Sign in and select New photo to open Enhance a photo. Choose a picture from
    your device. This demo uses a valley landscape.
-2. Wait for “Photo ready ✓”, then click Enhance to 8K.
+2. When “Photo ready ✓” appears, check the thumbnail and choose Enhance to 8K.
 3. Wait for the enhanced photo to appear.
 4. Choose Edit & download to prepare your copy, or Compare to check the result
    first.
 5. Open Compare to see both images side by side. Press Esc to return.
 Transcript:
   0:00  Open New photo to get started.
-  0:03  Choose a photo from your device.
-  0:05  Click Enhance to 8K. If the enhancement fails, you get your token
+  0:04  Choose a photo and check the thumbnail. Change photo lets you pick a
+        different file.
+  0:07  Click Enhance to 8K. If the enhancement fails, you get your token
         back.
   0:14  Choose Edit & download or Compare.
   0:16  Compare shows both images side by side. Press Esc to return.
@@ -191,7 +192,7 @@ Transcript:
   0:23  Open Finish to preview the logo and choose Save photo.
   0:27  Only your Download includes branding.
 
-Save a photo and download it again  (Desktop · 0:38)
+Save a photo and download it again  (Desktop · 0:39)
 ------------------------------------------------------------------------------
 See how to save a photo without making any edits, find the original and
 download the saved version directly from My photos.
@@ -236,7 +237,7 @@ Transcript:
         credit on the card.
   0:06  Hover to see the original photo.
   0:08  Drag the handle to compare the original photo with the creator’s edit.
-  0:17  Try Before, After and Both, then choose Side by side.
+  0:16  Try Before, After and Both, then choose Side by side.
   0:20  Hover over or tap the ? beside Download for help.
   0:23  Open Other versions for Original photo or Enhanced 8K.
   0:26  Download saves the creator’s edit without branding.
@@ -318,8 +319,9 @@ directly. Paid and admin photos let you choose your edits first.
    Enhance a photo.
 2. Add your photo — Choose a JPEG, PNG, WebP or HEIC/HEIF file up to 50 MB.
    Drag it onto the upload panel or tap the panel to browse your files.
-3. Check “Photo ready ✓” — Confirm the thumbnail, name and dimensions. Not the
-   right shot? Use Change photo before you spend a token.
+3. Check “Photo ready ✓” — Check the name and dimensions. Tap the thumbnail
+   for a larger preview or use Change photo to pick another file before you
+   spend a token.
 4. Click Enhance to 8K — Wait for the upload to finish. Once you see Queued,
    you can close the tab and check My photos later. If the enhancement fails,
    your token or free trial is restored.
@@ -661,7 +663,7 @@ Free trial
 Eligible users can enhance up to 2 images for free with a watermark. Limits
 apply per account, device and network. You may need to verify your email.
 Trial results can’t be edited or shared with the Community. The $1 Trial pack
-is a paid top-up. In Tokens & billing it appears as Starter pack.
+is a paid top-up, separate from the free trial.
 
 Community credit
 ------------------------------------------------------------------------------
@@ -738,8 +740,9 @@ Find your photos, account settings and upload controls.
     trial uses one trial credit. A failed enhancement restores the token or
     credit.
 - Photo ready ✓ [Enhance a photo — upload panel] (desktop + phone)
-    Check the thumbnail, file name, size and dimensions before enhancing.
-    Large photos may be optimised before upload.
+    Check the file name, size and dimensions before enhancing. Tap the
+    thumbnail for a larger view or choose Change photo to replace it. Large
+    photos may be optimised before upload.
 - My photos → Refresh / Load more [My photos page] (desktop + phone)
     Refresh reloads results from the server. Load more appears when there are
     more results than the page has loaded.

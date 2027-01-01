@@ -645,7 +645,7 @@ return {
 const start = [...document.querySelectorAll('header button')].find(b => (b.innerText || '').includes('Try it free'));
 const signIn = [...document.querySelectorAll('header button')].find(b => (b.innerText || '').trim() === 'Sign in');
 const hr = document.querySelector('header').getBoundingClientRect();
-const cta = [...document.querySelectorAll('button')].find(b => (b.innerText || '').includes('Try 2 free enhancements'));
+const cta = document.querySelector('[data-testid="landing-start"]');
 return {
   headerH: Math.round(hr.height),
   start: start ? start.getBoundingClientRect().toJSON() : null,
@@ -953,55 +953,43 @@ return {
     def generator_uploaded_checks(self, device: dict) -> None:
         assert self.rc is not None
         name = device["name"]
-        self.set_step(f"Auditing uploaded-photo state — {name}", "Checking compact photo card, photo-ready notice and button hierarchy.")
+        self.set_step(f"Auditing uploaded-photo state — {name}", "Checking the selected photo, thumbnail preview and Enhance button.")
         self.assert_layout(f"{name} generator (photo selected)")
         state = self.eval(
             """
-const drop = [...document.querySelectorAll('div[role="button"]')].find(el => (el.getAttribute('aria-label') || '') === 'Change photo');
-const enhance = [...document.querySelectorAll('button')].find(b => (b.innerText || '').trim() === 'Enhance to 8K');
-const nav = document.querySelector('nav[aria-label="Main navigation"]');
-const notice = [...document.querySelectorAll('[role="status"]')].find(el => (el.innerText || '').includes('Photo added'));
-const wm = document.querySelector('[role="switch"][aria-label="Toggle watermark"]');
+const drop = document.querySelector('[role="group"][aria-label="Selected photo"]');
+const buttons = [...document.querySelectorAll('button')];
+const enhance = buttons.find(b => b.innerText.trim() === 'Enhance to 8K');
+const preview = drop?.querySelector('button[aria-label="View photo"]');
+const change = buttons.find(b => b.innerText.trim() === 'Change photo');
+const r = enhance?.getBoundingClientRect();
+const top = document.querySelector('header')?.getBoundingClientRect().bottom || 0;
+const bottom = document.querySelector('nav[aria-label="Main navigation"]')?.getBoundingClientRect().top || innerHeight;
 return {
-  drop: drop ? drop.getBoundingClientRect().toJSON() : null,
-  enhance: enhance ? enhance.getBoundingClientRect().toJSON() : null,
-  nav: nav ? nav.getBoundingClientRect().toJSON() : null,
-  notice: notice ? notice.getBoundingClientRect().toJSON() : null,
-  watermark: wm ? {checked: wm.getAttribute('aria-checked'), disabled: wm.disabled, h: Math.round(wm.getBoundingClientRect().height)} : null,
-  originalCard: document.body.innerText.includes('ORIGINAL'),
-  scrollY: Math.round(scrollY),
-  vh: innerHeight,
+  height: drop?.getBoundingClientRect().height,
+  ready: !!drop?.querySelector('[role="status"]')?.innerText.includes('Photo ready'),
+  preview: !!preview && !preview.disabled && preview.getBoundingClientRect().height >= 44,
+  change: !!change && !change.disabled && change.getBoundingClientRect().height >= 44,
+  reachable: !!r && !enhance.disabled && r.top >= top && r.bottom <= bottom &&
+      enhance.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)),
 };
 """
         )
         self.check(
-            f"{name} generator: selected-photo card is compact",
-            bool(state["drop"] and state["drop"]["height"] <= 140),
-            f"drop_height={state['drop']['height'] if state['drop'] else None}",
+            f"{name} generator: selected photo and readiness message are together",
+            bool(state.get("height") and state["height"] <= 155 and state["ready"]),
+            str(state),
         )
         self.check(
-            f"{name} generator: include 'Photo added' notice sits above bottom nav",
-            bool(state["notice"] and state["nav"] and state["notice"]["bottom"] <= state["nav"]["top"] - 2),
-            f"notice={state['notice']} nav_top={state['nav']['top'] if state['nav'] else None}",
+            f"{name} generator: preview and Change photo have touch-sized buttons",
+            state["preview"] and state["change"],
+            str(state),
         )
         self.check(
-            f"{name} generator: Enhance CTA is enabled and immediately reachable",
-            bool(state["enhance"] and state["enhance"]["bottom"] <= state["nav"]["top"]),
-            f"enhance={state['enhance']}",
+            f"{name} generator: Enhance is enabled and immediately reachable",
+            state["reachable"],
+            str(state),
         )
-        self.check(
-            f"{name} generator: paid watermark toggle is 44px tall, off by default, enabled",
-            bool(state["watermark"] and state["watermark"]["checked"] == "false" and state["watermark"]["disabled"] is False and state["watermark"]["h"] >= 44),
-            f"{state['watermark']}",
-        )
-        # Toggle watermark on and back off with real taps.
-        self.rc.click_selector('[role="switch"][aria-label="Toggle watermark"]')
-        time.sleep(0.3)
-        on = self.eval("return document.querySelector('[role=\"switch\"][aria-label=\"Toggle watermark\"]').getAttribute('aria-checked');")
-        self.rc.click_selector('[role="switch"][aria-label="Toggle watermark"]')
-        time.sleep(0.3)
-        off = self.eval("return document.querySelector('[role=\"switch\"][aria-label=\"Toggle watermark\"]').getAttribute('aria-checked');")
-        self.check(f"{name} generator: watermark switch toggles on/off", on == "true" and off == "false", f"on={on} off={off}")
         self.screenshot(f"{device['key']}-generator-photo-selected")
 
     def result_state_checks(self, device: dict, *, deep: bool) -> None:

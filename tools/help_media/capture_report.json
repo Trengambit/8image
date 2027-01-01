@@ -1,14 +1,14 @@
 {
-  "generatedAt": "2027-01-01T15:02:22Z",
+  "generatedAt": "2027-01-01T16:28:11Z",
   "base": "http://127.0.0.1:5573",
   "demos": {
     "enhance-desktop": {
-      "durationSec": 20.25,
+      "durationSec": 20.13,
       "width": 1280,
       "height": 800,
-      "webmBytes": 720538,
-      "gifBytes": 2327270,
-      "posterBytes": 67451,
+      "webmBytes": 641736,
+      "gifBytes": 2157162,
+      "posterBytes": 66575,
       "capturedAt": "2027-01-01"
     },
     "editor-desktop": {
@@ -30,21 +30,21 @@
       "capturedAt": "2027-01-01"
     },
     "download-history": {
-      "durationSec": 38.33,
+      "durationSec": 38.75,
       "width": 1280,
       "height": 800,
-      "webmBytes": 898792,
-      "gifBytes": 3673563,
-      "posterBytes": 54778,
+      "webmBytes": 906315,
+      "gifBytes": 3752487,
+      "posterBytes": 54765,
       "capturedAt": "2027-01-01"
     },
     "gallery-desktop": {
-      "durationSec": 38.42,
+      "durationSec": 38.17,
       "width": 1280,
       "height": 800,
-      "webmBytes": 1089114,
-      "gifBytes": 5448245,
-      "posterBytes": 61946,
+      "webmBytes": 1082215,
+      "gifBytes": 5286707,
+      "posterBytes": 62794,
       "capturedAt": "2027-01-01"
     },
     "mobile-editor": {
@@ -68,17 +68,21 @@
   },
   "totals": {
     "clips": 7,
-    "webmBytes": 7624764,
-    "gifBytes": 34665313,
-    "posterBytes": 398907,
-    "totalBytes": 42688984
+    "webmBytes": 7546586,
+    "gifBytes": 34412591,
+    "posterBytes": 398866,
+    "totalBytes": 42358043
   },
   "thisRun": {
     "selected": [
-      "submit-gallery"
+      "enhance-desktop",
+      "download-history",
+      "gallery-desktop"
     ],
     "completed": [
-      "submit-gallery"
+      "enhance-desktop",
+      "download-history",
+      "gallery-desktop"
     ],
     "failed": []
   }

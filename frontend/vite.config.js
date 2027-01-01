@@ -7,7 +7,21 @@ import { fileURLToPath, URL } from "node:url";
 const BACKEND = process.env.VITE_API_TARGET || "http://127.0.0.1:5000";
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [
+    react(),
+    {
+      // Flask fills the production head. Keep template tokens out of the
+      // development page so its viewport measurements match production.
+      name: "local-page-head",
+      apply: "serve",
+      transformIndexHtml(html) {
+        return html
+          .replace("{{ROBOTS_META}}", '<meta name="robots" content="noindex,nofollow" />')
+          .replace("{{PAGE_TITLE}}", "8image")
+          .replace(/\{\{[A-Z_]+\}\}/g, "");
+      },
+    },
+  ],
   resolve: {
     alias: {
       "@": fileURLToPath(new URL("./src", import.meta.url)),

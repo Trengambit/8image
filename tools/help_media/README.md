@@ -24,7 +24,7 @@ poster. See [the capture report](capture_report.json) for the latest run.
 
 | Clip | Interaction |
 | --- | --- |
-| `enhance-desktop` | Upload the valley sample, choose **Enhance to 8K**, and open **Compare** beside **Edit & download**. |
+| `enhance-desktop` | Choose the valley sample, check the selected photo, choose **Enhance to 8K**, and open **Compare** beside **Edit & download**. |
 | `editor-desktop` | Choose **Square** in **Crop**, check **Full resolution**, drag the photo, try all four **Adjust** tools, place a logo and choose **Finish → Save photo**. |
 | `branding-logo-edge` | Enable the logo, clear **Text**, size and position the mark in **Layout**, drag it to the edge, try a background box in **Style** and preview the saved photo. |
 | `download-history` | Start in **My photos**, skip to **Finish**, choose **Save photo**, hover over **?**, expand **Other versions** and download the saved copy. Choose **Keep editing**, then close with × to show the direct **Download** on the saved card. |

@@ -33,7 +33,7 @@ export function ShowcaseCreditBadge({ user, className }) {
       )}
     >
       <div className="flex min-w-0 items-start gap-2.5 sm:items-center">
-        <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-orange-500/30 bg-orange-500/10 text-orange-400">
+        <span className="hidden h-7 w-7 sm:inline-flex shrink-0 items-center justify-center rounded-lg border border-orange-500/30 bg-orange-500/10 text-orange-400">
           <Sparkles className="h-3.5 w-3.5" />
         </span>
         <p className="min-w-0 break-words text-xs leading-relaxed text-muted-foreground">
@@ -41,11 +41,11 @@ export function ShowcaseCreditBadge({ user, className }) {
           <span className="font-display font-semibold tabular-nums text-orange-300">
             {credit.toFixed(2)} / 1.00
           </span>{" "}
-          — every 4 approved submissions adds 1 free token.
+          <span className="block sm:inline"><span className="hidden sm:inline"> · </span>4 approved photos earn 1 free token.</span>
           {approved > 0 && (
-            <span className="text-muted-foreground/70">
+            <span className="text-zinc-400">
               {" "}
-              · {approved} approved submission{approved === 1 ? "" : "s"} so far.
+              {approved} approved so far.
             </span>
           )}
         </p>
@@ -64,7 +64,7 @@ export function ShowcaseCreditBadge({ user, className }) {
             key={i}
             aria-hidden="true"
             className={cn(
-              "h-1.5 w-7 rounded-full transition-colors sm:w-6",
+              "h-1.5 flex-1 rounded-full transition-colors sm:w-6 sm:flex-none",
               i < filled ? "bg-orange-500" : "bg-white/10"
             )}
           />

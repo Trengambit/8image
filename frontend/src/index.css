@@ -111,6 +111,13 @@ html {
   scroll-padding-top: 4.5rem;
 }
 
+/* Allow keyboard focus and scrollIntoView to clear the mobile tab bar. */
+@media (max-width: 1023px) {
+  html:has(nav[aria-label="Main navigation"]) {
+    scroll-padding-bottom: calc(4.5rem + env(safe-area-inset-bottom));
+  }
+}
+
 button,
 a,
 [role="button"],
@@ -122,7 +129,7 @@ a,
 
 /* Mobile form ergonomics: 16px inputs prevent iOS Safari auto-zoom, and
    44px minimum heights keep touch targets comfortably tappable. */
-@media (max-width: 767px) {
+@media (max-width: 767px), (pointer: coarse) {
   input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]),
   select,
   textarea {
@@ -135,6 +142,16 @@ a,
   textarea {
     line-height: 1.45;
   }
+}
+
+/* Let the selected photo and its next action share a short landscape screen. */
+@media (min-width: 480px) and (max-height: 500px) {
+  .photo-generator { gap: 8px; }
+  .photo-generator .selected-upload { padding: 5px 10px; }
+  .photo-generator .selected-upload button:first-child { width: 52px; height: 52px; }
+  .photo-generator .upload-credit { padding-block: 4px; }
+  .photo-generator .upload-actions { display: flex; flex-wrap: wrap; }
+  .photo-generator .upload-actions button { width: auto; }
 }
 
 .photo-tip-arrow {

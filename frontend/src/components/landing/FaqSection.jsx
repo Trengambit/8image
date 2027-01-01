@@ -9,20 +9,14 @@ import { HelpLink, LANDING_SHELL, SectionKicker } from "./primitives";
 export function FaqSection({ faqs, openFaq, onToggle, onContact, onHelp }) {
   return (
     <section id="faq" className="scroll-mt-24">
-      <div className={cn(LANDING_SHELL, "py-20 sm:py-24 lg:py-28")}>
-        <div className="grid gap-10 lg:grid-cols-[minmax(0,0.62fr)_minmax(0,1.38fr)] lg:gap-14 xl:gap-24">
+      <div className={cn(LANDING_SHELL, "py-10 sm:py-14 lg:py-20")}>
+        <div className="grid gap-4 lg:grid-cols-[minmax(0,0.62fr)_minmax(0,1.38fr)] lg:gap-14 xl:gap-24">
           <div className="lg:sticky lg:top-28 lg:self-start">
             <SectionKicker index="07">FAQ</SectionKicker>
-            <h2 className="mt-5 max-w-[10ch] font-display text-4xl font-bold leading-[0.98] tracking-[-0.035em] text-white sm:text-5xl lg:text-[3.6rem]">
+            <h2 className="mt-3 lg:max-w-[10ch] font-display text-4xl font-bold leading-[0.98] tracking-[-0.035em] text-white sm:text-5xl lg:text-[3.6rem]">
               Questions, answered
             </h2>
-            <p className="mt-5 max-w-xs text-sm leading-relaxed text-muted-foreground">
-              The short version of how tokens, privacy, the free trial and the Community
-              work.
-            </p>
-
-            <div className="mt-8 flex flex-col items-start gap-1.5 border-t border-white/10 pt-5">
-              <p className="text-xs text-muted-foreground">Still have a question?</p>
+            <div className="mt-3 flex flex-wrap items-start gap-x-5 lg:mt-8 lg:flex-col lg:gap-y-1.5 lg:border-t lg:border-white/10 lg:pt-5">
               <button
                 type="button"
                 onClick={onContact}

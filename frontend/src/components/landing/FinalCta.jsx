@@ -28,7 +28,7 @@ export function FinalCta({
 }) {
   return (
     <section className="relative overflow-hidden border-t border-white/10">
-      <div className={cn(LANDING_SHELL, "pb-20 pt-16 sm:pb-24 sm:pt-20 lg:pb-28 lg:pt-24")}>
+      <div className={cn(LANDING_SHELL, "pb-12 pt-10 sm:pb-16 sm:pt-14 lg:pb-20 lg:pt-20")}>
         <div className="relative isolate overflow-hidden rounded-[1.75rem] border border-white/10 bg-[#0a0a0b] sm:rounded-[2.5rem]">
           {imageSrc && (
             <img
@@ -58,19 +58,21 @@ export function FinalCta({
             className="pointer-events-none absolute -bottom-16 -right-12 -z-10 h-72 w-72 rotate-[-10deg] text-white/[0.06] sm:h-96 sm:w-96"
           />
 
-          <div className="relative px-6 py-12 sm:px-12 sm:py-16 lg:px-16 lg:py-20">
+          <div className="relative px-5 py-8 sm:px-12 sm:py-16 lg:px-16 lg:py-20">
             <p className="flex items-center gap-3 font-display text-[11px] font-medium uppercase tracking-[0.28em] text-orange-300">
               <InfinityIcon className="h-4 w-4" strokeWidth={2.6} aria-hidden="true" />
               <span aria-hidden="true" className="h-px w-8 bg-orange-500/70" />
               Ready when you are
             </p>
-            <h2 className="mt-6 max-w-[14ch] font-display text-[2.5rem] font-bold leading-[0.96] tracking-[-0.035em] text-white sm:text-6xl lg:text-[4.1rem]">
-              Your next photo could look like this.
+            <h2 className="mt-6 max-w-[14ch] font-display text-[clamp(2rem,9vw,2.5rem)] font-bold leading-[0.96] tracking-[-0.035em] text-white sm:text-6xl lg:text-[4.1rem]">
+              Try it on your own photo.
             </h2>
             <p className="mt-5 max-w-xl text-[15px] leading-relaxed text-white/70 sm:mt-6 sm:text-base">
               Upload a shot and see the difference in about 1–3 minutes.{" "}
-              {hasFree
-                ? `Start with up to ${freeCount} free watermarked ${
+              {signedIn
+                ? "You can return to your saved photos in My photos."
+                : hasFree
+                ? `Eligible accounts get up to ${freeCount} free watermarked ${
                     freeCount === 1 ? "enhancement" : "enhancements"
                   }${verifyPhrase} — no card, no subscription.`
                 : `Get started with a prepaid pack from ${entryPrice} — no subscription.`}
@@ -83,7 +85,7 @@ export function FinalCta({
                 onClick={() => goSignup("footer")}
                 className="h-[3.25rem] rounded-full px-7 text-sm shadow-[0_0_45px_rgba(249,115,22,0.3)]"
               >
-                {signedIn ? "Enhance a photo" : "Try it free"}
+                {signedIn ? "Enhance a photo" : hasFree ? "Try it free" : "Get started"}
                 <ArrowRight className="h-4 w-4" aria-hidden="true" />
               </Button>
               <Button
@@ -93,7 +95,7 @@ export function FinalCta({
                 onClick={goAccountOrLogin}
                 className="h-[3.25rem] rounded-full border-white/20 bg-black/40 px-7 text-sm backdrop-blur transition-colors hover:bg-black/70"
               >
-                {signedIn ? "Open My photos" : "Already have an account? Sign in"}
+                {signedIn ? "Open My photos" : "Sign in"}
               </Button>
             </div>
 
@@ -103,7 +105,7 @@ export function FinalCta({
               </HelpLink>
             </div>
 
-            <p className="mt-5 max-w-2xl text-[11px] leading-relaxed text-white/50">
+            <p className="mt-5 max-w-2xl text-xs leading-relaxed text-white/70">
               By continuing you agree to our{" "}
               {LEGAL_LINKS.map((link, index) => (
                 <Fragment key={link.path}>

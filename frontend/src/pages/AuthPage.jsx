@@ -1,15 +1,12 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
-
   AlertCircle,
   Sparkles,
   Infinity as InfinityIcon,
   Camera,
   ArrowRight,
   Check,
-  Gift,
   Zap,
-  Mail,
 } from "lucide-react";
 import { InlineProgress } from "@/components/ProgressBar";
 import { BrandLockup } from "@/components/Logo";
@@ -25,7 +22,7 @@ import { formatUnitPrice } from "@/lib/editor";
 import { track } from "@/lib/analytics";
 import { getAttribution, getVisitorId } from "@/lib/attribution";
 import { getDeviceToken } from "@/lib/device";
-import { PASSWORD_HINT, passwordValid } from "@/lib/password";
+import { passwordValid } from "@/lib/password";
 import { cn } from "@/lib/utils";
 
 const PROVIDERS = ["google", "github", "x", "tiktok", "facebook", "instagram"];
@@ -58,25 +55,26 @@ async function postWithCsrfRetry(url, options = {}) {
 const INPUT_CLASS =
   "w-full rounded-xl border border-border bg-black/50 px-3.5 py-2.5 text-sm text-white placeholder:text-muted-foreground/60 outline-none transition-colors focus:border-orange-500/60 focus:ring-2 focus:ring-orange-500/20";
 
-const FEATURES = [
-  {
-    icon: Camera,
-    title: "DSLR-grade enhancement",
-    body: "Improve the lighting, color and detail in your photo. Compare it with the original to check faces, objects and composition.",
-  },
-  {
-    icon: InfinityIcon,
-    title: "8K photos and full-resolution crops",
-    body: (freeCount, retentionDays) =>
-      `Download a paid photo as an 8K PNG or crop it at the full resolution of the selected area. We keep the original and the 8K photo for ${retentionDays} days. Free trial photos stay on Kie.ai and include a watermark.`,
-  },
-  {
-    icon: Zap,
-    title: "Pay per image, not per month",
-    body: (freeCount) =>
-      `Up to ${freeCount} free enhancements to start (limited per account, device and network). Then one token per image, with bigger top-up packs costing less per image — no subscription, no lock-in.`,
-  },
-];
+function buildFeatures(retentionDays, hasTrial) {
+  return [
+    {
+      icon: Camera,
+      title: "Compare before downloading",
+      body: "Check lighting, color and detail against your original photo.",
+    },
+    {
+      icon: InfinityIcon,
+      title: "Full-resolution crops",
+      body: `Download a paid 8K PNG or crop it at the full resolution of the selected area. We keep the original and the 8K photo for ${retentionDays} days.`,
+    },
+    {
+      icon: Zap,
+      title: "Pay as you go",
+      body: "One token per successful paid photo. Unused tokens never expire." +
+        (hasTrial ? " Free trial photos stay on Kie.ai and include a watermark." : ""),
+    },
+  ];
+}
 
 export default function AuthPage({ auth, initialMode = "login", nextPath = "/", onAuthed }) {
   const [mode, setMode] = useState(
@@ -102,17 +100,20 @@ export default function AuthPage({ auth, initialMode = "login", nextPath = "/", 
   const anyOAuth = PROVIDERS.some((p) => oauth[p]);
   const configuredProviders = PROVIDERS.filter((p) => oauth[p]);
   const retentionDays = auth?.historyRetentionDays ?? 14;
-  const features = FEATURES.map((feature) => ({
-    ...feature,
-    body:
-      typeof feature.body === "function"
-        ? feature.body(freeCount, retentionDays)
-        : feature.body,
-  }));
+  const features = buildFeatures(retentionDays, freeCount > 0);
+  const packId = new URLSearchParams(window.location.search).get("pack");
+  const selectedPack = packs.find((p) => p.id === packId);
+  const alertRef = useRef(null);
   const captcha = auth?.captcha || {};
   const captchaRequired = !!captcha.enabled && !!captcha.site_key;
   const verificationRequired =
     !!auth?.emailVerificationRequired && auth?.emailEnabled !== false;
+
+  useEffect(() => {
+    // On a short screen the submit button can be a full screen below a server
+    // error. Keep it visible without moving the caret out of an invalid field.
+    alertRef.current?.scrollIntoView({ block: "nearest" });
+  }, [error]);
 
   const finishAuth = (data) => {
     try {
@@ -141,7 +142,11 @@ export default function AuthPage({ auth, initialMode = "login", nextPath = "/", 
   }, [initialMode, auth?.twoFactorPending]);
 
   const switchMode = (next) => {
-    if (next === mode) return;
+    if (next === mode || submitting) return;
+    if (["/login", "/signup"].includes(window.location.pathname)) {
+      const target = next === "register" ? "/signup" : "/login";
+      navigate(target + window.location.search + window.location.hash, { replace: true });
+    }
     setMode(next);
     setError("");
     setPassword("");
@@ -160,10 +165,12 @@ export default function AuthPage({ auth, initialMode = "login", nextPath = "/", 
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (submitting) return;
+    const fields = e.currentTarget.elements;
     setError("");
     if (mode === "2fa") {
       const code = twoFactorCode.trim();
       if (!code) {
+        fields.namedItem("two_factor_code")?.focus();
         setError("Enter the code from your authenticator app.");
         return;
       }
@@ -189,32 +196,37 @@ export default function AuthPage({ auth, initialMode = "login", nextPath = "/", 
     }
     const cleanEmail = email.trim().toLowerCase();
     if (!cleanEmail || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(cleanEmail)) {
+      fields.namedItem("email")?.focus();
       setError("Enter a valid email address.");
       return;
     }
     if (mode === "login") {
       if (!password) {
-        setError("Enter your password.");
+        fields.namedItem("password")?.focus();
+        setPasswordError("Enter your password.");
         return;
       }
     } else {
-      let invalid = false;
+      let invalidField = "";
       if (!passwordValid(password)) {
         setPasswordError("Password doesn't meet all the requirements below.");
-        invalid = true;
+        invalidField = "password";
       } else {
         setPasswordError("");
       }
       if (!confirmPassword) {
         setConfirmPasswordError("Confirm your password.");
-        invalid = true;
+        invalidField ||= "confirm_password";
       } else if (password !== confirmPassword) {
         setConfirmPasswordError("Passwords do not match.");
-        invalid = true;
+        invalidField ||= "confirm_password";
       } else {
         setConfirmPasswordError("");
       }
-      if (invalid) return;
+      if (invalidField) {
+        fields.namedItem(invalidField)?.focus();
+        return;
+      }
     }
     if (mode === "register" && captchaRequired && !captchaToken) {
       setError("Please complete the human verification below.");
@@ -297,7 +309,7 @@ export default function AuthPage({ auth, initialMode = "login", nextPath = "/", 
   };
 
   return (
-    <div className="relative min-h-dvh overflow-hidden">
+    <main className="relative min-h-dvh overflow-hidden">
       <div className="pointer-events-none absolute inset-0 -z-10">
         <div className="absolute left-1/2 top-[-18rem] h-[34rem] w-[34rem] -translate-x-1/2 rounded-full bg-orange-500/15 blur-[120px]" />
         <div className="absolute bottom-[-16rem] right-[-10rem] h-[30rem] w-[30rem] rounded-full bg-orange-600/10 blur-[130px]" />
@@ -313,14 +325,14 @@ export default function AuthPage({ auth, initialMode = "login", nextPath = "/", 
         />
       </div>
 
-      <div className="mx-auto grid min-h-dvh w-full max-w-6xl grid-cols-1 items-center gap-6 px-3 py-5 sm:gap-10 sm:px-6 sm:py-8 lg:grid-cols-[1.05fr_0.95fr] lg:gap-14 lg:py-12">
+      <div className="mx-auto grid min-h-dvh w-full max-w-6xl grid-cols-1 items-center gap-6 px-3 py-3 sm:gap-10 sm:px-6 sm:py-6 lg:grid-cols-[1.05fr_0.95fr] lg:gap-14 lg:py-8">
         {/* Desktop hero */}
         <div className="hidden lg:flex lg:flex-col lg:gap-8">
           <button
             type="button"
             onClick={() => navigate("/")}
             onMouseDown={(e) => e.preventDefault()}
-            className="w-fit cursor-pointer select-none rounded-xl text-left outline-none focus:outline-none focus-visible:outline-none"
+            className="w-fit cursor-pointer select-none rounded-xl text-left focus-visible:outline focus-visible:outline-orange-400"
             aria-label="Back to 8image home"
           >
             <BrandLockup size={46} />
@@ -332,11 +344,11 @@ export default function AuthPage({ auth, initialMode = "login", nextPath = "/", 
                 <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-orange-500" />
                 Nano Banana 3 · 8K · PNG
               </div>
-              <h1 className="font-display text-4xl font-bold leading-[1.05] tracking-tight text-white xl:text-5xl">
+              <p className="font-display text-4xl font-bold leading-[1.05] tracking-tight text-white xl:text-5xl">
                 Your phone photos,
                 <br />
                 rebuilt at <span className="text-orange-500">8K.</span>
-              </h1>
+              </p>
               <p className="mt-4 max-w-md text-[15px] leading-relaxed text-muted-foreground">
                 Turn an everyday shot into an 8K photo with AI lighting and color adjustments.
               </p>
@@ -366,11 +378,6 @@ export default function AuthPage({ auth, initialMode = "login", nextPath = "/", 
 
           <div className="flex flex-wrap items-center gap-x-6 gap-y-2 rounded-2xl border border-border/70 bg-card/50 px-4 py-3 text-xs text-muted-foreground backdrop-blur-sm">
             <span className="inline-flex items-center gap-1.5">
-              <Gift className="h-3.5 w-3.5 text-orange-400" />
-              <strong className="font-medium text-foreground">{freeCount} free</strong>{" "}
-              enhancements
-            </span>
-            <span className="inline-flex items-center gap-1.5">
               <Sparkles className="h-3.5 w-3.5 text-orange-400" />
               Top-up packs from{" "}
               <strong className="font-medium text-foreground">${entryAmount}</strong> · down to{" "}
@@ -385,29 +392,21 @@ export default function AuthPage({ auth, initialMode = "login", nextPath = "/", 
 
         {/* Mobile / tablet top + auth card */}
         <div className="mx-auto flex w-full max-w-md flex-col lg:mx-0 lg:max-w-none lg:justify-self-end">
-          <div className="mb-4 flex flex-col items-center text-center sm:mb-6 lg:hidden">
+          <div className="mb-3 flex justify-center text-center sm:mb-5 lg:hidden">
             <button
               type="button"
               onClick={() => navigate("/")}
               onMouseDown={(e) => e.preventDefault()}
-              className="cursor-pointer select-none rounded-xl outline-none focus:outline-none focus-visible:outline-none"
+              className="min-h-11 cursor-pointer select-none rounded-xl focus-visible:outline focus-visible:outline-orange-400"
               aria-label="Back to 8image home"
             >
               <BrandLockup size={36} />
             </button>
-            <p className="mt-3.5 font-display text-[22px] font-bold leading-tight tracking-tight text-white sm:mt-5 sm:text-2xl lg:text-3xl">
-              Your phone photos, rebuilt at{" "}
-              <span className="text-orange-500">8K.</span>
-            </p>
-            <p className="mt-1.5 max-w-sm text-xs text-muted-foreground sm:mt-2 sm:text-sm">
-              Up to {freeCount} free enhancements (limited per account, device and network). No
-              credit card required.
-            </p>
           </div>
 
-          <div className="w-full rounded-2xl border border-border/80 bg-card/85 p-4 shadow-[0_30px_90px_rgba(0,0,0,0.55)] backdrop-blur-xl sm:rounded-3xl sm:p-7">
+          <div className="w-full rounded-2xl border border-border/80 bg-card/85 p-3 min-[360px]:p-4 shadow-[0_30px_90px_rgba(0,0,0,0.55)] backdrop-blur-xl sm:rounded-3xl sm:p-7">
             {mode !== "2fa" && (
-              <div className="mb-5 flex rounded-xl border border-border/70 bg-black/50 p-1 sm:mb-6">
+              <div role="group" aria-label="Account access" className="mb-4 flex rounded-xl border border-border/70 bg-black/50 p-1 sm:mb-5">
                 {[
                   ["login", "Sign in"],
                   ["register", "Create account"],
@@ -416,8 +415,10 @@ export default function AuthPage({ auth, initialMode = "login", nextPath = "/", 
                     key={value}
                     type="button"
                     onClick={() => switchMode(value)}
+                    aria-pressed={mode === value}
+                    disabled={submitting}
                     className={cn(
-                      "min-h-11 flex-1 rounded-lg px-3 py-2.5 text-sm font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 sm:min-h-10 sm:text-xs",
+                      "min-h-11 flex-1 rounded-lg px-1 py-2 text-[13px] font-medium transition-colors focus-visible:outline focus-visible:outline-offset-2 focus-visible:outline-orange-400 min-[360px]:text-sm",
                       mode === value
                         ? "bg-orange-500 text-black shadow-[0_0_20px_rgba(249,115,22,0.25)]"
                         : "text-muted-foreground hover:text-foreground"
@@ -430,49 +431,66 @@ export default function AuthPage({ auth, initialMode = "login", nextPath = "/", 
             )}
 
             <div>
-              <h2 className="font-display text-xl font-bold tracking-tight text-white">
+              <h1 className="font-display text-xl font-bold tracking-tight text-white">
                 {mode === "2fa"
                   ? "Two-factor verification"
                   : mode === "login"
                   ? "Welcome back"
                   : "Create your 8image account"}
-              </h2>
-              <p className="mt-1 text-sm text-muted-foreground">
-                {mode === "2fa"
-                  ? "Enter the 6-digit code from your authenticator app, or one of your recovery codes."
-                  : mode === "login"
-                  ? "Sign in to enhance photos and access your history."
-                  : `Start with up to ${freeCount} free enhancements — no card required. Free trials are limited per account, device and network.`}
-              </p>
+              </h1>
+              {mode !== "2fa" && selectedPack && (
+                <p className="mt-2 text-sm font-medium text-orange-300">
+                  {selectedPack.label} · {Number(selectedPack.tokens).toLocaleString()} tokens · ${selectedPack.amount_usd}
+                  <span className="mt-1 block text-xs font-normal text-zinc-400">
+                    Review your pack after signing in. You won&apos;t be charged here.
+                  </span>
+                </p>
+              )}
+              {mode === "2fa" ? (
+                <p className="mt-2 text-sm text-zinc-400">
+                  Use the six-digit code from your authenticator app or a one-time recovery code.
+                </p>
+              ) : mode === "register" ? (
+                <div role="note" className="mt-2 space-y-1.5 text-[13px] leading-relaxed text-zinc-300">
+                  {freeCount > 0 ? (
+                    <>
+                      <p>
+                        Up to {freeCount} free watermarked {freeCount === 1 ? "photo" : "photos"}
+                        {verificationRequired ? " after email verification" : ""}. No card needed.
+                        {" "}Limits apply per account, device and network.
+                      </p>
+                      {verificationRequired && (
+                        <p className="text-xs text-zinc-400">
+                          We&apos;ll email you a verification link. You can buy tokens before verifying.
+                        </p>
+                      )}
+                    </>
+                  ) : (
+                    <p>
+                      One token per successful 8K photo. Packs start at ${entryAmount}.
+                      {verificationRequired && " We’ll email you a verification link."}
+                    </p>
+                  )}
+                </div>
+              ) : !selectedPack && (
+                <p className="mt-1 text-sm text-zinc-400">
+                  Sign in to enhance a photo or open My photos.
+                </p>
+              )}
             </div>
-
-            {mode === "register" && verificationRequired && (
-              <div
-                role="note"
-                className="mt-4 flex items-start gap-2 rounded-xl border border-orange-500/30 bg-orange-500/[0.07] px-3 py-2.5 text-xs leading-relaxed text-orange-100"
-              >
-                <Mail className="mt-0.5 h-3.5 w-3.5 shrink-0 text-orange-400" aria-hidden="true" />
-                <span className="min-w-0 break-words">
-                  After creating your account we&apos;ll email a verification link.{" "}
-                  <strong className="font-semibold text-orange-200">
-                    Verify your email to unlock your free trial enhancements.
-                  </strong>{" "}
-                  Paid top-ups work without verification.
-                </span>
-              </div>
-            )}
 
             {error && (
               <div
+                ref={alertRef}
                 role="alert"
                 className="mt-4 flex items-start gap-2 rounded-xl border border-red-500/30 bg-red-500/5 px-3 py-2.5 text-xs leading-relaxed text-red-300"
               >
                 <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                <span>{error}</span>
+                <span className="min-w-0 break-words">{error}</span>
               </div>
             )}
 
-            <form onSubmit={handleSubmit} className="mt-4 space-y-3.5 sm:mt-5" noValidate>
+            <form onSubmit={handleSubmit} className="mt-4 space-y-3 sm:mt-5 sm:space-y-3.5" noValidate>
               {mode === "2fa" ? (
                 <div>
                   <label
@@ -490,14 +508,10 @@ export default function AuthPage({ auth, initialMode = "login", nextPath = "/", 
                     autoFocus
                     maxLength={64}
                     value={twoFactorCode}
-                    onChange={(e) => setTwoFactorCode(e.target.value)}
+                    onChange={(e) => { setTwoFactorCode(e.target.value); setError(""); }}
                     placeholder="123456 or XXXX-XXXX"
                     className={INPUT_CLASS}
                   />
-                  <p className="mt-1.5 text-[11px] leading-relaxed text-muted-foreground/80">
-                    Open your authenticator app for the 6-digit code. A recovery code also works
-                    once if you lost your device.
-                  </p>
                 </div>
               ) : (
                 <>
@@ -538,7 +552,7 @@ export default function AuthPage({ auth, initialMode = "login", nextPath = "/", 
                   autoComplete="email"
                   required
                   value={email}
-                  onChange={(e) => setEmail(e.target.value)}
+                  onChange={(e) => { setEmail(e.target.value); setError(""); }}
                   placeholder="you@example.com"
                   className={INPUT_CLASS}
                 />
@@ -546,6 +560,7 @@ export default function AuthPage({ auth, initialMode = "login", nextPath = "/", 
 
               <div>
                 <PasswordField
+                  key={mode}
                   id="auth-password"
                   name="password"
                   label="Password"
@@ -559,13 +574,8 @@ export default function AuthPage({ auth, initialMode = "login", nextPath = "/", 
                   autoComplete={mode === "login" ? "current-password" : "new-password"}
                   placeholder={mode === "login" ? "Your password" : "Create a strong password"}
                   required
-                  error={mode === "register" ? passwordError : ""}
+                  error={passwordError}
                   showChecklist={mode === "register"}
-                  helper={
-                    mode === "register"
-                      ? `${PASSWORD_HINT} Free trial enhancements include a watermark and are limited per account, device and network.`
-                      : ""
-                  }
                 />
                 {mode === "login" && (
                   <div className="mt-1.5 text-right">
@@ -601,7 +611,7 @@ export default function AuthPage({ auth, initialMode = "login", nextPath = "/", 
               {mode === "register" && captchaRequired && (
                 <div className="rounded-xl border border-border/70 bg-black/30 px-0 py-2.5 sm:px-3">
                   <p className="mb-1 px-3 text-[11px] text-muted-foreground sm:px-0">
-                    Quick human check — keeps free trials free of bots.
+                    Please confirm you’re human.
                   </p>
                   <CaptchaWidget
                     siteKey={captcha.site_key}
@@ -678,15 +688,9 @@ export default function AuthPage({ auth, initialMode = "login", nextPath = "/", 
                 </div>
               </>
             )}
-
-            <p className="mt-4 flex items-center justify-center gap-1.5 text-center font-display text-xs text-muted-foreground sm:mt-5">
-              <Gift className="h-3.5 w-3.5 text-orange-400" />
-              Up to {freeCount} free enhancements · then 1 token per image · top-up packs from $
-              {entryAmount}
-            </p>
           </div>
 
-          <p className="mt-4 text-center text-xs leading-relaxed text-muted-foreground/70">
+          <p className="mt-3 text-center text-xs leading-relaxed text-zinc-400">
             By continuing you agree to our{" "}
             <button
               type="button"
@@ -714,7 +718,7 @@ export default function AuthPage({ auth, initialMode = "login", nextPath = "/", 
             .
           </p>
 
-          <p className="mt-2 text-center font-display text-xs text-muted-foreground/70 sm:mt-3">
+          <p className="mt-2 text-center font-display text-xs text-zinc-400 sm:mt-3">
             Powered by{" "}
             <a
               href="https://8thfloorhq.com"
@@ -727,6 +731,6 @@ export default function AuthPage({ auth, initialMode = "login", nextPath = "/", 
           </p>
         </div>
       </div>
-    </div>
+    </main>
   );
 }

@@ -207,7 +207,7 @@ export function enhanceSteps(config = DEFAULT_CONFIG) {
     },
     {
       title: "Check “Photo ready ✓”",
-      text: "Confirm the thumbnail, name and dimensions. Not the right shot? Use Change photo before you spend a token.",
+      text: "Check the name and dimensions. Tap the thumbnail for a larger preview or use Change photo to pick another file before you spend a token.",
     },
     {
       title: "Click Enhance to 8K",
@@ -451,7 +451,7 @@ export function pricingNotes(config = DEFAULT_CONFIG) {
   const c = { ...DEFAULT_CONFIG, ...config };
   const trialPack = c.tokenPacks?.find((pack) => pack.label === "Trial");
   const packNote = trialPack
-    ? ` The $${trialPack.amount_usd} Trial pack is a paid top-up. In Tokens & billing it appears as Starter pack.`
+    ? ` The $${trialPack.amount_usd} Trial pack is a paid top-up, separate from the free trial.`
     : "";
   return [
     {
@@ -548,7 +548,7 @@ export function controlGroups(config = DEFAULT_CONFIG) {
         {
           control: "Photo ready ✓",
           where: "Enhance a photo — upload panel",
-          what: "Check the thumbnail, file name, size and dimensions before enhancing. Large photos may be optimised before upload.",
+          what: "Check the file name, size and dimensions before enhancing. Tap the thumbnail for a larger view or choose Change photo to replace it. Large photos may be optimised before upload.",
           tags: ["desktop", "phone"],
         },
         {

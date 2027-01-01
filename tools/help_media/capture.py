@@ -427,10 +427,6 @@ def prepare_result(browser, base: str, state: dict) -> None:
         page.get_by_role("button", name="Enhance to 8K", exact=True).click()
         page.locator('img[alt="Enhanced"]').first.wait_for(timeout=45000)
         page.get_by_test_id("result-actions").get_by_test_id("open-editor").wait_for(timeout=15000)
-        try:
-            dismiss_notice(page)
-        except Exception:
-            pass
         page.wait_for_timeout(1900)  # let thumbnail PATCH + history row settle
     finally:
         ctx.close()
@@ -548,17 +544,6 @@ def drag_ruler(page, selector: str, distance: int, *, touch: bool = False) -> No
 # follow the clip. Captions are emitted with rec.beat() at the right moments.
 
 
-def dismiss_notice(page) -> None:
-    """Dismiss the “Photo added — ready to enhance” toast if it is still up."""
-    try:
-        btn = page.get_by_role("button", name="Dismiss notification")
-        if btn.count() and btn.first.is_visible():
-            btn.first.click()
-            pause(page, 300)
-    except Exception:
-        pass
-
-
 def _open_history_editor(page, base: str) -> object:
     page.goto(base + "/history", wait_until="domcontentloaded")
     page.get_by_role("heading", name="My photos", exact=True).wait_for(timeout=20000)
@@ -601,14 +586,13 @@ def rec_enhance_desktop(page, base: str, rec: Recorder) -> None:
     pause(page, 900)
     page.locator('input[type="file"]').set_input_files(str(SAMPLE))
     page.get_by_text("Photo ready ✓").wait_for(timeout=20000)
-    rec.beat("Choose a photo from your device.")
-    pause(page, 1700)
+    rec.beat("Choose a photo and check the thumbnail. Change photo lets you pick a different file.")
+    pause(page, 3600)
     page.get_by_role("button", name="Enhance to 8K", exact=True).click()
     rec.beat("Click Enhance to 8K. If the enhancement fails, you get your token back.")
     page.locator('img[alt="Enhanced"]').first.wait_for(timeout=40000)
     page.get_by_test_id("result-actions").get_by_test_id("open-editor").wait_for(timeout=15000)
     pause(page, 600)
-    dismiss_notice(page)
     page.get_by_test_id("result-actions").scroll_into_view_if_needed()
     pause(page, 800)
     rec.beat("Choose Edit & download or Compare.")

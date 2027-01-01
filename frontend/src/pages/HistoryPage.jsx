@@ -825,14 +825,15 @@ export default function HistoryPage({ config, user, refreshUser }) {
   const editorShowcaseAction = showcaseActionFor(editorItem);
 
   return (
-    <div className="flex flex-col gap-5 sm:gap-6">
+    <div className="flex flex-col gap-3.5 sm:gap-6">
       <PageHeading
+        inlineActions
         eyebrow="Library"
         title="My photos"
         description={
           <>
             {total > 0 && `${total} photo${total === 1 ? "" : "s"} · `}
-            Download the photos you want to keep within {retentionDays} days of enhancement.
+            Download your photos within {retentionDays} days of enhancement.
           </>
         }
         actions={
@@ -842,6 +843,7 @@ export default function HistoryPage({ config, user, refreshUser }) {
               variant="outline"
               size="sm"
               onClick={() => load(0)}
+              className="min-h-11 px-2.5 sm:px-3.5"
               disabled={loading || !!activeDownload || !!editorLoadingId}
             >
               {loading ? (

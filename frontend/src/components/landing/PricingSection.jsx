@@ -1,95 +1,46 @@
-import { ArrowRight, Check, Gift, Layers, Lock, Sparkles } from "lucide-react";
+import { ArrowRight, Check, Gift, Lock } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { navigate } from "@/lib/api";
 import { formatUnitPrice } from "@/lib/editor";
 import { cn } from "@/lib/utils";
 import { LANDING_SHELL, SectionKicker } from "./primitives";
 
+// The price headings and every pack use identical tracks, including the
+// action column. On phones the same information stacks beside one button.
 const ROW_GRID =
-  "lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.55fr)_minmax(0,0.85fr)_minmax(0,0.85fr)_auto]";
+  "md:grid-cols-[minmax(0,1.25fr)_minmax(0,0.75fr)_minmax(0,0.78fr)_minmax(0,1fr)_9rem] md:gap-x-3";
 
-/**
- * Pricing as a typographic price list rather than six cramped cards: one
- * spacious row per pack (pack → price → tokens → per-image → choose), with
- * the popular row picked out in orange and the trust copy beside the list.
- */
 export function PricingSection({
   packs,
   popularPack,
   bestNumeric,
-  bestPrice,
   entryPrice,
   freeCount,
   hasFree,
-  emailVerificationRequired,
   verifyPhrase,
   goPricing,
 }) {
-  const trust = [
-    {
-      icon: Gift,
-      text: hasFree
-        ? `Up to ${freeCount} free ${freeCount === 1 ? "image" : "images"} first${
-            emailVerificationRequired ? " (after verification)" : ""
-          }`
-        : `Packs from ${entryPrice}`,
-    },
-    { icon: Check, text: "One-time payment · no subscription" },
-    { icon: Lock, text: "Secure checkout by Stripe" },
-    { icon: Layers, text: "Failed generations refunded automatically" },
-  ];
-
   return (
     <section id="pricing" className="relative scroll-mt-24 border-y border-white/10 bg-[#070707]">
-      <div className={cn(LANDING_SHELL, "py-20 sm:py-24 lg:py-28")}>
-        <div className="grid gap-10 lg:grid-cols-[minmax(0,0.68fr)_minmax(0,1.32fr)] lg:gap-12 xl:gap-20">
-          <div className="lg:sticky lg:top-28 lg:self-start">
+      <div className={cn(LANDING_SHELL, "py-9 sm:py-14 lg:py-20 [@media(max-height:500px)]:py-4")}>
+        <div className="grid gap-5 [@media(max-height:500px)]:gap-3 lg:grid-cols-[minmax(0,0.65fr)_minmax(0,1.35fr)] lg:grid-rows-[auto_1fr] lg:gap-x-12 xl:gap-x-20">
+          <div>
             <SectionKicker index="06">Simple pricing</SectionKicker>
-            <h2 className="mt-5 max-w-[13ch] font-display text-4xl font-bold leading-[1] tracking-[-0.03em] text-white sm:text-5xl lg:text-[3.4rem]">
-              {hasFree ? "Start free. Then pay only for what you use." : "Pay only for what you use."}
+            <h2 className="mt-3 [@media(max-height:500px)]:mt-1 [@media(max-height:500px)]:text-2xl font-display text-[clamp(1.7rem,7.5vw,2.7rem)] font-bold leading-[1.05] tracking-[-0.03em] text-white lg:mt-5 xl:text-5xl">
+              One-time packs <span className="whitespace-nowrap">from <span className="text-orange-500">{entryPrice}.</span></span>
             </h2>
-            <p className="mt-5 max-w-md text-[15px] leading-relaxed text-muted-foreground">
-              {hasFree
-                ? `New accounts can unlock up to ${freeCount} free watermarked ${
-                    freeCount === 1 ? "image" : "images"
-                  }${verifyPhrase}, no card required; free-trial availability is limited per account, device and network and isn't guaranteed. After that, one token per successful 8K image.`
-                : "One token per successful 8K image, no subscription."}{" "}
-              Prepaid packs never expire — bigger packs cost less per image, down to{" "}
-              <span className="font-medium text-foreground">{bestPrice}</span> per image.
-              {hasFree
-                ? " Free trial credits stay with your account across browsers and devices."
-                : ""}
+            <p className="mt-3 [@media(max-height:500px)]:mt-1 [@media(max-height:500px)]:text-sm [@media(max-height:500px)]:max-w-none max-w-lg text-[15px] leading-relaxed text-zinc-300 lg:mt-5">
+              One token per successful 8K photo. No watermark or subscription.
             </p>
-
-            <ul className="mt-7 grid gap-2.5 border-t border-white/10 pt-6 text-xs text-muted-foreground">
-              {trust.map(({ icon: Icon, text }) => (
-                <li key={text} className="flex items-start gap-2.5">
-                  <Icon className="mt-0.5 h-3.5 w-3.5 shrink-0 text-orange-400" aria-hidden="true" />
-                  <span>{text}</span>
-                </li>
-              ))}
-            </ul>
-
-            <p className="mt-6 max-w-md text-[11px] leading-relaxed text-muted-foreground/70">
-              Prices in USD. Applicable sales tax or VAT may be added at checkout. Tokens never
-              expire and are consumed only for successful generations.
+            <p className="mt-2 text-xs leading-relaxed text-zinc-400">
+              Prices in USD. Sales tax or VAT may apply at checkout.
             </p>
-            <button
-              type="button"
-              onClick={() => navigate("/refunds")}
-              className="mt-1 inline-flex min-h-11 items-center font-display text-[11px] font-semibold uppercase tracking-[0.14em] text-orange-400/80 underline-offset-4 transition-colors hover:text-orange-300 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/70"
-            >
-              Refund policy
-            </button>
           </div>
 
-          <div>
-            <div
-              className={cn(
-                "hidden border-b border-white/15 px-4 pb-3 font-display text-[10px] font-semibold uppercase tracking-[0.22em] text-muted-foreground/70 lg:-mx-4 lg:grid lg:gap-x-5",
-                ROW_GRID
-              )}
-            >
+          <div className="min-w-0 lg:col-start-2 lg:row-span-2 lg:row-start-1">
+            <div className={cn(
+              "hidden pb-3 font-display text-[11px] font-semibold uppercase tracking-[0.14em] text-zinc-400 md:grid",
+              ROW_GRID
+            )}>
               <span>Pack</span>
               <span>Price</span>
               <span>Tokens</span>
@@ -97,7 +48,7 @@ export function PricingSection({
               <span className="sr-only">Choose pack</span>
             </div>
 
-            <ul className="lg:-mx-4">
+            <ul className="border-t border-white/15">
               {packs.map((pack) => {
                 const isPopular = pack.id === popularPack?.id;
                 const isBest =
@@ -108,87 +59,87 @@ export function PricingSection({
                   <li
                     key={pack.id}
                     className={cn(
-                      "relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2.5 border-b border-white/10 px-0 py-5 transition-colors sm:py-6 lg:gap-x-5 lg:gap-y-0 lg:px-4",
+                      "relative -mx-3 grid grid-cols-[auto_minmax(0,1fr)_auto] items-baseline gap-x-2 gap-y-1 border-b border-white/10 px-3 py-3 transition-colors md:-mx-4 md:items-center md:px-4 md:py-5",
                       ROW_GRID,
                       isPopular
-                        ? "bg-gradient-to-r from-orange-500/[0.11] via-orange-500/[0.035] to-transparent"
-                        : "lg:hover:bg-white/[0.025]"
+                        ? "bg-gradient-to-r from-orange-500/[0.12] via-orange-500/[0.04] to-transparent before:absolute before:inset-y-0 before:left-0 before:w-0.5 before:bg-orange-500"
+                        : "hover:bg-white/[0.025]"
                     )}
                   >
-                    {isPopular && (
-                      <span
-                        aria-hidden="true"
-                        className="absolute inset-y-0 left-0 w-[2px] bg-orange-500"
-                      />
-                    )}
-
-                    <div className="min-w-0 lg:col-start-1 lg:row-start-1">
-                      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-                        <h3 className="font-display text-lg font-semibold tracking-[-0.01em] text-white sm:text-xl">
-                          {pack.label}
-                        </h3>
-                        {badge && (
-                          <span
-                            className={cn(
-                              "inline-flex items-center gap-1 font-display text-[10px] font-bold uppercase tracking-[0.16em]",
-                              isPopular ? "text-orange-400" : "text-orange-300/80"
-                            )}
-                          >
-                            {isPopular && <Sparkles className="h-3 w-3" aria-hidden="true" />}
-                            {badge}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="justify-self-end text-right lg:col-start-2 lg:row-start-1 lg:justify-self-start lg:text-left">
-                      <span className="font-display text-3xl font-bold leading-none tracking-[-0.035em] text-white sm:text-[2.15rem]">
-                        ${pack.amount_usd}
-                      </span>
-                    </div>
-
-                    <div className="lg:col-start-3 lg:row-start-1">
-                      <span className="font-display text-sm font-semibold text-white">
-                        {Number(pack.tokens).toLocaleString()}{" "}
-                        <span className="font-normal text-muted-foreground">tokens</span>
-                      </span>
-                    </div>
-
-                    <div className="text-right lg:col-start-4 lg:row-start-1 lg:text-left">
-                      <p className="inline-flex items-baseline gap-1.5 text-sm">
-                        <span className="font-display font-medium text-foreground">
-                          {formatUnitPrice(pack.unit_price_usd)}
+                    <div className="col-start-2 row-start-1 min-w-0 md:col-start-1">
+                      <h3 className="font-display text-[15px] font-semibold tracking-[-0.01em] text-white md:text-lg">
+                        {pack.label}
+                      </h3>
+                      {badge && (
+                        <span className="hidden text-[11px] font-medium text-orange-300 md:block">
+                          {badge}
                         </span>
-                        <span className="text-[11px] text-muted-foreground">/ image</span>
-                      </p>
-                      {Number(pack.savings_pct) > 0 ? (
-                        <p className="mt-0.5 text-[11px] font-medium text-orange-400/90">
-                          save {pack.savings_pct}%
-                        </p>
-                      ) : (
-                        <p className="mt-0.5 text-[11px] text-muted-foreground/60">Trial pack</p>
                       )}
                     </div>
 
-                    <div className="col-span-2 mt-1.5 lg:col-span-1 lg:col-start-5 lg:row-start-1 lg:mt-0">
-                      <Button
-                        type="button"
-                        variant={isPopular ? "default" : "outline"}
-                        size="sm"
-                        className={cn(
-                          "h-11 w-full rounded-full px-5 text-xs sm:h-11 lg:w-auto lg:min-w-[9.5rem]",
-                          !isPopular && "border-white/15"
-                        )}
-                        onClick={() => goPricing(pack)}
-                      >
-                        Choose {pack.label}
-                        <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                      </Button>
+                    <span className="col-start-1 row-start-1 font-display text-xl font-bold leading-none tracking-[-0.03em] text-white md:col-start-2 md:text-2xl xl:text-3xl">
+                      ${pack.amount_usd}
+                    </span>
+                    <span className="col-span-2 row-start-2 text-[13px] text-zinc-300 md:col-span-1 md:col-start-3 md:row-start-1 md:text-base md:font-medium md:text-white">
+                      <span className="whitespace-nowrap">{Number(pack.tokens).toLocaleString()}<span className="md:sr-only"> tokens</span></span>
+                      {badge && <span className="block text-[11px] font-medium text-orange-300 min-[370px]:inline md:hidden"><span className="hidden min-[370px]:inline"> · </span>{badge}</span>}
+                    </span>
+
+                    <div className="col-span-2 row-start-3 flex flex-wrap items-baseline gap-x-2 text-xs text-zinc-400 md:col-span-1 md:col-start-4 md:row-start-1 md:block md:text-sm md:text-zinc-100">
+                      <span>
+                        {formatUnitPrice(pack.unit_price_usd)}
+                        <span className="md:sr-only"> / image</span>
+                      </span>
+                      {Number(pack.savings_pct) > 0 && (
+                        <span className="text-[11px] font-medium text-orange-400 md:block">
+                          Save {pack.savings_pct}%
+                        </span>
+                      )}
                     </div>
+
+                    <Button
+                      type="button"
+                      variant={isPopular ? "default" : "outline"}
+                      size="sm"
+                      className={cn(
+                        "col-start-3 row-span-3 row-start-1 h-11 w-[7.25rem] min-h-11 self-center rounded-full px-2 text-xs min-[370px]:w-[8.5rem] md:col-start-5 md:row-span-1 md:w-full",
+                        !isPopular && "border-white/20"
+                      )}
+                      onClick={() => goPricing(pack)}
+                    >
+                      Choose {pack.label}
+                      <ArrowRight className="hidden h-3.5 w-3.5 min-[370px]:block" aria-hidden="true" />
+                    </Button>
                   </li>
                 );
               })}
             </ul>
+          </div>
+
+          <div className="max-w-xl border-white/10 text-[13px] leading-relaxed text-zinc-300 lg:border-t lg:pt-5">
+            <ul className="space-y-2.5">
+              <li className="flex items-start gap-2.5">
+                <Check className="mt-0.5 h-4 w-4 shrink-0 text-orange-400" aria-hidden="true" />
+                <span>Tokens never expire. If an enhancement fails, your token is returned automatically.</span>
+              </li>
+              <li className="flex items-start gap-2.5">
+                <Lock className="mt-0.5 h-4 w-4 shrink-0 text-orange-400" aria-hidden="true" />
+                <span>Secure checkout by Stripe.</span>
+              </li>
+              {hasFree && (
+                <li className="flex items-start gap-2.5">
+                  <Gift className="mt-0.5 h-4 w-4 shrink-0 text-orange-400" aria-hidden="true" />
+                  <span>
+                    New accounts may get up to {freeCount} free watermarked {freeCount === 1 ? "photo" : "photos"}{verifyPhrase}.
+                    {" "}No card required. Trial availability depends on your account, device and network.
+                    {" "}Free credits stay with your account across devices and browsers.
+                  </span>
+                </li>
+              )}
+            </ul>
+            <a href="/refunds" className="mt-1 inline-flex min-h-11 items-center text-xs font-semibold text-orange-400 underline-offset-4 hover:text-orange-300 hover:underline">
+              Refund policy
+            </a>
           </div>
         </div>
       </div>

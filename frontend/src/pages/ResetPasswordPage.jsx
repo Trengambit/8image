@@ -143,14 +143,14 @@ export default function ResetPasswordPage({ auth }) {
   };
 
   return (
-    <div className="relative flex min-h-dvh flex-col items-center justify-center px-4 py-6 sm:py-10">
+    <main className="relative flex min-h-dvh flex-col items-center justify-center px-4 py-6 sm:py-10">
       <div className="pointer-events-none absolute inset-0 -z-10 overflow-hidden">
         <div className="absolute left-1/2 top-[-18rem] h-[30rem] w-[30rem] -translate-x-1/2 rounded-full bg-orange-500/15 blur-[120px]" />
       </div>
       <div className="mb-4 flex flex-col items-center sm:mb-6">
         <BrandLockup size={44} />
       </div>
-      <div className="w-full max-w-md rounded-2xl border border-border/80 bg-card/85 p-4 shadow-[0_30px_90px_rgba(0,0,0,0.55)] backdrop-blur-xl sm:rounded-3xl sm:p-7">
+      <div className="w-full max-w-md rounded-2xl border border-border/80 bg-card/85 p-4 break-words shadow-[0_30px_90px_rgba(0,0,0,0.55)] backdrop-blur-xl sm:rounded-3xl sm:p-7">
         <div className="flex items-center gap-2.5">
           <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-orange-500/30 bg-orange-500/10 text-orange-400">
             {token ? <KeyRound className="h-4 w-4" /> : <Mail className="h-4 w-4" />}
@@ -316,6 +316,6 @@ export default function ResetPasswordPage({ auth }) {
           )}
         </div>
       </div>
-    </div>
+    </main>
   );
 }

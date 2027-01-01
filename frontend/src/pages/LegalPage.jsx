@@ -393,7 +393,7 @@ export function legalTitle(path) {
   return DOCS[path]?.title || "Legal";
 }
 
-export default function LegalPage({ path, publicView = false, onBack }) {
+export default function LegalPage({ path, publicView = false, hasFree = true, onBack }) {
   const doc = DOCS[path] || DOCS["/terms"];
   const content = (
     <article className="rounded-2xl border border-border bg-card/70 p-5 sm:p-8">
@@ -449,7 +449,7 @@ export default function LegalPage({ path, publicView = false, onBack }) {
 
   return (
     <div className="flex min-h-dvh flex-col">
-      <PublicHeader />
+      <PublicHeader hasFree={hasFree} />
       <main className={cn("mx-auto w-full max-w-4xl flex-1 px-4 py-6 sm:px-6 sm:py-8")}>
         {content}
       </main>

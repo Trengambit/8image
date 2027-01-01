@@ -34,7 +34,9 @@ export function LoadingImage({
   const [showSpinner, setShowSpinner] = useState(false);
   const imgRef = useRef(null);
   const loadedRef = useRef(false);
-  const barPercent = useOperationProgress(showSpinner && !loaded && !failed, {
+  const loadMode = loading ?? (eager ? "eager" : "lazy");
+  const pending = showLoader && !loaded && !failed && !!src;
+  const barPercent = useOperationProgress(pending && showSpinner, {
     estimateMs: 1800,
     hold: 80,
   });
@@ -52,18 +54,32 @@ export function LoadingImage({
   }, [src]);
 
   useEffect(() => {
-    if (loaded || failed || !src) {
-      setShowSpinner(false);
-      return undefined;
+    const img = imgRef.current;
+    if (!pending || !img) return undefined;
+
+    // The browser may defer a lazy image indefinitely. Don't run a loader
+    // animation or progress timer for every photo below the fold.
+    let timer;
+    const schedule = () => {
+      if (delayMs <= 0) setShowSpinner(true);
+      else timer = window.setTimeout(() => setShowSpinner(true), delayMs);
+    };
+    const stop = () => window.clearTimeout(timer);
+    if (loadMode !== "lazy" || typeof IntersectionObserver === "undefined") {
+      schedule();
+      return stop;
     }
-    if (!showLoader) return undefined;
-    if (delayMs <= 0) {
-      setShowSpinner(true);
-      return undefined;
-    }
-    const timer = window.setTimeout(() => setShowSpinner(true), delayMs);
-    return () => window.clearTimeout(timer);
-  }, [loaded, failed, src, showLoader, delayMs]);
+    const observer = new IntersectionObserver(([entry]) => {
+      stop();
+      if (entry.isIntersecting) schedule();
+      else setShowSpinner(false);
+    }, { rootMargin: "120px" });
+    observer.observe(img);
+    return () => {
+      observer.disconnect();
+      stop();
+    };
+  }, [src, pending, loadMode, delayMs]);
 
   const markLoaded = () => {
     if (loadedRef.current) return;
@@ -96,15 +112,12 @@ export function LoadingImage({
 
   return (
     <div className={cn("relative overflow-hidden", className)} style={style}>
-      {showLoader && !loaded && !failed && (
+      {pending && showSpinner && (
         <div
           aria-hidden="true"
-          className={cn(
-            "pointer-events-none absolute inset-0 z-10 flex items-center justify-center bg-black/35 transition-opacity duration-200",
-            showSpinner ? "opacity-100" : "opacity-0"
-          )}
+          className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center bg-black/35"
         >
-          <div className="absolute inset-0 animate-pulse bg-gradient-to-br from-white/[0.03] via-white/[0.08] to-white/[0.03]" />
+          <div className="absolute inset-0 motion-safe:animate-pulse bg-gradient-to-br from-white/[0.03] via-white/[0.08] to-white/[0.03]" />
           <span
             role="progressbar"
             aria-label="Loading image"
@@ -129,7 +142,7 @@ export function LoadingImage({
         ref={setImgNode}
         src={src}
         alt={alt}
-        loading={loading ?? (eager ? "eager" : "lazy")}
+        loading={loadMode}
         fetchpriority={fetchPriority}
         decoding={decoding}
         draggable={draggable}
@@ -143,7 +156,7 @@ export function LoadingImage({
           onError?.(event);
         }}
         className={cn(
-          "h-full w-full transition-[opacity,transform] ease-out",
+          "h-full w-full motion-safe:transition-[opacity,transform] ease-out motion-reduce:!duration-0",
           loaded ? "opacity-100" : "opacity-0",
           imgClassName
         )}

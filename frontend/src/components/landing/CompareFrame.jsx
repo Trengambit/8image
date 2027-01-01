@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { Infinity as InfinityIcon, Maximize2 } from "lucide-react";
+import { ChevronsLeftRight, Maximize2 } from "lucide-react";
 import { LoadingImage } from "@/components/LoadingImage";
 import { cn } from "@/lib/utils";
 
@@ -10,16 +10,14 @@ import { cn } from "@/lib/utils";
  * the original and the enhanced frame. A click/tap without dragging calls
  * `onOpen` so the gallery tiles open the fullscreen viewer naturally.
  *
- * `fit="contain"` keeps the full hero frame visible; `fit="cover"` lets the
- * gallery wall fill each tile's natural aspect without letterboxing.
+ * The split belongs to this frame. Moving it should not re-render all the
+ * other photos on the page. A different sample mounts with a fresh split.
  */
 export function CompareFrame({
   beforeSrc,
   afterSrc,
   beforeAlt = "Before",
   afterAlt = "After",
-  position,
-  onPosition,
   onOpen,
   openLabel,
   showOpenChip = true,
@@ -42,28 +40,20 @@ export function CompareFrame({
     startX: 0,
     startY: 0,
   });
-  const [localPosition, setLocalPosition] = useState(52);
-  const controlled = typeof position === "number";
-  const rawPosition = controlled ? position : localPosition;
-  const clamp = Math.max(0, Math.min(100, Number.isFinite(rawPosition) ? rawPosition : 52));
-
-  const setPosition = (next) => {
-    if (controlled) {
-      onPosition?.(next);
-    } else {
-      setLocalPosition(next);
-      onPosition?.(next);
-    }
-  };
+  const [position, setPosition] = useState(50);
 
   const updateFromClientX = (clientX) => {
     const rect = frameRef.current?.getBoundingClientRect();
     if (!rect?.width) return;
     const pct = ((clientX - rect.left) / rect.width) * 100;
-    setPosition(Math.max(0, Math.min(100, pct)));
+    setPosition(Math.min(100, Math.max(0, Math.round(pct * 10) / 10)));
   };
 
   const handlePointerDown = (event) => {
+    if (!event.isPrimary) {
+      dragRef.current.active = false;
+      return;
+    }
     if (event.pointerType === "mouse" && event.button !== 0) return;
     if (event.target?.closest?.("button")) return;
     dragRef.current = {
@@ -84,7 +74,13 @@ export function CompareFrame({
     const drag = dragRef.current;
     if (!drag.active || event.pointerId !== drag.pointerId) return;
     if (!drag.moved) {
-      if (Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) < 5) return;
+      const dx = Math.abs(event.clientX - drag.startX);
+      const dy = Math.abs(event.clientY - drag.startY);
+      if (Math.max(dx, dy) < 6) return;
+      if (event.pointerType === "touch" && dy > dx) {
+        drag.active = false;
+        return;
+      }
       drag.moved = true;
     }
     updateFromClientX(event.clientX);
@@ -116,7 +112,7 @@ export function CompareFrame({
       onPointerUp={(event) => handlePointerEnd(event, false)}
       onPointerCancel={(event) => handlePointerEnd(event, true)}
       className={cn(
-        "group/compare relative w-full cursor-ew-resize touch-pan-y select-none overflow-hidden bg-black focus-within:ring-2 focus-within:ring-inset focus-within:ring-orange-400/80",
+        "group/compare relative w-full cursor-ew-resize touch-pan-y touch-pinch-zoom select-none overflow-hidden bg-black focus-within:outline focus-within:outline-2 focus-within:outline-orange-400/80",
         aspectClass,
         className
       )}
@@ -126,11 +122,11 @@ export function CompareFrame({
         type="range"
         min="0"
         max="100"
-        step="0.1"
-        value={clamp}
+        step="1"
+        value={position}
         onChange={(event) => setPosition(Number(event.target.value))}
         aria-label={rangeLabel}
-        aria-valuetext={`${Math.round(clamp)}% before, ${Math.round(100 - clamp)}% after`}
+        aria-valuetext={`${Math.round(position)}% before, ${100 - Math.round(position)}% after`}
         className="sr-only"
       />
       <LoadingImage
@@ -144,7 +140,7 @@ export function CompareFrame({
       />
       <div
         className="pointer-events-none absolute inset-0"
-        style={{ clipPath: `inset(0 ${100 - clamp}% 0 0)` }}
+        style={{ clipPath: `inset(0 ${100 - position}% 0 0)` }}
       >
         <LoadingImage
           src={beforeSrc}
@@ -160,7 +156,7 @@ export function CompareFrame({
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-y-0 z-10 w-[2px] -translate-x-1/2 bg-orange-500 shadow-[0_0_18px_rgba(249,115,22,0.65)]"
-        style={{ left: `${clamp}%` }}
+        style={{ left: `${position}%` }}
       />
       <div
         aria-hidden="true"
@@ -168,17 +164,18 @@ export function CompareFrame({
           "pointer-events-none absolute z-20 flex -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-orange-300/70 bg-orange-500 text-black shadow-[0_8px_28px_rgba(0,0,0,0.55)] transition-transform duration-200 group-hover/compare:scale-105",
           handleSize
         )}
-        style={{ left: `${clamp}%`, top: "50%" }}
+        style={{ left: `${position}%`, top: "50%" }}
       >
-        <InfinityIcon className={handleIcon} strokeWidth={2.6} />
+        <ChevronsLeftRight className={handleIcon} strokeWidth={2.6} />
       </div>
       {showLabels && (
         <>
           <span
             className={cn(
               "pointer-events-none absolute z-20 rounded-[5px] border border-white/15 bg-black/65 font-display font-semibold uppercase leading-none tracking-[0.16em] text-white/90 shadow-lg backdrop-blur-sm",
-              compact ? "px-2 py-1 text-[9.5px]" : "px-2.5 py-1.5 text-[10px]",
-              tagLayout
+              compact ? "hidden px-2 py-1 text-[9.5px] md:inline" : "px-2.5 py-1.5 text-[10px]",
+              tagLayout,
+              position < 30 && "invisible"
             )}
           >
             {beforeLabel}
@@ -186,8 +183,9 @@ export function CompareFrame({
           <span
             className={cn(
               "pointer-events-none absolute z-20 rounded-[5px] bg-orange-500 font-display font-semibold uppercase leading-none tracking-[0.16em] text-black shadow-lg",
-              compact ? "px-2 py-1 text-[9.5px]" : "px-2.5 py-1.5 text-[10px]",
-              tagLayoutRight
+              compact ? "hidden px-2 py-1 text-[9.5px] md:inline" : "px-2.5 py-1.5 text-[10px]",
+              tagLayoutRight,
+              position > 70 && "invisible"
             )}
           >
             {afterLabel}
@@ -205,11 +203,12 @@ export function CompareFrame({
           aria-label={openLabel || "Open fullscreen before and after viewer"}
           className={cn(
             "absolute bottom-3 right-3 z-30 inline-flex min-h-11 items-center gap-1.5 rounded-full border border-white/20 bg-black/70 px-3.5 py-2 font-display text-[10px] font-semibold uppercase tracking-[0.14em] text-white backdrop-blur transition-colors hover:border-orange-500/70 hover:text-orange-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/70",
+            "max-sm:bottom-2 max-sm:right-2 max-sm:h-11 max-sm:w-11 max-sm:justify-center max-sm:p-0",
             compact && "bottom-2.5 right-2.5 min-h-10 px-3"
           )}
         >
           <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
-          Open fullscreen
+          <span className="hidden sm:inline">Open fullscreen</span>
         </button>
       )}
     </div>
