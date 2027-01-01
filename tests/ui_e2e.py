@@ -121,6 +121,76 @@ def page_location(page):
     return parsed.path, {key: values[-1] for key, values in parse_qs(parsed.query).items()}
 
 
+def photo_action_labels(scope):
+    """Return the action labels without their adjacent question-mark buttons."""
+    buttons = scope.locator("button:not([data-action-help])")
+    return [label.strip() for label in buttons.all_inner_texts() if label.strip()]
+
+
+def check_other_versions(scope, surface, *, editor=False):
+    """Exercise one disclosure, leaving it open for the caller to choose a file."""
+    prefix = "editor" if editor else "showcase"
+    primary = scope.get_by_test_id("editor-download" if editor else "showcase-download-edited").first
+    toggle = scope.get_by_test_id(f"{prefix}-versions-toggle").first
+    original = scope.get_by_test_id(f"{prefix}-download-original").first
+    enhanced = scope.get_by_test_id(f"{prefix}-download-raw").first
+    check(
+        f"{surface} defaults to Download with Other versions collapsed",
+        primary.is_visible()
+        and primary.inner_text().strip() == "Download"
+        and toggle.inner_text().strip() == "Other versions"
+        and toggle.get_attribute("aria-expanded") == "false"
+        and original.is_hidden()
+        and enhanced.is_hidden(),
+    )
+    toggle.click()
+    original.wait_for(state="visible", timeout=4000)
+    check(
+        f"{surface} reveals Original photo and Enhanced 8K with help for each action",
+        toggle.get_attribute("aria-expanded") == "true"
+        and original.get_attribute("aria-label") == "Original photo"
+        and enhanced.is_visible()
+        and enhanced.get_attribute("aria-label") == "Enhanced 8K"
+        and all(
+            scope.get_by_role("button", name=f"Help for {label}", exact=True).first.is_visible()
+            for label in ("Download", "Other versions", "Original photo", "Enhanced 8K")
+        ),
+    )
+
+
+def check_saved_download(page, button, generation_id, reference, surface):
+    """A direct Download should render the same photo without changing the saved recipe."""
+    requests = []
+    prefix = f"/api/generations/{generation_id}/"
+
+    def observe(request):
+        path = urlparse(request.url).path
+        if request.method == "POST" and path in {prefix + op for op in ("edits", "finalize", "render")}:
+            requests.append(path)
+
+    page.on("request", observe)
+    try:
+        with page.expect_download(timeout=90000) as download_info:
+            button.click()
+        download = download_info.value
+        success = page.get_by_test_id("download-success")
+        success.wait_for(state="visible", timeout=15000)
+        with Image.open(reference) as expected, Image.open(download.path()) as actual:
+            check(
+                f"{surface} downloads the saved photo with a single render and no new save",
+                requests == [prefix + "render"]
+                and page.get_by_role("dialog", name="Edit and crop image").count() == 0
+                and actual.format == "PNG"
+                and actual.size == expected.size
+                and ImageChops.difference(actual.convert("RGB"), expected.convert("RGB")).getbbox() is None,
+                (requests, actual.size, expected.size, download.suggested_filename),
+            )
+        success.get_by_role("button", name="Done", exact=True).click()
+        success.wait_for(state="detached", timeout=5000)
+    finally:
+        page.remove_listener("request", observe)
+
+
 class UI:
     def __init__(self, browser, *, viewport=None, mobile=False, dnt=False, allow_clipboard=False):
         self.browser = browser
@@ -388,7 +458,7 @@ def test_public_pages(browser):
         and gallery_meta["ogUrl"] == origin + "/showcase"
         and gallery_meta["title"] == "Community — Real 8image before & after results"
         and gallery_meta["description"]
-        == "Browse real 8image before/after results shared in the Community. Free to use, no attribution required — download the full-resolution original, raw 8K or final edit."
+        == "Browse real 8image before/after results shared in the Community. Free to use, no attribution required — download the full-resolution original, enhanced 8K or final edit."
         and gallery_meta["ogTitle"] == "Community — 8image before & after results"
         and gallery_meta["ogDescription"]
         == "See real before/after results enhanced with 8image and explore the Community."
@@ -760,8 +830,10 @@ def test_public_pages(browser):
         "downscaled previews" in showcase_text and "download-only" in showcase_text,
     )
     check(
-        "Community copy describes the creator's final edit, 3 downloads and no credit required",
-        "original, raw 8k and final edit" in showcase_text
+        "Community explains the default final edit, other versions and no credit required",
+        "original photo" in showcase_text
+        and "enhanced 8k" in showcase_text
+        and "other versions" in showcase_text
         and "creator's own final edit" in showcase_text
         and "no credit required" in showcase_text
         and "no login" in showcase_text,
@@ -795,19 +867,57 @@ def test_public_pages(browser):
         card_final_srcs[:3],
     )
     card_downloads = page.evaluate(
-        """() => Array.from(document.querySelectorAll('[data-testid^="showcase-download-"]')).map((el) => ({
+        """() => Array.from(document.querySelectorAll('a[data-testid^="showcase-download-"]')).map((el) => ({
             id: el.dataset.testid,
             href: el.getAttribute('href'),
             download: el.hasAttribute('download'),
+            visible: el.getClientRects().length > 0,
         }))"""
     )
     check(
-        "every Community card has Original, Raw 8K and Final edit downloads",
+        "every Community card offers three downloads with only the final edit visible initially",
         len(card_downloads) == len(public_entries) * 3
-        and all(link["download"] for link in card_downloads),
+        and page.get_by_test_id("showcase-versions-toggle").count() == len(public_entries)
+        and all(
+            link["download"] and link["visible"] == (link["id"] == "showcase-download-edited")
+            for link in card_downloads
+        ),
         len(card_downloads),
     )
     first_entry = public_entries[0]
+
+    # Hover and keyboard help must explain the action without starting a download.
+    help_button = page.get_by_role("button", name="Help for Download", exact=True).first
+    tooltip = page.get_by_role("tooltip")
+    # Start with the pointer away from the card. Separate the page scroll
+    # from the real hover so Firefox hit-tests the settled button position.
+    page.mouse.move(1, 1)
+    help_button.evaluate("""el => {
+        el.scrollIntoView({block: "center", behavior: "instant"});
+        return new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    }""")
+    help_button.hover()
+    tooltip.wait_for(state="visible", timeout=4000)
+    help_text = tooltip.inner_text().strip()
+    check(
+        "hovering over Download help explains the creator's edit",
+        "edit" in help_text.lower() and help_button.get_attribute("data-action-help") is not None,
+        help_text,
+    )
+    page.mouse.move(1, 1)
+    tooltip.wait_for(state="hidden", timeout=4000)
+    help_button.focus()
+    tooltip.wait_for(state="visible", timeout=4000)
+    keyboard_text = tooltip.inner_text().strip()
+    page.keyboard.press("Escape")
+    tooltip.wait_for(state="hidden", timeout=4000)
+    check(
+        "focus reveals the same help and Escape dismisses it without moving focus",
+        keyboard_text == help_text
+        and help_button.evaluate("el => el === document.activeElement")
+        and page.get_by_role("dialog").count() == 0,
+        keyboard_text,
+    )
 
     def download_count_for(entry_id):
         items = page.request.get(BASE + "/api/showcase?limit=100").json().get("items") or []
@@ -889,6 +999,17 @@ def test_public_pages(browser):
         )
 
     def trigger_download_at(testid, index=0, timeout=30000):
+        if testid in ("showcase-download-original", "showcase-download-raw"):
+            if BROWSER == "firefox":
+                js_click_testid("showcase-versions-toggle", index)
+                if not wait_until(lambda: page.evaluate(
+                    """([id, idx]) => !!document.querySelectorAll('[data-testid="' + id + '"]')
+                        [idx]?.getClientRects().length""",
+                    [testid, index],
+                )):
+                    raise CheckFailure(f"Other versions did not reveal {testid}")
+            else:
+                page.get_by_test_id("showcase-versions-toggle").nth(index).click()
         if BROWSER == "firefox":
             js_click_testid(testid, index)
             return None
@@ -923,7 +1044,7 @@ def test_public_pages(browser):
                         .find(d => (d.getAttribute('aria-label') || '').endsWith('before and after viewer'));
                     if (!v) return false;
                     const a = [...v.querySelectorAll('a[download]')]
-                        .find(x => (x.innerText || '').trim() === text);
+                        .find(x => (x.getAttribute('aria-label') || x.innerText || '').trim() === text);
                     if (a) a.click();
                     return !!a;
                 }""",
@@ -1058,7 +1179,7 @@ def test_public_pages(browser):
         )
     }
     check(
-        "fullscreen viewer offers Original, Raw 8K and Final edit downloads",
+        "fullscreen viewer links to the original, enhanced and edited downloads",
         viewer_downloads
         == {
             "showcase-download-original": first_entry["before"]["download_url"],
@@ -1067,6 +1188,9 @@ def test_public_pages(browser):
         },
         viewer_downloads,
     )
+    check_other_versions(viewer, "Community viewer")
+    viewer.get_by_test_id("showcase-versions-toggle").click()
+    viewer.get_by_test_id("showcase-download-original").wait_for(state="hidden", timeout=4000)
     check(
         "Community viewer titles the photo Photo by <maker> and offers Copy credit",
         viewer.get_by_text(
@@ -1198,12 +1322,15 @@ def test_public_pages(browser):
 
     # ── Optional post-download "Using this photo?" recognition prompt ──────
     prompt_dlg = page.get_by_role("dialog", name="Using this photo?", exact=True)
+    check_other_versions(page, "Community card")
     raw_dl = trigger_download(page.get_by_test_id("showcase-download-raw").first)
     prompt_dlg.wait_for(state="visible", timeout=8000)
     prompt_text = prompt_dlg.inner_text()
     check(
-        "a card download starts the file and opens the optional Using this photo? prompt",
+        "choosing Enhanced 8K downloads it, collapses Other versions and opens the optional prompt",
         (raw_dl is None or "-8k." in (raw_dl.suggested_filename or ""))
+        and page.get_by_test_id("showcase-versions-toggle").first.get_attribute("aria-expanded") == "false"
+        and page.get_by_test_id("showcase-download-raw").first.is_hidden()
         and "Tell Museum facade how you're using it — it's optional." in prompt_text
         and "No credit required" in prompt_text
         and "What are you using it for?" in prompt_text,
@@ -1284,7 +1411,7 @@ def test_public_pages(browser):
     ui = UI(browser)
     page = ui.page
     page.goto(BASE + "/showcase", wait_until="networkidle")
-    page.get_by_test_id("showcase-download-original").first.wait_for(
+    page.get_by_test_id("showcase-versions-toggle").first.wait_for(
         state="visible", timeout=10000
     )
     prompt_dlg = page.get_by_role("dialog", name="Using this photo?", exact=True)
@@ -1452,7 +1579,7 @@ def test_public_pages(browser):
     ui = UI(browser)
     page = ui.page
     page.goto(BASE + "/showcase", wait_until="networkidle")
-    page.get_by_test_id("showcase-download-raw").nth(1).wait_for(
+    page.get_by_test_id("showcase-versions-toggle").nth(1).wait_for(
         state="visible", timeout=10000
     )
     prompt_dlg = page.get_by_role("dialog", name="Using this photo?", exact=True)
@@ -1630,7 +1757,17 @@ def test_public_pages(browser):
         landing_viewer.get_by_text(f"Photo by {first_name}", exact=True).count() == 1,
         landing_viewer.get_by_text(re.compile("^Photo by ")).all_inner_texts(),
     )
-    landing_dl = trigger_viewer_link("Raw 8K")
+    landing_toggle = landing_viewer.get_by_role("button", name="Other versions", exact=True)
+    check(
+        "landing viewer also defaults to the final edit with the two other versions collapsed",
+        landing_toggle.get_attribute("aria-expanded") == "false"
+        and landing_viewer.locator("a[download]:visible").count() == 1
+        and landing_viewer.get_by_role("link", name="Download", exact=True).get_attribute("href")
+        == first_entry["edited"]["download_url"],
+    )
+    landing_toggle.click()
+    landing_viewer.get_by_role("link", name="Enhanced 8K", exact=True).wait_for(timeout=4000)
+    landing_dl = trigger_viewer_link("Enhanced 8K")
     if BROWSER == "firefox":
         prompt_visible = js_wait_prompt(True, 8000)
     else:
@@ -2089,14 +2226,17 @@ def test_help_tutorial_page(browser):
     guide = page.request.get(BASE + "/help/8image-help-guide.txt")
     guide_text = guide.text().lower()
     check(
-        "downloadable written guide is served and covers the Phase 2 editor flow",
+        "downloadable written guide explains the five-step editor and download options",
         guide.ok
         and "text/plain" in (guide.headers.get("content-type") or "")
         and len(guide_text) > 10000
         and "press one more time to unlock" in guide_text
-        and "edit & finalize" in guide_text
+        and "edit & download" in guide_text
         and "five steps" in guide_text
-        and "original, raw 8k" in guide_text
+        and "save photo" in guide_text
+        and "other versions" in guide_text
+        and "original photo" in guide_text
+        and "enhanced 8k" in guide_text
         and "final edit" in guide_text
         and "double-tap" not in guide_text
         and "export size" not in guide_text,
@@ -2142,23 +2282,25 @@ def test_help_tutorial_page(browser):
     editor_step_ids = ["tab-size", "tab-crop", "tab-adjust", "tab-branding", "tab-finalize"]
     editor_tab_text = page.locator("#editor").inner_text().lower()
     check(
-        "editor chapter explains the five steps in order: Size, Crop, Adjust, Brand, Finalize",
+        "editor chapter explains the five steps in order: Size, Crop, Adjust, Brand, Finish",
         all(page.locator(f"#{sid}").count() == 1 for sid in editor_step_ids)
         and [
             page.locator(f"#{sid}").inner_text().split("\n")[1].strip()
             for sid in editor_step_ids
         ]
-        == ["Size", "Crop", "Adjust", "Brand", "Finalize"]
-        and "finalize is the single gate" in editor_tab_text
-        and "edit & finalize" in editor_tab_text,
+        == ["Size", "Crop", "Adjust", "Brand", "Finish"]
+        and "save photo" in editor_tab_text
+        and "edit & download" in editor_tab_text,
         [page.locator(f"#{sid}").inner_text().split("\n")[:2] for sid in editor_step_ids],
     )
     gallery_help_text = page.locator("#gallery").inner_text().lower()
     check(
         "gallery chapter documents the 3 downloads and that visitors cannot edit",
         "three downloads" in gallery_help_text
-        and "download the original, raw 8k or final edit" in gallery_help_text
-        and "no visitor editing mode" in gallery_help_text,
+        and "other versions" in gallery_help_text
+        and "original photo" in gallery_help_text
+        and "enhanced 8k" in gallery_help_text
+        and "visitors cannot edit" in gallery_help_text,
         gallery_help_text[:180],
     )
     mobile_help_text = page.locator("#mobile").inner_text().lower()
@@ -2228,7 +2370,8 @@ def test_help_tutorial_page(browser):
         "phone clip steps & transcript explain the red lock and Press one more time to unlock",
         "press one more time to unlock" in mobile_details
         and "red" in mobile_details
-        and "finalize" in mobile_details
+        and "finish" in mobile_details
+        and "save photo" in mobile_details
         and len(mobile_article.locator("details.help-demo-details ol li").all()) >= 6,
         len(mobile_details),
     )
@@ -2420,9 +2563,10 @@ def test_help_tutorial_page(browser):
     required_controls = [
         "reset crop, size & adjustments",
         "close editor (x)",
-        "edit & finalize",
-        "finalize",
-        "download final image",
+        "edit & download",
+        "save photo",
+        "download",
+        "other versions",
         "keep editing",
         "add branding / remove branding",
         "show logo",
@@ -2434,12 +2578,11 @@ def test_help_tutorial_page(browser):
         "expand / exit fullscreen",
         "branding block on the preview",
         "upload svg logo / replace svg logo",
-        "download watermarked 8k (free trial)",
+        "download (free trial)",
         "update community post",
-        "download original",
-        "download raw 8k",
-        "download final edit",
-        "editing mode (community)",
+        "original photo",
+        "enhanced 8k",
+        "other versions (community)",
         "compare",
     ]
     missing_controls = [term for term in required_controls if term not in ref_text]
@@ -2624,7 +2767,7 @@ def test_help_tutorial_page(browser):
 @section
 def test_editor_preview_pipeline_and_branding(browser):
     """Five-step normal editor from a fresh admin result: Size -> Crop ->
-    Adjust -> Brand -> Finalize; draft auto-save; Finalize gate + unlock;
+    Adjust -> Brand -> Finish; draft auto-save and explicit Save photo;
     cropped-only Adjust preview; four sliders with relative quick nudges;
     branded final download; Community submit of the unbranded final edit."""
     import base64
@@ -2755,7 +2898,7 @@ def test_editor_preview_pipeline_and_branding(browser):
     page.get_by_text("Photo ready", exact=False).wait_for(timeout=15000)
     page.get_by_role("button", name="Enhance to 8K", exact=True).click()
     page.locator('img[alt="Enhanced"]').first.wait_for(state="visible", timeout=30000)
-    page.get_by_text("Enhanced at 8K", exact=False).first.wait_for(timeout=10000)
+    page.get_by_text("Your 8K photo is ready.", exact=False).first.wait_for(timeout=10000)
     page.wait_for_timeout(500)
     hist = page.request.get(BASE + "/api/history").json()["items"]
     gid = hist[0]["id"]
@@ -2767,11 +2910,12 @@ def test_editor_preview_pipeline_and_branding(browser):
 
     actions = page.get_by_test_id("result-actions")
     actions.wait_for(state="visible", timeout=8000)
-    action_labels = [label.strip() for label in actions.locator("button").all_inner_texts()]
+    action_labels = photo_action_labels(actions)
     check(
-        "paid/admin result actions are Edit & finalize + Compare, with no direct download or submit",
-        action_labels == ["Edit & finalize", "Compare"]
+        "paid/admin result actions are Edit & download + Compare, with no direct download or submit",
+        action_labels == ["Edit & download", "Compare"]
         and page.get_by_test_id("open-editor").count() == 1
+        and page.get_by_test_id("generator-download-final").count() == 0
         and page.get_by_test_id("download-unedited").count() == 0
         and page.get_by_test_id("submit-to-gallery").count() == 0,
         action_labels,
@@ -2781,7 +2925,11 @@ def test_editor_preview_pipeline_and_branding(browser):
     dialog = page.get_by_role("dialog", name="Edit and crop image")
     dialog.wait_for(state="visible", timeout=8000)
     page.wait_for_timeout(400)
-    check("editor dialog opens from Edit & finalize", True)
+    check(
+        "Edit & download opens the editor with a matching title and Finish tab",
+        dialog.get_by_role("heading", name="Edit & download", exact=True).is_visible()
+        and dialog.get_by_role("tab", name="Finish", exact=True).is_visible(),
+    )
     check(
         "editor is full-screen on desktop",
         dialog.evaluate(
@@ -2793,7 +2941,7 @@ def test_editor_preview_pipeline_and_branding(browser):
         "els => els.map(e => e.dataset.testid)"
     )
     check(
-        "editor tabs are ordered Size, Crop, Adjust, Brand, Finalize",
+        "editor tabs are ordered Size, Crop, Adjust, Brand, Finish",
         tab_ids
         == [
             "editor-tab-size",
@@ -2879,7 +3027,7 @@ def test_editor_preview_pipeline_and_branding(browser):
         )
     )
     check(
-        "editor tablist End/Home jump to Finalize and Size",
+        "editor tablist End/Home jump to Finish and Size",
         end_ok and home_ok,
         (end_ok, home_ok),
     )
@@ -3398,13 +3546,13 @@ def test_editor_preview_pipeline_and_branding(browser):
     page.unroute(font_meta_re, fake_font_meta)
     page.unroute(font_ttf_re, fake_font_ttf)
 
-    # -- Finalize: gate, unlock, final download -----------------------------
+    # -- Finish: save, unlock, final download -----------------------------
     dialog.get_by_test_id("editor-tab-finalize").click()
     page.wait_for_timeout(650)
     summary_text = dialog.get_by_test_id("editor-finalize-summary").inner_text()
     summary_flat = summary_text.replace(",", "")
     check(
-        "Finalize summarises the target, adjustments and branding",
+        "Finish summarises the target, adjustments and branding",
         "1080 × 1080 px" in summary_flat
         and "Tilt +12.0°" in summary_flat
         and "Rotate +37.0°" in summary_flat
@@ -3414,7 +3562,7 @@ def test_editor_preview_pipeline_and_branding(browser):
         summary_text,
     )
     check(
-        "before Finalize there are no download, original/raw or gallery actions",
+        "before Save photo there are no download, original/raw or gallery actions",
         dialog.get_by_test_id("editor-finalize").count() == 1
         and dialog.get_by_test_id("editor-download").count() == 0
         and dialog.get_by_test_id("editor-download-original").count() == 0
@@ -3422,8 +3570,10 @@ def test_editor_preview_pipeline_and_branding(browser):
         and dialog.get_by_test_id("editor-gallery-submit").count() == 0,
     )
     check(
-        "Finalize panel starts as a draft",
-        "Draft" in dialog.get_by_test_id("editor-finalize-state").inner_text(),
+        "Finish starts with a draft and Save photo",
+        dialog.get_by_test_id("editor-finalize-state").inner_text() == "Draft"
+        and dialog.get_by_test_id("editor-finalize").inner_text().strip() == "Save photo"
+        and dialog.get_by_role("button", name="Help for Save photo", exact=True).is_visible(),
         dialog.get_by_test_id("editor-finalize-state").inner_text(),
     )
     check(
@@ -3438,12 +3588,12 @@ def test_editor_preview_pipeline_and_branding(browser):
     page.wait_for_timeout(400)
     final_actions_text = dialog.get_by_test_id("editor-final-actions").inner_text()
     check(
-        "Finalize unlocks the final download, gallery and Original / Raw 8K actions",
-        dialog.get_by_test_id("editor-finalize-state").inner_text() == "Finalized"
-        and "Download final image" in final_actions_text
-        and "Share with Community" in final_actions_text
-        and "Original" in final_actions_text
-        and "Raw 8K" in final_actions_text
+        "Save photo replaces the save controls with Download, Other versions and Community sharing",
+        dialog.get_by_test_id("editor-finalize-state").inner_text() == "Saved"
+        and dialog.get_by_test_id("editor-finalize").count() == 0
+        and dialog.get_by_test_id("editor-done").count() == 0
+        and dialog.get_by_test_id("editor-keep-editing").count() == 0
+        and dialog.get_by_role("button", name="Help for Share with Community", exact=True).is_visible()
         and dialog.get_by_test_id("editor-gallery-submit").inner_text().strip()
         == "Share with Community",
         final_actions_text,
@@ -3451,7 +3601,7 @@ def test_editor_preview_pipeline_and_branding(browser):
     orig_href = dialog.get_by_test_id("editor-download-original").get_attribute("href")
     raw_href = dialog.get_by_test_id("editor-download-raw").get_attribute("href")
     check(
-        "Finalize exposes the Original and Raw 8K download links for this generation",
+        "Other versions links match the original and enhanced files for this generation",
         orig_href == f"/api/generations/{gid}/original?download=1"
         and raw_href == f"/api/generations/{gid}/file?download=1",
         (orig_href, raw_href),
@@ -3461,7 +3611,7 @@ def test_editor_preview_pipeline_and_branding(browser):
         timeout=5000,
     )
     check(
-        "Finalize success moves focus to Download final",
+        "Save photo moves focus to Download",
         page.evaluate("() => document.activeElement?.getAttribute('data-testid')")
         == "editor-download",
         page.evaluate("() => document.activeElement?.outerHTML?.slice(0, 120)"),
@@ -3471,7 +3621,7 @@ def test_editor_preview_pipeline_and_branding(browser):
     )["edits"]
     finalized_edit = finalized_edits[-1]
     check(
-        "Finalize persists finalized=true with the tilt side and branding recipe",
+        "Save photo persists finalized=true with the tilt side and branding recipe",
         finalized_edit.get("finalized") is True
         and bool(finalized_edit.get("finalized_at"))
         and near(finalized_edit.get("rotation"), 37)
@@ -3483,14 +3633,18 @@ def test_editor_preview_pipeline_and_branding(browser):
         finalized_edit,
     )
 
-    # Finalize panel's Keep editing goes to Adjust and returns focus to its tab.
-    dialog.get_by_test_id("editor-keep-editing").click()
+    check_other_versions(dialog, "Saved Finish panel", editor=True)
+    dialog.get_by_test_id("editor-versions-toggle").click()
+    dialog.get_by_test_id("editor-download-raw").wait_for(state="hidden", timeout=4000)
+
+    # Saved photos remain editable via the tabs without a second navigation row.
+    dialog.get_by_test_id("editor-tab-adjust").click()
     page.wait_for_function(
         "() => document.activeElement?.getAttribute('data-testid') === 'editor-tab-adjust'",
         timeout=5000,
     )
     check(
-        "Finalize panel Keep editing returns to Adjust with focus on its tab",
+        "selecting Adjust from Finish moves focus and restores its controls",
         dialog.get_by_test_id("editor-tab-adjust").get_attribute("aria-selected") == "true"
         and dialog.get_by_test_id("editor-tab-adjust").evaluate(
             "el => el === document.activeElement"
@@ -3524,9 +3678,9 @@ def test_editor_preview_pipeline_and_branding(browser):
         progress = dialog.get_by_test_id("editor-progress")
         progress.wait_for(state="visible", timeout=6000)
         check(
-            "finalizing shows a progress bar while preparing the final 8K PNG",
+            "Download shows a progress bar while preparing the saved PNG",
             progress.get_by_role("progressbar").count() == 1
-            and "Preparing final 8K PNG" in progress.inner_text(),
+            and "Preparing your PNG" in progress.inner_text(),
             progress.inner_text(),
         )
     download = download_info.value
@@ -3572,9 +3726,9 @@ def test_editor_preview_pipeline_and_branding(browser):
     check(
         "download success view offers Done, Keep editing and Share with Community",
         "Download complete" in success.inner_text()
-        and [label.strip() for label in success.locator("button").all_inner_texts()]
+        and photo_action_labels(success)
         == ["Done", "Keep editing", "Share with Community"],
-        success.locator("button").all_inner_texts(),
+        photo_action_labels(success),
     )
     page.wait_for_function(
         "() => document.activeElement?.getAttribute('data-testid') === 'editor-success-done'",
@@ -3592,8 +3746,8 @@ def test_editor_preview_pipeline_and_branding(browser):
     )
     page.wait_for_timeout(400)
     check(
-        "Keep editing returns to the finalized Finalize step with focus on its tab",
-        dialog.get_by_test_id("editor-finalize-state").inner_text() == "Finalized"
+        "Keep editing returns to the saved Finish step with focus on its tab",
+        dialog.get_by_test_id("editor-finalize-state").inner_text() == "Saved"
         and dialog.get_by_test_id("editor-tab-finalize").get_attribute("aria-selected") == "true"
         and dialog.get_by_test_id("editor-download").is_visible()
         and dialog.get_by_test_id("editor-tab-finalize").evaluate(
@@ -3617,13 +3771,13 @@ def test_editor_preview_pipeline_and_branding(browser):
         ),
     )
 
-    # Any later edit invalidates the Finalize gate until Finalize is pressed again.
+    # Any later edit returns the saved recipe to a draft.
     dialog.get_by_test_id("editor-rotation-plus1").click()
     page.wait_for_timeout(250)
     dialog.get_by_test_id("editor-tab-finalize").click()
     page.wait_for_timeout(500)
     check(
-        "any edit after Finalize locks the final actions again until re-Finalize",
+        "changing a saved photo hides downloads until Save photo is pressed again",
         "Draft" in dialog.get_by_test_id("editor-finalize-state").inner_text()
         and dialog.get_by_test_id("editor-download").count() == 0
         and dialog.get_by_test_id("editor-finalize").count() == 1,
@@ -3640,7 +3794,7 @@ def test_editor_preview_pipeline_and_branding(browser):
             break
         page.wait_for_timeout(200)
     check(
-        "editing after Finalize auto-saves the new draft and clears finalized",
+        "editing a saved photo auto-saves a new draft and clears finalized",
         refinal_draft is not None
         and refinal_draft.get("finalized") is False
         and refinal_draft.get("finalized_at") is None,
@@ -3650,11 +3804,11 @@ def test_editor_preview_pipeline_and_branding(browser):
     dialog.get_by_test_id("editor-download").wait_for(state="visible", timeout=15000)
     page.wait_for_timeout(300)
     check(
-        "re-Finalize unlocks the final actions again",
-        dialog.get_by_test_id("editor-finalize-state").inner_text() == "Finalized",
+        "saving the revised photo unlocks the final actions again",
+        dialog.get_by_test_id("editor-finalize-state").inner_text() == "Saved",
     )
 
-    # Quick draft-race: make an edit and press Finalize before the ~600ms draft
+    # Quick draft-race: make an edit and press Save photo before the ~600ms draft
     # debounce has fired; the finalized recipe must hold the latest value and no
     # stale draft may overwrite it afterwards.
     dialog.get_by_test_id("editor-tab-adjust").click()
@@ -3669,19 +3823,19 @@ def test_editor_preview_pipeline_and_branding(browser):
         it for it in page.request.get(BASE + "/api/history").json()["items"] if it["id"] == gid
     )["edits"][-1]
     check(
-        "quick edit + immediate Finalize keeps the latest rotation finalized (no stale draft wins)",
+        "quick edit + immediate Save photo keeps the latest rotation (no stale draft wins)",
         race_edit.get("finalized") is True
         and near(race_edit.get("rotation"), 39)
         and bool(race_edit.get("finalized_at")),
         race_edit,
     )
     check(
-        "quick-finalize keeps the final actions unlocked",
-        dialog.get_by_test_id("editor-finalize-state").inner_text() == "Finalized"
+        "saving immediately keeps the final actions unlocked",
+        dialog.get_by_test_id("editor-finalize-state").inner_text() == "Saved"
         and dialog.get_by_test_id("editor-download").count() == 1,
     )
 
-    # -- Community submit from Finalize (admin publishes immediately) --
+    # -- Community submit from Finish (admin publishes immediately) --
     dialog.get_by_test_id("editor-gallery-submit").click()
     submit_modal = page.get_by_role("dialog", name="Share with Community")
     submit_modal.wait_for(state="visible", timeout=8000)
@@ -3708,10 +3862,10 @@ def test_editor_preview_pipeline_and_branding(browser):
         ),
     )
     check(
-        "Finalize's Share with Community opens the submit modal describing all three public versions",
+        "The Finish step's Share with Community opens the submit modal describing all three public versions",
         "final edited version" in submit_modal.inner_text().lower()
         and "original photo" in submit_modal.inner_text().lower()
-        and "raw 8k" in submit_modal.inner_text().lower(),
+        and "enhanced 8k" in submit_modal.inner_text().lower(),
         submit_modal.inner_text()[:200],
     )
     submit_modal.get_by_test_id("showcase-display-name").fill("E2E Final Edit")
@@ -3731,7 +3885,7 @@ def test_editor_preview_pipeline_and_branding(browser):
     submit_modal.get_by_text("Your photo is live in the Community", exact=False).wait_for(
         timeout=40000
     )
-    check("admin Finalize submission is published immediately", True)
+    check("admin submission from Finish is published immediately", True)
     submit_modal.wait_for(state="detached", timeout=15000)
     status_pill = page.get_by_test_id("showcase-status")
     status_pill.wait_for(state="visible", timeout=8000)
@@ -3914,7 +4068,7 @@ def test_branding_edge_logo_only_and_touch_sliders(browser):
     page.get_by_text("Photo ready", exact=False).wait_for(timeout=15000)
     page.get_by_role("button", name="Enhance to 8K", exact=True).click()
     page.locator('img[alt="Enhanced"]').first.wait_for(state="visible", timeout=30000)
-    page.get_by_text("Enhanced at 8K", exact=False).first.wait_for(timeout=10000)
+    page.get_by_text("Your 8K photo is ready.", exact=False).first.wait_for(timeout=10000)
     page.wait_for_timeout(500)
     gid = page.request.get(BASE + "/api/history").json()["items"][0]["id"]
     page.get_by_test_id("open-editor").click()
@@ -4051,15 +4205,15 @@ def test_branding_edge_logo_only_and_touch_sliders(browser):
     page.wait_for_timeout(1000)
     check_edge("logo-only branding at the corner")
 
-    # The normal editor only unlocks the final download after Finalize.
+    # The normal editor only unlocks the final download after Save photo.
     dialog.get_by_test_id("editor-tab-finalize").click()
     page.wait_for_timeout(500)
     dialog.get_by_test_id("editor-finalize").click()
     dialog.get_by_test_id("editor-download").wait_for(state="visible", timeout=15000)
     page.wait_for_timeout(300)
     check(
-        "branding + Finalize unlock the final download for the logo-only recipe",
-        dialog.get_by_test_id("editor-finalize-state").inner_text() == "Finalized"
+        "branding + Save photo unlock the final download for the logo-only recipe",
+        dialog.get_by_test_id("editor-finalize-state").inner_text() == "Saved"
         and dialog.get_by_test_id("editor-download").count() == 1,
     )
 
@@ -4440,7 +4594,7 @@ def test_signup_verification_and_free_trial(browser):
     )
     page.get_by_role("button", name="Enhance to 8K", exact=True).click()
     page.locator('img[alt="Enhanced"]').first.wait_for(state="visible", timeout=30000)
-    page.get_by_text("Enhanced at 8K", exact=False).first.wait_for(timeout=10000)
+    page.get_by_text("Your watermarked 8K photo is ready.", exact=False).first.wait_for(timeout=10000)
     me = page.request.get(BASE + "/api/auth/me").json()
     check("free generation consumes one free credit", me["user"]["free_generations_remaining"] == 1)
     history = page.request.get(BASE + "/api/history").json()
@@ -4471,21 +4625,26 @@ def test_signup_verification_and_free_trial(browser):
         (free_chip.get_attribute("aria-label"), free_chip.inner_text()),
     )
     check(
-        "free-trial result keeps the direct watermarked download and exposes no editor or gallery submit",
+        "free-trial result offers Download and Compare with no editor or gallery submit",
         page.get_by_test_id("download-unedited").count() == 1
+        and page.get_by_test_id("download-unedited").inner_text().strip() == "Download"
+        and page.get_by_test_id("compare-button").is_visible()
+        and page.get_by_test_id("generator-download-final").count() == 0
         and page.get_by_test_id("open-editor").count() == 0
         and page.get_by_test_id("submit-to-gallery").count() == 0,
     )
 
-    # Free-trial History cards keep their direct download actions (no paid
-    # Edit & finalize flow) in both the card and the lightbox.
+    # Free trials have no retained original in My photos.
     page.locator("header").get_by_role("button", name="My photos", exact=True).click()
     page.get_by_role("heading", name="My photos", exact=True).wait_for(timeout=10000)
     page.get_by_test_id("history-download-8k").first.wait_for(timeout=10000)
     check(
-        "free-trial history card keeps direct Original/8K downloads and no Edit & finalize",
-        page.get_by_test_id("history-download-original").count() >= 1
-        and page.get_by_test_id("history-download-8k").count() >= 1
+        "free-trial cards offer Download without an unavailable original, Compare or editor",
+        page.get_by_test_id("history-download-original").count() == 0
+        and page.get_by_test_id("history-download-8k").first.inner_text().strip() == "Download"
+        and page.get_by_test_id("history-download-final").count() == 0
+        and page.get_by_role("button", name="Compare", exact=True).count() == 0
+        and page.get_by_role("button", name="Help for Download", exact=True).is_visible()
         and page.get_by_test_id("history-editing-mode").count() == 0
         and page.get_by_test_id("history-submit-gallery").count() == 0,
         {
@@ -4499,16 +4658,29 @@ def test_signup_verification_and_free_trial(browser):
     max_free.click()
     free_lightbox = page.get_by_role("dialog", name="Image preview", exact=True)
     free_lightbox.wait_for(state="visible", timeout=5000)
-    free_lightbox_buttons = free_lightbox.locator("button").all_inner_texts()
+    free_lightbox_buttons = photo_action_labels(free_lightbox)
     check(
-        "free-trial history lightbox keeps direct downloads and no editor",
+        "free-trial preview has a single Download without Compare or an unavailable original",
         free_lightbox.get_by_test_id("history-lightbox-edit").count() == 0
-        and any("Download original" in label for label in free_lightbox_buttons)
-        and any("Download 8K" in label for label in free_lightbox_buttons),
+        and free_lightbox.get_by_test_id("history-lightbox-download-8k").is_enabled()
+        and free_lightbox_buttons == ["Download"],
         free_lightbox_buttons,
     )
     page.keyboard.press("Escape")
     free_lightbox.wait_for(state="detached", timeout=4000)
+
+    with page.expect_download(timeout=30000) as history_dl:
+        page.get_by_test_id("history-download-8k").first.click()
+    success = page.get_by_test_id("download-success")
+    success.wait_for(state="visible", timeout=8000)
+    with Image.open(target) as expected, Image.open(history_dl.value.path()) as actual:
+        check(
+            "My photos downloads the same watermarked trial PNG as New photo",
+            actual.format == "PNG"
+            and expected.size == actual.size
+            and ImageChops.difference(expected.convert("RGB"), actual.convert("RGB")).getbbox() is None,
+        )
+    success.get_by_role("button", name="Done", exact=True).click()
 
     ui.screenshot("02-free-result")
     ui.check_errors("signup/verification/free trial")
@@ -4632,7 +4804,7 @@ def test_paid_generator_editor_and_history(browser):
 
     page.get_by_role("button", name="Enhance to 8K", exact=True).click()
     page.locator('img[alt="Enhanced"]').first.wait_for(state="visible", timeout=30000)
-    page.get_by_text("Enhanced at 8K", exact=False).first.wait_for(timeout=10000)
+    page.get_by_text("Your 8K photo is ready.", exact=False).first.wait_for(timeout=10000)
     me2 = page.request.get(BASE + "/api/auth/me").json()
     check(
         "paid generation consumes one token",
@@ -4650,15 +4822,16 @@ def test_paid_generator_editor_and_history(browser):
         hist["items"][0].get("showcase"),
     )
 
-    # Paid result actions: Edit & finalize + Compare only. No pre-finalize
-    # download, no direct gallery submit.
+    # An unsaved paid result needs Save photo before it can be downloaded or shared.
     actions = page.get_by_test_id("result-actions")
     actions.wait_for(state="visible", timeout=8000)
-    action_buttons = actions.locator("button")
-    action_labels = [action_buttons.nth(i).inner_text().strip() for i in range(action_buttons.count())]
+    action_labels = photo_action_labels(actions)
     check(
-        "paid result actions are Edit & finalize + Compare, with no direct download or submit",
-        action_labels == ["Edit & finalize", "Compare"]
+        "paid result actions are Edit & download + Compare, with no direct download or submit",
+        action_labels == ["Edit & download", "Compare"]
+        and actions.get_by_role("button", name="Help for Edit & download", exact=True).is_visible()
+        and actions.get_by_role("button", name="Help for Compare", exact=True).is_visible()
+        and page.get_by_test_id("generator-download-final").count() == 0
         and page.get_by_test_id("download-unedited").count() == 0
         and page.get_by_test_id("submit-to-gallery").count() == 0
         and page.get_by_test_id("showcase-status").count() == 0,
@@ -4713,12 +4886,17 @@ def test_paid_generator_editor_and_history(browser):
         maximize_enhanced.evaluate("el => el === document.activeElement"),
     )
 
-    # ── Editor: five steps, Size -> Crop -> Adjust -> Brand -> Finalize ────
+    # ── Editor: five steps, Size -> Crop -> Adjust -> Brand -> Finish ────
     page.get_by_test_id("open-editor").click()
     dialog = page.get_by_role("dialog", name="Edit and crop image")
     dialog.wait_for(state="visible", timeout=5000)
     page.wait_for_timeout(300)
-    check("editor dialog opens from Edit & finalize", True)
+    check(
+        "Edit & download opens the paid editor on Size with a Finish tab",
+        dialog.get_by_role("heading", name="Edit & download", exact=True).is_visible()
+        and dialog.get_by_test_id("editor-tab-size").get_attribute("aria-selected") == "true"
+        and dialog.get_by_role("tab", name="Finish", exact=True).is_visible(),
+    )
     check(
         "editor is full-screen on desktop",
         dialog.evaluate("el => { const r = el.getBoundingClientRect(); return r.width >= window.innerWidth - 2 && r.height >= window.innerHeight - 2; }"),
@@ -4727,7 +4905,7 @@ def test_paid_generator_editor_and_history(browser):
         "els => els.map(e => e.dataset.testid)"
     )
     check(
-        "paid editor tabs are ordered Size, Crop, Adjust, Brand, Finalize",
+        "paid editor tabs are ordered Size, Crop, Adjust, Brand, Finish",
         editor_tab_ids
         == [
             "editor-tab-size",
@@ -4807,7 +4985,7 @@ def test_paid_generator_editor_and_history(browser):
         )
     )
     check(
-        "editor tablist End/Home jump to Finalize and Size",
+        "editor tablist End/Home jump to Finish and Size",
         end_ok and home_ok,
         (end_ok, home_ok),
     )
@@ -4862,7 +5040,7 @@ def test_paid_generator_editor_and_history(browser):
     dialog.get_by_test_id("editor-tab-finalize").click()
     page.wait_for_timeout(400)
     check(
-        "out-of-range custom dimensions keep the Finalize gate disabled",
+        "out-of-range custom dimensions keep Save photo disabled",
         dialog.get_by_test_id("editor-finalize").is_disabled()
         and dialog.get_by_test_id("editor-download").count() == 0,
     )
@@ -4881,7 +5059,7 @@ def test_paid_generator_editor_and_history(browser):
     dialog.get_by_test_id("editor-tab-finalize").click()
     page.wait_for_timeout(400)
     check(
-        "valid custom dimensions enable the Finalize gate",
+        "valid custom dimensions enable Save photo",
         not dialog.get_by_test_id("editor-finalize").is_disabled(),
     )
     dialog.get_by_test_id("editor-tab-size").click()
@@ -5023,7 +5201,7 @@ def test_paid_generator_editor_and_history(browser):
         and page.get_by_text("+5.0°", exact=True).count() >= 1,
     )
 
-    # Draft auto-save before any Finalize: persisted, not finalized.
+    # Draft auto-save before Save photo: persisted, not finalized.
     draft_edit = None
     deadline = time.time() + 15
     while time.time() < deadline:
@@ -5046,25 +5224,28 @@ def test_paid_generator_editor_and_history(browser):
         draft_edit,
     )
 
-    # ── Finalize: gate, unlock, download, gallery handoff ──────────────────
+    # ── Finish: save, unlock, download, gallery handoff ──────────────────
     dialog.get_by_test_id("editor-tab-finalize").click()
     page.wait_for_timeout(600)
     check(
-        "before Finalize the editor exposes no download, Original/Raw or gallery actions",
+        "before Save photo the editor exposes no download, Original/Raw or gallery actions",
         dialog.get_by_test_id("editor-finalize").count() == 1
         and dialog.get_by_test_id("editor-download").count() == 0
         and dialog.get_by_test_id("editor-download-original").count() == 0
         and dialog.get_by_test_id("editor-download-raw").count() == 0
         and dialog.get_by_test_id("editor-gallery-submit").count() == 0
-        and "Draft" in dialog.get_by_test_id("editor-finalize-state").inner_text(),
+        and dialog.get_by_test_id("editor-finalize-state").inner_text() == "Draft"
+        and dialog.get_by_test_id("editor-finalize").inner_text().strip() == "Save photo",
     )
     dialog.get_by_test_id("editor-finalize").click()
     dialog.get_by_test_id("editor-download").wait_for(state="visible", timeout=15000)
     page.wait_for_timeout(400)
     check(
-        "Finalize unlocks download, Original / Raw 8K and Share with Community",
-        dialog.get_by_test_id("editor-finalize-state").inner_text() == "Finalized"
-        and dialog.get_by_test_id("editor-download").count() == 1
+        "Save photo unlocks Download, Other versions and Share with Community",
+        dialog.get_by_test_id("editor-finalize-state").inner_text() == "Saved"
+        and dialog.get_by_test_id("editor-finalize").count() == 0
+        and dialog.get_by_test_id("editor-download").inner_text().strip() == "Download"
+        and dialog.get_by_test_id("editor-versions-toggle").get_attribute("aria-expanded") == "false"
         and dialog.get_by_test_id("editor-download-original").get_attribute("href")
         == f"/api/generations/{gid}/original?download=1"
         and dialog.get_by_test_id("editor-download-raw").get_attribute("href")
@@ -5077,7 +5258,7 @@ def test_paid_generator_editor_and_history(browser):
     )
     finalized_edit = hist_after_finalize["edits"][-1]
     check(
-        "Finalize persists finalized=true with the complete recipe",
+        "Save photo persists finalized=true with the complete recipe",
         finalized_edit.get("finalized") is True
         and bool(finalized_edit.get("finalized_at"))
         and finalized_edit.get("export_mode") == "platform"
@@ -5095,7 +5276,7 @@ def test_paid_generator_editor_and_history(browser):
     check(
         "final download success view appears with Done / Keep editing / Share with Community",
         page.get_by_test_id("editor-success").get_by_text("Download complete", exact=False).count() >= 1
-        and [t.strip() for t in page.get_by_test_id("editor-success").locator("button").all_inner_texts()]
+        and photo_action_labels(page.get_by_test_id("editor-success"))
         == ["Done", "Keep editing", "Share with Community"],
     )
     with Image.open(export_path) as im:
@@ -5145,6 +5326,15 @@ def test_paid_generator_editor_and_history(browser):
         and page.get_by_test_id("result-actions").is_visible(),
     )
 
+    check(
+        "saved generator results offer Download, Edit and Compare",
+        photo_action_labels(actions) == ["Download", "Edit", "Compare"]
+        and actions.get_by_role("button", name="Help for Download", exact=True).is_visible()
+        and actions.get_by_role("button", name="Help for Edit", exact=True).is_visible(),
+        photo_action_labels(actions),
+    )
+    check_saved_download(page, actions.get_by_test_id("generator-download-final"), gid, export_path, "New photo")
+
     # Reopen: finalized state, target and all four slider values restore.
     page.get_by_test_id("open-editor").click()
     dialog = page.get_by_role("dialog", name="Edit and crop image")
@@ -5169,12 +5359,12 @@ def test_paid_generator_editor_and_history(browser):
     page.wait_for_timeout(500)
     check(
         "reopened editor restores the finalized state and its unlocked actions",
-        dialog.get_by_test_id("editor-finalize-state").inner_text() == "Finalized"
+        dialog.get_by_test_id("editor-finalize-state").inner_text() == "Saved"
         and dialog.get_by_test_id("editor-download").count() == 1
         and dialog.get_by_test_id("editor-gallery-submit").count() == 1,
     )
 
-    # Any later edit requires Finalize again.
+    # Any later edit requires saving again.
     dialog.get_by_test_id("editor-tab-adjust").click()
     page.wait_for_timeout(300)
     dialog.get_by_test_id("editor-rotation-plus1").click()
@@ -5182,7 +5372,7 @@ def test_paid_generator_editor_and_history(browser):
     dialog.get_by_test_id("editor-tab-finalize").click()
     page.wait_for_timeout(450)
     check(
-        "any edit after Finalize locks the final actions again until re-Finalize",
+        "changing a saved photo hides downloads until Save photo is pressed again",
         "Draft" in dialog.get_by_test_id("editor-finalize-state").inner_text()
         and dialog.get_by_test_id("editor-download").count() == 0
         and dialog.get_by_test_id("editor-finalize").count() == 1,
@@ -5198,22 +5388,65 @@ def test_paid_generator_editor_and_history(browser):
             break
         page.wait_for_timeout(200)
     check(
-        "editing after Finalize auto-saves the new draft and clears finalized",
+        "editing a saved photo auto-saves a new draft and clears finalized",
         refinal_draft is not None
         and refinal_draft.get("finalized") is False
         and refinal_draft.get("finalized_at") is None,
         refinal_draft,
     )
+    dialog.get_by_role("button", name="Close editor", exact=True).click()
+    dialog.wait_for(state="detached", timeout=5000)
+    check(
+        "closing a revised draft restores Edit & download and removes the saved shortcut",
+        photo_action_labels(actions) == ["Edit & download", "Compare"]
+        and actions.get_by_test_id("generator-download-final").count() == 0,
+        photo_action_labels(actions),
+    )
+
+    # Confirm the persisted draft from a separate My photos tab before saving the revision.
+    draft_page = ui.ctx.new_page()
+    try:
+        draft_page.goto(BASE + "/history", wait_until="domcontentloaded")
+        draft_card = draft_page.locator("main .rounded-2xl").filter(
+            has=draft_page.get_by_test_id("history-editing-mode")
+        ).first
+        draft_card.get_by_text("Draft", exact=True).wait_for(timeout=10000)
+        check(
+            "the draft card in My photos offers Edit & download without a direct download",
+            draft_card.get_by_test_id("history-editing-mode").inner_text().strip() == "Edit & download"
+            and draft_card.get_by_test_id("history-download-final").count() == 0,
+        )
+        draft_card.get_by_role("button", name="Maximize image", exact=True).click()
+        draft_preview = draft_page.get_by_role("dialog", name="Image preview", exact=True)
+        draft_preview.wait_for(state="visible", timeout=5000)
+        check(
+            "the draft preview offers Edit & download and Compare",
+            photo_action_labels(draft_preview) == ["Edit & download", "Compare"]
+            and draft_preview.get_by_test_id("history-lightbox-download-final").count() == 0,
+            photo_action_labels(draft_preview),
+        )
+        draft_preview.get_by_test_id("history-lightbox-edit").click()
+        draft_editor = draft_page.get_by_role("dialog", name="Edit and crop image")
+        draft_editor.wait_for(state="visible", timeout=10000)
+        check(
+            "Edit & download from a draft in My photos starts on Size",
+            draft_editor.get_by_test_id("editor-tab-size").get_attribute("aria-selected") == "true",
+        )
+    finally:
+        draft_page.close()
+    page.get_by_test_id("open-editor").click()
+    dialog.wait_for(state="visible", timeout=8000)
+    dialog.get_by_test_id("editor-tab-finalize").click()
     dialog.get_by_test_id("editor-finalize").click()
     dialog.get_by_test_id("editor-download").wait_for(state="visible", timeout=15000)
     page.wait_for_timeout(300)
     check(
-        "re-Finalize unlocks the final actions again",
-        dialog.get_by_test_id("editor-finalize-state").inner_text() == "Finalized",
+        "saving the revised photo unlocks the final actions again",
+        dialog.get_by_test_id("editor-finalize-state").inner_text() == "Saved",
     )
 
     # Keep editing / fullscreen preservation after a download (regression guard
-    # for the in-place edit refresh). Trigger the hidden Finalize download while
+    # for the in-place edit refresh). Trigger the hidden Finish download while
     # the fullscreen preview is active, like the previous phase's test did.
     page.set_viewport_size({"width": 900, "height": 900})
     page.wait_for_timeout(300)
@@ -5223,7 +5456,7 @@ def test_paid_generator_editor_and_history(browser):
         page.evaluate(
             "() => document.querySelector('[data-testid=\"editor-download\"]')?.click()"
         )
-    fullscreen_dl.value
+    latest_export = fullscreen_dl.value.path()
     dialog.get_by_test_id("editor-success").wait_for(state="visible", timeout=15000)
     dialog.get_by_test_id("editor-success-keep-editing").click()
     page.wait_for_timeout(300)
@@ -5234,16 +5467,16 @@ def test_paid_generator_editor_and_history(browser):
     dialog.get_by_test_id("editor-fullscreen-exit").click()
     page.wait_for_timeout(350)
     check(
-        "leaving fullscreen after Keep editing still shows the Finalize step",
+        "leaving fullscreen after Keep editing still shows the Finish step",
         dialog.get_by_test_id("editor-tab-finalize").get_attribute("aria-selected") == "true"
         and dialog.get_by_test_id("editor-panel-finalize").is_visible()
-        and dialog.get_by_test_id("editor-finalize-state").inner_text() == "Finalized",
+        and dialog.get_by_test_id("editor-finalize-state").inner_text() == "Saved",
     )
     dialog.get_by_role("button", name="Close editor", exact=True).click()
     dialog.wait_for(state="detached", timeout=5000)
     page.set_viewport_size({"width": 1440, "height": 950})
 
-    # History: edited preview, no direct paid downloads/submit, Edit & finalize.
+    # Saved My photos cards and previews use the latest confirmed recipe.
     requests = []
     page.on(
         "request",
@@ -5251,8 +5484,15 @@ def test_paid_generator_editor_and_history(browser):
     )
     page.locator("header").get_by_role("button", name="My photos", exact=True).click()
     page.get_by_role("heading", name="My photos", exact=True).wait_for(timeout=10000)
-    page.get_by_text("Edited", exact=True).first.wait_for(timeout=10000)
-    check("history preview shows the edited state", page.get_by_text("Edited", exact=True).count() >= 1)
+    latest_card = page.locator("main .rounded-2xl").filter(
+        has=page.get_by_test_id("history-editing-mode")
+    ).first
+    latest_card.get_by_text("Saved", exact=True).wait_for(timeout=10000)
+    check(
+        "history preview shows the saved photo",
+        latest_card.get_by_test_id("history-download-final").is_visible()
+        and latest_card.get_by_test_id("history-editing-mode").inner_text().strip() == "Edit",
+    )
     page.wait_for_timeout(800)
     check(
         "history loaded preview thumbnails",
@@ -5266,7 +5506,7 @@ def test_paid_generator_editor_and_history(browser):
     )
 
     # History image preview: focus-trapped dialog with Escape + focus restore.
-    history_trigger = page.get_by_role("button", name="Maximize image", exact=True).first
+    history_trigger = latest_card.get_by_role("button", name="Maximize image", exact=True)
     history_trigger.click()
     history_lightbox = page.get_by_role("dialog", name="Image preview", exact=True)
     history_lightbox.wait_for(state="visible", timeout=5000)
@@ -5285,15 +5525,22 @@ def test_paid_generator_editor_and_history(browser):
         ):
             trapped = False
     check("history image preview traps Tab focus inside the dialog", trapped)
-    paid_lightbox_actions = history_lightbox.locator("button").all_inner_texts()
+    paid_lightbox_actions = photo_action_labels(history_lightbox)
     check(
-        "paid history lightbox offers Edit & finalize instead of direct download/submit",
-        history_lightbox.get_by_test_id("history-lightbox-edit").count() == 1
-        and "Edit & finalize" in history_lightbox.get_by_test_id("history-lightbox-edit").inner_text()
-        and not any(
-            ("Download" in label or "Submit" in label) for label in paid_lightbox_actions
-        ),
+        "saved preview offers Download, Edit and Compare",
+        paid_lightbox_actions == ["Download", "Edit", "Compare"]
+        and history_lightbox.get_by_test_id("history-lightbox-edit").is_visible()
+        and history_lightbox.get_by_test_id("history-lightbox-download-final").is_enabled(),
         paid_lightbox_actions,
+    )
+    preview_help = history_lightbox.get_by_role("button", name="Help for Download", exact=True)
+    preview_help.focus()
+    page.get_by_role("tooltip").wait_for(state="visible", timeout=4000)
+    page.keyboard.press("Escape")
+    page.get_by_role("tooltip").wait_for(state="hidden", timeout=4000)
+    check(
+        "Escape dismisses photo help before the enclosing preview",
+        history_lightbox.is_visible() and preview_help.evaluate("el => el === document.activeElement"),
     )
     page.keyboard.press("Escape")
     history_lightbox.wait_for(state="detached", timeout=4000)
@@ -5302,8 +5549,7 @@ def test_paid_generator_editor_and_history(browser):
         history_trigger.evaluate("el => el === document.activeElement"),
     )
 
-    # History's Compare opens the shared before/after viewer with NO download
-    # links: paid downloads only happen through Edit & finalize -> Finalize.
+    # Compare stays focused on the before/after images.
     history_trigger.click()
     history_lightbox = page.get_by_role("dialog", name="Image preview", exact=True)
     history_lightbox.wait_for(state="visible", timeout=5000)
@@ -5316,7 +5562,7 @@ def test_paid_generator_editor_and_history(browser):
         "els => els.map(e => ({href: e.getAttribute('href') || '', download: e.hasAttribute('download'), text: (e.innerText || '').trim()}))"
     )
     check(
-        "History Compare viewer has no download links (paid downloads stay behind Finalize)",
+        "History Compare viewer has no download links",
         history_compare.locator("a[download]").count() == 0
         and history_compare.locator('a[href*="/download/"]').count() == 0
         and history_compare.locator('[data-testid^="showcase-download-"]').count() == 0
@@ -5339,24 +5585,38 @@ def test_paid_generator_editor_and_history(browser):
 
     main = page.locator("main")
     check(
-        "paid history cards expose Edit & finalize with no direct download or submit",
-        main.get_by_test_id("history-editing-mode").count() >= 1
+        "saved My photos cards offer Download and Edit without extra file or submission actions",
+        photo_action_labels(latest_card) == ["Download", "Edit"]
         and main.get_by_test_id("history-submit-gallery").count() == 0
         and main.get_by_test_id("history-download-original").count() == 0
         and main.get_by_test_id("history-download-8k").count() == 0
-        and main.locator('a[download]').count() == 0
-        and page.get_by_role("button", name="Edit & finalize", exact=True).count() >= 1,
+        and main.locator('a[download]').count() == 0,
+        photo_action_labels(latest_card),
     )
 
-    # Edit & finalize from History restores the same recipe and Finalize state.
-    main.get_by_test_id("history-editing-mode").first.click()
+    check_saved_download(
+        page, latest_card.get_by_test_id("history-download-final"), gid, latest_export, "My photos card"
+    )
+    history_trigger.click()
+    history_lightbox.wait_for(state="visible", timeout=5000)
+    check_saved_download(
+        page, history_lightbox.get_by_test_id("history-lightbox-download-final"),
+        gid, latest_export, "My photos preview",
+    )
+    check(
+        "downloading a saved photo again costs no extra tokens",
+        page.request.get(BASE + "/api/auth/me").json()["user"]["token_balance"] == before_tokens - 1,
+    )
+
+    # Edit from My photos restores the same recipe and saved state.
+    latest_card.get_by_test_id("history-editing-mode").click()
     history_editor = page.get_by_role("dialog", name="Edit and crop image")
     history_editor.wait_for(state="visible", timeout=8000)
     page.wait_for_timeout(500)
     history_editor.get_by_test_id("editor-tab-adjust").click()
     page.wait_for_timeout(450)
     check(
-        "history Edit & finalize restores the same recipe as the generator editor",
+        "history Edit restores the same recipe as the generator editor",
         history_editor.get_by_test_id("editor-rotation").input_value() == "38"
         and float(history_editor.get_by_test_id("editor-zoom").input_value()) == 1.25
         and float(history_editor.get_by_test_id("editor-tilt").input_value()) == 12
@@ -5372,7 +5632,7 @@ def test_paid_generator_editor_and_history(browser):
     page.wait_for_timeout(500)
     check(
         "history editor restores the finalized state and gallery action",
-        history_editor.get_by_test_id("editor-finalize-state").inner_text() == "Finalized"
+        history_editor.get_by_test_id("editor-finalize-state").inner_text() == "Saved"
         and history_editor.get_by_test_id("editor-download").count() == 1
         and history_editor.get_by_test_id("editor-gallery-submit").inner_text().strip()
         == "Share with Community",
@@ -5381,7 +5641,7 @@ def test_paid_generator_editor_and_history(browser):
     history_submit_modal = page.get_by_role("dialog", name="Share with Community")
     history_submit_modal.wait_for(state="visible", timeout=8000)
     check(
-        "history Finalize -> Share with Community opens the public gallery modal",
+        "history Finish -> Share with Community opens the public gallery modal",
         "Share with Community" in history_submit_modal.inner_text(),
     )
     history_submit_modal.get_by_role("button", name="Cancel", exact=True).click()
@@ -5416,7 +5676,7 @@ def test_paid_marketing_watermark(browser):
     page.get_by_text("Photo ready ✓").wait_for(timeout=8000)
     page.get_by_role("button", name="Enhance to 8K", exact=True).click()
     page.locator('img[alt="Enhanced"]').first.wait_for(state="visible", timeout=30000)
-    page.get_by_text("Enhanced at 8K", exact=False).first.wait_for(timeout=10000)
+    page.get_by_text("Your 8K photo is ready.", exact=False).first.wait_for(timeout=10000)
     page.wait_for_timeout(300)
     with tempfile.TemporaryDirectory() as tmp:
         latest_gen = page.request.get(BASE + "/api/history").json()["items"][0]
@@ -5506,11 +5766,11 @@ def test_paid_marketing_watermark(browser):
             preview_src.startswith("data:image"),
         )
 
-        # The final (branded) download is only unlocked after Finalize.
+        # The final (branded) download is only unlocked after Save photo.
         editor.get_by_test_id("editor-tab-finalize").click()
         page.wait_for_timeout(500)
         check(
-            "before Finalize there is no branded final download",
+            "before Save photo there is no branded final download",
             editor.get_by_test_id("editor-download").count() == 0
             and editor.get_by_test_id("editor-finalize").count() == 1,
         )
@@ -5524,6 +5784,9 @@ def test_paid_marketing_watermark(browser):
         editor.get_by_test_id("editor-success").wait_for(state="visible", timeout=10000)
         editor.get_by_test_id("editor-success-done").click()
         editor.wait_for(state="detached", timeout=8000)
+        check_saved_download(
+            page, page.get_by_test_id("generator-download-final"), gid, edited_path, "Branded New photo"
+        )
         clean = Image.open(clean_path).convert("RGB")
         promo = Image.open(edited_path).convert("RGB")
         check(
@@ -5568,7 +5831,7 @@ def test_paid_marketing_watermark(browser):
         restored_text = history_editor.get_by_test_id("watermark-text").input_value() == "E2E Brand"
         history_editor.get_by_test_id("branding-logo-section").locator("button").first.click()
         check(
-            "history Edit & finalize restores branding text and logo",
+            "history Edit restores branding text and logo",
             restored_text
             and history_editor.get_by_role("img", name="Branding logo preview").count() == 1,
             (
@@ -7157,7 +7420,7 @@ def test_admin_promo_watermark_preview_export_parity(browser):
     page.get_by_text("Photo ready", exact=False).wait_for(timeout=8000)
     page.get_by_role("button", name="Enhance to 8K", exact=True).click()
     page.locator('img[alt="Enhanced"]').first.wait_for(state="visible", timeout=30000)
-    page.get_by_text("Enhanced at 8K", exact=False).first.wait_for(timeout=10000)
+    page.get_by_text("Your 8K photo is ready.", exact=False).first.wait_for(timeout=10000)
     page.wait_for_timeout(300)
 
     with tempfile.TemporaryDirectory() as tmp:
@@ -7198,8 +7461,8 @@ def test_admin_promo_watermark_preview_export_parity(browser):
         editor.get_by_test_id("editor-download").wait_for(state="visible", timeout=15000)
         page.wait_for_timeout(300)
         check(
-            "Finalize commits the deep branding customization",
-            editor.get_by_test_id("editor-finalize-state").inner_text() == "Finalized"
+            "Save photo commits the deep branding customization",
+            editor.get_by_test_id("editor-finalize-state").inner_text() == "Saved"
             and editor.get_by_test_id("editor-download").count() == 1,
         )
         hist = page.request.get(BASE + "/api/history").json()
@@ -7223,7 +7486,7 @@ def test_admin_promo_watermark_preview_export_parity(browser):
             admin_me["branding"]["config"]["text"] == "Parity Promo",
             admin_me.get("branding"),
         )
-        # History's Edit & finalize restores the same branding settings.
+        # History's Edit restores the same branding settings.
         page.goto(BASE + "/history", wait_until="networkidle")
         page.wait_for_timeout(900)
         page.get_by_test_id("history-editing-mode").first.click()
@@ -7233,7 +7496,7 @@ def test_admin_promo_watermark_preview_export_parity(browser):
         history_editor.get_by_test_id("editor-tab-branding").click()
         page.wait_for_timeout(400)
         check(
-            "history Edit & finalize restores saved branding text",
+            "history Edit restores saved branding text",
             history_editor.get_by_test_id("watermark-text").input_value() == "Parity Promo",
             history_editor.get_by_test_id("watermark-text").input_value(),
         )
@@ -7338,6 +7601,30 @@ def test_mobile_responsive(browser):
                 )
                 == "page",
                 bottom_nav.locator('button[aria-current="page"]').all_inner_texts(),
+            )
+        if path == "/showcase":
+            tip_button = page.get_by_role("button", name="Help for Download", exact=True).first
+            tip_button.tap()
+            tip = page.get_by_role("tooltip")
+            tip.wait_for(state="visible", timeout=4000)
+            check(
+                "tapping Download help on mobile explains the file inside the viewport without starting a download",
+                "edit" in tip.inner_text().lower()
+                and tip.evaluate("""el => {
+                    const r = el.getBoundingClientRect();
+                    return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight;
+                }""")
+                and page.get_by_role("dialog").count() == 0,
+            )
+            mobile_versions = page.get_by_test_id("showcase-versions-toggle").first
+            mobile_versions.tap()
+            tip.wait_for(state="hidden", timeout=4000)
+            check(
+                "tapping Other versions dismisses mobile help and reveals both file choices",
+                mobile_versions.get_attribute("aria-expanded") == "true"
+                and page.get_by_test_id("showcase-download-original").first.is_visible()
+                and page.get_by_test_id("showcase-download-raw").first.is_visible()
+                and page.evaluate("() => document.documentElement.scrollWidth <= innerWidth + 1"),
             )
         check(f"mobile {path} no page errors", not ui.page_errors, ui.page_errors)
 
@@ -7452,7 +7739,7 @@ def test_mobile_responsive(browser):
         and geo["tabScroll"]["sw"] <= geo["tabScroll"]["cw"] + 1
         and len(geo["tabs"]) == 5
         and [tab["label"] for tab in geo["tabs"]]
-        == ["Size", "Crop", "Adjust", "Brand", "Finalize"]
+        == ["Size", "Crop", "Adjust", "Brand", "Finish"]
         and all(
             tab["w"] > 0 and tab["h"] >= 40 and tab["y"] > geo["controls"]["y"]
             for tab in geo["tabs"]

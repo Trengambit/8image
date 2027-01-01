@@ -655,7 +655,7 @@ ROUTE_META = {
     },
     "/showcase": {
         "title": "Community — Real 8image before & after results",
-        "description": "Browse real 8image before/after results shared in the Community. Free to use, no attribution required — download the full-resolution original, raw 8K or final edit.",
+        "description": "Browse real 8image before/after results shared in the Community. Free to use, no attribution required — download the full-resolution original, enhanced 8K or final edit.",
         "og_title": "Community — 8image before & after results",
         "og_description": "See real before/after results enhanced with 8image and explore the Community.",
     },
@@ -886,23 +886,18 @@ def _faq_items() -> list[tuple[str, str]]:
         ),
         (
             "What resolution and file format do I get?",
-            f"Paid generations are delivered as 8K PNG files, and paid/admin full-resolution "
-            f"files stay downloadable from My photos for {retention} days. Images shown "
-            "on the website (demo images and Community previews) are downscaled compressed "
-            "previews so pages load quickly; full 8K resolution is available through Download "
-            "only. You can crop and rotate downloads for Instagram, YouTube, Shorts, stories "
-            "and other formats.",
+            "8image enhances your photo to an 8K PNG. For a new paid or admin result, "
+            "choose Edit & download. You can change the size, crop and branding or go "
+            "straight to Finish. Choose Save photo, then Download. For "
+            f"{retention} days after enhancement, you can download the saved version directly from My photos "
+            "or choose Edit to make changes. Free trials download a watermarked 8K image.",
         ),
         (
             "Are the images displayed on the website full resolution?",
-            "No. Demo images and Community previews are downscaled so the site loads quickly "
-            "— displaying full-resolution files directly would be too heavy for normal browsing. "
-            "Full resolution is download-only: the Community viewer offers the original, the raw "
-            "8K and the creator's final edit for any entry. For your own paid or admin results, "
-            "open Edit & finalize and press Finalize to download the Original, Raw 8K or final "
-            "image; free-trial results keep their direct watermarked download. Built-in demo "
-            "images are illustrative previews; download real results from the Community or from "
-            "your own finalized results.",
+            "No. Demo images and Community previews are smaller so the site loads quickly. "
+            "In Community, Download gives you the creator's edit without branding. Open "
+            "Other versions for the Original photo or the Enhanced 8K without edits. "
+            "You can also find these versions in Finish after saving your own paid or admin photo.",
         ),
         (
             "Will 8image change my face or the scene?",
@@ -924,7 +919,7 @@ def _faq_items() -> list[tuple[str, str]]:
         (
             "Can I use images from the Community?",
             "Yes. Approved Community photos are public and permanent: anyone can view, "
-            "download the full-resolution original, raw 8K and final edit, share, modify and "
+            "download the full-resolution original, enhanced 8K and final edit, share, modify and "
             "use them for any purpose including commercially, with no attribution. No credit "
             "is required — but you can copy a credit line from any post if you'd like to thank "
             "the photographer. Only submit photos you own or have the rights to use.",

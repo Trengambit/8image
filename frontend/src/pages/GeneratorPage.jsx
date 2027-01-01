@@ -5,13 +5,11 @@ import {
   Sparkles,
   RotateCcw,
   Crop,
-  Download,
   RefreshCw,
   CheckCircle2,
   AlertCircle,
   Image as ImageIcon,
   Maximize2,
-  Columns2,
   X,
   Coins,
   Gift,
@@ -20,11 +18,12 @@ import {
   Eye,
   ImagePlus,
   Clock,
-  Pencil,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { ImageEditor } from "@/components/ImageEditor";
+import { ActionHelp } from "@/components/PhotoActions";
+import { downloadSavedPhoto, PrivatePhotoActions } from "@/components/PrivatePhotoActions";
 import { DownloadSuccessModal } from "@/components/DownloadSuccessModal";
 import {
   RenderProgress,
@@ -40,6 +39,7 @@ import {
   canvasToBlob,
   convertHeicOnServer,
   downloadBlob,
+  editorEditFromSaved,
   fetchJsonUpload,
   fetchGenerationBytes,
   materializeUploadFile,
@@ -566,10 +566,11 @@ export default function GeneratorPage({ user, refreshUser, config }) {
     img.onload = () => {
       if (cancelled) return;
       setBaseImage(img);
-      setEdit({
-        ...defaultEdit(img.naturalWidth, img.naturalHeight),
-        exportMode: "max",
-      });
+      const restored = currentGenerationRef.current?.edits?.at(-1);
+      setEdit(restored
+        ? editorEditFromSaved(restored)
+        : { ...defaultEdit(img.naturalWidth, img.naturalHeight), exportMode: "max" }
+      );
       setEditorOpen(false);
     };
     img.onerror = () => {
@@ -1255,8 +1256,8 @@ export default function GeneratorPage({ user, refreshUser, config }) {
       setStatus({
         type: "success",
         message: freeRun
-          ? `Enhanced at 8K with the free-trial watermark. Download your PNG — it stays in My photos for ${retentionDays} days.`
-          : `Enhanced at 8K. Open Edit & finalize to crop, adjust, brand, then download or share with the Community — kept in My photos for ${retentionDays} days.`,
+          ? `Your watermarked 8K photo is ready. Download it within ${retentionDays} days.`
+          : `Your 8K photo is ready. You can edit and download it for ${retentionDays} days.`,
       });
       requestAnimationFrame(() => {
         requestAnimationFrame(() => {
@@ -1348,7 +1349,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
   };
 
   const openEditor = async () => {
-    if (freeTrialResult) return;
+    if (freeTrialResult || isExporting || savingEdit || editorApplying) return;
     if (!baseImage || !edit) return;
     const generationId = currentGenerationRef.current?.id;
     dismissPhotoNotice();
@@ -1369,7 +1370,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
     if (diagRef.current.stage === "editing") patchDiag({ stage: "done" });
   };
 
-  // Public submit/update is only reachable from the editor's Finalize step
+  // Public submit/update is only reachable from the editor's Finish step
   // (or its post-download view). Close the editor and open the modal in
   // create or update mode depending on the generation's showcase state.
   const openShowcaseFromEditor = (payload) => {
@@ -1573,12 +1574,20 @@ export default function GeneratorPage({ user, refreshUser, config }) {
     }
   };
 
-  // Free-trial results are read-only: the only download is the direct,
-  // watermarked 8K file. Paid/admin final downloads go through the editor.
-  const handleDownloadWatermarked = async () => {
-    if (!currentGeneration || isExporting || !freeTrialResult) return;
+  const handleResultDownload = async () => {
+    if (!currentGeneration || isExporting || savingEdit || editorApplying) return;
+    if (!freeTrialResult && !edit?.finalized) return;
     setIsExporting(true);
     try {
+      if (!freeTrialResult) {
+        await editQueueRef.current;
+        const item = currentGenerationRef.current;
+        if (!aliveRef.current || item?.id !== currentGeneration.id) return;
+        const result = await downloadSavedPhoto(item, item.edits?.at(-1));
+        setDownloadSuccess(result);
+        setStatus({ type: "success", message: result.message });
+        return;
+      }
       const blob = await fetchGenerationBytes(currentGeneration);
       const base = (selectedFile?.name || currentGeneration.original_filename || "image").replace(
         /\.[^.]+$/,
@@ -1591,18 +1600,29 @@ export default function GeneratorPage({ user, refreshUser, config }) {
         size: blob.size,
         width: currentGeneration.result_width,
         height: currentGeneration.result_height,
-        message:
-          "Watermarked 8K PNG downloaded — keep it, share it, or start over with a new photo.",
+        message: "Your watermarked 8K photo was downloaded as a PNG.",
       });
       setStatus({
         type: "success",
         message: `Watermarked 8K PNG downloaded (${formatBytes(blob.size)}).`,
       });
     } catch (err) {
-      setStatus({
-        type: "error",
-        message: err.message || "Could not download the 8K image.",
-      });
+      if (err.code === "edit_not_finalized") {
+        // Another tab saved a draft. Restore its actual settings before the
+        // editor can open again, so we never overwrite it with an older edit.
+        const data = await api(`/api/generations/${currentGeneration.id}`).catch(() => null);
+        if (!aliveRef.current || currentGenerationRef.current?.id !== currentGeneration.id) return;
+        const latest = data?.generation?.edits?.at(-1);
+        if (!latest) {
+          navigate("/history");
+          return;
+        }
+        setCurrentGeneration(data.generation);
+        setEdit(editorEditFromSaved(latest));
+        setStatus({ type: "error", message: "This photo changed in another tab. Review the latest edit before downloading." });
+      } else {
+        setStatus({ type: "error", message: err.message || "Could not download your photo." });
+      }
     } finally {
       setIsExporting(false);
     }
@@ -2192,43 +2212,23 @@ export default function GeneratorPage({ user, refreshUser, config }) {
           data-testid="result-actions"
           className="flex flex-col gap-2.5 rounded-2xl border border-orange-500/25 bg-orange-500/[0.04] px-3.5 py-3"
         >
-          <div className="grid grid-cols-1 gap-2 sm:flex sm:flex-wrap sm:items-center">
-            {freeTrialResult ? (
-              <Button
-                type="button"
-                size="sm"
-                data-testid="download-unedited"
-                onClick={handleDownloadWatermarked}
-                disabled={isExporting || !currentGeneration}
-                className="min-h-11 w-full sm:w-auto"
-              >
-                {isExporting ? (
-                  <InlineProgress active estimateMs={5200} />
-                ) : (
-                  <Download className="h-3.5 w-3.5" />
-                )}
-                {isExporting ? "Preparing download…" : "Download watermarked 8K"}
-              </Button>
-            ) : (
-              <Button
-                type="button"
-                size="sm"
-                onClick={openEditor}
-                disabled={!baseImage || !edit || isExporting}
-                data-testid="open-editor"
-                className="min-h-11 w-full sm:w-auto"
-                title="Size, crop, adjust and brand, then finalize to download or share with the Community"
-              >
-                <Pencil className="h-3.5 w-3.5" />
-                Edit &amp; finalize
-              </Button>
-            )}
+          <div className="flex flex-wrap items-center gap-2">
+            <PrivatePhotoActions
+              surface="generator"
+              trial={freeTrialResult}
+              saved={!!edit?.finalized}
+              disabled={isExporting || savingEdit || editorApplying || (!freeTrialResult && (!baseImage || !edit))}
+              downloading={isExporting}
+              onDownload={handleResultDownload}
+              onEdit={openEditor}
+              onCompare={originalUrl && enhancedSrc ? () => setLightbox({ mode: "compare" }) : null}
+            />
             {showcaseSubmitted && (
               <span
                 data-testid="showcase-status"
                 title={
                   showcaseCanUpdate
-                    ? "Open Edit & finalize, finalize again, then choose Update Community post to replace this post."
+                    ? "Open Finish in the editor and choose Update Community post."
                     : undefined
                 }
                 className="inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded-lg border border-orange-500/30 bg-orange-500/10 px-3 py-2 text-[11px] font-medium text-orange-300 sm:w-auto"
@@ -2237,30 +2237,12 @@ export default function GeneratorPage({ user, refreshUser, config }) {
                 {showcaseStatusText}
               </span>
             )}
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => setLightbox({ mode: "compare" })}
-              disabled={!originalUrl || !enhancedSrc || isExporting}
-              data-testid="compare-button"
-              className="min-h-11 w-full sm:w-auto"
-              title="Compare the original and enhanced images side by side"
-            >
-              <Columns2 className="h-3.5 w-3.5" />
-              Compare
-            </Button>
-            {freeTrialResult && (
-              <span className="text-[11px] leading-relaxed text-muted-foreground sm:ml-auto">
-                Top up for clean 8K you can edit &amp; finalize.
-              </span>
-            )}
           </div>
           {isExporting && (
             <BusyProgress
               active
-              label="Preparing your watermarked 8K download"
-              estimateMs={5200}
+              label={freeTrialResult ? "Preparing your watermarked 8K photo" : "Preparing your saved photo"}
+              estimateMs={freeTrialResult ? 5200 : 8000}
               size="sm"
             />
           )}
@@ -2279,7 +2261,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
               "ring-2 ring-orange-500/70 ring-offset-2 ring-offset-black shadow-[0_0_45px_rgba(249,115,22,0.22)]"
           )}
         >
-          <CardHeader>
+          <CardHeader className="flex-wrap gap-1">
             <CardTitle className="flex items-center gap-2">
               <ImageIcon className="h-3.5 w-3.5" /> Original
             </CardTitle>
@@ -2306,6 +2288,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
               >
                 <Maximize2 className="h-3.5 w-3.5" />
               </Button>
+              <ActionHelp label="Maximize original image">Open a larger preview of the photo you selected.</ActionHelp>
             </div>
           </CardHeader>
           <CardContent className="flex min-h-[200px] items-center justify-center rounded-b-2xl bg-black/40 sm:min-h-[260px]">
@@ -2342,7 +2325,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
         </Card>
 
         <Card ref={enhancedCardRef} style={{ scrollMarginTop: "72px" }}>
-          <CardHeader>
+          <CardHeader className="flex-wrap gap-1">
             <CardTitle className="flex items-center gap-2">
               <Sparkles className="h-3.5 w-3.5 text-orange-500" /> Enhanced
               (8K PNG)
@@ -2374,6 +2357,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
               >
                 <Maximize2 className="h-3.5 w-3.5" />
               </Button>
+              <ActionHelp label="Maximize enhanced image">See the enhanced photo and your edits in a larger preview.</ActionHelp>
             </div>
           </CardHeader>
           <CardContent className="flex flex-col gap-3 rounded-b-2xl">
@@ -2470,7 +2454,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
                     ? `${Number(edit.tiltSide).toFixed(1)}° side tilt`
                     : null}
                   {promoActive ? "Branding on" : null}
-                  {edit.finalized ? "Finalized" : hasEdits ? "Draft" : "No edits yet"}
+                  {edit.finalized ? "Saved" : hasEdits || currentGeneration?.edits?.length ? "Draft" : "No edits yet"}
                 </span>
               </div>
             )}
@@ -2565,16 +2549,16 @@ export default function GeneratorPage({ user, refreshUser, config }) {
         user={user}
         signedIn={!!user}
         onUserUpdated={refreshUser}
-        title="Edit & finalize"
-        subtitle="Size, crop, adjust and brand, then finalize to download or share. Drafts auto-save to My photos."
+        title="Edit & download"
+        subtitle="Drafts save automatically. In Finish, choose Save photo to download or share."
         onDraftSave={saveEditorDraft}
         onFinalize={finalizeEditorEdit}
         onDownload={downloadFinalImage}
         onCancel={closeEditor}
         applying={editorApplying}
         applyingProgress={editorProgress}
-        applyingLabel="Downloading final image…"
-        applyingProgressLabel="Preparing final 8K PNG"
+        applyingLabel="Downloading your photo…"
+        applyingProgressLabel="Preparing your PNG"
         onSuccessSubmit={showcaseSubmitLabel ? openShowcaseFromEditor : null}
         successSubmitLabel={showcaseSubmitLabel || "Share with Community"}
         originalDownloadUrl={currentGeneration?.original_download_url || undefined}

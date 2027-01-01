@@ -13,10 +13,9 @@ import {
   MessageSquareText,
   ReceiptText,
   RefreshCw,
-  ShieldCheck,
   Sparkles,
-  Stamp,
 } from "lucide-react";
+import { ActionHelp, PhotoDownloads } from "@/components/PhotoActions";
 import { PageHeading } from "@/components/Shell";
 import { Modal } from "@/components/Modal";
 import { Button } from "@/components/ui/button";
@@ -105,12 +104,12 @@ function ShowcaseCard({
   const finalMeta = dimensionMeta(finalEdit);
 
   return (
-    <Card className="group flex flex-col overflow-hidden rounded-2xl transition-colors hover:border-orange-500/40">
+    <Card className="relative flex flex-col overflow-hidden rounded-2xl transition-colors [container-type:inline-size] hover:border-orange-500/40">
       <button
         type="button"
         onClick={() => onOpen(index)}
         aria-label={`Open fullscreen before and after viewer: ${title}`}
-        className="block w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-orange-500/60"
+        className="group block w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-orange-500/60"
       >
         <div className="relative aspect-[4/3] overflow-hidden bg-black/60">
           {afterThumb ? (
@@ -144,7 +143,7 @@ function ShowcaseCard({
           <span className="pointer-events-none absolute left-2.5 top-2.5 rounded-full border border-white/15 bg-black/70 px-2.5 py-1 font-display text-[10px] font-semibold uppercase tracking-wider text-white opacity-0 backdrop-blur transition-opacity duration-200 group-hover:opacity-100 group-focus-visible:opacity-100">
             Before
           </span>
-          <span className="pointer-events-none absolute bottom-2.5 right-2.5 inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-black/75 px-2.5 py-1 font-display text-[10px] font-semibold uppercase tracking-wider text-white backdrop-blur transition-colors group-hover:border-orange-500/70 group-hover:text-orange-300">
+          <span className="pointer-events-none absolute bottom-2.5 right-12 inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-black/75 px-2.5 py-1 font-display text-[10px] font-semibold uppercase tracking-wider text-white backdrop-blur transition-colors group-hover:border-orange-500/70 group-hover:text-orange-300">
             <Maximize2 className="h-3 w-3" />
             Compare
           </span>
@@ -177,90 +176,52 @@ function ShowcaseCard({
         </div>
       </button>
 
+      <ActionHelp
+        label="Compare"
+        className="absolute right-2 top-[calc((100cqw*0.75)-2.5rem)] h-8 bg-black/75 text-zinc-100"
+      >
+        See the original next to the creator’s finished photo.
+      </ActionHelp>
       <div className="mt-auto flex flex-col gap-1.5 px-3.5 pb-3.5 pt-3">
         {downloadCount > 0 && (
           <p
             data-testid="showcase-download-count"
-            title="Total file downloads — Original, Raw 8K and Final edit each count."
+            title="Each download of the original, enhanced photo or final edit counts once."
             className="inline-flex items-center gap-1 self-start text-[10px] text-muted-foreground"
           >
             <Download className="h-3 w-3" aria-hidden="true" />
             Downloaded {downloadCount} {downloadCount === 1 ? "time" : "times"}
           </p>
         )}
-        <div className="grid grid-cols-3 gap-1.5">
-          <a
-            href={before.download_url}
-            download
-            data-testid="showcase-download-original"
-            onClick={(e) => {
-              e.stopPropagation();
-              onDownload?.(entry);
-            }}
-            title={
-              originalMeta
-                ? `Download the original photo · ${originalMeta}`
-                : "Download the original photo"
-            }
-            className="inline-flex h-10 items-center justify-center gap-1.5 rounded-lg border border-border bg-black/40 px-1.5 text-[11px] font-medium text-foreground transition-colors hover:border-orange-500/50 hover:text-orange-300 sm:h-9 sm:px-2.5"
-          >
-            <Download className="h-3.5 w-3.5 shrink-0" />
-            Original
-          </a>
-          <a
-            href={raw.download_url}
-            download
-            data-testid="showcase-download-raw"
-            onClick={(e) => {
-              e.stopPropagation();
-              onDownload?.(entry);
-            }}
-            title={
-              rawMeta
-                ? `Download the raw, unedited full-resolution 8K result · ${rawMeta}`
-                : "Download the raw, unedited full-resolution 8K result"
-            }
-            className="inline-flex h-10 items-center justify-center gap-1.5 rounded-lg border border-border bg-black/40 px-1.5 text-[11px] font-medium text-foreground transition-colors hover:border-orange-500/50 hover:text-orange-300 sm:h-9 sm:px-2.5"
-          >
-            <Download className="h-3.5 w-3.5 shrink-0" />
-            Raw 8K
-          </a>
-          <a
-            href={finalEdit.download_url}
-            download
-            data-testid="showcase-download-edited"
-            onClick={(e) => {
-              e.stopPropagation();
-              onDownload?.(entry);
-            }}
-            title={
-              finalMeta
-                ? `Download the creator's final edit (without branding) · ${finalMeta}`
-                : "Download the creator's final edit (without branding)"
-            }
-            className="inline-flex h-10 items-center justify-center gap-1.5 rounded-lg bg-orange-500 px-1.5 text-[11px] font-semibold text-black transition-colors hover:bg-orange-400 sm:h-9 sm:px-2.5"
-          >
-            <Download className="h-3.5 w-3.5 shrink-0" />
-            Final edit
-          </a>
-        </div>
+        <PhotoDownloads
+          original={before.download_url}
+          raw={raw.download_url}
+          edited={finalEdit.download_url}
+          meta={{ original: originalMeta, raw: rawMeta, edited: finalMeta }}
+          onChoose={() => onDownload?.(entry)}
+          testIds={{
+            original: "showcase-download-original",
+            raw: "showcase-download-raw",
+            edited: "showcase-download-edited",
+          }}
+        />
         <div className="flex flex-wrap items-center justify-between gap-1">
           <CopyCreditButton
             displayName={name}
             testId="community-card-copy-credit"
           />
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onReport?.(entry);
-            }}
-            aria-label={`Report Community image: ${title}`}
-            className="inline-flex min-h-10 items-center gap-1.5 self-start rounded-lg px-1.5 text-[11px] font-medium text-muted-foreground transition-colors hover:text-rose-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/50 sm:min-h-8"
-          >
-            <Flag className="h-3.5 w-3.5" />
-            Report
-          </button>
+          <div className="ml-auto flex items-center">
+            <button
+              type="button"
+              onClick={() => onReport?.(entry)}
+              aria-label={`Report Community image: ${title}`}
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-lg px-1.5 text-[11px] font-medium text-muted-foreground transition-colors hover:text-rose-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/50 sm:min-h-8"
+            >
+              <Flag className="h-3.5 w-3.5" />
+              Report
+            </button>
+            <ActionHelp label="Report">Tell a moderator about a privacy, copyright or other concern with this photo.</ActionHelp>
+          </div>
         </div>
       </div>
     </Card>
@@ -320,17 +281,20 @@ function YourCommunityPosts({ summary, onOpen }) {
           </p>
         </div>
       </div>
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        data-testid="community-receipts-open"
-        onClick={onOpen}
-        className="shrink-0 self-start sm:self-auto"
-      >
-        <ReceiptText className="h-3.5 w-3.5" aria-hidden="true" />
-        View receipts
-      </Button>
+      <div className="flex items-center">
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          data-testid="community-receipts-open"
+          onClick={onOpen}
+          className="shrink-0 self-start sm:self-auto"
+        >
+          <ReceiptText className="h-3.5 w-3.5" aria-hidden="true" />
+          View receipts
+        </Button>
+        <ActionHelp label="View receipts">See how often your photos were downloaded and read private notes from people using them.</ActionHelp>
+      </div>
     </section>
   );
 }
@@ -339,9 +303,8 @@ function CommunityReceipts({ posts, onClose }) {
   return (
     <div data-testid="community-receipts-modal" className="space-y-4">
       <p className="text-xs leading-relaxed text-muted-foreground">
-        Download counts include all three files — Original, Raw 8K and Final edit each
-        count as a download. Use notes are optional messages from people who downloaded
-        your photo.
+        Download counts include all three files. The original, enhanced photo and final edit
+        each count once. Use notes are optional messages from people who downloaded your photo.
       </p>
       {posts.length === 0 ? (
         <p className="rounded-xl border border-dashed border-border bg-black/30 px-4 py-6 text-center text-xs text-muted-foreground">
@@ -655,7 +618,7 @@ export default function TestimonialsPage({ user, auth } = {}) {
       <PageHeading
         eyebrow="Community"
         title="Community — real before & after results"
-        description="Real photos shared by their makers, free to use. Every photo is public by design: the before is the original photo and the after is the creator's final edit, shown with branding stripped. Download the Original, Raw 8K or Final edit free — no login, commercial use allowed, no credit required."
+        description="Download gives you the creator's own final edit without branding. Open Other versions for the original photo or the enhanced 8K without edits."
         actions={
           <Button
             type="button"
@@ -672,26 +635,11 @@ export default function TestimonialsPage({ user, auth } = {}) {
       <div className="flex flex-col gap-2.5 rounded-2xl border border-orange-500/25 bg-orange-500/[0.06] px-4 py-3.5 text-xs leading-relaxed text-orange-50/85 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-5 sm:gap-y-2">
         <span className="inline-flex items-start gap-1.5 font-medium text-orange-100 sm:items-center">
           <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-orange-400 sm:mt-0" />
-          Images on this page are downscaled previews for fast loading — full-resolution files
-          are download-only.
-        </span>
-        <span className="inline-flex items-start gap-1.5 sm:items-center">
-          <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-orange-400 sm:mt-0" />
-          Public by design: every Community photo is visible to everyone.
-        </span>
-        <span className="inline-flex items-start gap-1.5 sm:items-center">
-          <Download className="mt-0.5 h-3.5 w-3.5 shrink-0 text-orange-400 sm:mt-0" />
-          Original, Raw 8K and Final edit are all free to download — no login needed.
-        </span>
-        <span className="inline-flex items-start gap-1.5 sm:items-center">
-          <Stamp className="mt-0.5 h-3.5 w-3.5 shrink-0 text-orange-400 sm:mt-0" />
-          Every after image is the creator&apos;s own final edit, cropped and adjusted as they
-          chose — shown without any branding.
+          These are downscaled previews. Full-resolution files are download-only.
         </span>
         <span className="inline-flex items-start gap-1.5 sm:items-center">
           <BadgeCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-orange-400 sm:mt-0" />
-          Free to use for any purpose, including commercially — with no credit or
-          attribution required.
+          All three versions are public and free to use, including commercially. No login, no credit required.
         </span>
         <span className="text-orange-100/65">
           See the <InlineLink href="/terms">Terms</InlineLink> and{" "}
@@ -734,9 +682,9 @@ export default function TestimonialsPage({ user, auth } = {}) {
             No Community photos yet — be the first
           </h2>
           <p className="mt-1.5 max-w-md text-sm text-muted-foreground">
-            Enhance a photo with 8image, press Finalize in the editor, then choose “Share
-            with Community” on an eligible result. Once an admin approves it, your before,
-            raw 8K and final edit appear here for everyone to view and download.
+            Open Finish and choose Save photo, then choose “Share
+            with Community” on an eligible result. Once an admin approves it, your original,
+            enhanced photo and final edit appear here for everyone to view and download.
           </p>
           <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
             {signedIn ? (
@@ -844,11 +792,7 @@ export default function TestimonialsPage({ user, auth } = {}) {
                 Have an 8image result you want to share with the Community?
               </h2>
               <p className="mt-1 max-w-2xl text-xs leading-relaxed text-muted-foreground">
-                Press{" "}
-                <span className="font-medium text-orange-300">
-                  Finalize
-                </span>{" "}
-                in the editor, then choose “Share with Community” on any eligible paid
+                Open Finish and choose <span className="font-medium text-orange-300">Save photo</span>, then choose “Share with Community” on any eligible paid
                 result. Every approved submission earns
                 0.25 Community credit — four approvals add 1 free token. Only submit
                 photos you own or have the rights to; Community posts are public and

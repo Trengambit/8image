@@ -12,6 +12,7 @@ import {
   SquareStack,
   X,
 } from "lucide-react";
+import { ActionHelp, PhotoDownloads } from "@/components/PhotoActions";
 import { LoadingImage } from "@/components/LoadingImage";
 import { communityCreditLine, copyText } from "@/lib/community";
 import { lockBodyScroll, unlockBodyScroll } from "@/lib/dialogA11y";
@@ -38,7 +39,7 @@ import { cn } from "@/lib/utils";
 export function beforeAfterItemFromEntry(entry) {
   if (!entry) return null;
   // Public "After" is the creator's final edit; `entry.after` stays the raw
-  // 8K used by the Raw 8K download.
+  // 8K used by the Enhanced 8K download.
   const finalEdit = publicEntryEdited(entry) || {};
   const raw = entry.after || {};
   const before = entry.before || {};
@@ -111,7 +112,7 @@ export function CopyCreditButton({
   };
   const copied = status === "copied";
   return (
-    <span className="inline-flex flex-col">
+    <span className="inline-flex items-center">
       <button
         type="button"
         data-testid={testId}
@@ -143,6 +144,11 @@ export function CopyCreditButton({
           </span>
         )}
       </button>
+      <ActionHelp label="Copy credit">
+        {displayName
+          ? "Copy the photographer’s name and a link to Community. Giving credit is optional."
+          : "Copy a credit line and link to Community. This photographer didn’t add a name."}
+      </ActionHelp>
       <span role="status" aria-live="polite" className="sr-only">
         {copied
           ? "Credit line copied to clipboard."
@@ -265,7 +271,7 @@ export function BeforeAfterViewer({
   onIndexChange,
   onClose,
   showDownloads = true,
-  downloadTestIds = null,
+  downloadTestIds,
   onDownloadClick,
   className,
 }) {
@@ -801,11 +807,11 @@ export function BeforeAfterViewer({
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex w-full min-w-0 flex-wrap items-center justify-between gap-1 sm:w-auto sm:justify-end sm:gap-2">
           {item.downloadCount > 0 && (
             <span
               data-testid="viewer-download-count"
-              title="Total file downloads — Original, Raw 8K and Final edit each count."
+              title="Each download of the original, enhanced photo or final edit counts once."
               className="inline-flex items-center gap-1 text-[10px] text-muted-foreground"
             >
               <Download className="h-3 w-3" aria-hidden="true" />
@@ -820,44 +826,14 @@ export function BeforeAfterViewer({
             />
           )}
           {hasDownloads && (
-            <>
-              {item.beforeDownload && (
-                <a
-                  href={item.beforeDownload}
-                  download
-                  data-testid={downloadTestIds?.original}
-                  onClick={() => onDownloadClick?.(item, "original")}
-                  className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-border bg-card/70 px-3.5 py-2 font-display text-[11px] font-semibold text-white transition-colors hover:border-orange-500/60 hover:text-orange-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
-                >
-                  <Download className="h-3.5 w-3.5" />
-                  Original
-                </a>
-              )}
-              {rawDownload && (
-                <a
-                  href={rawDownload}
-                  download
-                  data-testid={downloadTestIds?.raw}
-                  onClick={() => onDownloadClick?.(item, "raw")}
-                  className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-border bg-card/70 px-3.5 py-2 font-display text-[11px] font-semibold text-white transition-colors hover:border-orange-500/60 hover:text-orange-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
-                >
-                  <Download className="h-3.5 w-3.5" />
-                  Raw 8K
-                </a>
-              )}
-              {item.editedDownload && (
-                <a
-                  href={item.editedDownload}
-                  download
-                  data-testid={downloadTestIds?.edited}
-                  onClick={() => onDownloadClick?.(item, "edited")}
-                  className="inline-flex min-h-11 items-center gap-1.5 rounded-full bg-orange-500 px-3.5 py-2 font-display text-[11px] font-semibold text-black transition-colors hover:bg-orange-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-300"
-                >
-                  <Download className="h-3.5 w-3.5" />
-                  Final edit
-                </a>
-              )}
-            </>
+            <PhotoDownloads
+              viewer
+              original={item.beforeDownload}
+              raw={rawDownload}
+              edited={item.editedDownload}
+              onChoose={(variant) => onDownloadClick?.(item, variant)}
+              testIds={downloadTestIds}
+            />
           )}
         </div>
       </div>

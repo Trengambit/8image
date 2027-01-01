@@ -426,8 +426,7 @@ def prepare_result(browser, base: str, state: dict) -> None:
         page.get_by_text("Photo ready ✓").wait_for(timeout=15000)
         page.get_by_role("button", name="Enhance to 8K", exact=True).click()
         page.locator('img[alt="Enhanced"]').first.wait_for(timeout=45000)
-        page.get_by_text("Enhanced at 8K", exact=False).first.wait_for(timeout=15000)
-        page.get_by_test_id("result-actions").wait_for(state="visible", timeout=10000)
+        page.get_by_test_id("result-actions").get_by_test_id("open-editor").wait_for(timeout=15000)
         try:
             dismiss_notice(page)
         except Exception:
@@ -545,11 +544,29 @@ def _open_history_editor(page, base: str) -> object:
     return edit_btn
 
 
-def _finalize_and_wait(page, dialog, timeout: int = 20000) -> None:
-    """Press the Finalize gate and wait for the final actions to unlock."""
+def _save_photo_and_wait(page, dialog, timeout: int = 20000) -> None:
+    """Confirm the edit in Finish and wait for the saved photo actions."""
     dialog.get_by_test_id("editor-finalize").click()
     dialog.get_by_test_id("editor-final-actions").wait_for(state="visible", timeout=timeout)
     pause(page, 650)
+
+
+def _show_download_options(page, panel, rec: Recorder, prefix: str) -> None:
+    """Demonstrate the question mark and both options without downloading them."""
+    help_button = panel.get_by_role("button", name="Help for Download", exact=True)
+    help_button.hover()
+    page.get_by_role("tooltip").first.wait_for(state="visible", timeout=5000)
+    rec.beat("Hover over the question mark to see what Download gives you. On a phone, tap it.")
+    pause(page, 2400)
+    toggle = panel.get_by_test_id(f"{prefix}-versions-toggle")
+    toggle.click()
+    enhanced = panel.get_by_test_id(f"{prefix}-download-raw")
+    enhanced.wait_for(state="visible", timeout=5000)
+    enhanced.scroll_into_view_if_needed()
+    rec.beat("Open Other versions for the Original photo or the Enhanced 8K without edits.")
+    pause(page, 2400)
+    toggle.click()
+    pause(page, 450)
 
 
 def touch_unlock_and_drag(
@@ -596,15 +613,14 @@ def rec_enhance_desktop(page, base: str, rec: Recorder) -> None:
     rec.beat("Choose a photo — JPEG, PNG, WebP or HEIC, up to 50 MB. Here, the valley sample.")
     pause(page, 1700)
     page.get_by_role("button", name="Enhance to 8K", exact=True).click()
-    rec.beat("Click Enhance to 8K. One token is reserved; a failed render restores it.")
+    rec.beat("Click Enhance to 8K. If the enhancement fails, you get your token back.")
     page.locator('img[alt="Enhanced"]').first.wait_for(timeout=40000)
-    page.get_by_text("Enhanced at 8K", exact=False).first.wait_for(timeout=15000)
-    page.get_by_test_id("result-actions").wait_for(state="visible", timeout=10000)
+    page.get_by_test_id("result-actions").get_by_test_id("open-editor").wait_for(timeout=15000)
     pause(page, 600)
     dismiss_notice(page)
     page.get_by_test_id("result-actions").scroll_into_view_if_needed()
     pause(page, 800)
-    rec.beat("The result has just two actions: Edit & finalize and Compare. No direct download.")
+    rec.beat("Choose Edit & download to prepare your photo, or Compare to check the result first.")
     pause(page, 2100)
     page.get_by_test_id("compare-button").click()
     compare = page.get_by_role("dialog", name="Compare original and enhanced images")
@@ -618,7 +634,7 @@ def rec_enhance_desktop(page, base: str, rec: Recorder) -> None:
 
 def rec_editor_desktop(page, base: str, rec: Recorder) -> None:
     edit_btn = _open_history_editor(page, base)
-    rec.beat("Open My photos and choose Edit & finalize on a paid result.")
+    rec.beat("Open My photos and choose Edit & download on a new paid result.")
     pause(page, 1000)
     edit_btn.click()
     dialog = page.get_by_role("dialog", name="Edit and crop image")
@@ -682,19 +698,19 @@ def rec_editor_desktop(page, base: str, rec: Recorder) -> None:
 
     dialog.get_by_test_id("editor-tab-finalize").click()
     pause(page, 850)
-    rec.beat("Finalize shows the final preview and a summary of target, adjustments and branding.")
+    rec.beat("In Finish, check the preview, output size, adjustments and branding.")
     pause(page, 2000)
-    rec.beat("Press Finalize to commit. Only then do the download and Community actions appear.")
+    rec.beat("Choose Save photo to confirm your edits.")
     pause(page, 550)
-    _finalize_and_wait(page, dialog)
+    _save_photo_and_wait(page, dialog)
     pause(page, 800)
-    rec.beat("Finalized: Download final image, Share with Community, Original and Raw 8K are unlocked.")
+    rec.beat("Download saves a copy to your device. Share with Community is a separate choice.")
     pause(page, 2100)
 
 
 def rec_branding_logo_edge(page, base: str, rec: Recorder) -> None:
     edit_btn = _open_history_editor(page, base)
-    rec.beat("From My photos, choose Edit & finalize.")
+    rec.beat("From My photos, choose Edit & download.")
     pause(page, 850)
     edit_btn.click()
     dialog = page.get_by_role("dialog", name="Edit and crop image")
@@ -769,19 +785,19 @@ def rec_branding_logo_edge(page, base: str, rec: Recorder) -> None:
     page.mouse.up()
     pause(page, 1600)
 
-    rec.beat("Finalize, then Download final image to bake branding in. Original, Raw 8K and the Community post stay clean.")
+    rec.beat("Open Finish to preview the logo and choose Save photo.")
     pause(page, 700)
     dialog.get_by_test_id("editor-tab-finalize").click()
     pause(page, 900)
-    _finalize_and_wait(page, dialog)
+    _save_photo_and_wait(page, dialog)
     pause(page, 900)
-    rec.beat("Finalized: logo and text scale together, and Download final image includes the branding.")
+    rec.beat("Download includes your branding. Other versions and Community posts leave it out.")
     pause(page, 2000)
 
 
 def rec_download_history(page, base: str, rec: Recorder) -> None:
     edit_btn = _open_history_editor(page, base)
-    rec.beat("My photos holds each paid result. Its single action is Edit & finalize.")
+    rec.beat("In My photos, choose Edit & download on a new paid photo.")
     pause(page, 1000)
     edit_btn.click()
     dialog = page.get_by_role("dialog", name="Edit and crop image")
@@ -789,26 +805,31 @@ def rec_download_history(page, base: str, rec: Recorder) -> None:
     pause(page, 1000)
     dialog.get_by_test_id("editor-tab-finalize").click()
     pause(page, 900)
-    rec.beat("Nothing downloads from My photos directly — Finalize is the gate.")
+    rec.beat("Happy with the photo as it is? Go straight to Finish and choose Save photo.")
     pause(page, 1500)
-    _finalize_and_wait(page, dialog)
+    _save_photo_and_wait(page, dialog)
     pause(page, 700)
-    rec.beat("Finalized. Download final image is ready — your crop, tilt, zoom and branding included.")
-    pause(page, 1300)
+    _show_download_options(page, dialog, rec, "editor")
+    rec.beat("Choose Download for your saved photo, including any edits and branding.")
+    pause(page, 1400)
     with page.expect_download(timeout=90000) as info:
         dialog.get_by_test_id("editor-download").click()
     info.value
     dialog.get_by_test_id("editor-success").wait_for(state="visible", timeout=45000)
     pause(page, 1100)
-    rec.beat("Download complete shows the final file name, dimensions and size. Done closes; Keep editing returns.")
+    rec.beat("Download complete shows the file name, dimensions and size. Choose Keep editing to return.")
     pause(page, 2100)
     dialog.get_by_test_id("editor-success-keep-editing").click()
     pause(page, 1000)
-    rec.beat("Back in the editor, Original and Raw 8K are the clean versions — Done closes the editor.")
-    pause(page, 1900)
-    dialog.get_by_test_id("editor-done").click()
+    rec.beat("Use the tabs to make changes or close the editor with ×.")
+    pause(page, 1700)
+    dialog.get_by_role("button", name="Close editor", exact=True).click()
     dialog.wait_for(state="detached", timeout=10000)
-    pause(page, 1000)
+    saved_download = page.get_by_test_id("history-download-final").first
+    saved_download.wait_for(state="visible", timeout=10000)
+    saved_download.hover()
+    rec.beat("Next time, choose Download right from My photos. Choose Edit to make changes.")
+    pause(page, 2600)
 
 
 def rec_gallery_desktop(page, base: str, rec: Recorder) -> None:
@@ -830,7 +851,7 @@ def rec_gallery_desktop(page, base: str, rec: Recorder) -> None:
     viewer = page.locator('[role="dialog"][aria-modal="true"]').last
     viewer.wait_for(state="visible", timeout=10000)
     pause(page, 1300)
-    rec.beat("The viewer opens the creator's final edit — there is no Editing mode for visitors.")
+    rec.beat("Drag the handle to compare the original photo with the creator's edit.")
     pause(page, 1500)
     slider_input = viewer.locator('input[aria-label="Reveal before and after"]')
     frame = slider_input.locator("xpath=..")
@@ -857,8 +878,9 @@ def rec_gallery_desktop(page, base: str, rec: Recorder) -> None:
     viewer.get_by_role("button", name="Side by side", exact=True).click()
     pause(page, 1400)
 
-    rec.beat("Every entry offers three free downloads: Original, Raw 8K and the Final edit.")
-    pause(page, 1500)
+    _show_download_options(page, viewer, rec, "showcase")
+    rec.beat("Download gives you the creator's edit without branding. All three versions are free.")
+    pause(page, 1800)
 
     # A public download fires first, then optionally opens the "Using this photo?"
     # use-note prompt (z-[110]) above the viewer. Pick a type + note and send it.
@@ -896,13 +918,13 @@ def rec_gallery_desktop(page, base: str, rec: Recorder) -> None:
 
 def rec_mobile_editor(page, base: str, rec: Recorder) -> None:
     edit_btn = _open_history_editor(page, base)
-    rec.beat("On a phone, open My photos and tap Edit & finalize.")
+    rec.beat("On a phone, open My photos and tap Edit & download.")
     pause(page, 900)
     edit_btn.tap()
     editor = page.get_by_role("dialog", name="Edit and crop image")
     editor.wait_for(state="visible", timeout=20000)
     pause(page, 1200)
-    rec.beat("Five tabs sit at the bottom: Size, Crop, Adjust, Brand and Finalize.")
+    rec.beat("The five tabs at the bottom are Size, Crop, Adjust, Brand and Finish.")
     pause(page, 900)
 
     editor.get_by_test_id("editor-preset").select_option("instagram-post")
@@ -1001,27 +1023,27 @@ def rec_mobile_editor(page, base: str, rec: Recorder) -> None:
     touch_drag(page, ob["x"] + ob["width"] / 2, ob["y"] + ob["height"] / 2, sb["x"] + 14, sb["y"] + sb["height"] - 14)
     pause(page, 1200)
 
-    rec.beat("Finalize: review the final preview and summary, then press Finalize.")
+    rec.beat("Open Finish, review the preview and tap Save photo.")
     editor.get_by_test_id("editor-tab-finalize").tap()
     pause(page, 900)
     pause(page, 1300)
     editor.get_by_test_id("editor-finalize").tap()
     editor.get_by_test_id("editor-final-actions").wait_for(state="visible", timeout=15000)
     pause(page, 900)
-    rec.beat("Finalized: Download final image, Share with Community, Original and Raw 8K are unlocked.")
+    rec.beat("Tap Download for the saved photo with your edits and branding.")
     pause(page, 1700)
     with page.expect_download(timeout=90000) as info:
         editor.get_by_test_id("editor-download").tap()
     info.value
     editor.get_by_test_id("editor-success").wait_for(state="visible", timeout=45000)
     pause(page, 1200)
-    rec.beat("Download complete. Edits after Finalize need Finalize again; releasing a slider re-locks it.")
+    rec.beat("Choose Done to close. If you make more edits, choose Save photo again.")
     pause(page, 1900)
 
 
 def rec_submit_gallery(page, base: str, rec: Recorder) -> None:
     edit_btn = _open_history_editor(page, base)
-    rec.beat("Share and update Community posts from the editor's Finalize step.")
+    rec.beat("To share a saved photo, open My photos and choose Edit.")
     pause(page, 950)
     edit_btn.click()
     dialog = page.get_by_role("dialog", name="Edit and crop image")
@@ -1029,16 +1051,16 @@ def rec_submit_gallery(page, base: str, rec: Recorder) -> None:
     pause(page, 900)
     dialog.get_by_test_id("editor-tab-finalize").click()
     pause(page, 800)
-    rec.beat("On the Finalize step, Share with Community appears for an eligible finalized result.")
+    rec.beat("Open Finish, then choose Share with Community.")
     pause(page, 1500)
     if dialog.get_by_test_id("editor-final-actions").count() == 0:
-        _finalize_and_wait(page, dialog)
+        _save_photo_and_wait(page, dialog)
     pause(page, 800)
     dialog.get_by_test_id("editor-gallery-submit").click()
     modal = page.get_by_role("dialog", name="Share with Community")
     modal.wait_for(state="visible", timeout=10000)
     pause(page, 1400)
-    rec.beat("Read the consent note: the original, raw 8K and final edit without branding become public.")
+    rec.beat("Read the terms. The original, enhanced 8K and your edit without branding become public.")
     pause(page, 2000)
 
     consent = modal.locator("#showcase-consent")
@@ -1053,7 +1075,7 @@ def rec_submit_gallery(page, base: str, rec: Recorder) -> None:
     rec.beat("Tick consent, add an optional display name and caption, then submit.")
     pause(page, 1300)
 
-    rec.beat("An admin reviews it first. Approved customer posts earn 0.25 Community credit — four credits add a token.")
+    rec.beat("An admin reviews each post. Four approved customer posts earn one token.")
     modal.get_by_test_id("showcase-submit").click()
     # The share render (final-edit preview + moderation copy) can take 5–15 s.
     page.get_by_text("An admin will review it", exact=False).first.wait_for(timeout=45000)
@@ -1062,9 +1084,9 @@ def rec_submit_gallery(page, base: str, rec: Recorder) -> None:
     modal.wait_for(state="detached", timeout=20000)
     pause(page, 900)
 
-    # Owner update path: the same result now has a post, so Finalize offers
+    # Owner update path: the same result now has a post, so Finish offers
     # "Update Community post"; customer updates return to review.
-    rec.beat("Owners can update an existing post: Edit & finalize → Finalize → Update Community post.")
+    rec.beat("To update your post, choose Edit, then Finish and Update Community post.")
     edit_btn = page.get_by_test_id("history-editing-mode").first
     edit_btn.wait_for(state="visible", timeout=20000)
     edit_btn.click()
@@ -1080,7 +1102,7 @@ def rec_submit_gallery(page, base: str, rec: Recorder) -> None:
     modal2 = page.get_by_role("dialog", name="Update Community post")
     modal2.wait_for(state="visible", timeout=10000)
     pause(page, 1500)
-    rec.beat("Update Community post: the new final edit replaces the old one and goes back to review.")
+    rec.beat("Change your caption, confirm the terms and send the update for review.")
     pause(page, 1600)
     caption = modal2.locator('textarea[placeholder^="Tell viewers"]')
     caption.click()
@@ -1296,11 +1318,11 @@ def main() -> None:
     # A fresh E2E seed gives pwuser 4 usable paid renders (5 test tokens minus
     # the seeded pending generation). Budget:
     #   enhance-desktop  → creates result A (also used by editor-desktop)
-    #   editor-desktop   → edits + finalizes A
+    #   editor-desktop   → edits + saves A
     #   branding-logo-edge → fresh result B
     #   download-history → fresh result C
     #   mobile-editor    → fresh result D
-    #   submit-gallery   → reuses D (finalized) for Community share / update
+    #   submit-gallery   → reuses D (saved) for Community share / update
     #   gallery-desktop  → signed out, no render
     # Only these three get a fresh prepared result right before recording.
     PREPARE_BEFORE = {

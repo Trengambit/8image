@@ -5,7 +5,10 @@
  */
 import {
   BRANDING_RULES,
+  BRANDING_STEPS,
+  COMMUNITY_STEPS,
   DEFAULT_CONFIG,
+  DOWNLOAD_CHOICES,
   DOWNLOAD_GUIDE,
   EDITOR_TABS,
   GALLERY_GUIDE,
@@ -202,7 +205,7 @@ export function buildGuideText(config = DEFAULT_CONFIG) {
   out.push("");
   out.push(
     wrap(
-      "Note: paid and admin results no longer download or share directly from the result page or My photos card. Open Edit & finalize and press Finalize — the gate that unlocks Download final image, Original, Raw 8K and Share with Community / Update Community post. Free-trial results keep their direct Download watermarked 8K button and Compare."
+      "For help with a photo action, hover over the question mark next to it, focus it with your keyboard or tap it. You’ll see what the button does before you choose it."
     )
   );
   out.push("");
@@ -214,9 +217,9 @@ export function buildGuideText(config = DEFAULT_CONFIG) {
   out.push(subheading("How to open the editor"));
   out.push(
     bullets([
-      "From a finished paid/admin result: click Edit & finalize. Your saved draft is restored — or a fresh edit the first time.",
-      "From My photos: Edit & finalize on a My photos card or in the image preview.",
-      "The Community is view-and-download only: there is no visitor Editing mode on Community photos any more.",
+      "Choose Edit & download on a new paid or admin result or in My photos to start editing or continue a draft.",
+      "On a saved photo, choose Edit to reopen the settings or Download to get another copy.",
+      "Visitors can view and download Community photos. To edit your own image, open it in My photos.",
     ])
   );
   out.push("");
@@ -227,7 +230,7 @@ export function buildGuideText(config = DEFAULT_CONFIG) {
   }
   out.push(
     wrap(
-      "The editor is a recipe, not a rewrite: every step stores editable settings and the uploaded photo and clean 8K result are never overwritten. Drafts auto-save while you edit; press Finalize to commit and reveal Download final image, Original, Raw 8K and Share with Community / Update Community post. Any later change hides those actions again until you press Finalize once more. There is no Save or Download button in the top bar or a bottom action bar. Keyboard: the editor is a modal dialog that keeps focus inside; with a tab focused, left/right arrows switch steps and Home/End jump to the ends. Esc closes the editor unless you are typing in a text field."
+      "Drafts save automatically. Save photo in Finish confirms the version you can download or share. After a change, choose Save photo again. With a tab focused, use the arrow keys to switch steps. Home and End take you to the first and last steps. Esc closes the editor unless you’re typing in a field."
     )
   );
   out.push("");
@@ -242,20 +245,11 @@ export function buildGuideText(config = DEFAULT_CONFIG) {
     out.push("");
   }
   out.push(subheading("Put a logo-only mark in the exact corner — step by step"));
-  out.push(
-    numbered([
-      "Result or My photos → Edit & finalize → Brand tab → Add branding.",
-      "Logo → turn on Show logo. Content → clear the text. The infinity mark stays as a logo-only mark.",
-      "Size, weight & position → drag Size (overlay width) down to about 24%, then Quick position bottom-left (about 4% inside the corner).",
-      "Drag the mark into the corner: the visible ink reaches the exact edge and never goes past it.",
-      "Optional: Style → Background box — the box becomes the visible block and stays fully inside the image.",
-      "Finalize → Download final image to bake the branding in. Original, Raw 8K and the Community post stay unbranded.",
-    ])
-  );
+  out.push(numbered(BRANDING_STEPS));
   out.push("");
   out.push(
     wrap(
-      "Your branding is remembered: signed-in text, logo and style are saved to your profile when you finalize or download and prefilled next time. Uploaded SVG logos (max 512 KB) are stored with your profile too. Branding is included in the Finalize preview and Download final image; it is stripped from the Community's final edit. The on-screen preview is downscaled for speed, but the downloaded PNG is rendered from the full-resolution 8K master with the same layout."
+      "Save photo keeps your text, logo and style in your profile for next time. You can upload an SVG logo up to 512 KB. The Finish preview shows the same layout as your downloaded PNG. Other versions and Community posts leave out the branding."
     )
   );
   out.push("");
@@ -265,16 +259,9 @@ export function buildGuideText(config = DEFAULT_CONFIG) {
   out.push(wrap(LETTERS.download.intro));
   out.push("");
   out.push(subheading("Which download do I want?"));
-  const chooser = [
-    ["Your final image — crop, tilt, rotate, zoom, Size target and branding (when on)", "Edit & finalize → Finalize → Download final image"],
-    ["The clean, unedited 8K result", "Edit & finalize → Finalize → Raw 8K (or a Community viewer → Raw 8K)"],
-    ["Your full-resolution source photo (EXIF/GPS stripped, orientation applied)", "Edit & finalize → Finalize → Original (or a Community viewer → Original)"],
-    ["The creator's finalized edit without branding, from the Community", "Community viewer → Final edit"],
-    ["The free-trial watermarked 8K (no editor or Finalize)", "Result or My photos → Download watermarked 8K"],
-  ];
-  for (const [want, use] of chooser) {
-    out.push(`- If you want: ${want}`);
-    out.push(wrap(use, "    Use: "));
+  for (const [want, use] of DOWNLOAD_CHOICES) {
+    out.push(`- ${want}`);
+    out.push(wrap(use, "    "));
   }
   out.push("");
   for (const item of DOWNLOAD_GUIDE) {
@@ -293,16 +280,7 @@ export function buildGuideText(config = DEFAULT_CONFIG) {
     out.push("");
   }
   out.push(subheading("Sharing a photo with the Community — and earning credits"));
-  out.push(
-    numbered([
-      "Finish a paid (or admin) enhancement. Free-trial results are not eligible.",
-      "Choose Edit & finalize, make your edits, then press Finalize while the files are within their 14-day window.",
-      "Choose Share with Community — or Update Community post when the photo is already shared.",
-      "Read the consent note: the original, raw 8K and final edit (without branding) become public permanently. Tick the box, then optionally add a display name (shown as “Photo by your name”) and caption.",
-      "Submit. An admin reviews it before it appears; the post then shows “pending review”, then “published”. Customer updates go back to review and are hidden until approved.",
-      "Once approved, a non-admin post earns 0.25 Community credit; 4 credits add 1 token automatically. The post shows your finalized edit with branding stripped, alongside Original and Raw 8K. Updates don't earn extra credit.",
-    ])
-  );
+  out.push(numbered(COMMUNITY_STEPS));
   out.push("");
   out.push(subheading("Rights, privacy and removal"));
   out.push(bullets(GALLERY_GUIDE.rights));

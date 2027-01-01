@@ -119,14 +119,13 @@ watermarking, email verification/reset, Turnstile gating, 2FA, analytics, SEO
 endpoints, account deletion, refunds, edit output caps, render/HEIC/font
 throttling and concurrency, retention/cleanup safety and migration atomicity,
 logo-only branding + visible-ink edge bounds/bakes, and `/help` route
-metadata/guide/media-manifest coverage. It also covers the Community recognition
-loop: public download-count increments (only for served published full-file
-downloads; Original, Raw 8K and Final edit each count), use-report validation
+metadata/guide/media-manifest coverage. It also checks successful public
+downloads of all three Community versions (each file counts separately), use-report validation
 for the six use types with an optional trimmed ≤240-character note and the
 30/hour/IP limit, no IP/account/email storage, owner-only `/api/showcase/mine`
 receipts (`use_report_count`, newest-first notes capped at 100, published posts
 only), cleanup of notes with their post, and the pre-Community schema migration.
-Current local counts: **80 backend, 655 Chromium, 295 targeted Firefox** checks.
+Current local counts: **80 backend, 678 Chromium, 315 targeted Firefox** checks.
 
 GitHub Actions (`.github/workflows/ci.yml`) runs the backend suite, the frontend
 build, and both UI suites (full Chromium + targeted Firefox, each with a fresh
@@ -164,6 +163,7 @@ when necessary.
 | `frontend/` | React 18 + Vite + Tailwind UI (editorial landing, help hub, auth, generator/editor, My photos, account hub, admin, Community, legal) |
 | `frontend/public/help/` | Self-hosted help demo media (7× WebM + GIF + poster), `media-manifest.json`, written guide |
 | `frontend/src/components/landing/`, `frontend/src/pages/help/` | Landing sections + Help hub content/player/reference |
+| `frontend/src/components/PhotoActions.jsx`, `PrivatePhotoActions.jsx` | Shared photo help, version chooser, result and My photos actions, and saved PNG downloads |
 | `frontend/src/lib/community.js`, `frontend/src/components/CommunityUsePrompt.jsx` | Community use types/labels, Copy credit line + clipboard helper, post notices, and the optional post-download "Using this photo?" prompt |
 | `frontend/src/components/ui/TouchRange.jsx` | Native range wrapper with the phone double-tap lock (desktop mouse/keyboard untouched) |
 | `deploy/` | Reference systemd unit, test- and UI-gated deploy script, backup script, monitor, logrotate config |
@@ -235,10 +235,16 @@ A few behaviours are load-bearing for safety and margin; please preserve them:
   branding can reach (but never leave) the image edge, and visible background
   boxes stay fully inside. Admins can save a separate
   admin-only Edited copy without changing the Community post.
+- **Downloading and saving are separate actions.** Paid/admin drafts open with
+  **Edit & download**. In **Finish**, **Save photo** calls `/finalize`. The
+  editor, the result and My photos all download the confirmed recipe via
+  `/render`. A later edit returns it to draft. Keep **Original photo** and
+  **Enhanced 8K** under **Other versions** in Finish and Community. Check the
+  adjacent help controls with mouse, keyboard and touch.
 - **Community recognition stays owner-facing.** `showcase_entries.download_count`
-  counts public full-file downloads of published posts (Original, Raw 8K and
-  Final edit each +1, no dedupe; never pending/unpublished or failed/conditional
-  responses) and is safe to show publicly. `showcase_use_reports` stores only
+  counts each served public file separately, including the creator’s unbranded
+  edit. Pending or unpublished posts, failed responses and 304 responses never
+  increment the counter. `showcase_use_reports` stores only
   `use_type` (`personal|social|blog|education|commercial|other`), an optional
   trimmed note (≤240 chars) and timestamp — never IP, account or email; the
   30/hour/IP limit lives in process memory. Use notes are shown only to the
@@ -287,7 +293,7 @@ update tests. When behavior changes, update the matching legal pages in
    issue if there is one.
 2. Run `python tests/test_saas_backend.py` and `npm run build` inside
    `frontend/` before pushing; run the targeted Playwright checks for UI changes
-   (CI runs the full 655 Chromium / 295 Firefox matrix on every push and PR).
+   (CI runs the full 678 Chromium / 315 Firefox matrix on every push and PR).
    `deploy/deploy.sh` also enforces the UI gate before restarting production.
 3. If you add or rename an environment variable, document it in `.env.example`
    and the README configuration table.

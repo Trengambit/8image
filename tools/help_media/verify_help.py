@@ -47,11 +47,11 @@ OG_TITLE = "Help & tutorials — How to use 8image"
 OG_DESC_PREFIX = "Watch real desktop and phone demos, follow the written steps and look up every button"
 
 DEMOS = [
-    ("enhance-desktop", "desktop", "New photo → Edit & finalize"),
+    ("enhance-desktop", "desktop", "New photo → Edit & download"),
     ("editor-desktop", "desktop", "Five-step editor"),
     ("branding-logo-edge", "desktop", "Logo-only & exact edge"),
-    ("download-history", "desktop", "Finalize & download"),
-    ("gallery-desktop", "desktop", "Community: 3 downloads"),
+    ("download-history", "desktop", "Save & download"),
+    ("gallery-desktop", "desktop", "Community downloads"),
     ("mobile-editor", "phone", "Phone editor & touch lock"),
     ("submit-gallery", "desktop", "Community share & update"),
 ]
@@ -212,7 +212,7 @@ def run_http(base: str) -> None:
     guide = s.get(base + "/help/8image-help-guide.txt", timeout=30)
     check("written guide served at /help/8image-help-guide.txt", guide.status_code == 200 and "text/plain" in guide.headers.get("Content-Type", "") and len(guide.text) > 50000, (guide.status_code, len(guide.text)))
     check(
-        "guide covers quick start, demos, controls, FAQ and the Finalize flow",
+        "guide covers quick start, demos, controls, FAQ and saved downloads",
         all(
             k in guide.text
             for k in [
@@ -220,7 +220,11 @@ def run_http(base: str) -> None:
                 "WATCH THE DEMOS",
                 "EVERY BUTTON, EXPLAINED",
                 "TROUBLESHOOTING",
-                "Finalize is the gate",
+                "Save photo",
+                "Edit & download",
+                "Other versions",
+                "Original photo",
+                "Enhanced 8K",
                 "tilt side-to-side",
                 "Press one more time to unlock",
                 "Final edit",
@@ -338,9 +342,12 @@ def run_browsers(base: str) -> None:
                 "Share with Community",
                 "Update Community post",
                 "Community credit",
-                "Download final image",
-                "Raw 8K",
-                "Finalize is the gate",
+                "Edit & download",
+                "Finish",
+                "Save photo",
+                "Other versions",
+                "Original photo",
+                "Enhanced 8K",
                 "0.25",
                 "14 days",
                 "HEIC",
@@ -530,7 +537,7 @@ def run_browsers(base: str) -> None:
         group = page.get_by_role("group", name="Filter demos by device")
         group.get_by_role("button", name=re.compile("^Desktop")).click()
         page.wait_for_timeout(200)
-        page.get_by_role("group", name="Choose a demo chapter").get_by_role("button", name=re.compile("New photo → Edit & finalize")).click()
+        page.get_by_role("group", name="Choose a demo chapter").get_by_role("button", name=re.compile("New photo → Edit & download")).click()
         article = page.locator("#demo-enhance-desktop")
         article.wait_for(state="visible", timeout=8000)
         page.wait_for_timeout(400)
@@ -659,7 +666,9 @@ def run_browsers(base: str) -> None:
                     "View receipts",
                     "Share with Community",
                     "Update Community post",
-                    "Editing mode (Community)",
+                    "Other versions (Community)",
+                    "? (action help)",
+                    "Download (free trial)",
                 ]
             ),
         )
@@ -699,9 +708,10 @@ def run_browsers(base: str) -> None:
         page.wait_for_timeout(300)
         first_answer_text = faq_groups.first.inner_text()
         check(
-            "opening a FAQ answer shows the text (Finalize gate answer)",
+            "opening the first FAQ explains saving and downloading",
             faq_groups.first.locator("details.help-faq-item p").first.is_visible()
-            and "Finalize" in first_answer_text
+            and "Save photo" in first_answer_text
+            and "Download" in first_answer_text
             and "Drafts save automatically" in first_answer_text,
             first_answer_text[:200],
         )

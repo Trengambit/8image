@@ -1647,7 +1647,7 @@ def _finalized_edit_for_generation(conn, generation_id: str) -> dict:
     ).fetchone()
     if edit_row is None or edit_row["finalized_at"] is None:
         raise ShowcaseError(
-            "Press Finalize to confirm your edit before adding it to the Community.",
+            "Choose Save photo in Finish before sharing with the Community.",
             "edit_not_finalized",
             409,
         )

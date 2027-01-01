@@ -15,14 +15,14 @@ import {
   CheckCircle2,
   EyeOff,
   Pencil,
-  Columns2,
-  Download,
 } from "lucide-react";
 import { PageHeading } from "@/components/Shell";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { BeforeAfterViewer } from "@/components/BeforeAfterViewer";
 import { ImageEditor } from "@/components/ImageEditor";
+import { ActionHelp } from "@/components/PhotoActions";
+import { downloadSavedPhoto, PrivatePhotoActions } from "@/components/PrivatePhotoActions";
 import { DownloadSuccessModal } from "@/components/DownloadSuccessModal";
 import { BusyProgress, InlineProgress } from "@/components/ProgressBar";
 import { RenderProgress, readAverageRenderSeconds } from "@/components/RenderProgress";
@@ -97,7 +97,7 @@ function latestEdit(item) {
 
 /**
  * Paid/admin results can be shared with the Community from the editor's
- * Finalize step. Existing Community posts (entry_id + can_update) use update
+ * Finish step. Existing Community posts (entry_id + can_update) use update
  * mode; otherwise an eligible upscale can be shared for the first time.
  */
 function showcaseActionFor(item) {
@@ -182,8 +182,8 @@ function StatusPlaceholder({ item, failedToLoad = false, retentionDays = 14 }) {
   );
 }
 
-/** Card preview that shows the current non-destructive edit on top of the thumb. */
-function HistoryPreview({ src, edit, logoImage, alt, onError, onClick }) {
+/** Show the same edit on the card and in the larger preview. */
+function HistoryPreview({ src, edit, logoImage, alt, onError, onClick, className }) {
   const [rendered, setRendered] = useState("");
   useEffect(() => {
     if (!src || !edit) {
@@ -229,7 +229,7 @@ function HistoryPreview({ src, edit, logoImage, alt, onError, onClick }) {
       loading="lazy"
       onError={onError}
       onClick={onClick}
-      className="h-full w-full cursor-zoom-in object-contain"
+      className={className || "h-full w-full cursor-zoom-in object-contain"}
     />
   );
 }
@@ -246,6 +246,7 @@ export default function HistoryPage({ config, user, refreshUser }) {
   const [brokenIds, setBrokenIds] = useState({});
   const [thumbRetries, setThumbRetries] = useState({});
   const [activeDownload, setActiveDownload] = useState(null);
+  const [failedDownloadId, setFailedDownloadId] = useState(null);
   const [showcaseTarget, setShowcaseTarget] = useState(null);
   const [showcaseUpdate, setShowcaseUpdate] = useState(false);
   // Unbranded final-edit preview from the editor (data URL) for the submit
@@ -353,7 +354,10 @@ export default function HistoryPage({ config, user, refreshUser }) {
       setError("");
     } catch (err) {
       if (!availableRef.current) return;
-      if (!silent) setError(err.message || "Could not load your photos.");
+      if (!silent) {
+        setFailedDownloadId(null);
+        setError(err.message || "Could not load your photos.");
+      }
     } finally {
       if (!silent && availableRef.current) {
         setLoading(false);
@@ -464,7 +468,7 @@ export default function HistoryPage({ config, user, refreshUser }) {
   };
 
   const compareEntries = items
-    .filter((item) => item.file_available && item.original_url)
+    .filter((item) => item.mode !== "free" && item.file_available && item.original_url)
     .map((item) => ({
       id: item.id,
       title: item.original_filename || "Enhanced photo",
@@ -474,15 +478,14 @@ export default function HistoryPage({ config, user, refreshUser }) {
       afterSrc: item.thumb_url || item.file_url || previewSrc(item),
       beforeThumb: item.original_url,
       afterThumb: previewSrc(item),
-      // No download links here: paid/admin downloads only go through
-      // Edit & finalize -> Finalize, and free-trial cards keep their own
-      // direct watermarked download buttons.
+      // Compare shows the unedited pair. Keep downloads with the private photo.
     }));
   const compareIndex = compareId
     ? compareEntries.findIndex((entry) => entry.id === compareId)
     : -1;
 
-  const reportError = (message) => {
+  const reportError = (message, downloadId = null) => {
+    setFailedDownloadId(downloadId);
     setError(message || "Something went wrong.");
     if (/expired|no longer available/i.test(message || "")) load(0);
   };
@@ -529,7 +532,7 @@ export default function HistoryPage({ config, user, refreshUser }) {
   };
 
   const openHistoryEditor = async (item) => {
-    if (!item?.file_available || editorLoadingId || item.mode === "free") return;
+    if (!item?.file_available || editorLoadingId || activeDownload || item.mode === "free") return;
     setEditorLoadingId(item.id);
     setSavedNotice("");
     setShowcasePreview("");
@@ -578,17 +581,17 @@ export default function HistoryPage({ config, user, refreshUser }) {
     const genId = item.id;
     const local = normalizeLocalEdit(nextEdit);
     const body = buildEditPayload(local);
+    // Closing the editor flushes asynchronously. Hide the previous Download
+    // action immediately so it cannot export a newly changed draft.
+    updateItemEdit(genId, { ...body, watermark_config: body.watermark, finalized: false });
+    setSavedNotice("");
     return enqueueEditTask(async () => {
       const data = await api(`/api/generations/${genId}/edits`, {
         method: "POST",
         body,
       });
       const saved = data?.edit || null;
-      if (saved) {
-        updateItemEdit(genId, saved);
-        // A draft is no longer finalized — drop any stale "finalized" notice.
-        setSavedNotice("");
-      }
+      if (saved) updateItemEdit(genId, saved);
       return saved;
     });
   };
@@ -617,9 +620,7 @@ export default function HistoryPage({ config, user, refreshUser }) {
             }
           : null;
         if (saved) updateItemEdit(genId, saved);
-        setSavedNotice(
-          `Edit finalized (${local.outW}×${local.outH} px) — download the final image or share it with the Community from the Finalize step.`
-        );
+        setSavedNotice(`Photo saved · ${local.outW} × ${local.outH} px. You can download it here anytime before it expires.`);
         return saved || { ...local, finalized: true };
       });
     } finally {
@@ -677,7 +678,7 @@ export default function HistoryPage({ config, user, refreshUser }) {
     }
   };
 
-  // Community share/update is only reachable from the editor's Finalize step
+  // Community share/update is only reachable from the editor's Finish step
   // (or its post-download view). Close the editor and open the modal in create
   // or update mode depending on the generation's showcase state.
   const openShowcaseFromEditor = (payload) => {
@@ -745,51 +746,33 @@ export default function HistoryPage({ config, user, refreshUser }) {
     }
   };
 
-  const downloadOriginal = async (item) => {
-    const url = item?.original_download_url || item?.original_url;
-    if (!url || activeDownload) return;
-    const key = `${item.id}:original`;
-    setActiveDownload({ key, label: "Preparing original photo", estimateMs: 3000 });
+  const downloadPhoto = async (item) => {
+    if (!item?.file_available || activeDownload || editorLoadingId || editorApplying || editorSaving) return;
+    const trial = item.mode === "free";
+    if (!trial && !latestEdit(item)?.finalized) return;
+    setError("");
+    setSavedNotice("");
+    setFailedDownloadId(null);
+    setActiveDownload({
+      id: item.id,
+      label: trial ? "Preparing your watermarked 8K photo" : "Preparing your saved photo",
+      estimateMs: trial ? 4800 : 8000,
+    });
     try {
-      const res = await fetch(url, { credentials: "same-origin" });
-      if (!res.ok) {
-        let msg = "Could not download the original photo.";
-        try {
-          const data = await res.json();
-          if (data?.error) msg = data.error;
-        } catch {
-          // keep generic
-        }
-        throw new Error(msg);
+      if (!trial) {
+        await editQueueRef.current;
+        if (!availableRef.current) return;
+        const saved = savedEditsRef.current[item.id] || latestEdit(item);
+        const result = await downloadSavedPhoto(item, saved);
+        setLightbox(null);
+        setDownloadSuccess(result);
+        return;
       }
-      const blob = await res.blob();
-      const ext = blob.type === "image/png" ? "png" : blob.type === "image/webp" ? "webp" : "jpg";
-      const base = (item.original_filename || "image").replace(/\.[^.]+$/, "");
-      const filename = `${base}-8image-original.${ext}`;
-      downloadBlob(blob, filename);
-      setDownloadSuccess({
-        filename,
-        size: blob.size,
-        message: "Original photo downloaded — EXIF/GPS removed and orientation applied.",
-      });
-    } catch (err) {
-      reportError(err.message || "Could not download the original photo.");
-    } finally {
-      setActiveDownload(null);
-    }
-  };
-
-  // Free-trial results are read-only: the only 8K download is this direct
-  // watermarked file. Paid/admin final downloads go through Edit & finalize.
-  const downloadWatermarked = async (item) => {
-    if (!item?.file_available || activeDownload || item.mode !== "free") return;
-    const key = `${item.id}:8k`;
-    setActiveDownload({ key, label: "Preparing 8K download", estimateMs: 4800 });
-    try {
       const base = (item.original_filename || "image").replace(/\.[^.]+$/, "");
       const blob = await fetchGenerationBytes(item);
       const filename = `${base}-8image-8k.png`;
       downloadBlob(blob, filename);
+      setLightbox(null);
       setDownloadSuccess({
         filename,
         size: blob.size,
@@ -798,12 +781,37 @@ export default function HistoryPage({ config, user, refreshUser }) {
         message: "Watermarked 8K PNG downloaded.",
       });
     } catch (err) {
-      reportError(err.message || "Could not download this image.");
+      setLightbox(null);
+      if (err.code === "edit_not_finalized") {
+        // Another tab may have turned this saved photo back into a draft.
+        await load(0);
+        setError("Your photo has changed. Open the latest draft and choose Save photo in Finish.");
+      } else {
+        reportError(err.message || "Could not download your photo.", item.id);
+      }
     } finally {
       setActiveDownload(null);
     }
   };
 
+  const photoActions = (item, surface) => (
+    <PrivatePhotoActions
+      surface={surface}
+      trial={item.mode === "free"}
+      saved={!!latestEdit(item)?.finalized}
+      disabled={!!activeDownload || !!editorLoadingId || editorSaving || editorApplying || loading}
+      downloading={activeDownload?.id === item.id}
+      opening={editorLoadingId === item.id}
+      onDownload={() => downloadPhoto(item)}
+      onEdit={() => openHistoryEditor(item)}
+      onCompare={surface === "lightbox" && item.mode !== "free" && item.original_url
+        ? () => openCompare(item)
+        : null}
+    />
+  );
+
+  const failedDownload = failedDownloadId && items.find((item) => item.id === failedDownloadId);
+  const lightboxEdit = lightbox?.mode === "free" ? null : latestEdit(lightbox);
   const lightboxShowcase = lightbox ? publicGalleryPillMeta(lightbox.showcase?.status) : null;
   const LightboxShowcaseIcon = lightboxShowcase?.icon;
   const editorItem = editorTarget?.item
@@ -818,30 +826,28 @@ export default function HistoryPage({ config, user, refreshUser }) {
         title="My photos"
         description={
           <>
-            {total > 0
-              ? `${total} photo${total === 1 ? "" : "s"} saved.`
-              : "Every photo you enhance lands here."}{" "}
-            Paid and admin files stay editable for {retentionDays} days. Edit &amp; finalize
-            restores your saved crop, rotation, tilts, zoom and branding settings — the original
-            and raw 8K stay untouched. Finalize to download the final image or share it with the
-            Community. Free trial results are not stored at full resolution.
+            {total > 0 && `${total} photo${total === 1 ? "" : "s"} · `}
+            Download the photos you want to keep within {retentionDays} days of enhancement.
           </>
         }
         actions={
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => load(0)}
-            disabled={loading}
-          >
-            {loading ? (
-              <InlineProgress active estimateMs={1600} />
-            ) : (
-              <RefreshCw className="h-3.5 w-3.5" />
-            )}
-            Refresh
-          </Button>
+          <>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => load(0)}
+              disabled={loading || !!activeDownload || !!editorLoadingId}
+            >
+              {loading ? (
+                <InlineProgress active estimateMs={1600} />
+              ) : (
+                <RefreshCw className="h-3.5 w-3.5" />
+              )}
+              Refresh
+            </Button>
+            <ActionHelp label="Refresh">Check for new photos and your most recent edits.</ActionHelp>
+          </>
         }
       />
 
@@ -854,8 +860,14 @@ export default function HistoryPage({ config, user, refreshUser }) {
         >
           <AlertCircle className="h-4 w-4 shrink-0" />
           <span className="min-w-0 flex-1 break-words">{error}</span>
-          <Button type="button" variant="ghost" size="sm" onClick={retryLoad}>
-            Retry
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            disabled={loading || !!activeDownload}
+            onClick={failedDownload ? () => downloadPhoto(failedDownload) : retryLoad}
+          >
+            {failedDownload ? "Retry download" : "Reload photos"}
           </Button>
         </div>
       )}
@@ -918,13 +930,10 @@ export default function HistoryPage({ config, user, refreshUser }) {
               const showcaseStatus = publicGalleryPillMeta(item.showcase?.status);
               const ShowcaseStatusIcon = showcaseStatus?.icon;
               const readOnly = item.mode === "free";
-              const currentEdit = latestEdit(item);
-              const hasCurrentEdit = !!currentEdit;
-              const originalSrc = item.original_url || "";
+              const currentEdit = readOnly ? null : latestEdit(item);
               const previewDisplay = previewSrc(item);
-              const busyKey = activeDownload?.key || "";
               return (
-                <Card key={item.id} className="flex flex-col overflow-hidden rounded-2xl">
+                <Card key={item.id} className="flex min-w-0 flex-col overflow-hidden rounded-2xl">
                   <div className="relative w-full shrink-0 overflow-hidden bg-black/60">
                     <div aria-hidden="true" className="w-full pb-[75%]" />
                     <div className="absolute inset-0 flex items-center justify-center">
@@ -932,7 +941,7 @@ export default function HistoryPage({ config, user, refreshUser }) {
                         <>
                           <HistoryPreview
                             src={previewDisplay}
-                            edit={!readOnly ? currentEdit : null}
+                            edit={currentEdit}
                             logoImage={profileLogoImage}
                             alt="Enhanced 8K result preview"
                             onError={() => handleThumbError(item)}
@@ -943,15 +952,18 @@ export default function HistoryPage({ config, user, refreshUser }) {
                               <InlineProgress active estimateMs={1800} /> Building preview
                             </span>
                           )}
-                          <button
-                            type="button"
-                            onClick={() => setLightbox(item)}
-                            aria-label="Maximize image"
-                            title="Maximize"
-                            className="absolute right-2 top-2 inline-flex h-11 w-11 items-center justify-center rounded-full border border-white/15 bg-black/65 text-white backdrop-blur-sm transition-colors hover:border-orange-500/60 hover:text-orange-400"
-                          >
-                            <Maximize2 className="h-3.5 w-3.5" />
-                          </button>
+                          <div className="absolute right-2 top-2 flex items-center gap-0.5 rounded-full bg-black/70 pr-1 backdrop-blur-sm">
+                            <button
+                              type="button"
+                              onClick={() => setLightbox(item)}
+                              aria-label="Maximize image"
+                              title="Maximize"
+                              className="inline-flex h-11 w-11 items-center justify-center rounded-full border border-white/15 bg-black/65 text-white backdrop-blur-sm transition-colors hover:border-orange-500/60 hover:text-orange-400"
+                            >
+                              <Maximize2 className="h-3.5 w-3.5" />
+                            </button>
+                            <ActionHelp label="Maximize image">Open a larger preview of this photo.</ActionHelp>
+                          </div>
                           <span
                             className={cn(
                               "absolute left-2 top-2 inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium backdrop-blur-sm",
@@ -965,12 +977,12 @@ export default function HistoryPage({ config, user, refreshUser }) {
                                 <Stamp className="h-3 w-3" /> Watermarked
                               </>
                             ) : (
-                              "No watermark"
+                              currentEdit?.watermark_config?.enabled ? "Branding on" : "No watermark"
                             )}
                           </span>
-                          {hasCurrentEdit && (
+                          {currentEdit && (
                             <span className="absolute bottom-2 left-2 inline-flex items-center gap-1 rounded-full border border-orange-500/40 bg-black/70 px-2 py-0.5 text-[10px] font-medium text-orange-300 backdrop-blur-sm">
-                              <Pencil className="h-3 w-3" /> Edited
+                              <Pencil className="h-3 w-3" /> {currentEdit.finalized ? "Saved" : "Draft"}
                             </span>
                           )}
                         </>
@@ -1036,75 +1048,11 @@ export default function HistoryPage({ config, user, refreshUser }) {
                         {item.original_filename}
                       </p>
                     )}
-                    {readOnly && item.status === "success" && item.file_available && (
-                      <p className="text-[11px] leading-relaxed text-muted-foreground">
-                        Free trial results are read-only — editing, crop and branding are
-                        available on paid or admin results.
-                      </p>
-                    )}
 
                     {item.status === "success" && item.file_available ? (
-                      readOnly ? (
-                        <div className="mt-auto grid grid-cols-1 gap-1.5 pt-1 min-[380px]:grid-cols-2">
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            onClick={() => downloadOriginal(item)}
-                            disabled={!originalSrc || !!activeDownload}
-                            data-testid="history-download-original"
-                            className="min-h-11"
-                            title={
-                              originalSrc
-                                ? "Download the original uploaded photo"
-                                : "The original photo is only kept for paid and admin results"
-                            }
-                          >
-                            {busyKey === `${item.id}:original` ? (
-                              <InlineProgress active estimateMs={3000} />
-                            ) : (
-                              <Download className="h-3.5 w-3.5" />
-                            )}
-                            Download original
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            onClick={() => downloadWatermarked(item)}
-                            disabled={!!activeDownload}
-                            data-testid="history-download-8k"
-                            className="min-h-11"
-                          >
-                            {busyKey === `${item.id}:8k` ? (
-                              <InlineProgress active estimateMs={4800} />
-                            ) : (
-                              <Download className="h-3.5 w-3.5" />
-                            )}
-                            Download 8K
-                          </Button>
-                        </div>
-                      ) : (
-                        <div className="mt-auto grid grid-cols-1 gap-1.5 pt-1">
-                          <Button
-                            type="button"
-                            variant="default"
-                            size="sm"
-                            onClick={() => openHistoryEditor(item)}
-                            disabled={editorLoadingId === item.id || !!activeDownload}
-                            data-testid="history-editing-mode"
-                            className="min-h-11"
-                            title="Edit, finalize, then download the final image or share it with the Community"
-                          >
-                            {editorLoadingId === item.id ? (
-                              <InlineProgress active estimateMs={2200} />
-                            ) : (
-                              <Pencil className="h-3.5 w-3.5" />
-                            )}
-                            {editorLoadingId === item.id ? "Loading…" : "Edit & finalize"}
-                          </Button>
-                        </div>
-                      )
+                      <div className="mt-auto flex flex-wrap items-center gap-1.5 pt-1">
+                        {photoActions(item, "history")}
+                      </div>
                     ) : (
                       <div className="mt-auto pt-1 text-[10px] uppercase tracking-wider text-muted-foreground/60">
                         {item.status === "processing"
@@ -1173,8 +1121,10 @@ export default function HistoryPage({ config, user, refreshUser }) {
             className="flex max-h-full w-full max-w-6xl flex-col items-center gap-3 overflow-y-auto"
             onClick={(e) => e.stopPropagation()}
           >
-            <img
+            <HistoryPreview
               src={previewSrc(lightbox)}
+              edit={lightboxEdit}
+              logoImage={profileLogoImage}
               alt="Enhanced 8K result preview"
               onError={() => handleThumbError(lightbox)}
               className="max-h-[58dvh] w-auto max-w-full rounded-lg object-contain shadow-2xl sm:max-h-[70vh]"
@@ -1182,7 +1132,7 @@ export default function HistoryPage({ config, user, refreshUser }) {
             <div className="flex flex-wrap items-center justify-center gap-2 text-xs text-muted-foreground">
               <span className="inline-flex items-center gap-1.5">
                 <Stamp className="h-3.5 w-3.5 text-orange-400" />
-                {lightbox.watermark ? "Watermarked" : "No watermark"}
+                {lightbox.watermark ? "Watermarked" : lightboxEdit?.watermark_config?.enabled ? "Branding on" : "No watermark"}
               </span>
               {lightboxShowcase && LightboxShowcaseIcon && (
                 <span
@@ -1196,74 +1146,14 @@ export default function HistoryPage({ config, user, refreshUser }) {
                 </span>
               )}
               <span>{formatDateTime(lightbox.created_at)}</span>
-              {latestEdit(lightbox) && lightbox.mode !== "free" && (
+              {lightboxEdit && (
                 <span className="rounded-full border border-orange-500/40 bg-orange-500/10 px-2.5 py-1 text-[10px] font-medium text-orange-300">
-                  Edited
+                  {lightboxEdit.finalized ? "Saved" : "Draft"}
                 </span>
               )}
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  openCompare(lightbox);
-                }}
-                disabled={!lightbox.file_available || !lightbox.original_url}
-                title={
-                  lightbox.original_url
-                    ? "Compare the original photo with the 8K result"
-                    : "The original photo is only kept for paid and admin results"
-                }
-                className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-white/20 bg-black/60 px-3.5 py-2 text-xs font-medium text-white transition-colors hover:border-orange-500/60 hover:text-orange-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                <Columns2 className="h-3.5 w-3.5" />
-                Compare
-              </button>
-              {lightbox.mode === "free" ? (
-                <>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      downloadOriginal(lightbox);
-                    }}
-                    disabled={!lightbox.original_url || !!activeDownload}
-                    className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-white/20 bg-black/60 px-3.5 py-2 text-xs font-medium text-white transition-colors hover:border-orange-500/60 hover:text-orange-300 disabled:cursor-not-allowed disabled:opacity-50"
-                  >
-                    <Download className="h-3.5 w-3.5" />
-                    Download original
-                  </button>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      downloadWatermarked(lightbox);
-                    }}
-                    disabled={!!activeDownload}
-                    className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-orange-500/40 bg-orange-500/10 px-3.5 py-2 text-xs font-medium text-orange-300 transition-colors hover:bg-orange-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 disabled:opacity-50"
-                  >
-                    <Download className="h-3.5 w-3.5" />
-                    Download 8K
-                  </button>
-                </>
-              ) : (
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    openHistoryEditor(lightbox);
-                  }}
-                  disabled={editorLoadingId === lightbox.id || !!activeDownload}
-                  data-testid="history-lightbox-edit"
-                  className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-orange-500/40 bg-orange-500/10 px-3.5 py-2 text-xs font-medium text-orange-300 transition-colors hover:bg-orange-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  {editorLoadingId === lightbox.id ? (
-                    <InlineProgress active estimateMs={2200} />
-                  ) : (
-                    <Pencil className="h-3.5 w-3.5" />
-                  )}
-                  {editorLoadingId === lightbox.id ? "Loading…" : "Edit & finalize"}
-                </button>
-              )}
+            </div>
+            <div className="flex w-full flex-wrap items-center justify-center gap-2 sm:w-auto">
+              {photoActions(lightbox, "lightbox")}
             </div>
           </div>
         </div>
@@ -1280,16 +1170,16 @@ export default function HistoryPage({ config, user, refreshUser }) {
         user={user || fetchedUser}
         signedIn={!!(user || fetchedUser)}
         onUserUpdated={refreshUser}
-        title="Edit & finalize"
-        subtitle="Size, crop, adjust and brand, then finalize to download or share. Drafts auto-save."
+        title="Edit & download"
+        subtitle="Drafts save automatically. In Finish, choose Save photo to download or share."
         onDraftSave={handleHistoryEditorDraftSave}
         onFinalize={handleHistoryEditorFinalize}
         onDownload={handleHistoryEditorDownload}
         onCancel={closeHistoryEditor}
         applying={editorApplying}
         applyingProgress={editorProgress}
-        applyingLabel="Downloading final image…"
-        applyingProgressLabel="Preparing final 8K PNG"
+        applyingLabel="Downloading your photo…"
+        applyingProgressLabel="Preparing your PNG"
         errorMessage={editorApplying || editorSaving ? "" : error}
         onSuccessSubmit={editorShowcaseAction ? openShowcaseFromEditor : null}
         successSubmitLabel={editorShowcaseAction?.label || "Share with Community"}

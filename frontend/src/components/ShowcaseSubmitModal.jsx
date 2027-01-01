@@ -7,6 +7,7 @@ import {
   Image as ImageIcon,
   Sparkles,
 } from "lucide-react";
+import { ActionHelp } from "@/components/PhotoActions";
 import { Modal } from "@/components/Modal";
 import { Button } from "@/components/ui/button";
 import { InlineProgress } from "@/components/ProgressBar";
@@ -15,10 +16,10 @@ import { communityMessage } from "@/lib/community";
 import { cn } from "@/lib/utils";
 
 const CONSENT_TEXT =
-  "By sharing this image with the 8image Community, you agree that the original photo, the raw 8K result, and your final edited version (without any branding or watermark) become public: anyone can view, download all three full-resolution files, share, modify and use them for any purpose, including commercially, with no attribution, permanently — even if you delete your account. Only submit photos you own or have the rights to. Removal via support stops future listing but cannot undo copies already downloaded. Your 0.25 Community credit is awarded only if an admin approves your post.";
+  "By sharing this image with the 8image Community, you agree that the original photo, the enhanced 8K result before edits, and your final edited version (without any branding or watermark) become public: anyone can view, download all three full-resolution files, share, modify and use them for any purpose, including commercially, with no attribution, permanently — even if you delete your account. Only submit photos you own or have the rights to. Removal via support stops future listing but cannot undo copies already downloaded. Your 0.25 Community credit is awarded only if an admin approves your post.";
 
 const UPDATE_CONSENT_TEXT =
-  "By updating this Community post, you agree that the original photo, the raw 8K result, and your new final edited version (without any branding or watermark) become public: anyone can view, download all three full-resolution files, share, modify and use them for any purpose, including commercially, with no attribution, permanently — even if you delete your account. Only submit photos you own or have the rights to. Customer updates go back through admin review before the post is published again; admin updates go live immediately. Removal via support stops future listing but cannot undo copies already downloaded.";
+  "By updating this Community post, you agree that the original photo, the enhanced 8K result before edits, and your new final edited version (without any branding or watermark) become public: anyone can view, download all three full-resolution files, share, modify and use them for any purpose, including commercially, with no attribution, permanently — even if you delete your account. Only submit photos you own or have the rights to. Customer updates go back through admin review before the post is published again; admin updates go live immediately. Removal via support stops future listing but cannot undo copies already downloaded.";
 
 const AUTO_CLOSE_MS = 2200;
 
@@ -27,11 +28,11 @@ function modeCopy(update) {
     return {
       modalTitle: "Update Community post",
       modalSubtitle:
-        "Publish your finalized edit and updated details for this existing Community post.",
+        "Publish your saved edit and updated details for this existing Community post.",
       previewBadge: "Your updated final edit",
       previewAlt: "Your updated final edit preview",
       previewNote:
-        "Your final edited version — without any branding — replaces the image on your Community post. The original photo and raw 8K stay public.",
+        "Your final edited version — without any branding — replaces the image on your Community post. The original photo and enhanced 8K stay public.",
       expiresNote:
         "Update before then — after that this post can no longer be updated.",
       consentHeading: "Community post update — read before submitting",
@@ -39,7 +40,7 @@ function modeCopy(update) {
       consentLabel: "I own this photo and agree to the Community terms",
       submitLabel: "Update Community post",
       submittingLabel: "Updating…",
-      submitTitle: "Update this Community post with your finalized edit",
+      submitTitle: "Update this Community post with your saved edit",
       submitTitleBlocked:
         "Tick the consent checkbox to enable updating your Community post",
     };
@@ -50,7 +51,7 @@ function modeCopy(update) {
     previewBadge: "Your final edit",
     previewAlt: "Your final edit preview",
     previewNote:
-      "Your original photo, the raw 8K result and your final edited version — without any branding — are shared with the Community when you submit.",
+      "Your original photo, the enhanced 8K result before edits and your final edited version — without any branding — are shared with the Community when you submit.",
     expiresNote:
       "Submit before then — after that this result can no longer be shared with the Community.",
     consentHeading: "Share with Community — read before submitting",
@@ -356,7 +357,7 @@ function SubmitForm({
               )}
               {errorCode === "edit_not_finalized" && (
                 <span className="mt-1 block text-red-200/75">
-                  Press Finalize in the editor, then submit again.
+                  Choose Save photo in Finish, then submit again.
                 </span>
               )}
               {errorCode === "temp_expired" && (
@@ -406,30 +407,31 @@ function SubmitForm({
           </div>
         ) : (
           <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-end">
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={onClose}
-              disabled={submitting}
-            >
-              Cancel
-            </Button>
-            <Button
-              type="submit"
-              size="sm"
-              data-testid="showcase-submit"
-              disabled={!consent || submitting || !generation?.id}
-              title={consent ? copy.submitTitle : copy.submitTitleBlocked}
-              className="h-11 px-4 sm:h-9"
-            >
-              {submitting ? (
-                <InlineProgress active estimateMs={2000} />
-              ) : (
-                <Sparkles className="h-3.5 w-3.5" />
-              )}
-              {submitting ? copy.submittingLabel : copy.submitLabel}
-            </Button>
+            <div className="flex items-center">
+              <Button type="button" variant="ghost" size="sm" className="flex-1" onClick={onClose} disabled={submitting}>
+                Cancel
+              </Button>
+              <ActionHelp label="Cancel">Close this form without submitting. Your saved photo stays in My photos.</ActionHelp>
+            </div>
+            <div className="flex items-center">
+              <Button
+                type="submit"
+                size="sm"
+                data-testid="showcase-submit"
+                disabled={!consent || submitting || !generation?.id}
+                className="h-11 flex-1 px-4 sm:h-9"
+              >
+                {submitting ? (
+                  <InlineProgress active estimateMs={2000} />
+                ) : (
+                  <Sparkles className="h-3.5 w-3.5" />
+                )}
+                {submitting ? copy.submittingLabel : copy.submitLabel}
+              </Button>
+              <ActionHelp label={copy.submitLabel}>
+                {consent ? copy.submitTitle : copy.submitTitleBlocked}
+              </ActionHelp>
+            </div>
           </div>
         )}
       </div>

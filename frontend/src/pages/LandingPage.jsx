@@ -265,7 +265,7 @@ function buildProofStats({ retentionDays }) {
       icon: Clock,
       value: `${retentionDays}d`,
       label: "Full-res library",
-      detail: "Original + 8K kept. Re-crop and re-download in Edit & finalize.",
+      detail: "Edit and download again from My photos.",
     },
     {
       icon: Zap,
@@ -315,11 +315,11 @@ function buildFaqs({
     },
     {
       q: "What resolution and file format do I get?",
-      a: `Paid generations are delivered as 8K PNG files, and paid/admin full-resolution files stay available in My photos for ${retentionDays} days. Downloads go through Edit & finalize: press Finalize to unlock Original, Raw 8K and Download final image; free-trial results keep their direct watermarked download. Images shown on the website (demo images and Community previews) are downscaled compressed previews so pages load quickly; full-resolution files are available through Download only. The editor lets you crop, resize, rotate, adjust perspective, zoom and brand for Instagram, YouTube, Shorts, stories and other formats — the original and clean 8K stay untouched, and the finalized edit is what gets shared with the Community.`,
+      a: `8image enhances your photo to an 8K PNG. For a new paid or admin result, choose Edit & download. You can change the size, crop and branding or go straight to Finish. Choose Save photo, then Download. For ${retentionDays} days after enhancement, you can download the saved version directly from My photos or choose Edit to make changes. Free trials download a watermarked 8K image.`,
     },
     {
       q: "Are the images displayed on the website full resolution?",
-      a: "No. Demo images and Community previews are downscaled so the site loads quickly — displaying full-resolution files directly would be too heavy for normal browsing. Full resolution is download-only: the Community viewer offers the original, the raw 8K and the creator's final edit for any entry. For your own paid or admin results, open Edit & finalize and press Finalize to download the Original, Raw 8K or final image; free-trial results keep their direct watermarked download. Built-in demo images are illustrative previews; download real results from the Community or from your own finalized results.",
+      a: "No. Demo images and Community previews are smaller so the site loads quickly. In Community, Download gives you the creator's edit without branding. Open Other versions for the Original photo or the Enhanced 8K without edits. You can also find these versions in Finish after saving your own paid or admin photo.",
     },
     {
       q: "Will 8image change my face or the scene?",
@@ -331,11 +331,11 @@ function buildFaqs({
     },
     {
       q: "Can I use images from the Community?",
-      a: "Yes. Approved Community photos are public and permanent: anyone can view, download the full-resolution original, raw 8K and final edit, share, modify and use them for any purpose including commercially, with no attribution. No credit is required — but you can copy a credit line from any post if you'd like to thank the photographer. Only submit photos you own or have the rights to use.",
+      a: "Yes. Approved Community photos are public and permanent: anyone can view, download the full-resolution original, enhanced 8K and final edit, share, modify and use them for any purpose including commercially, with no attribution. No credit is required — but you can copy a credit line from any post if you'd like to thank the photographer. Only submit photos you own or have the rights to use.",
     },
     {
       q: "How long are my images kept?",
-      a: `Paid and admin results keep the full-resolution original and 8K PNG on 8image for ${retentionDays} days, so you can reopen Edit & finalize to edit, re-crop and download the Original, Raw 8K or final image in that window (free trial results are not stored at full resolution). After ${retentionDays} days those files are deleted and can no longer be downloaded. Approved Community posts are kept permanently under the Community terms.`,
+      a: `Your photos stay in My photos for ${retentionDays} days. For paid and admin photos, we keep the original and the 8K enhancement for that period so you can edit and download again. Free trials only offer a watermarked download. Approved Community posts are kept separately under the Community terms.`,
     },
     {
       q: "Is 8image private?",

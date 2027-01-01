@@ -580,7 +580,7 @@ export function BrandingPanel({
                 Branding on
               </p>
               <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground">
-      Included in Download final image when branding is on.
+      Your download includes branding when it’s on.
               </p>
             </div>
             <Button

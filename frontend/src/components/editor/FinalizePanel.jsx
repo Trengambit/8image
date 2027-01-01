@@ -1,11 +1,5 @@
-import {
-  Check,
-  CheckCircle2,
-  Download,
-  Image as ImageIcon,
-  Link2,
-  Sparkles,
-} from "lucide-react";
+import { CheckCircle2, Image as ImageIcon, Sparkles } from "lucide-react";
+import { ActionHelp, PhotoDownloads, ShareHelp } from "@/components/PhotoActions";
 import { Button } from "@/components/ui/button";
 import { formatAngle } from "@/components/editor/AdjustControls";
 import { cn } from "@/lib/utils";
@@ -25,12 +19,7 @@ function SummaryRow({ label, children }) {
   );
 }
 
-/**
- * Finalize step: summary + final preview (with branding) + the Finalize gate.
- * The final actions (download, Community share/update, Original/Raw 8K links)
- * are rendered only while `finalized` is true; any later edit clears it in
- * ImageEditor and brings the Finalize button back.
- */
+// Finish confirms the saved recipe. Editing again returns it to a draft.
 export function FinalizePanel({
   label,
   targetW,
@@ -53,26 +42,29 @@ export function FinalizePanel({
   successSubmitLabel,
   originalDownloadUrl,
   rawDownloadUrl,
-  onDone,
-  onKeepEditing,
   draftState = "idle",
   hasDraftSave = false,
 }) {
-  const zoomText = Number(zoom) <= 1.001 ? "Auto fill" : `${Number(zoom).toFixed(2)}×`;
+  const adjustments = [
+    Number(tilt) && `Tilt ${formatAngle(tilt)}`,
+    Number(rotation) && `Rotate ${formatAngle(rotation)}`,
+    Number(tiltSide) && `Side ${formatAngle(tiltSide)}`,
+    Number(zoom) > 1.001 && `Zoom ${Number(zoom).toFixed(2)}×`,
+  ].filter(Boolean);
   const finalizeDisabled = !canApply || busy || finalizing;
   const draftText = !hasDraftSave
-    ? "Changes are saved when you press Finalize."
+    ? "Choose Save photo to keep these edits."
     : draftState === "pending" || draftState === "saving"
     ? "Saving draft…"
     : draftState === "saved"
-    ? "Draft saved"
+    ? "Changes saved automatically"
     : draftState === "error"
     ? "Draft not saved — it will retry when you edit or close"
-    : "Drafts save automatically as you edit.";
+    : "Changes save automatically.";
 
   return (
-    <div className="space-y-4">
-      <section className="rounded-xl border border-border/60 bg-black/30 p-3">
+    <div className="flex flex-col gap-3">
+      <section className="hidden rounded-xl border border-border/60 bg-black/30 p-3 lg:block">
         <p className="font-display text-[10px] font-medium uppercase tracking-[0.18em] text-muted-foreground">
           Final preview
         </p>
@@ -92,17 +84,8 @@ export function FinalizePanel({
             </div>
           )}
         </div>
-        <p className="mt-2 text-[10px] leading-relaxed text-muted-foreground">
-          {brandEnabled
-            ? "Branding is included in the final image."
-            : "Branding is off — the final image has no overlay."}
-        </p>
       </section>
-
-      <section>
-        <p className="mb-1.5 font-display text-[10px] font-medium uppercase tracking-[0.18em] text-muted-foreground">
-          Summary
-        </p>
+      <section className="order-last lg:order-none">
         <dl data-testid="editor-finalize-summary" className="rounded-xl border border-border/60 bg-black/30 px-3 py-2">
           <SummaryRow label="Target">
             <span data-testid="editor-finalize-target">
@@ -110,179 +93,84 @@ export function FinalizePanel({
             </span>
           </SummaryRow>
           <SummaryRow label="Adjustments">
-            <span className="tabular-nums">
-              Tilt {formatAngle(tilt)} · Rotate {formatAngle(rotation)} · Side {formatAngle(tiltSide)} · Zoom{" "}
-              {zoomText}
-            </span>
+            <span className="tabular-nums">{adjustments.join(" · ") || "None"}</span>
           </SummaryRow>
           <SummaryRow label="Branding">
             <span>{brandEnabled ? "Included in final image" : "Off"}</span>
-          </SummaryRow>
-          <SummaryRow label="Status">
-            <span
-              data-testid="editor-finalize-state"
-              className={finalized ? "text-emerald-300" : "text-orange-300"}
-            >
-              {finalized ? "Finalized" : "Draft — not finalized"}
-            </span>
           </SummaryRow>
         </dl>
       </section>
 
       <section className="space-y-2">
-        {!finalized && (
-          <>
-            <Button
-              type="button"
-              data-testid="editor-finalize"
-              data-finalized="false"
-              onClick={onFinalize}
-              disabled={finalizeDisabled}
-              className="min-h-11 w-full"
-            >
-              {finalizing ? (
-                <span>Finalizing…</span>
-              ) : (
-                <>
-                  <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-                  <span>Finalize</span>
-                </>
-              )}
-            </Button>
-            <p className="text-[11px] leading-relaxed text-muted-foreground">
-              Finalize saves your current edit and unlocks the final download, the Original / Raw 8K
-              links and sharing with the Community. Editing anything later locks those actions
-              again until you press Finalize once more.
-            </p>
-          </>
-        )}
+        <div
+          role="status"
+          data-testid={finalized ? "editor-finalized-status" : "editor-draft-status"}
+          tabIndex={-1}
+          title={finalized ? finalizedAt || undefined : undefined}
+          className="flex items-center gap-2 text-xs text-zinc-400 outline-none"
+        >
+          <span
+            data-testid="editor-finalize-state"
+            className={cn(
+              "inline-flex shrink-0 items-center gap-1 font-medium",
+              finalized ? "text-emerald-300" : "text-orange-300"
+            )}
+          >
+            {finalized && <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />}
+            {finalized ? "Saved" : "Draft"}
+          </span>
+          <span>{finalized ? "Ready to download" : draftText}</span>
+        </div>
 
-        {finalized && (
+        {!finalized ? (
           <>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-0.5">
               <Button
                 type="button"
                 data-testid="editor-finalize"
-                data-finalized="true"
+                data-finalized="false"
                 onClick={onFinalize}
-                disabled
-                className="min-h-11 w-full"
+                disabled={finalizeDisabled}
+                className="min-h-11 flex-1"
               >
-                <Check className="h-4 w-4" aria-hidden="true" />
-                <span>Finalized</span>
+                <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                {finalizing ? "Saving…" : "Save photo"}
               </Button>
+              <ActionHelp label="Save photo">
+                Keep this version in My photos so you can download it or share it later. Your original stays unchanged.
+              </ActionHelp>
             </div>
-            <p
-              role="status"
-              data-testid="editor-finalized-status"
-              tabIndex={-1}
-              title={finalizedAt || undefined}
-              className="flex items-start gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-3 text-[11px] leading-relaxed text-emerald-200 outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/50"
-            >
-              <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span>
-                Finalized — your final image is ready to download and share.
-                {finalizedAt ? " Changes are committed." : ""}
-              </span>
+            <p className="text-xs leading-relaxed text-zinc-400">
+              Save to download or share. You can still edit later.
             </p>
           </>
-        )}
-
-        {!finalized && (
-          <p data-testid="editor-draft-status" className="flex items-center gap-1.5 text-[10px] text-muted-foreground">
-            <span
-              aria-hidden="true"
-              className={cn(
-                "inline-block h-1.5 w-1.5 rounded-full",
-                draftState === "error" ? "bg-red-400" : draftState === "saved" ? "bg-emerald-400" : "bg-orange-400/70"
-              )}
+        ) : (
+          <div data-testid="editor-final-actions" className="space-y-1">
+            <PhotoDownloads
+              original={originalDownloadUrl}
+              raw={rawDownloadUrl}
+              onDownload={onDownload}
+              brandEnabled={brandEnabled}
+              busy={busy}
+              downloading={downloading}
+              testIds={{ original: "editor-download-original", raw: "editor-download-raw" }}
             />
-            <span>{draftText}</span>
-          </p>
-        )}
-
-        {finalized && (
-          <div data-testid="editor-final-actions" className="space-y-2">
-            {onDownload && (
-              <Button
-                type="button"
-                data-testid="editor-download"
-                data-finalized="true"
-                onClick={onDownload}
-                disabled={busy || downloading}
-                className="min-h-11 w-full"
-              >
-                <Download className="h-4 w-4" aria-hidden="true" />
-                <span>{downloading ? "Preparing final image…" : "Download final image"}</span>
-              </Button>
-            )}
             {onSuccessSubmit && (
-              <Button
-                type="button"
-                variant="outline"
-                data-testid="editor-gallery-submit"
-                onClick={onSuccessSubmit}
-                disabled={busy}
-                className="min-h-11 w-full"
-              >
-                <Sparkles className="h-4 w-4" aria-hidden="true" />
-                <span>{successSubmitLabel || "Share with Community"}</span>
-              </Button>
-            )}
-            {(originalDownloadUrl || rawDownloadUrl) && (
-              <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                {originalDownloadUrl && (
-                  <a
-                    href={originalDownloadUrl}
-                    download
-                    data-testid="editor-download-original"
-                    title="Download original (unedited source)"
-                    className="inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-lg border border-border bg-black/40 px-3 text-[11px] font-medium text-muted-foreground transition-colors hover:border-orange-500/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/40"
-                  >
-                    <Link2 className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Original</span>
-                  </a>
-                )}
-                {rawDownloadUrl && (
-                  <a
-                    href={rawDownloadUrl}
-                    download
-                    data-testid="editor-download-raw"
-                    title="Download Raw 8K (unedited enhanced image)"
-                    className="inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-lg border border-border bg-black/40 px-3 text-[11px] font-medium text-muted-foreground transition-colors hover:border-orange-500/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/40"
-                  >
-                    <Link2 className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Raw 8K</span>
-                  </a>
-                )}
+              <div className="flex items-center gap-0.5">
+                <Button
+                  type="button"
+                  variant="outline"
+                  data-testid="editor-gallery-submit"
+                  onClick={onSuccessSubmit}
+                  disabled={busy}
+                  className="min-h-11 flex-1 px-2 text-xs sm:text-sm"
+                >
+                  <Sparkles className="h-4 w-4" aria-hidden="true" />
+                  {successSubmitLabel || "Share with Community"}
+                </Button>
+                <ShareHelp label={successSubmitLabel || "Share with Community"} />
               </div>
             )}
-            <div className="flex flex-wrap items-center gap-2 pt-1">
-              <Button
-                type="button"
-                variant="outline"
-                data-testid="editor-done"
-                onClick={onDone}
-                disabled={busy}
-                className="min-h-11 flex-1"
-              >
-                Done
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                data-testid="editor-keep-editing"
-                onClick={onKeepEditing}
-                disabled={busy}
-                className="min-h-11 flex-1"
-              >
-                Keep editing
-              </Button>
-            </div>
-            <p className="text-[10px] leading-relaxed text-muted-foreground">
-              Any change hides these final actions until you press Finalize again. Keep editing takes
-              you back to the other steps.
-            </p>
           </div>
         )}
       </section>

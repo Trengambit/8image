@@ -10,9 +10,8 @@
  * retention window, token packs) are built from the `config` object that App
  * passes down from /api/auth/me, falling back to the shipped defaults.
  *
- * Phase 2 flow (current editor): Size → Crop → Adjust → Brand → Finalize.
- * Finalize is the only gate for downloads and Community sharing; paid/admin
- * results and My photos cards expose a single "Edit & finalize" action.
+ * Paid and admin photos start with Edit & download. Finish → Save photo
+ * confirms the settings. Saved photos can be downloaded from My photos.
  */
 
 export const HELP_UPDATED = "December 2026";
@@ -51,19 +50,19 @@ export const QUICK_TASKS = [
     id: "enhance",
     icon: "sparkles",
     label: "Make my first 8K image",
-    hint: "Upload → Enhance → Edit & finalize",
+    hint: "Upload → Enhance → Edit & download",
   },
   {
     id: "editor",
     icon: "crop",
     label: "Crop, resize or straighten",
-    hint: "Size · Crop · Adjust → Finalize",
+    hint: "Size · Crop · Adjust → Finish",
   },
   {
     id: "branding",
     icon: "stamp",
     label: "Add a logo or watermark",
-    hint: "Logo-only, exact edges, Finalize",
+    hint: "Logo-only, exact edges, preview",
   },
   {
     id: "mobile",
@@ -95,14 +94,14 @@ export const WORKFLOW_STEPS = [
   {
     id: "editor",
     n: "03",
-    title: "Edit & finalize",
-    text: "Size → Crop → Adjust → Brand → Finalize. Drafts auto-save; Finalize commits the edit.",
+    title: "Edit & download",
+    text: "Make any changes you want, or go straight to Finish and choose Save photo.",
   },
   {
     id: "download",
     n: "04",
-    title: "Download & share",
-    text: "After Finalize: Download final image, Original, Raw 8K — or share with the Community.",
+    title: "Download your copy",
+    text: "Choose Download for your saved photo or watermarked free trial. Sharing is optional.",
   },
 ];
 
@@ -126,13 +125,13 @@ export function quickFacts(config = DEFAULT_CONFIG) {
       id: "keep",
       label: "Keep",
       value: `${c.historyRetentionDays} days`,
-      text: "Paid/admin originals, Raw 8K and the saved edit recipe stay re-downloadable in My photos, then are deleted.",
+      text: "My photos keeps your paid originals, enhanced 8K files and edit settings for this long.",
     },
     {
       id: "gallery",
       label: "Earn",
       value: "0.25 credit",
-      text: "Each approved customer Community post earns a quarter Community credit; 4 credits = 1 token.",
+      text: "Each approved customer post earns 0.25 Community credit. Four approvals earn one token.",
     },
   ];
 }
@@ -158,18 +157,18 @@ export function trialRows(config = DEFAULT_CONFIG) {
     },
     {
       label: "Editing",
-      trial: "Read-only — no editor, crop, branding or Finalize. Download the watermarked 8K directly.",
-      paid: "Edit & finalize: five steps — Size → Crop → Adjust → Brand → Finalize. Drafts auto-save.",
+      trial: "Choose Download for a watermarked 8K copy. Trial photos are read-only.",
+      paid: "Choose Edit & download to open Size → Crop → Adjust → Brand → Finish. Drafts save automatically.",
     },
     {
       label: "Files kept",
       trial: "Not stored at full resolution.",
-      paid: `Original + Raw 8K + your saved edit recipe kept ${days} days in My photos, then deleted automatically.`,
+      paid: `My photos keeps the original, enhanced 8K and edit settings for ${days} days after enhancement.`,
     },
     {
       label: "Community",
       trial: "Not eligible to share.",
-      paid: "Share or update a post from the Finalize step. Approved customer posts earn 0.25 Community credit (4 = 1 token).",
+      paid: "From Finish, share or update a saved photo. Four approved customer posts earn one token.",
     },
   ];
 }
@@ -194,12 +193,12 @@ export function enhanceSteps(config = DEFAULT_CONFIG) {
       text: "One token is reserved (or a free-trial credit). Upload, render and fetch stages show in the progress card. Close the tab if you like — it keeps rendering and lands in My photos.",
     },
     {
-      title: "Paid/admin: Edit & finalize",
-      text: "The result offers just two actions: Edit & finalize and Compare. There is no direct download or submit button — editing, downloading and sharing all live behind Finalize.",
+      title: "Prepare a paid or admin photo",
+      text: "Choose Edit & download. To use the result as it is, go straight to Finish and choose Save photo, then Download. You can also adjust it first.",
     },
     {
-      title: "Free trial: download directly",
-      text: "Free-trial results stay read-only. They keep the direct Download watermarked 8K button and Compare — no editor, no Finalize and no Community submission.",
+      title: "Download a free trial",
+      text: "Choose Download for the watermarked 8K PNG. Use Compare on the result page to see the original and the enhancement together.",
     },
   ];
 }
@@ -208,18 +207,18 @@ export const RESULT_ACTIONS = [
   {
     id: "edit",
     icon: "pencil",
-    label: "Edit & finalize",
-    summary: "The one way into the editor — and the only route to your final image.",
+    label: "Edit & download",
+    summary: "Open a new paid photo or continue a draft.",
     detail:
-      "Paid/admin only. Opens the five-step editor (Size → Crop → Adjust → Brand → Finalize) with your saved draft restored. Nothing downloads, shares or updates from here: press Finalize first, then Download final image, Original, Raw 8K or Share with Community / Update Community post.",
+      "Start in Size and visit any tabs you need. Finish → Save photo confirms the version you want. Next time you’ll see Download and a separate Edit button.",
   },
   {
     id: "compare",
     icon: "columns",
     label: "Compare",
-    summary: "A quick before-and-after lightbox.",
+    summary: "Check the enhancement before saving.",
     detail:
-      "A side-by-side original vs enhanced lightbox. Esc or the close button returns. My photos preview opens the fuller viewer with Before / After / Both modes; the Community viewer adds the download buttons.",
+      "Compare the original and enhanced images side by side. In My photos, a paid photo’s preview also opens the Before / After / Both viewer. Press Esc or choose × to return.",
   },
 ];
 
@@ -268,22 +267,22 @@ export const EDITOR_TABS = [
     short: "Brand",
     tagline: "Add text, logo and style once — then reuse it.",
     points: [
-      "Click Add branding. Signed-in text, logo and style are prefilled from your profile and saved back when you Finalize (or download the final image).",
+      "Choose Add branding to use your saved text, logo and style. Save photo remembers your settings for next time.",
       "Five collapsible groups: Content, Logo, Font, Style, and Size, weight & position. On phones only one opens at a time.",
-      "Live preview on the Brand tab and the Finalize step. With branding on it is included in Download final image; with it off the final image is clean. Branding is never added to Original, Raw 8K or the Community final edit.",
+      "Check the overlay in Brand and Finish. Download includes it when enabled. Other versions and Community posts leave it out.",
     ],
   },
   {
     id: "finalize",
     n: "5",
-    label: "Finalize",
-    short: "Finalize",
-    tagline: "Review, commit — and only then download or share.",
+    label: "Finish",
+    short: "Finish",
+    tagline: "Check the preview and save your photo.",
     points: [
-      "Shows the Final preview (with branding when on) and a Summary: Target, Adjustments (Tilt · Rotate · Side · Zoom), Branding (Included / Off) and Status — Draft or Finalized.",
-      "Drafts auto-save about half a second after you stop changing a value; reopening Edit & finalize restores them. A draft is not final: the download and Community actions stay hidden until you press Finalize.",
-      "Press Finalize to commit. The status turns Finalized and the actions appear: Download final image, Share with Community or Update Community post, Original, Raw 8K, Done and Keep editing.",
-      "Any later change clears Finalize and hides those actions again — press Finalize once more. Keep editing jumps back to Adjust; Done closes the editor. There is no Save or Download button in the top or bottom bar.",
+      "Review the size, adjustments and branding. If you like the original enhancement, skip straight to this tab.",
+      "Drafts save automatically as you work. Choose Save photo to confirm your current settings. The status changes to Saved.",
+      "Download gives you the saved photo with your edits. Open Other versions for the Original photo or Enhanced 8K. Use Share with Community or Update Community post only if you want to publish.",
+      "Use the tabs to change anything, then choose Save photo again. Close with × when you’re done. You can download the saved version directly from My photos.",
     ],
   },
 ];
@@ -307,36 +306,64 @@ export const BRANDING_RULES = [
   {
     title: "Background box, outline and contrast",
     icon: "palette",
-    body: "Add an outline, or a Background box (Black, Orange, White or custom hex) with opacity, corner radius, padding and text alignment. Use a background on busy photos; use none when the mark itself should touch the edge. Branding appears in the Finalize preview and Download final image — never in Original, Raw 8K or the Community post.",
+    body: "Choose an outline or a Background box in Black, Orange, White or a custom colour. Adjust opacity, corner radius, padding and alignment. A box helps text stand out on busy photos. Remove the box to place the mark itself against an edge.",
   },
+];
+
+// The page and the downloadable text guide share these walkthroughs.
+export const BRANDING_STEPS = [
+  "Choose Edit & download on a new photo or Edit on a saved one. Open Brand → Add branding.",
+  "Turn on Show logo in Logo. In Content, clear the text so only the mark remains.",
+  "In Size, weight & position, reduce Size (overlay width) to about 24%. Choose the bottom-left Quick position.",
+  "Drag the mark to the corner until the visible ink touches the edge.",
+  "Try a Background box under Style. The entire box stays inside the photo.",
+  "Choose Finish → Save photo → Download for the version with branding.",
+];
+
+export const DOWNLOAD_CHOICES = [
+  ["Your first copy of a paid photo or an updated draft", "Edit & download → Finish → Save photo → Download"],
+  ["Another copy with your saved edits and branding", "Result or My photos → Download"],
+  ["A watermarked free-trial image", "Result or My photos → Download"],
+  ["The creator’s final edit without branding", "Community card or viewer → Download"],
+  ["The full-resolution photo before enhancement", "Other versions → Original photo"],
+  ["The full 8K PNG before cropping, adjustments or branding", "Other versions → Enhanced 8K"],
+];
+
+export const COMMUNITY_STEPS = [
+  "Choose a paid or admin photo within 14 days of enhancement. Trial photos are ineligible.",
+  "Choose Edit & download, make any changes and select Finish → Save photo. For an already saved photo, choose Edit → Finish.",
+  "Choose Share with Community or, if you already have a post, Update Community post.",
+  "Read the terms. The original, enhanced 8K and your edit without branding will be public permanently. Confirm consent and optionally add a display name and caption.",
+  "Submit for review. Customer posts and updates stay hidden until an admin approves them.",
+  "Your first approval for each customer post earns 0.25 Community credit. Four approvals earn one token. Updates earn no extra credit.",
 ];
 
 export const DOWNLOAD_GUIDE = [
   {
-    title: "Finalize is the gate — there is no Save or Download bar",
-    text: "On paid and admin results the editor has no Save or Download button in the top bar or a bottom action bar. Go to the Finalize step and press Finalize. Only then do Download final image, Original, Raw 8K and the Community share / update action appear. Free-trial results keep their direct Download watermarked 8K button.",
+    title: "Save once, download again",
+    text: "For a new paid or admin photo, choose Edit & download → Finish → Save photo. Choose Download to save a copy on your device. Next time, use Download directly from the result or My photos.",
   },
   {
-    title: "After Finalize: the final image, plus the two clean versions",
-    text: "Download final image renders your edit at the Size target: crop, tilt forward/back, rotate, tilt side-to-side, zoom and branding (when on). Original is the full-resolution source photo with EXIF/GPS stripped and orientation applied (a rotated JPEG becomes PNG). Raw 8K is the clean, unedited 8K PNG. Original and Raw 8K are plain links in the Finalize actions.",
+    title: "Which version will I get?",
+    text: "Download uses your chosen size, crop, tilt, rotation, zoom and branding. For the full-resolution source with location data removed, open Other versions → Original photo. Enhanced 8K gives you the unedited 8K PNG. Hover over, focus or tap the ? next to an action for help.",
   },
   {
-    title: "Names, sizes and Download complete",
-    text: "The final file is named <base>-8image-edited-<width>x<height>.png (e.g. valley-before-8image-edited-1080x1080.png). Download complete confirms the file name, pixel dimensions and size; choose Done to close the editor or Keep editing to go back. Community posts also offer Original, Raw 8K and Final edit from the Community viewer.",
+    title: "Find your file",
+    text: "The edited PNG includes the dimensions in its name, for example valley-before-8image-edited-1080x1080.png. The Download complete screen shows the file details. Choose Done to close it or Keep editing to return.",
   },
   {
-    title: "Drafts, Done and Keep editing",
-    text: "Edits auto-save as a draft while you work. Closing the editor (X or Esc) keeps that draft; reopening Edit & finalize restores it. Finalize commits it; any later change returns the status to Draft and hides the final actions until you press Finalize again. Done closes the editor; Keep editing from the Finalize step jumps back to Adjust.",
+    title: "Pick up where you left off",
+    text: "Choose Edit on a saved result to change it. Once you make a change, your work becomes a draft. Close with × or Esc and use Edit & download to reopen it. Choose Save photo again when you’re ready to download or share.",
   },
   {
-    title: "My photos, expiry and re-editing",
-    text: "My photos lists every photo, newest first. Paid/admin cards expose a single Edit & finalize action and show an “Edited” badge once a draft or finalized recipe exists. Originals, Raw 8K and the saved edit recipe are kept for 14 days from success, then deleted — expired cards read “Expired — images are kept for 14 days”. Approved Community posts stay permanent, and your Community download counts and use notes live on under Community → Your Community posts.",
+    title: "Keep a copy before expiry",
+    text: "My photos lists recent results first. Keep any files you need on your device within 14 days of enhancement. Saving an edit leaves the expiry date unchanged. After expiry you can still find published posts and their receipts under Community → Your Community posts.",
   },
 ];
 
 export const GALLERY_GUIDE = {
   intro:
-    "The Community at /showcase is a public, newest-first feed of real 8image results that their makers chose to share and our team approved. Every photo is public by design: the Before image is the original photo and the After image is the creator's final edit — their crop, tilt, rotate and zoom, shown without branding. Download the Original, Raw 8K or Final edit free — no login, commercial use allowed, no credit required. The Community is view-and-download only: there is no visitor Editing mode.",
+    "Community shows approved photos newest first. Visitors cannot edit someone else’s post. They can compare the original with the creator’s final edit and download all three versions free, even without signing in. Commercial use is allowed and credit is optional.",
   watch: [
     {
       title: "Browse newest first",
@@ -344,19 +371,19 @@ export const GALLERY_GUIDE = {
     },
     {
       title: "The viewer",
-      text: "Before / After / Both on top. In Both, drag the orange handle (Slider) or choose Side by side. Arrows or ← / → browse results; 1 / 2 / 3 switch modes; S toggles slider / side-by-side; Esc closes. The title is “Photo by {name}” (or “Community photo”), with the download count and Copy credit beside the download buttons. There is no Editing mode button for visitors.",
+      text: "Choose Before, After or Both. In Both, drag the orange handle or choose Side by side. Use ← / → to browse, 1 / 2 / 3 to switch views, S to change layouts and Esc to close. Copy credit gives you the photographer’s byline when available.",
     },
     {
-      title: "Three free downloads",
-      text: "Original is the owner's full-resolution source upload (EXIF/GPS stripped); Raw 8K is the clean, unedited full-resolution result; Final edit is the creator's finalized image with branding removed. All three work signed out; the on-page images are downscaled previews. Every file download adds one to the post's “Downloaded N times” count — Original, Raw 8K and Final edit each count.",
+      title: "Three downloads, one default",
+      text: "On the card or in the viewer, choose Download for the creator’s edit without branding. Open Other versions for the full-resolution Original photo or the unedited Enhanced 8K. Each file counts separately toward “Downloaded N times”.",
     },
     {
       title: "Credit and the “Using this photo?” use note",
-      text: "Credit is optional: Copy credit on a card or in the viewer copies “Photo by {name} — 8image Community · <origin>/showcase” (“Shared with the 8image Community · <origin>/showcase” when no name was given). After any Community download — card, viewer or the landing result viewer — an optional “Using this photo?” prompt opens without blocking the download. Pick what you're using it for (Personal use or wallpaper, Social media, Blog, article or newsletter, School or research, Client or commercial project or Something else), add an optional note (up to 240 characters), optionally Copy credit, then Send to photographer or No thanks. No login or email is needed; the note goes only to the photographer, and skipping is fine. A thank-you state confirms the send.",
+      text: "Choose Copy credit for a ready-to-paste byline. When a download starts, “Using this photo?” can appear once per photo per visit. Pick a use, add an optional note of up to 240 characters and choose Send to photographer, or skip with No thanks. Only the photographer sees your note. You don’t need an account or email address.",
     },
     {
       title: "Your Community posts and receipts",
-      text: "Signed in, owners with published posts see “Your Community posts” at the top of the Community page: “N photos shared · X downloads · Y use notes”. Choose View receipts to open “Your Community receipts”: each post lists its download count and every use note (use type, optional note and date). Only the owner sees this. Receipts are stored permanently — they stay after the files leave My photos, which still keeps originals for 14 days.",
+      text: "Sign in and open Community → Your Community posts → View receipts to see downloads and the newest 100 use notes per published photo. Only you can see your notes. They outlast the 14-day My photos window and are removed if you delete your account or the post is deleted.",
     },
     {
       title: "Report or request removal",
@@ -364,10 +391,10 @@ export const GALLERY_GUIDE = {
     },
   ],
   rights: [
-    "Approved Community photos are public and permanent: anyone can view, download and use the Original, Raw 8K and Final edit — including commercially, with no credit or attribution required. A credit line is a courtesy, not a condition.",
-    "Only share photos you own or have the rights to use. Sharing makes the original photo, the raw 8K result and your final edited version public.",
-    "Your Community post shows your finalized edit (crop, tilt, rotate, zoom at your Size target) with all branding and watermarks stripped; the original and Raw 8K stay available alongside it.",
-    "Admins review posts; customer updates go back to pending review and are hidden publicly until re-approved. Paid/admin results are eligible while their files are within the 14-day window. Approved customer posts earn 0.25 Community credit (4 = 1 token); admin posts and updates don't earn extra credit.",
+    "Approved photos are public and permanent. Anyone may use all three versions, including commercially, without credit or attribution.",
+    "Share only photos you own or have permission to publish. The Original photo, Enhanced 8K and your saved edit all become public.",
+    "The public edit uses your chosen dimensions, crop, tilt, rotation and zoom. It excludes any branding you added in the editor.",
+    "Share paid or admin photos within 14 days of enhancement. Customer posts and updates stay hidden until approved. Each approved customer post earns 0.25 Community credit. Four approvals earn one token. Admin posts and updates earn no extra credit.",
   ],
 };
 
@@ -377,7 +404,7 @@ export const MOBILE_GUIDE = {
   items: [
     {
       title: "Top bar & five bottom tabs",
-    text: "Header: Close (X) and Reset crop, size & adjustments — there is no Save or Download button. Branding settings are kept. Bottom rail: Size, Crop, Adjust, Brand, Finalize; the controls sheet opens to that tab. Same order as desktop.",
+      text: "Tap Size, Crop, Adjust, Brand or Finish along the bottom to open its controls. Use × to close or the reset icon to restore the original size, crop and adjustments while keeping your branding.",
     },
     {
       title: "Collapsible controls sheet",
@@ -396,8 +423,8 @@ export const MOBILE_GUIDE = {
       text: "Drag branding with a finger — enlarged hit area, and padding still won't stop it reaching the edge. Drag the crop frame to move it and the corner dots to resize; the crop stays locked to the Size target's aspect on Adjust.",
     },
     {
-      title: "Finalize, then download or share",
-      text: "Tap Finalize for the final preview and summary, then press Finalize. Download final image, Share with Community / Update Community post, Original and Raw 8K appear. Tap Download final image to save; changing any slider afterwards needs Finalize again.",
+      title: "Save and download on a phone",
+      text: "In Finish, check the preview and tap Save photo. Tap Download for your saved copy, or Other versions for Original photo and Enhanced 8K. Tap the ? beside an action for help. If you change a setting, choose Save photo again.",
     },
     {
       title: "Large photos and HEIC",
@@ -455,13 +482,13 @@ export function controlGroups(config = DEFAULT_CONFIG) {
         {
           control: "My photos",
           where: "Header / bottom navigation",
-          what: "Your library of every photo. Paid/admin cards open the editor with Edit & finalize; drafts, expiry dates and Community status show here. Files stay 14 days — Community receipts live on the Community page.",
+          what: "Your recent photos, drafts, expiry dates and Community status. Choose Edit & download on new paid photos or Download on saved photos and free trials. Community receipts live on the Community page.",
           tags: ["desktop", "phone"],
         },
         {
           control: "Community",
           where: "Header / bottom navigation / footer",
-          what: "Browse approved Community photos newest first and download Original, Raw 8K or the Final edit — no login and no visitor editor. Cards add bylines, download counts, Copy credit and the optional “Using this photo?” prompt.",
+          what: "Browse approved photos, newest first. Download the creator’s edit or open Other versions. You can copy a byline or tell the photographer how you’ll use their image without signing in.",
           tags: ["desktop", "phone"],
         },
         {
@@ -516,31 +543,31 @@ export function controlGroups(config = DEFAULT_CONFIG) {
     },
     {
       id: "result",
-      title: "Result actions & final downloads",
-      intro: "The two actions under a finished enhancement — and what Finalize unlocks after them.",
+      title: "Result actions & downloads",
+      intro: "Prepare your first download, get another copy or check which version a button gives you.",
       rows: [
         {
-          control: "Edit & finalize",
+          control: "Edit & download",
           where: "Result actions / My photos card / My photos preview",
-          what: "Paid/admin results only. Opens the five-step editor (Size → Crop → Adjust → Brand → Finalize) with your saved draft restored. It is the only way to download or share a paid/admin result now.",
+          what: "Opens a new paid or admin photo or restores a draft. Edit if you like, then choose Finish → Save photo → Download.",
           tags: ["desktop", "phone"],
         },
         {
           control: "Compare",
           where: "Result actions / My photos preview",
-          what: "Opens a before/after viewer. On the result page it shows the original and enhanced images side by side; from My photos it uses the full viewer with Before / After / Both modes and downloads.",
+          what: "On the result page, see the original and the enhancement together. Paid and admin previews in My photos also offer Before / After / Both. Close the comparison to get back to the photo actions.",
           tags: ["desktop", "phone"],
         },
         {
-          control: "Result action row",
-          where: "Under a finished paid/admin result",
-          what: "Shows just Edit & finalize and Compare (plus a Community status pill if it has a post). There is no direct Download 8K, Share with Community or Editing mode button on the result page any more — those live behind Finalize.",
+          control: "? (action help)",
+          where: "Next to photo actions",
+          what: "Hover over the question mark, focus it with the keyboard or tap it to see what the adjacent action does. For example, the help beside Download explains which version you’ll get.",
           tags: ["desktop", "phone"],
         },
         {
-          control: "Download watermarked 8K (free trial)",
+          control: "Download (free trial)",
           where: "Result actions / My photos card / My photos preview",
-          what: "Free-trial results stay read-only and keep this direct download of the watermarked 8K PNG. There is no editor, Finalize, Original / Raw 8K link or Community submission for a free-trial result.",
+          what: "Downloads the watermarked 8K PNG directly. Free trials are read-only and have no other versions or Community sharing options.",
           tags: ["desktop", "phone"],
         },
         {
@@ -551,39 +578,39 @@ export function controlGroups(config = DEFAULT_CONFIG) {
         },
         {
           control: "Download complete dialog",
-          where: "After Download final image",
-          what: "Confirms the final file name, pixel dimensions and size. Buttons: Done (close the editor), Keep editing (back to the editor) and Share with Community / Update Community post when available. The free-trial watermarked download uses the result-page dialog.",
+          where: "After a download",
+          what: "Shows the file details. In the editor, choose Done to close or Keep editing to return. You can also choose Share with Community or Update Community post when available.",
           tags: ["desktop", "phone"],
         },
         {
           control: "Community status pill",
           where: "Result actions / My photos",
-          what: "On the result page: “Shared with Community” or “Community — pending review”. On My photos: “Community: pending review”, “Community: published” or “Community: unpublished”. When a post already exists, the Finalize action becomes Update Community post so the owner can replace it while files are available.",
+          what: "Shows whether your photo is pending review, published or unpublished. Open Finish and choose Update Community post to change an existing post while its files are available.",
           tags: ["desktop", "phone"],
         },
       ],
     },
     {
       id: "editor-shell",
-      title: "Editor shell, steps & Finalize",
-      intro: "The full-screen editor: five steps, one Finalize gate, drafts that save themselves.",
+      title: "Editor steps, saving & downloads",
+      intro: "Use the five steps to prepare a photo, save your changes and choose a file.",
       rows: [
         {
           control: "Editing steps tabs",
           where: "Editor — left rail (desktop) / bottom rail (phone)",
-          what: "Five steps in order: Size → Crop → Adjust → Brand → Finalize. Arrow keys switch tabs when a tab is focused; Home / End jump to the first / last tab.",
+          what: "The five steps are Size → Crop → Adjust → Brand → Finish. With a tab focused, use the arrow keys to switch steps. Home and End take you to the first and last tabs.",
           tags: ["desktop", "phone"],
         },
         {
           control: "Close editor (X)",
           where: "Editor header",
-          what: "Leaves the editor. Draft edits have already auto-saved, so reopening Edit & finalize restores them; Esc also closes unless you are typing in a text field.",
+          what: "Closes the editor and keeps your draft. Choose Edit & download to resume. Esc also closes the editor unless you’re typing in a field.",
           tags: ["desktop", "phone"],
         },
         {
-    control: "Reset crop, size & adjustments (↺)",
+          control: "Reset crop, size & adjustments (↺)",
           where: "Editor header",
-          what: "Resets the Size target, crop, rotation, zoom and both tilts to defaults (Original, full image, 0.0°, Auto fill). Branding settings are kept. Any change means Finalize is needed again.",
+          what: "Restores the original size, full crop, zero rotation and tilts, and Auto fill. Your branding settings stay in place. If the photo changes, choose Save photo again.",
           tags: ["desktop", "phone"],
         },
         {
@@ -594,50 +621,50 @@ export function controlGroups(config = DEFAULT_CONFIG) {
         },
         {
           control: "Draft auto-save",
-          where: "Editor — after any change / My photos “Edited” badge",
-          what: "Changes save as a draft about half a second after you stop adjusting. Drafts restore when you reopen Edit & finalize and are labelled “Edited” in My photos — but they are not final until you press Finalize.",
+          where: "While editing",
+          what: "Changes save as a draft shortly after you stop adjusting. Reopen the draft with Edit & download. Confirm it with Finish → Save photo when you want to download or share.",
           tags: ["desktop", "phone"],
         },
         {
-          control: "Finalize",
-          where: "Finalize step — the only gate",
-          what: "Saves and commits the current edit, sets the status to Finalized and unlocks Download final image, Original, Raw 8K and Share with Community / Update Community post. There is no Save or Download button in the top bar or a bottom bar.",
+          control: "Save photo",
+          where: "Finish",
+          what: "Confirms your current edit. When the status reads Saved, you can download a copy, find Other versions or choose Share with Community or Update Community post. Saving alone keeps your photo private.",
           tags: ["desktop", "phone"],
         },
         {
-          control: "Finalize summary & final preview",
-          where: "Finalize step",
-          what: "Shows the Final preview (with branding when on) and a Summary: Target, Adjustments (Tilt · Rotate · Side · Zoom), Branding (Included / Off) and Status — “Draft — not finalized” or “Finalized”. Changing any value after Finalize returns the status to Draft and hides the final actions.",
+          control: "Preview and summary",
+          where: "Finish",
+          what: "Review the target size, adjustments and branding. If you change a saved photo, it returns to Draft until you choose Save photo again.",
           tags: ["desktop", "phone"],
         },
         {
-          control: "Download final image",
-          where: "Finalize step — after Finalize",
-          what: "Renders the full-resolution final image at the Size target with crop, tilt, rotate, zoom and branding (when on). Shows progress, then Download complete with the file name, dimensions and size.",
+          control: "Download",
+          where: "Finish, the result or My photos after Save photo",
+          what: "Creates a PNG at your selected size with the saved crop, tilt, rotation, zoom and branding. From My photos, you can download again without opening the editor.",
           tags: ["desktop", "phone"],
         },
         {
-          control: "Original",
-          where: "Finalize step — after Finalize",
-          what: "Downloads your full-resolution source photo with EXIF/GPS metadata stripped and orientation applied (a rotated JPEG is saved as PNG). The uploaded photo is never edited.",
+          control: "Original photo",
+          where: "Finish → Other versions",
+          what: "Downloads your full-resolution source with EXIF and GPS metadata removed and orientation applied. A rotated JPEG may become a PNG.",
           tags: ["desktop", "phone"],
         },
         {
-          control: "Raw 8K",
-          where: "Finalize step — after Finalize",
-          what: "Downloads the clean, unedited full-resolution 8K PNG — no crop, tilt, zoom or branding.",
+          control: "Enhanced 8K",
+          where: "Finish → Other versions",
+          what: "Downloads the full-resolution 8K PNG before any cropping, adjustments or branding.",
           tags: ["desktop", "phone"],
         },
         {
-          control: "Done",
-          where: "Finalize step / Download complete",
-          what: "Closes the editor after you finalize (or from Download complete). Your finalized edit stays in My photos; the original and Raw 8K are never modified.",
+          control: "Other versions",
+          where: "Finish after Save photo",
+          what: "Reveals Original photo and Enhanced 8K. Choose Other versions again to hide both options.",
           tags: ["desktop", "phone"],
         },
         {
-          control: "Keep editing",
-          where: "Finalize step / Download complete",
-          what: "Returns to the editor without resetting your work: from Download complete it returns to the Finalize step, from Finalize it jumps back to Adjust. Any change needs Finalize again.",
+          control: "Done / Keep editing",
+          where: "Download complete",
+          what: "Done closes the confirmation. Keep editing returns to your photo. If you make changes, choose Save photo again.",
           tags: ["desktop", "phone"],
         },
         {
@@ -655,7 +682,7 @@ export function controlGroups(config = DEFAULT_CONFIG) {
         {
           control: "Non-destructive · original stays clean",
           where: "Editor rail (desktop)",
-          what: "Reminder that every step stores settings as a recipe: the uploaded photo and the clean 8K result are never overwritten. Only Download final image creates the edited file.",
+          what: "Your settings are stored separately. Download creates an edited file while your original photo and enhanced 8K remain unchanged.",
           tags: ["desktop"],
         },
       ],
@@ -692,7 +719,7 @@ export function controlGroups(config = DEFAULT_CONFIG) {
         {
           control: "Width (px) / Height (px)",
           where: "Size → Custom size",
-          what: "The custom output dimensions. Invalid or out-of-range values show an inline error and disable Finalize.",
+          what: "Set exact output dimensions. Correct any invalid or out-of-range values before choosing Save photo.",
           tags: ["desktop", "phone"],
         },
         {
@@ -728,7 +755,7 @@ export function controlGroups(config = DEFAULT_CONFIG) {
         },
         {
           control: "Crop lock on Adjust & later steps",
-          where: "Adjust, Brand, Finalize",
+          where: "Adjust, Brand, Finish",
           what: "The crop is fixed once you leave Crop. The Adjust preview shows only the cropped output at the Size target — not the full photo.",
           tags: ["desktop", "phone"],
         },
@@ -803,7 +830,7 @@ export function controlGroups(config = DEFAULT_CONFIG) {
         {
           control: "Add branding / Remove branding",
           where: "Brand tab",
-          what: "Turns your overlay on or off for this image. When on it appears in the Finalize preview and in Download final image; when off, the final image is clean. Branding is never included in Original, Raw 8K or the Community final edit.",
+          what: "Turns your overlay on or off. With branding enabled, you’ll see it in the Finish preview and in your saved download. Other versions and the public Community edit exclude branding.",
           tags: ["desktop", "phone"],
         },
         {
@@ -924,31 +951,31 @@ export function controlGroups(config = DEFAULT_CONFIG) {
         {
           control: "My photos card",
           where: "My photos",
-          what: `Shows the preview, status (processing / failed / success), file name, duration, expiry date, an “Edited” badge when a draft or finalized edit exists, Community status and the created time. Files are kept for ${days} days.`,
+          what: `Shows the preview, status, file name, duration, expiry date, Community status and creation time. Files are available for ${days} days after enhancement.`,
           tags: ["desktop", "phone"],
         },
         {
-          control: "Edit & finalize",
-          where: "My photos card / preview",
-          what: "The single primary action on paid/admin results. Opens the editor with the saved draft or finalized recipe; Finalize is then needed to download the final image, Original / Raw 8K or share with the Community.",
+          control: "Edit",
+          where: "Saved paid/admin result or My photos card / preview",
+          what: "Reopens your saved settings. You can go to Finish to find Other versions or share the photo. If you make changes, choose Save photo again before downloading.",
           tags: ["desktop", "phone"],
         },
         {
           control: "Maximize image (My photos preview)",
           where: "My photos card preview",
-          what: "Opens the image preview dialog with metadata and actions: Compare, Edit & finalize and Close. Esc closes it.",
+          what: "Opens the photo and its details. Paid and admin previews include Compare and the same actions as the card. Trial previews offer Download. Press Esc to close.",
           tags: ["desktop", "phone"],
         },
         {
-          control: "Draft & Edited badge",
+          control: "Draft and saved photos",
           where: "My photos card / Editor",
-          what: "“Edited” marks a result with a saved draft or finalized recipe. Drafts auto-save while you edit and reopen with Edit & finalize; press Finalize in the editor to commit and unlock downloads.",
+          what: "A draft opens with Edit & download. After Save photo, Download gives you a copy immediately and Edit reopens the settings.",
           tags: ["desktop", "phone"],
         },
         {
           control: "Free-trial card",
           where: "My photos card / preview",
-          what: "Free-trial results are read-only: Download original and Download 8K (watermarked) only. There is no Edit & finalize, Original/Raw after Finalize or Community submission.",
+          what: "Download gives you a watermarked 8K copy. Compare is available on the original result page. In My photos, trial photos have just one download and no editor.",
           tags: ["desktop", "phone"],
         },
         {
@@ -960,7 +987,7 @@ export function controlGroups(config = DEFAULT_CONFIG) {
         {
           control: "Community status pill",
           where: "My photos card / preview",
-          what: "“Community: pending review”, “Community: published” or “Community: unpublished”. Open Edit & finalize → Finalize → Update Community post to replace the post while its files are within the window.",
+          what: "Shows whether your Community post is pending review, published or unpublished. To update a saved photo, choose Edit → Finish → Update Community post before it expires.",
           tags: ["desktop", "phone"],
         },
       ],
@@ -968,7 +995,7 @@ export function controlGroups(config = DEFAULT_CONFIG) {
     {
       id: "gallery-controls",
       title: "Community",
-      intro: "Newest-first photos, three free downloads, bylines and use notes — and no visitor editor.",
+      intro: "Browse the latest photos, choose one of three free versions or send the photographer a note.",
       rows: [
         {
           control: "Newest first",
@@ -997,31 +1024,31 @@ export function controlGroups(config = DEFAULT_CONFIG) {
         {
           control: "Final edit (the After image)",
           where: "Community card / viewer",
-          what: "The After image is the creator's finalized edit at their Size target — crop, tilt, rotate and zoom applied, with all branding and watermarks stripped.",
+          what: "After shows the creator’s saved crop, dimensions, tilt, rotation and zoom without branding. Older photos without a saved edit show the enhanced 8K instead.",
           tags: ["desktop", "phone"],
         },
         {
-          control: "Download Original",
-          where: "Community card / viewer",
-          what: "The owner's full-resolution source upload, EXIF/GPS stripped and orientation applied. Free, no login needed.",
+          control: "Original photo",
+          where: "Community card / viewer → Other versions",
+          what: "The photographer’s full-resolution source with orientation applied and EXIF/GPS metadata removed. Free to download without signing in.",
           tags: ["desktop", "phone"],
         },
         {
-          control: "Download Raw 8K",
-          where: "Community card / viewer",
-          what: "The clean, unedited full-resolution 8K PNG. Free, no login needed.",
+          control: "Enhanced 8K",
+          where: "Community card / viewer → Other versions",
+          what: "The full-resolution 8K PNG before the creator’s edits. Free to download without signing in.",
           tags: ["desktop", "phone"],
         },
         {
-          control: "Download Final edit",
+          control: "Download (Community)",
           where: "Community card / viewer",
-          what: "The creator's final edited image with branding removed. Free, no login needed. On-page images are downscaled previews.",
+          what: "Gives you the creator’s final edit without branding. The preview on the page is smaller than the full file.",
           tags: ["desktop", "phone"],
         },
         {
           control: "Downloaded N times",
           where: "Community card / viewer / Your Community receipts",
-          what: "Shown on a Community card and in the viewer once a photo has downloads (“Downloaded 1 time” / “Downloaded N times”). Every file download counts — Original, Raw 8K and Final edit each count as one. The owner sees the count in Your Community posts → View receipts.",
+          what: "Appears after the first download. Each of the three versions counts separately. Photographers can check the count in Your Community posts → View receipts.",
           tags: ["desktop", "phone"],
         },
         {
@@ -1039,13 +1066,13 @@ export function controlGroups(config = DEFAULT_CONFIG) {
         {
           control: "View receipts",
           where: "Community → Your Community posts",
-          what: "Opens “Your Community receipts”: each published post lists its download count (“Downloaded N times” — all three files count) and every use note (use type, optional note and date), plus when it was published. Only the owner sees this. Receipts are stored permanently and are not part of My photos, which keeps files for 14 days.",
+          what: "Only you can see your receipts. Each published photo lists its publication date, download count, total use notes and up to 100 of the newest notes. They stay available after the photo leaves My photos. Deleting the post or your account removes its notes.",
           tags: ["desktop", "phone"],
         },
         {
-          control: "Editing mode (Community)",
-          where: "Community card / viewer — removed",
-          what: "The Community is view-and-download only: there is no visitor Editing mode any more. To edit your own photo, use New photo → Edit & finalize, or Edit & finalize on your own My photos card.",
+          control: "Other versions (Community)",
+          where: "Community card / viewer",
+          what: "Shows Original photo and Enhanced 8K. All three downloads are free without signing in. Visitors cannot edit the post.",
           tags: ["desktop", "phone"],
         },
         {
@@ -1156,16 +1183,16 @@ export function faqGroups(config = DEFAULT_CONFIG) {
       title: "Troubleshooting",
       items: [
         {
-          q: "Where are Save and Download? I can't find them in the editor.",
-          a: "The paid/admin editor no longer has Save or Download in the top bar or a bottom action bar. Go to the fifth tab, Finalize: the draft auto-saves while you edit, and pressing Finalize commits it and reveals Download final image, Original, Raw 8K and Share with Community / Update Community post. There is nothing to save before Finalize — Drafts save automatically. Free-trial results still download directly with Download watermarked 8K.",
+          q: "Where do I save and download my photo?",
+          a: "Drafts save automatically. For a new paid photo or draft, choose Edit & download → Finish → Save photo, then Download. You can skip the other tabs. If your photo is already saved or it’s a free trial, choose Download directly on the result or in My photos.",
         },
         {
-          q: "I pressed Finalize, then changed a setting — the download and Community buttons vanished.",
-          a: "That is the Finalize gate. Any change after Finalize — a Size target, crop, tilt, rotation, zoom, branding — clears the finalized state, hides the final actions and brings the Finalize button back. Your change is saved as a draft; return to the Finalize tab and press Finalize again to re-commit and unlock the actions.",
+          q: "Why did Download disappear after I made a change?",
+          a: "Changing the size, crop, adjustments or branding makes the photo a draft again. Return to Finish and choose Save photo. Download and the Community actions will reappear.",
         },
         {
-          q: "Why can't I download or submit directly from my result or My photos card?",
-          a: "Paid and admin results now have one route: Edit & finalize. The result page shows only Edit & finalize and Compare; My photos cards show one Edit & finalize button. Open the editor, make your edits, then Finalize. After Finalize you get Download final image, Original, Raw 8K and Share with Community / Update Community post. Only free-trial results keep a direct Download watermarked 8K button.",
+          q: "Where are my original photo and the unedited 8K?",
+          a: "On a saved paid or admin photo, choose Edit → Finish → Other versions. Original photo gives you the full-resolution source with location data removed. Enhanced 8K gives you the PNG before your edits. On a Community post, open Other versions directly on the card or in the viewer.",
         },
         {
           q: "Why won't the sliders move on my phone? What does the red lock mean?",
@@ -1177,23 +1204,23 @@ export function faqGroups(config = DEFAULT_CONFIG) {
         },
         {
           q: "Why can't I edit my free-trial result?",
-          a: "Free-trial results are watermarked and read-only. There is no editor, Finalize, crop, adjust, branding, Original / Raw 8K link or Community submission on a free-trial result — you can download the watermarked 8K PNG and compare before/after. Paid and admin results get Edit & finalize. Top up from $1 in Account → Tokens & billing when you're ready.",
+          a: "Free trials include a watermarked 8K PNG. Choose Download from the result or My photos. You can use Compare on the result page. To crop, adjust, add branding or share a post, use a paid enhancement. Top up under Account → Tokens & billing.",
         },
         {
           q: "I can't share my photo with the Community.",
-          a: `Sharing happens in the editor's Finalize step, not on the result or My photos card. Open Edit & finalize on a successful paid or admin result while its files are within ${days} days, make your edits, press Finalize, then choose Share with Community. If a post already exists, the same spot reads Update Community post. Free-trial results aren't eligible; expired files can't be added; admin review is required.`,
+          a: `On a paid or admin photo, choose Edit & download → Finish → Save photo, then Share with Community. If it’s already saved, choose Edit → Finish. Existing posts show Update Community post. The files must still be within ${days} days of enhancement. Trial photos are ineligible.`,
         },
         {
           q: "How do I update my Community post?",
-          a: `Open Edit & finalize on the result or its My photos card, change whatever you want, then press Finalize. The Finalize action now reads Update Community post — choose it, review the prefilled display name and caption, and submit. The new final edit replaces the old one (branding is stripped as usual); the original and Raw 8K stay public. Customer updates go back to pending review and are hidden publicly until an admin approves them. You can update while the result's files are within ${days} days. Updates don't earn extra Community credit.`,
+          a: `Choose Edit on your saved photo. If you change the image, go to Finish and choose Save photo. Then choose Update Community post, review the name and caption, confirm consent and submit. Customer updates stay hidden until approved. You can update within ${days} days of enhancement. Updates earn no extra credit.`,
         },
         {
           q: "My image says Expired — can I get it back?",
-          a: `Paid and admin originals, Raw 8K and final edits are deleted automatically ${days} days after the enhancement succeeds; free-trial results are never stored at full resolution. Once a card shows “Expired”, the full-resolution files can no longer be downloaded or re-rendered and the Community post can't be updated. Download and save anything you want to keep within the window. Your Community download counts and use notes stay under Community → Your Community posts.`,
+          a: `Download your copies within ${days} days of enhancement. After that, the files expire and you can no longer download them or update their Community posts. Published posts and receipts stay available in Community → Your Community posts.`,
         },
         {
           q: "The preview looks softer than my download (or vice versa).",
-          a: "Images on the website — demo images, Community previews and the editor preview — are downscaled so pages load quickly. Download final image is rendered from the full-resolution 8K master using the same Size target, crop, tilt, rotate, zoom and branding settings, so the layout matches and the detail is sharper. Full resolution is download-only; the files on the page are never the 8K originals.",
+          a: "The site displays smaller previews so pages load quickly. Download uses the full-resolution 8K file and your saved settings. If your copy has fewer pixels than expected, check the target in Size. To get the full unedited file, choose Other versions → Enhanced 8K.",
         },
         {
           q: "Why does my logo-only mark look wrong or fall back to text?",
@@ -1223,11 +1250,11 @@ export function faqGroups(config = DEFAULT_CONFIG) {
         },
         {
           q: "What resolution and file format do I get?",
-          a: "Paid generations are delivered as 8K PNG files (a full 8K master is 9984 × 6656 px). In the editor, Size sets the target format, aspect and pixels — Original keeps the native crop resolution, a platform preset outputs e.g. 1080 × 1080 px, or Custom size takes exact pixels. Then Crop, Adjust, Brand and Finalize. After Finalize you can Download final image, Original or Raw 8K. Full-resolution files stay available in My photos for " + days + " days; website previews are downscaled.",
+          a: "8image enhances your photo to an 8K PNG. In Size, Original keeps the native crop resolution. Choose a preset such as Instagram Post (1080 × 1080) or enter exact dimensions in Custom size. Choose Finish → Save photo → Download to get the PNG at that size. The full unedited PNG is under Other versions → Enhanced 8K.",
         },
         {
           q: "Do free-trial images have a watermark?",
-          a: "Yes. Free-trial results include an image.8thfloorhq.com watermark and are read-only — you download the watermarked 8K directly and can compare before/after. Paid generations default to clean, unwatermarked 8K PNGs. Branding you add in the editor is optional and appears only in your Download final image — never in Original, Raw 8K or the Community post.",
+          a: "Yes. Download gives you a watermarked 8K PNG. Paid enhancements start with a clean image. Any branding you add appears only in your personal edited download. The Original photo, Enhanced 8K and public Community edit stay free of added branding.",
         },
         {
           q: "Will 8image change my face or the scene?",
@@ -1235,11 +1262,11 @@ export function faqGroups(config = DEFAULT_CONFIG) {
         },
         {
           q: "What is the Community, and how do rewards work?",
-          a: "The Community at /showcase is a public, newest-first feed of real 8image results that their makers chose to share and our team approved. Every post shows the original Before photo, the creator's final edit (branding stripped) and offers three free downloads: Original, Raw 8K and Final edit. Visitors view and download only. Paid or admin results can be shared from the Finalize step while their files are kept; owners can update a post later through Finalize → Update Community post (customer updates return to review). An approved customer post earns 0.25 Community credit and 4 credits add 1 token; admin posts and updates don't earn extra credit. Posts can show a “Photo by {name}” byline and a “Downloaded N times” count; downloaders can optionally leave a use note through “Using this photo?”, and owners see counts and notes in Your Community posts.",
+          a: "Community shows approved photos newest first. Download gives visitors the creator’s final edit without branding. Other versions offers the Original photo and Enhanced 8K. Use Finish to share or update your own saved paid or admin photo. Each approved customer post earns 0.25 Community credit. Four approvals earn one token. Admin posts and updates earn no extra credit.",
         },
         {
           q: "Can I use images from the Community?",
-          a: "Yes. Approved Community photos are public and permanent: anyone can view, download the Original, Raw 8K and Final edit, share, modify and use them for any purpose including commercially, with no credit or attribution required. Credit is an optional courtesy — use Copy credit on a card or in the viewer, or copy the line shown with “Using this photo?”. After a download, the optional “Using this photo?” prompt can tell the photographer what you're using it for (no account or email needed; No thanks skips it). Only share photos you own or have the rights to use. Report a concern with the Report button or /report-abuse.",
+          a: "Yes. Approved Community photos are public and permanent. You can download, share, modify and use any of the three versions, including commercially, without attribution. To thank the photographer, choose Copy credit or send a note after downloading. Only share photos you own or have the rights to publish. Report a concern on the card or at /report-abuse.",
         },
         {
           q: "How private are my images?",
@@ -1259,11 +1286,11 @@ export function faqGroups(config = DEFAULT_CONFIG) {
         },
         {
           q: "Where can I see downloads and use notes for my Community posts?",
-          a: "Sign in and open Community. If you have published posts, “Your Community posts” shows “N photos shared · X downloads · Y use notes”. Choose View receipts to open “Your Community receipts”: each post lists its download count (Original, Raw 8K and Final edit each count) and every use note — use type, optional note and date. Only you can see this panel and the notes. Receipts are stored permanently and are not part of My photos; My photos still keeps files for 14 days. A post with no notes yet says no one has told you how they're using it.",
+          a: "Sign in and open Community → Your Community posts → View receipts. For each published photo, you can see the number of files downloaded across all three versions and the newest 100 use notes. Only you can see the notes. They stay after your photo leaves My photos and are removed if you delete your account or the post is deleted.",
         },
         {
           q: "What do New photo, My photos and Community cover?",
-          a: "New photo is the Enhance a photo tab at / — upload a photo and enhance it to 8K. My photos at /history is your own library: paid/admin cards, drafts, expiry and Edit & finalize. Community at /showcase is the shared, newest-first feed of approved photos with three free downloads. Account — Profile & security, Tokens & billing, Help and Sign out — is in the avatar menu (Account, Tokens & billing, Help & tutorials, Home page, Admin for admins, Sign out) and in the Account tab on the mobile bottom nav. The public header, used signed out and on your /landing home page, is How it works, Community, Pricing and Help.",
+          a: "Use New photo to enhance an image. My photos keeps your recent results and drafts so you can edit or download again. Community shows public photos shared by their creators. Find your account settings and billing in the avatar menu or the Account tab on your phone.",
         },
       ],
     },
@@ -1286,12 +1313,12 @@ export const LETTERS = {
     eyebrow: "Help & tutorials",
     title: "The 8image field guide.",
     intro:
-      "Everything you need to turn a phone photo into a finished 8K image — on desktop or your phone. Five steps, one Finalize gate, real demo clips and every button explained.",
+      "Turn a phone photo into an 8K image, save your edits and download a copy. Follow the steps on your computer or phone.",
   },
   quickStart: {
     title: "Quick start",
     intro:
-      "Eight minutes to your first 8K image — or five to skim exactly what you need. Here is the whole loop: upload, enhance, edit & finalize, then download or share with the Community.",
+      "Upload a photo, enhance it and choose the version you want to keep. You can skip editing or add a crop, adjustments and branding.",
   },
   demos: {
     title: "Watch the demos",
@@ -1301,27 +1328,27 @@ export const LETTERS = {
   enhance: {
     title: "Enhance a photo",
     intro:
-      "From choosing a file to the two actions under your result. Paid and admin results lead to Edit & finalize; free-trial results download directly.",
+      "Choose a photo, enhance it and check the result. Free trials download directly. Paid and admin photos let you choose your edits first.",
   },
   editor: {
     title: "Inside the editor",
     intro:
-      "One full-screen editor, five steps in order: Size → Crop → Adjust → Brand → Finalize. Nothing is destructive — you edit a recipe, never the original — and Finalize is the single gate for downloads and sharing.",
+      "The editor has five steps. Use Size → Crop → Adjust → Brand → Finish, or skip straight to Finish to save the enhancement as it is. The original and the enhanced 8K stay unchanged.",
   },
   branding: {
     title: "Branding & exact edges",
     intro:
-      "The Brand tab covers text, logos, fonts, colours, outlines, background boxes and placement. Two details matter most: a logo-only mark is allowed, and visible branding can sit flush with the image edge. Branding is included in your final image, never in Original, Raw 8K or the Community post.",
+      "Use Brand to add text or a logo, change its appearance and position it against the edge. Your branding appears only on your own edited download.",
   },
   download: {
     title: "Download & My photos",
     intro:
-      "Finalize first — then download. After Finalize you get the final image (edits + branding), the clean Original and the clean Raw 8K. Here is which button gives you which file, what the 14-day window means, and where your Community receipts live.",
+      "Choose Download to get the version shown in Finish. Once you save a photo, you can download it again directly from My photos. Open Other versions if you need the original or the unedited 8K.",
   },
   gallery: {
     title: "Community & rewards",
     intro:
-      "The Community is a public, newest-first feed of approved before/after photos: the creator's final edit without branding, plus three free downloads. Visitors view and download only — with optional credit, optional use notes, download counts and owner receipts. Here is how to browse, share, credit and earn.",
+      "Browse approved photos, compare the original with the creator’s edit, and download any of three free versions. Learn how to share your own work and see how people use it.",
   },
   mobile: {
     title: "On your phone",
@@ -1336,11 +1363,11 @@ export const LETTERS = {
   reference: {
     title: "Every button, explained",
     intro:
-      "The complete control reference for the app shell, the avatar menu and Account hub, the five-step editor, My photos and the Community. Search by name or filter by device — for example “Finalize”, “tilt side-to-side”, “press one more time”, “Using this photo?”, “Copy credit” or “View receipts”.",
+      "Search for a button or filter by device. Try “Save photo”, “Other versions”, “tilt side-to-side”, “Using this photo?”, “Copy credit” or “View receipts”.",
   },
   troubleshooting: {
     title: "Troubleshooting & FAQ",
     intro:
-      "Short, direct answers to the things that go wrong — including the new Finalize gate and red touch sliders — plus the common questions about pricing, privacy, quality, the Community, use notes and receipts.",
+      "Find a missing Download button, unlock a slider or check how long your files stay available. You’ll also find answers about pricing, privacy and the Community.",
   },
 };

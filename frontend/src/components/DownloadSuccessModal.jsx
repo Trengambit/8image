@@ -1,4 +1,5 @@
 import { CheckCircle2, Pencil, Sparkles } from "lucide-react";
+import { ActionHelp, ShareHelp } from "@/components/PhotoActions";
 import { Modal } from "@/components/Modal";
 import { Button } from "@/components/ui/button";
 
@@ -38,30 +39,29 @@ export function DownloadSuccessModal({
         </div>
         <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:justify-end">
           {onSubmitToGallery && (
-            <Button
-              type="button"
-              variant="outline"
-              onClick={onSubmitToGallery}
-              className="min-h-11"
-            >
-              <Sparkles className="h-4 w-4" />
-              {submitLabel}
-            </Button>
+            <div className="flex items-center">
+              <Button type="button" variant="outline" onClick={onSubmitToGallery} className="min-h-11 flex-1">
+                <Sparkles className="h-4 w-4" />
+                {submitLabel}
+              </Button>
+              <ShareHelp label={submitLabel} />
+            </div>
           )}
           {onEdit && (
-            <Button
-              type="button"
-              variant="outline"
-              onClick={onEdit}
-              className="min-h-11"
-            >
-              <Pencil className="h-4 w-4" />
-              {editLabel}
-            </Button>
+            <div className="flex items-center">
+              <Button type="button" variant="outline" onClick={onEdit} className="min-h-11 flex-1">
+                <Pencil className="h-4 w-4" />
+                {editLabel}
+              </Button>
+              <ActionHelp label={editLabel}>Open this photo in the editor.</ActionHelp>
+            </div>
           )}
-          <Button type="button" onClick={onClose} className="min-h-11">
-            Done
-          </Button>
+          <div className="flex items-center">
+            <Button type="button" onClick={onClose} className="min-h-11 flex-1">
+              Done
+            </Button>
+            <ActionHelp label="Done">Close this message. Your download stays on your device.</ActionHelp>
+          </div>
         </div>
       </div>
     </Modal>

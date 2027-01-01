@@ -42,7 +42,7 @@ const ROUTE_META = {
   "/showcase": {
     title: "Community — Real 8image before & after results",
     description:
-      "Browse real 8image before/after results shared in the Community. Free to use, no attribution required — download the full-resolution original, raw 8K or final edit.",
+      "Browse real 8image before/after results shared in the Community. Free to use, no attribution required — download the full-resolution original, enhanced 8K or final edit.",
     ogTitle: "Community — 8image before & after results",
     ogDescription:
       "See real before/after results enhanced with 8image and explore the Community.",

@@ -18,6 +18,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { BrandingPanel } from "@/components/BrandingPanel";
 import { AdjustControls } from "@/components/editor/AdjustControls";
+import { ActionHelp, ShareHelp } from "@/components/PhotoActions";
 import { FinalizePanel } from "@/components/editor/FinalizePanel";
 import { BusyProgress, InlineProgress, ProgressBar } from "@/components/ProgressBar";
 import { formatBytes } from "@/lib/api";
@@ -297,7 +298,7 @@ export function ImageEditor({
       ...(showWatermarkTab
         ? [{ id: "branding", label: "Brand", icon: Stamp }]
         : []),
-      { id: "finalize", label: "Finalize", icon: CheckCircle2 },
+      { id: "finalize", label: "Finish", icon: CheckCircle2 },
     ];
   }, [cropOnly, showWatermarkTab]);
 
@@ -860,7 +861,7 @@ export function ImageEditor({
       ?.focus?.();
   }, [successInfo, open]);
 
-  // "Keep editing" (success view and the finalized panel) returns focus to the
+  // "Keep editing" in the success view returns focus to the
   // active step tab once the editor UI is visible again.
   useEffect(() => {
     if (!open || !focusActiveTabAfterRef.current) return;
@@ -1523,7 +1524,7 @@ export function ImageEditor({
       setFinalizedAt(nextFinalizedAt);
       setDraftState("saved");
     } catch (err) {
-      setLocalError(err?.message || "Could not finalize this edit. Please try again.");
+      setLocalError(err?.message || "Could not save your photo. Please try again.");
       // The debounce was cancelled when finalize started: queue the latest
       // edit as a draft again so a failed Finalize never loses work and a
       // close flushes it. The error banner stays visible.
@@ -1566,7 +1567,7 @@ export function ImageEditor({
     subtitle ||
     (cropOnly
       ? "Crop this image — everything else stays untouched."
-      : "Size, crop, adjust and brand — then Finalize to download or share your final image.");
+      : "Open Finish to save your photo, download it or share it.");
   const primaryActionLabel = applyLabel || (cropOnly ? "Apply crop" : "Apply changes");
   // Legacy cropOnly admin flow keeps its Save/Download/Apply actions; the
   // normal user flow has no pre-Finalize download/submit actions at all.
@@ -1889,12 +1890,6 @@ export function ImageEditor({
             successSubmitLabel={successSubmitLabel}
             originalDownloadUrl={originalDownloadUrl}
             rawDownloadUrl={rawDownloadUrl}
-            onDone={handleClose}
-            onKeepEditing={() => {
-              focusActiveTabAfterRef.current = true;
-              setActiveTab("adjust");
-              setSheetCollapsed(false);
-            }}
             draftState={draftState}
             hasDraftSave={!!onDraftSave}
           />
@@ -1949,44 +1944,53 @@ export function ImageEditor({
                 </p>
               </div>
             </div>
-            <div className="flex w-full max-w-md flex-col gap-2 sm:flex-row sm:justify-center">
-              <Button
-                type="button"
-                data-testid="editor-success-done"
-                onClick={() => {
-                  if (successInfo.onDone) successInfo.onDone();
-                  else handleClose();
-                }}
-                className="min-h-11"
-              >
-                Done
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                data-testid="editor-success-keep-editing"
-                onClick={() => {
-                  focusActiveTabAfterRef.current = true;
-                  setSuccessInfo(null);
-                }}
-                className="min-h-11"
-              >
-                Keep editing
-              </Button>
-              {onSuccessSubmit && (
+            <div className="flex w-full max-w-sm flex-col gap-1 sm:max-w-xl sm:flex-row sm:flex-wrap sm:justify-center">
+              <div className="flex items-center gap-0.5">
                 <Button
                   type="button"
-                  variant="outline"
-                  data-testid="editor-success-gallery"
+                  data-testid="editor-success-done"
                   onClick={() => {
-                    setSuccessInfo(null);
-                    handleSuccessSubmit();
+                    if (successInfo.onDone) successInfo.onDone();
+                    else handleClose();
                   }}
-                  className="min-h-11"
+                  className="min-h-11 flex-1"
                 >
-                  <Sparkles className="h-4 w-4" />
-                  {successSubmitLabel}
+                  Done
                 </Button>
+                <ActionHelp label="Done">Close the editor. Your saved version stays in My photos until it expires.</ActionHelp>
+              </div>
+              <div className="flex items-center gap-0.5">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  data-testid="editor-success-keep-editing"
+                  onClick={() => {
+                    focusActiveTabAfterRef.current = true;
+                    setSuccessInfo(null);
+                  }}
+                  className="min-h-11 flex-1 px-3"
+                >
+                  Keep editing
+                </Button>
+                <ActionHelp label="Keep editing">Return to the editor. Changes won’t affect the file you just downloaded.</ActionHelp>
+              </div>
+              {onSuccessSubmit && (
+                <div className="flex items-center gap-0.5">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    data-testid="editor-success-gallery"
+                    onClick={() => {
+                      setSuccessInfo(null);
+                      handleSuccessSubmit();
+                    }}
+                    className="min-h-11 flex-1 px-3"
+                  >
+                    <Sparkles className="h-4 w-4" />
+                    {successSubmitLabel}
+                  </Button>
+                  <ShareHelp label={successSubmitLabel} />
+                </div>
               )}
             </div>
           </div>
@@ -2397,7 +2401,7 @@ export function ImageEditor({
                           downloadingLocal
                             ? "Preparing final image"
                             : finalizingLocal
-                            ? "Finalizing your edit"
+                            ? "Saving your photo"
                             : "Saving your edit"
                         }
                         estimateMs={downloadingLocal ? 4200 : 1800}

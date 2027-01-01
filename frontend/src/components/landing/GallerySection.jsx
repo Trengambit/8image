@@ -201,7 +201,7 @@ export function GallerySection({
             <p className="text-[15px] leading-relaxed text-muted-foreground">
               Photographers share eligible results for review, and every entry here was approved.
               Each after image is the creator&apos;s final edit, shown without branding — anyone can
-              download the original, raw 8K and final edit, no account needed.
+              download the original, enhanced 8K and final edit, no account needed.
             </p>
             <DownscaleNotice className="mt-4" />
             {results.length > 0 && (

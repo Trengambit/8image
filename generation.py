@@ -2694,7 +2694,7 @@ def render_generation_edit(gen_id: str):
     if latest_edit is None or latest_edit["finalized_at"] is None:
         return jsonify({
             "error": (
-                "Press Finalize to confirm your edit before downloading the final image."
+                "Choose Save photo in Finish before downloading your edits."
             ),
             "code": "edit_not_finalized",
         }), 409

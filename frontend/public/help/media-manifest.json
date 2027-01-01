@@ -1,439 +1,464 @@
 {
-  "generatedAt": "2026-12-31T06:14:18Z",
+  "generatedAt": "2027-01-01T04:25:12Z",
   "demos": {
     "enhance-desktop": {
       "title": "enhance-desktop",
       "platform": "desktop",
-      "durationSec": 18.21,
+      "durationSec": 17.46,
       "width": 1280,
       "height": 800,
       "webm": "enhance-desktop.webm",
-      "webmBytes": 812987,
+      "webmBytes": 750193,
       "poster": "enhance-desktop-poster.jpg",
-      "posterBytes": 67743,
+      "posterBytes": 67347,
       "posterAtSec": 12.4,
       "gif": "enhance-desktop.gif",
-      "gifBytes": 2226332,
+      "gifBytes": 1936748,
       "gifWidth": 420,
       "gifHeight": 262,
       "gifFps": 6,
       "gifColors": 48,
-      "capturedAt": "2026-12-31",
+      "capturedAt": "2027-01-01",
       "captions": [
         {
           "start": 0.0,
           "text": "Enhance a photo — upload a phone photo and get a DSLR-quality 8K PNG.",
-          "end": 2.1
+          "end": 1.65
         },
         {
-          "start": 2.1,
+          "start": 1.65,
           "text": "Choose a photo — JPEG, PNG, WebP or HEIC, up to 50 MB. Here, the valley sample.",
-          "end": 3.99
+          "end": 3.52
         },
         {
-          "start": 3.99,
-          "text": "Click Enhance to 8K. One token is reserved; a failed render restores it.",
-          "end": 12.1
+          "start": 3.52,
+          "text": "Click Enhance to 8K. If the enhancement fails, you get your token back.",
+          "end": 11.39
         },
         {
-          "start": 12.1,
-          "text": "The result has just two actions: Edit & finalize and Compare. No direct download.",
-          "end": 14.25
+          "start": 11.39,
+          "text": "Choose Edit & download to prepare your photo, or Compare to check the result first.",
+          "end": 13.53
         },
         {
-          "start": 14.25,
+          "start": 13.53,
           "text": "Compare checks the original against the enhanced photo side by side. Esc closes it.",
-          "end": 18.16
+          "end": 17.4
         }
       ],
-      "rawDurationSec": 18.16
+      "rawDurationSec": 17.4
     },
     "editor-desktop": {
       "title": "editor-desktop",
       "platform": "desktop",
-      "durationSec": 35.96,
+      "durationSec": 37.92,
       "width": 1280,
       "height": 800,
       "webm": "editor-desktop.webm",
-      "webmBytes": 1141455,
+      "webmBytes": 1186526,
       "poster": "editor-desktop-poster.jpg",
-      "posterBytes": 65109,
-      "posterAtSec": 35.56,
+      "posterBytes": 60406,
+      "posterAtSec": 35.8,
       "gif": "editor-desktop.gif",
-      "gifBytes": 4942357,
+      "gifBytes": 5000849,
       "gifWidth": 420,
       "gifHeight": 262,
       "gifFps": 6,
       "gifColors": 48,
-      "capturedAt": "2026-12-31",
+      "capturedAt": "2027-01-01",
       "captions": [
         {
           "start": 0.0,
-          "text": "Open My photos and choose Edit & finalize on a paid result.",
-          "end": 3.74
+          "text": "Open My photos and choose Edit & download on a new paid result.",
+          "end": 3.53
         },
         {
-          "start": 3.74,
+          "start": 3.53,
           "text": "The editor opens on Size: one list sets the format, aspect and pixels.",
-          "end": 7.08
+          "end": 6.89
         },
         {
-          "start": 7.08,
+          "start": 6.89,
           "text": "Pick Instagram Post: 1:1 at 1080 × 1080 px. The crop frame refits to that aspect.",
-          "end": 9.61
+          "end": 9.45
         },
         {
-          "start": 9.61,
+          "start": 9.45,
           "text": "Crop is locked to the Size target's aspect — drag the frame to frame the shot.",
-          "end": 13.41
+          "end": 13.47
         },
         {
-          "start": 13.41,
+          "start": 13.47,
           "text": "Adjust has four sliders: Tilt forward/back, Rotate, Tilt side-to-side and Zoom.",
-          "end": 20.43
+          "end": 22.15
         },
         {
-          "start": 20.43,
+          "start": 22.15,
           "text": "Quick rows nudge each angle by −1°, −0.1°, +0.1° or +1°; 0° resets it. Values step in 0.1°.",
-          "end": 23.01
+          "end": 24.93
         },
         {
-          "start": 23.01,
+          "start": 24.93,
           "text": "Brand: add branding, turn on Show logo, then place the block bottom-left.",
-          "end": 29.49
+          "end": 31.48
         },
         {
-          "start": 29.49,
-          "text": "Finalize shows the final preview and a summary of target, adjustments and branding.",
-          "end": 31.52
+          "start": 31.48,
+          "text": "In Finish, check the preview, output size, adjustments and branding.",
+          "end": 33.49
         },
         {
-          "start": 31.52,
-          "text": "Press Finalize to commit. Only then do the download and Community actions appear.",
-          "end": 33.77
+          "start": 33.49,
+          "text": "Choose Save photo to confirm your edits.",
+          "end": 35.73
         },
         {
-          "start": 33.77,
-          "text": "Finalized: Download final image, Share with Community, Original and Raw 8K are unlocked.",
-          "end": 35.88
+          "start": 35.73,
+          "text": "Download saves a copy to your device. Share with Community is a separate choice.",
+          "end": 37.84
         }
       ],
-      "rawDurationSec": 35.88
+      "rawDurationSec": 37.84
     },
     "branding-logo-edge": {
       "title": "branding-logo-edge",
       "platform": "desktop",
-      "durationSec": 28.13,
+      "durationSec": 26.33,
       "width": 1280,
       "height": 800,
       "webm": "branding-logo-edge.webm",
-      "webmBytes": 930473,
+      "webmBytes": 806812,
       "poster": "branding-logo-edge-poster.jpg",
-      "posterBytes": 67181,
+      "posterBytes": 62604,
       "posterAtSec": 24.6,
       "gif": "branding-logo-edge.gif",
-      "gifBytes": 3743237,
+      "gifBytes": 3459095,
       "gifWidth": 420,
       "gifHeight": 262,
       "gifFps": 6,
       "gifColors": 48,
-      "capturedAt": "2026-12-31",
+      "capturedAt": "2027-01-01",
       "captions": [
         {
           "start": 0.0,
-          "text": "From My photos, choose Edit & finalize.",
-          "end": 3.74
+          "text": "From My photos, choose Edit & download.",
+          "end": 3.6
         },
         {
-          "start": 3.74,
+          "start": 3.6,
           "text": "Open Brand and click Add branding.",
-          "end": 5.14
+          "end": 4.98
         },
         {
-          "start": 5.14,
+          "start": 4.98,
           "text": "Logo → Show logo adds the built-in infinity mark beside the text.",
-          "end": 7.38
+          "end": 7.24
         },
         {
-          "start": 7.38,
+          "start": 7.24,
           "text": "Clear the text and the mark becomes logo-only — no fallback domain.",
-          "end": 9.8
+          "end": 9.7
         },
         {
-          "start": 9.8,
+          "start": 9.7,
           "text": "Scale it down with Size (overlay width) so the mark sits neatly in the corner.",
-          "end": 13.46
+          "end": 12.92
         },
         {
-          "start": 13.46,
+          "start": 12.92,
           "text": "Quick position bottom-left aligns the block about 4% inside the corner.",
-          "end": 14.7
+          "end": 14.13
         },
         {
-          "start": 14.7,
+          "start": 14.13,
           "text": "Drag it further: the visible ink reaches the exact image edge, never beyond.",
-          "end": 17.9
+          "end": 16.69
         },
         {
-          "start": 17.9,
+          "start": 16.69,
           "text": "Add a Background box. Now the box is the visible block and stays fully inside.",
-          "end": 22.45
+          "end": 20.94
         },
         {
-          "start": 22.45,
-          "text": "Finalize, then Download final image to bake branding in. Original, Raw 8K and the Community post stay clean.",
-          "end": 26.02
+          "start": 20.94,
+          "text": "Open Finish to preview the logo and choose Save photo.",
+          "end": 24.27
         },
         {
-          "start": 26.02,
-          "text": "Finalized: logo and text scale together, and Download final image includes the branding.",
-          "end": 28.04
+          "start": 24.27,
+          "text": "Download includes your branding. Other versions and Community posts leave it out.",
+          "end": 26.28
         }
       ],
-      "rawDurationSec": 28.04
+      "rawDurationSec": 26.28
     },
     "download-history": {
       "title": "download-history",
       "platform": "desktop",
-      "durationSec": 17.04,
+      "durationSec": 23.71,
       "width": 1280,
       "height": 800,
       "webm": "download-history.webm",
-      "webmBytes": 607531,
+      "webmBytes": 682995,
       "poster": "download-history-poster.jpg",
-      "posterBytes": 66572,
+      "posterBytes": 63020,
       "posterAtSec": 14.2,
       "gif": "download-history.gif",
-      "gifBytes": 1973297,
+      "gifBytes": 2172243,
       "gifWidth": 420,
       "gifHeight": 262,
       "gifFps": 6,
       "gifColors": 48,
-      "capturedAt": "2026-12-31",
+      "capturedAt": "2027-01-01",
       "captions": [
         {
           "start": 0.0,
-          "text": "My photos holds each paid result. Its single action is Edit & finalize.",
-          "end": 5.12
+          "text": "In My photos, choose Edit & download on a new paid photo.",
+          "end": 4.41
         },
         {
-          "start": 5.12,
-          "text": "Nothing downloads from My photos directly — Finalize is the gate.",
-          "end": 8.14
+          "start": 4.41,
+          "text": "Happy with the photo as it is? Go straight to Finish and choose Save photo.",
+          "end": 7.46
         },
         {
-          "start": 8.14,
-          "text": "Finalized. Download final image is ready — your crop, tilt, zoom and branding included.",
-          "end": 10.86
+          "start": 7.46,
+          "text": "Hover over the question mark to see what Download gives you. On a phone, tap it.",
+          "end": 10.04
         },
         {
-          "start": 10.86,
-          "text": "Download complete shows the final file name, dimensions and size. Done closes; Keep editing returns.",
-          "end": 14.01
+          "start": 10.04,
+          "text": "Open Other versions for the Original photo or the Enhanced 8K without edits.",
+          "end": 12.93
         },
         {
-          "start": 14.01,
-          "text": "Back in the editor, Original and Raw 8K are the clean versions — Done closes the editor.",
-          "end": 16.96
+          "start": 12.93,
+          "text": "Choose Download for your saved photo, including any edits and branding.",
+          "end": 15.95
+        },
+        {
+          "start": 15.95,
+          "text": "Download complete shows the file name, dimensions and size. Choose Keep editing to return.",
+          "end": 19.1
+        },
+        {
+          "start": 19.1,
+          "text": "Use the tabs to make changes or close the editor with ×.",
+          "end": 21.03
+        },
+        {
+          "start": 21.03,
+          "text": "Next time, choose Download right from My photos. Choose Edit to make changes.",
+          "end": 23.64
         }
       ],
-      "rawDurationSec": 16.96
+      "rawDurationSec": 23.64
     },
     "gallery-desktop": {
       "title": "gallery-desktop",
       "platform": "desktop",
-      "durationSec": 30.58,
+      "durationSec": 36.5,
       "width": 1280,
       "height": 800,
       "webm": "gallery-desktop.webm",
-      "webmBytes": 928644,
+      "webmBytes": 992750,
       "poster": "gallery-desktop-poster.jpg",
-      "posterBytes": 61867,
+      "posterBytes": 64064,
       "posterAtSec": 19.2,
       "gif": "gallery-desktop.gif",
-      "gifBytes": 4448867,
+      "gifBytes": 4993649,
       "gifWidth": 420,
       "gifHeight": 262,
       "gifFps": 6,
       "gifColors": 48,
-      "capturedAt": "2026-12-31",
+      "capturedAt": "2027-01-01",
       "captions": [
         {
           "start": 0.0,
           "text": "The Community shows approved photos newest first — here, the creator's final edit, with a Photo by byline and Copy credit.",
-          "end": 5.97
+          "end": 6.04
         },
         {
-          "start": 5.97,
+          "start": 6.04,
           "text": "Hover a card to peek at the original Before photo.",
-          "end": 8.24
+          "end": 8.31
         },
         {
-          "start": 8.24,
-          "text": "The viewer opens the creator's final edit — there is no Editing mode for visitors.",
-          "end": 14.68
+          "start": 8.31,
+          "text": "Drag the handle to compare the original photo with the creator's edit.",
+          "end": 14.61
         },
         {
-          "start": 14.68,
+          "start": 14.61,
           "text": "Switch Before, After and Both — then choose Side by side.",
           "end": 18.51
         },
         {
           "start": 18.51,
-          "text": "Every entry offers three free downloads: Original, Raw 8K and the Final edit.",
-          "end": 21.51
+          "text": "Hover over the question mark to see what Download gives you. On a phone, tap it.",
+          "end": 21.27
         },
         {
-          "start": 21.51,
+          "start": 21.27,
+          "text": "Open Other versions for the Original photo or the Enhanced 8K without edits.",
+          "end": 24.15
+        },
+        {
+          "start": 24.15,
+          "text": "Download gives you the creator's edit without branding. All three versions are free.",
+          "end": 27.5
+        },
+        {
+          "start": 27.5,
           "text": "A download can open an optional “Using this photo?” prompt — pick a use type, add a note, or skip.",
-          "end": 27.42
+          "end": 33.38
         },
         {
-          "start": 27.42,
+          "start": 33.38,
           "text": "The arrows browse other photos. Esc or the close button returns to the grid.",
-          "end": 30.52
+          "end": 36.44
         }
       ],
-      "rawDurationSec": 30.52
+      "rawDurationSec": 36.44
     },
     "mobile-editor": {
       "title": "mobile-editor",
       "platform": "phone",
-      "durationSec": 41.29,
+      "durationSec": 43.33,
       "width": 390,
       "height": 844,
       "webm": "mobile-editor.webm",
-      "webmBytes": 567588,
+      "webmBytes": 585448,
       "poster": "mobile-editor-poster.jpg",
-      "posterBytes": 46726,
+      "posterBytes": 46631,
       "posterAtSec": 12.2,
       "gif": "mobile-editor.gif",
-      "gifBytes": 3446952,
+      "gifBytes": 3854356,
       "gifWidth": 220,
       "gifHeight": 476,
       "gifFps": 5,
       "gifColors": 40,
-      "capturedAt": "2026-12-31",
+      "capturedAt": "2027-01-01",
       "captions": [
         {
           "start": 0.0,
-          "text": "On a phone, open My photos and tap Edit & finalize.",
-          "end": 3.82
+          "text": "On a phone, open My photos and tap Edit & download.",
+          "end": 4.1
         },
         {
-          "start": 3.82,
-          "text": "Five tabs sit at the bottom: Size, Crop, Adjust, Brand and Finalize.",
-          "end": 5.84
+          "start": 4.1,
+          "text": "The five tabs at the bottom are Size, Crop, Adjust, Brand and Finish.",
+          "end": 6.17
         },
         {
-          "start": 5.84,
+          "start": 6.17,
           "text": "Size sets the format and pixels — Instagram Post, 1080 × 1080. Crop frames inside that aspect.",
-          "end": 9.44
+          "end": 9.86
         },
         {
-          "start": 9.44,
+          "start": 9.86,
           "text": "Tap the sheet handle to hide the controls; tapping a tab opens the sheet again.",
-          "end": 10.86
+          "end": 11.28
         },
         {
-          "start": 10.86,
+          "start": 11.28,
           "text": "Adjust: sliders are locked red. A single swipe leaves the value alone.",
-          "end": 12.46
+          "end": 12.96
         },
         {
-          "start": 12.46,
+          "start": 12.96,
           "text": "First tap: “Press one more time to unlock”. Press again, drag — release re-locks.",
-          "end": 22.11
+          "end": 22.0
         },
         {
-          "start": 22.11,
+          "start": 22.0,
           "text": "Tap the preview for fullscreen; tap again (or the exit button) to return.",
-          "end": 24.72
+          "end": 24.64
         },
         {
-          "start": 24.72,
+          "start": 24.64,
           "text": "Brand: add branding, turn on Show logo, then drag the block with a finger to the edge.",
-          "end": 32.43
+          "end": 33.09
         },
         {
-          "start": 32.43,
-          "text": "Finalize: review the final preview and summary, then press Finalize.",
-          "end": 35.77
+          "start": 33.09,
+          "text": "Open Finish, review the preview and tap Save photo.",
+          "end": 36.54
         },
         {
-          "start": 35.77,
-          "text": "Finalized: Download final image, Share with Community, Original and Raw 8K are unlocked.",
-          "end": 39.32
+          "start": 36.54,
+          "text": "Tap Download for the saved photo with your edits and branding.",
+          "end": 41.37
         },
         {
-          "start": 39.32,
-          "text": "Download complete. Edits after Finalize need Finalize again; releasing a slider re-locks it.",
-          "end": 41.24
+          "start": 41.37,
+          "text": "Choose Done to close. If you make more edits, choose Save photo again.",
+          "end": 43.28
         }
       ],
-      "rawDurationSec": 41.24
+      "rawDurationSec": 43.28
     },
     "submit-gallery": {
       "title": "submit-gallery",
       "platform": "desktop",
-      "durationSec": 35.42,
+      "durationSec": 48.67,
       "width": 1280,
       "height": 800,
       "webm": "submit-gallery.webm",
-      "webmBytes": 788970,
+      "webmBytes": 947291,
       "poster": "submit-gallery-poster.jpg",
-      "posterBytes": 48970,
+      "posterBytes": 48898,
       "posterAtSec": 12.4,
       "gif": "submit-gallery.gif",
-      "gifBytes": 4239545,
+      "gifBytes": 5221308,
       "gifWidth": 420,
       "gifHeight": 262,
       "gifFps": 6,
       "gifColors": 48,
-      "capturedAt": "2026-12-31",
+      "capturedAt": "2027-01-01",
       "captions": [
         {
           "start": 0.0,
-          "text": "Share and update Community posts from the editor's Finalize step.",
-          "end": 4.51
+          "text": "To share a saved photo, open My photos and choose Edit.",
+          "end": 6.03
         },
         {
-          "start": 4.51,
-          "text": "On the Finalize step, Share with Community appears for an eligible finalized result.",
-          "end": 8.33
+          "start": 6.03,
+          "text": "Open Finish, then choose Share with Community.",
+          "end": 9.96
         },
         {
-          "start": 8.33,
-          "text": "Read the consent note: the original, raw 8K and final edit without branding become public.",
-          "end": 12.09
+          "start": 9.96,
+          "text": "Read the terms. The original, enhanced 8K and your edit without branding become public.",
+          "end": 13.82
         },
         {
-          "start": 12.09,
+          "start": 13.82,
           "text": "Tick consent, add an optional display name and caption, then submit.",
-          "end": 13.4
+          "end": 15.14
         },
         {
-          "start": 13.4,
-          "text": "An admin reviews it first. Approved customer posts earn 0.25 Community credit — four credits add a token.",
-          "end": 20.97
+          "start": 15.14,
+          "text": "An admin reviews each post. Four approved customer posts earn one token.",
+          "end": 32.74
         },
         {
-          "start": 20.97,
-          "text": "Owners can update an existing post: Edit & finalize → Finalize → Update Community post.",
-          "end": 25.32
+          "start": 32.74,
+          "text": "To update your post, choose Edit, then Finish and Update Community post.",
+          "end": 37.29
         },
         {
-          "start": 25.32,
-          "text": "Update Community post: the new final edit replaces the old one and goes back to review.",
-          "end": 32.43
+          "start": 37.29,
+          "text": "Change your caption, confirm the terms and send the update for review.",
+          "end": 45.67
         },
         {
-          "start": 32.43,
+          "start": 45.67,
           "text": "Customer updates are hidden until an admin re-approves — and no extra credit is awarded.",
-          "end": 35.36
+          "end": 48.6
         }
       ],
-      "rawDurationSec": 35.36
+      "rawDurationSec": 48.6
     }
   },
   "generatedBy": "tools/help_media/capture.py",

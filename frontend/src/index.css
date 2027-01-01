@@ -137,6 +137,23 @@ a,
   }
 }
 
+.photo-tip-arrow {
+  position: absolute;
+  left: var(--arrow-x);
+  width: 9px;
+  height: 9px;
+  background: inherit;
+  transform: translateX(-50%) rotate(45deg);
+}
+[data-side="top"] > .photo-tip-arrow { bottom: -5px; }
+[data-side="bottom"] > .photo-tip-arrow { top: -5px; }
+
+.photo-downloads { container-type: inline-size; }
+@container (max-width: 307px) {
+  .photo-downloads > div { flex-direction: column; }
+  .photo-downloads > div > div { width: 100%; }
+}
+
 ::selection {
   background: rgba(249, 115, 22, 0.35);
   color: #fff;

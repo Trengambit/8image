@@ -4035,9 +4035,10 @@ class SaasBackendTest(unittest.TestCase):
             self.assertIn("text/plain", guide.headers.get("Content-Type", ""))
             guide_text = guide.get_data(as_text=True)
             self.assertGreater(len(guide_text), 10000)
-            self.assertIn("Finalize", guide_text)
+            self.assertIn("Save photo", guide_text)
+            self.assertIn("Other versions", guide_text)
             self.assertIn("Press one more time to unlock", guide_text)
-            self.assertIn("Raw 8K", guide_text)
+            self.assertIn("Enhanced 8K", guide_text)
             self.assertIn("logo-only", guide_text.lower())
             guide.close()
 
@@ -10966,7 +10967,7 @@ class SaasBackendTest(unittest.TestCase):
             )
             self.assertEqual(r.status_code, 409, r.get_json())
             self.assertEqual(r.get_json()["code"], "edit_not_finalized")
-            self.assertIn("Press Finalize", r.get_json()["error"])
+            self.assertIn("Save photo", r.get_json()["error"])
 
             # Finalize updates the same recipe row and returns 200.
             r = self.client.post(
