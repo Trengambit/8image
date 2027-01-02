@@ -10,8 +10,8 @@
  * retention window, token packs) are built from the `config` object that App
  * passes down from /api/auth/me, falling back to the shipped defaults.
  *
- * Paid and admin photos start with Edit & download. Finish → Save photo
- * confirms the settings. Saved photos can be downloaded from My photos.
+ * My photos tracks enhancement and offers direct edit, download and sharing.
+ * Finish remains available for reviewing edits and downloading other versions.
  */
 
 export const HELP_UPDATED = "January 2027";
@@ -74,7 +74,7 @@ export const QUICK_TASKS = [
     id: "troubleshooting",
     icon: "lifebuoy",
     label: "Fix a problem",
-    hint: "No download button, expiry, uploads",
+    hint: "Drafts, sharing, expiry and uploads",
   },
 ];
 
@@ -92,16 +92,16 @@ export const WORKFLOW_STEPS = [
     text: "Use one token or an available free trial. Wait for the upload to finish.",
   },
   {
-    id: "editor",
+    id: "enhance",
     n: "03",
-    title: "Edit & download",
-    text: "For paid photos, make any changes or go straight to Finish → Save photo. On a free trial, skip this step.",
+    title: "Find it in My photos",
+    text: "My photos opens automatically. Follow progress there. When the photo is ready, you can download it or edit a paid photo first.",
   },
   {
     id: "download",
     n: "04",
     title: "Download your copy",
-    text: "Choose Download for your saved photo or watermarked free trial. Sharing is optional.",
+    text: "Choose Download in My photos. On a draft, confirm Save & download. Free trials include a watermark. Sharing is optional.",
   },
 ];
 
@@ -121,7 +121,7 @@ export function uploadTips(config = DEFAULT_CONFIG) {
 }
 
 export const RENDER_TIP =
-  "Once you see Queued, you can close the tab. Rendering usually takes 30–90 seconds and can take longer. Check My photos for the result. If the enhancement fails, your token or free trial is restored automatically.";
+  "My photos opens automatically and shows the progress of your enhancement. Rendering usually takes 30–90 seconds and can take longer. You can leave and return later. If the enhancement fails, your token or free trial is restored automatically.";
 
 function freeTrialTerms(count) {
   const free = Number(count) || 0;
@@ -179,7 +179,7 @@ export function trialRows(config = DEFAULT_CONFIG) {
     {
       label: "Editing",
       trial: "Choose Download for a watermarked 8K copy. Trial photos are read-only.",
-      paid: "Choose Edit & download to open Crop → Adjust → Brand → Finish. Drafts save automatically.",
+      paid: "Choose Edit in My photos to open Crop → Adjust → Brand → Finish. Drafts save automatically.",
     },
     {
       label: "Files kept",
@@ -189,7 +189,7 @@ export function trialRows(config = DEFAULT_CONFIG) {
     {
       label: "Community",
       trial: "Not eligible to share.",
-      paid: "From Finish, share or update a saved photo. Four approved customer posts earn one token.",
+      paid: "Share or update a post from My photos. Four approved customer posts earn one token.",
     },
   ];
 }
@@ -211,15 +211,15 @@ export function enhanceSteps(config = DEFAULT_CONFIG) {
     },
     {
       title: "Click Enhance to 8K",
-      text: "Wait for the upload to finish. Once you see Queued, you can close the tab and check My photos later. If the enhancement fails, your token or free trial is restored.",
+      text: "Keep this tab open until My photos appears. Your photo will update automatically when it’s ready, even if you leave and come back. If enhancement fails, your token or free trial is restored.",
     },
     {
-      title: "Prepare a paid or admin photo",
-      text: "Choose Edit & download. To use the result as it is, go straight to Finish and choose Save photo, then Download. You can also adjust it first.",
+      title: "Choose what to do in My photos",
+      text: "On a paid or admin photo, choose Download for the 8K PNG or Edit to crop, adjust or add branding. Choose Share with Community to review the terms before posting.",
     },
     {
       title: "Download a free trial",
-      text: "Choose Download for the watermarked 8K PNG. Use Compare on the result page to see the original and the enhancement together.",
+      text: "Choose Download to keep your watermarked 8K PNG. To compare it with your original, open the photo and choose Compare before leaving My photos.",
     },
   ];
 }
@@ -228,10 +228,26 @@ export const RESULT_ACTIONS = [
   {
     id: "edit",
     icon: "pencil",
-    label: "Edit & download",
-    summary: "Open a new paid photo or continue a draft.",
+    label: "Edit",
+    summary: "Open a paid photo or continue a draft.",
     detail:
-      "Start in Crop and visit any tabs you need. Finish → Save photo confirms the version you want. Next time you’ll see Download and a separate Edit button.",
+      "Start in Crop and use any tabs you need. Finish → Save photo confirms your settings. Choose Edit again any time before the photo expires.",
+  },
+  {
+    id: "download",
+    icon: "download",
+    label: "Download",
+    summary: "Keep a full-resolution PNG.",
+    detail:
+      "Get your enhanced 8K image or your saved edit. If you have a draft, confirm Save & download first. Free trials include a watermark.",
+  },
+  {
+    id: "share",
+    icon: "share",
+    label: "Share with Community",
+    summary: "Choose whether to make a photo public.",
+    detail:
+      "Review the files and terms, then confirm consent to submit. If you’ve already shared the photo, choose Update Community post instead.",
   },
   {
     id: "compare",
@@ -239,7 +255,7 @@ export const RESULT_ACTIONS = [
     label: "Compare",
     summary: "Check the enhancement before saving.",
     detail:
-      "Compare the original and enhanced images side by side. In My photos, open a paid photo and choose Compare to switch between Before, After and Both. Press Esc or choose × to return.",
+      "Open the photo in My photos and choose Compare. Switch between Before, After and Both. To see the photos together, choose Both → Side by side. Close with × or Esc.",
   },
 ];
 
@@ -321,7 +337,7 @@ export const BRANDING_RULES = [
 
 // The page and the downloadable text guide share these walkthroughs.
 export const BRANDING_STEPS = [
-  "Choose Edit & download on a new photo or Edit on a saved one. Open Brand → Add branding.",
+  "In My photos, choose Edit, then Brand → Add branding.",
   "Turn on Show logo in Logo. Open Text and clear the wording so only the mark remains.",
   "Open Layout, reduce Size to about 24% and choose the bottom-left Quick position.",
   "Drag the mark to the corner until the visible ink touches the edge.",
@@ -330,9 +346,9 @@ export const BRANDING_STEPS = [
 ];
 
 export const DOWNLOAD_CHOICES = [
-  ["Your first copy of a paid photo or an updated draft", "Edit & download → Finish → Save photo → Download"],
-  ["Another copy with your saved edits and branding", "Result or My photos → Download"],
-  ["A watermarked free-trial image", "Result or My photos → Download"],
+  ["The enhanced 8K or your saved edit with branding", "My photos → Download"],
+  ["The changes in your current draft", "My photos → Download → Save & download"],
+  ["A watermarked free-trial image", "My photos → Download"],
   ["The creator’s final edit without branding", "Community card or viewer → Download"],
   ["The full-resolution photo before enhancement", "Other versions → Original photo"],
   ["The full 8K PNG before cropping, adjustments or branding", "Other versions → Enhanced 8K"],
@@ -340,22 +356,22 @@ export const DOWNLOAD_CHOICES = [
 
 export const COMMUNITY_STEPS = [
   "Choose a paid or admin photo before its expiry date in My photos. Free trials cannot be shared.",
-  "Choose Edit & download, make any changes and select Finish → Save photo. For an already saved photo, choose Edit → Finish.",
-  "Choose Share with Community or, if you already have a post, Update Community post.",
-  "Read the terms. On approval, the original, enhanced 8K and your edit without branding become public. Add an optional display name and caption, then confirm consent.",
-  "Choose Share with Community or Update Community post and keep the window open. The timer shows how long you’ve waited. Progress is an estimate until the server confirms receipt and the bar reaches 100%.",
-  "Customer posts and updates stay hidden until an admin approves them.",
+  "Choose Share with Community directly on the photo. If you already have a post, choose Update Community post.",
+  "Read the terms. The original photo, enhanced 8K and final edit without branding will all be public on approval. Add an optional display name and caption.",
+  "Tick the consent box and submit. If the button says Save & share or Save & update, it also saves your current version.",
+  "The form closes. Keep this tab open until you see confirmation. You can keep using 8image while the post is prepared. Check My photos before retrying if you lose your connection.",
+  "Customer posts and updates stay hidden until an admin approves them. Admin posts go live immediately.",
   "Each new customer post earns 0.25 Community credit on approval. Four approvals earn one token. Updates earn no extra credit.",
 ];
 
 export const DOWNLOAD_GUIDE = [
   {
-    title: "Save once, download again",
-    text: "For a new paid or admin photo, choose Edit & download → Finish → Save photo. Choose Download to save a copy on your device. Next time, use Download directly from the result or My photos.",
+    title: "Download from My photos",
+    text: "Choose Download on the photo. A new enhancement or a saved edit downloads directly. If you have a draft, choose Save & download to keep your changes and get the file.",
   },
   {
     title: "Which version will I get?",
-    text: "Download gives you the full-resolution crop with your adjustments and branding. For the source photo with location data removed, open Other versions → Original photo. Enhanced 8K gives you the unedited 8K PNG. Hover over, focus or tap the ? next to an action for help.",
+    text: "A saved edit includes your crop, adjustments and branding. For other files, open Edit → Finish and choose Save photo if needed. Other versions offers Original photo with location data removed and Enhanced 8K before your edits.",
   },
   {
     title: "Find your file",
@@ -363,7 +379,7 @@ export const DOWNLOAD_GUIDE = [
   },
   {
     title: "Pick up where you left off",
-    text: "Choose Edit on a saved result to change it. Once you make a change, your work becomes a draft. Close with × or Esc and use Edit & download to reopen it. Choose Save photo again when you’re ready to download or share.",
+    text: "Changes save as a draft while you edit. Close with × or Esc and choose Edit in My photos to continue. Only choose Save photo in Finish when you’re happy with your changes.",
   },
   {
     title: "Keep a copy before expiry",
@@ -494,13 +510,13 @@ export function controlGroups(config = DEFAULT_CONFIG) {
         {
           control: "New photo",
           where: "Header / bottom navigation",
-          what: "Opens Enhance a photo — upload a new photo and see your latest result.",
+          what: "Opens Enhance a photo so you can upload another image.",
           tags: ["desktop", "phone"],
         },
         {
           control: "My photos",
           where: "Header / bottom navigation",
-          what: "Your recent photos, drafts, expiry dates and Community status. Choose Edit & download on new paid photos or Download on saved photos and free trials. Community receipts live on the Community page.",
+          what: "Follow the progress of an enhancement. When it’s ready, use Download or, on eligible photos, Edit and Share with Community. Check expiry dates and post status here.",
           tags: ["desktop", "phone"],
         },
         {
@@ -542,7 +558,7 @@ export function controlGroups(config = DEFAULT_CONFIG) {
         {
           control: "Enhance to 8K",
           where: "Enhance a photo",
-          what: "Starts the upload and enhancement. A paid photo uses one token. A free trial uses one trial credit. A failed enhancement restores the token or credit.",
+          what: "Starts the upload. Once accepted, it opens My photos and continues rendering there. A failed enhancement restores your token or trial credit.",
           tags: ["desktop", "phone"],
         },
         {
@@ -554,7 +570,7 @@ export function controlGroups(config = DEFAULT_CONFIG) {
         {
           control: "My photos → Refresh / Load more",
           where: "My photos page",
-          what: "Refresh reloads results from the server. Load more appears when there are more results than the page has loaded.",
+          what: "Progress updates automatically. If you lose your connection, use Refresh to check the status before starting over. Load more shows older photos.",
           tags: ["desktop", "phone"],
         },
       ],
@@ -562,18 +578,18 @@ export function controlGroups(config = DEFAULT_CONFIG) {
     {
       id: "result",
       title: "Result actions & downloads",
-      intro: "Prepare your first download, get another copy or check which version a button gives you.",
+      intro: "Choose what to do with a photo in My photos. You can download an enhancement without opening the editor.",
       rows: [
         {
-          control: "Edit & download",
-          where: "Result actions / My photos card / My photos preview",
-          what: "Opens a new paid or admin photo or restores a draft. Edit if you like, then choose Finish → Save photo → Download.",
+          control: "Download / Save & download",
+          where: "My photos card or preview",
+          what: "On a new paid photo, Download gives you the enhanced 8K PNG. Saved edits include any branding. If you have a draft, review it and choose Save & download to confirm.",
           tags: ["desktop", "phone"],
         },
         {
           control: "Compare",
-          where: "Result actions / My photos preview",
-          what: "On the result page, see the original and the enhancement together. Paid and admin previews in My photos also offer Before / After / Both. Close the comparison to get back to the photo actions.",
+          where: "My photos → open a photo",
+          what: "Compare your original and enhanced photos. Select Before, After or Both. For a free trial, compare during the first visit to My photos while your original is still open.",
           tags: ["desktop", "phone"],
         },
         {
@@ -584,14 +600,14 @@ export function controlGroups(config = DEFAULT_CONFIG) {
         },
         {
           control: "Download (free trial)",
-          where: "Result actions / My photos card / My photos preview",
+          where: "My photos card or preview",
           what: "Downloads the watermarked 8K PNG directly. Free trials are read-only and have no other versions or Community sharing options.",
           tags: ["desktop", "phone"],
         },
         {
-          control: "Maximize enhanced image",
-          where: "Result preview",
-          what: "Opens the enhanced image in a large preview. Close with X or Esc.",
+          control: "Enhancement progress",
+          where: "My photos → photo being enhanced",
+          what: "The bar estimates progress. If rendering takes longer than usual, let it continue. You can leave and come back. Check the same photo before starting again.",
           tags: ["desktop", "phone"],
         },
         {
@@ -601,9 +617,9 @@ export function controlGroups(config = DEFAULT_CONFIG) {
           tags: ["desktop", "phone"],
         },
         {
-          control: "Community status pill",
-          where: "Result actions / My photos",
-          what: "Shows whether your photo is pending review, published or unpublished. Open Finish and choose Update Community post to change an existing post while its files are available.",
+          control: "Community submission progress",
+          where: "After confirming a Community submission",
+          what: "Keep the tab open. You can use other parts of 8image while the post is prepared. At 100%, the server has confirmed your submission. If a submission fails, choose Check My photos or Review & retry as shown.",
           tags: ["desktop", "phone"],
         },
       ],
@@ -622,7 +638,7 @@ export function controlGroups(config = DEFAULT_CONFIG) {
         {
           control: "Close editor (X)",
           where: "Top or right side of the editor",
-          what: "Closes the editor and keeps your draft. Choose Edit & download to resume. Esc also closes the editor unless you’re typing in a field.",
+          what: "Closes the editor and keeps your draft. Choose Edit in My photos to resume. Esc also closes the editor unless you’re typing in a field.",
           tags: ["desktop", "phone"],
         },
         {
@@ -640,7 +656,7 @@ export function controlGroups(config = DEFAULT_CONFIG) {
         {
           control: "Draft auto-save",
           where: "While editing",
-          what: "Changes save as a draft shortly after you stop adjusting. Reopen the draft with Edit & download. Confirm it with Finish → Save photo when you want to download or share.",
+          what: "Changes save as a draft shortly after you stop adjusting. Choose Edit to continue, or Download → Save & download to confirm the draft and get a copy.",
           tags: ["desktop", "phone"],
         },
         {
@@ -652,13 +668,13 @@ export function controlGroups(config = DEFAULT_CONFIG) {
         {
           control: "Preview and summary",
           where: "Finish",
-          what: "Review the crop, adjustments and branding. If you change a saved photo, it returns to Draft until you choose Save photo again.",
+          what: "Review the crop, adjustments and branding. Editing a saved photo makes it a draft again.",
           tags: ["desktop", "phone"],
         },
         {
           control: "Download",
-          where: "Finish, the result or My photos after Save photo",
-          what: "Creates a PNG at the full resolution of your crop with the saved tilt, rotation, zoom and branding. From My photos, you can download again without opening the editor.",
+          where: "My photos, or Finish after Save photo",
+          what: "Downloads a full-resolution PNG. A saved edit includes the crop, tilt, rotation, zoom and branding. From My photos, you can download again without opening the editor.",
           tags: ["desktop", "phone"],
         },
         {
@@ -699,8 +715,8 @@ export function controlGroups(config = DEFAULT_CONFIG) {
         },
         {
           control: "Share with Community / Update Community post",
-          where: "Finish or Download complete in the editor",
-          what: "Review the three files that will be public. Confirm consent, add an optional display name and caption, then submit. At 100% the server has received your submission. Customer posts and updates stay hidden during review.",
+          where: "My photos card or preview, or Finish in the editor",
+          what: "Review which files will be public, confirm consent and submit. Save & share or Save & update also saves your current version. You can keep using 8image while the tab stays open. Customer posts and updates stay hidden during review.",
           tags: ["desktop", "phone"],
         },
       ],
@@ -969,13 +985,13 @@ export function controlGroups(config = DEFAULT_CONFIG) {
         {
           control: "My photos card",
           where: "My photos",
-          what: `Shows a preview, file name, status and expiry date. Download paid files within ${days} days of enhancement. Save trial copies promptly.`,
+          what: `Follow progress as your photo renders. When it’s ready, choose an action under the preview. Download paid files within ${days} days of enhancement. Save trial copies promptly.`,
           tags: ["desktop", "phone"],
         },
         {
           control: "Edit",
-          where: "Saved paid/admin result or My photos card / preview",
-          what: "Reopens your saved settings. You can go to Finish to find Other versions or share the photo. If you make changes, choose Save photo again before downloading.",
+          where: "My photos → paid or admin photo",
+          what: "Opens Crop or resumes your latest edits. Use Finish to review and save your changes. You can also download or share directly from My photos.",
           tags: ["desktop", "phone"],
         },
         {
@@ -987,13 +1003,13 @@ export function controlGroups(config = DEFAULT_CONFIG) {
         {
           control: "Draft and saved photos",
           where: "My photos card / Editor",
-          what: "A draft opens with Edit & download. After Save photo, Download gives you a copy immediately and Edit reopens the settings.",
+          what: "Choose Edit to continue a draft. Choose Download to save a copy of the photo. If it’s a draft, confirm Save & download or cancel to keep editing.",
           tags: ["desktop", "phone"],
         },
         {
           control: "Free-trial card",
           where: "My photos card / preview",
-          what: "Download gives you a watermarked 8K copy. Compare is available on the original result page. Trial cards in My photos offer Download only.",
+          what: "Choose Download to get your watermarked 8K copy. Open the photo before leaving My photos to compare it with the original. Trial photos cannot be edited or shared with the Community.",
           tags: ["desktop", "phone"],
         },
         {
@@ -1005,7 +1021,7 @@ export function controlGroups(config = DEFAULT_CONFIG) {
         {
           control: "Community status pill",
           where: "My photos card / preview",
-          what: "Shows whether your Community post is pending review, published or unpublished. To update a saved photo, choose Edit → Finish → Update Community post before it expires.",
+          what: "Shows whether your Community post is pending review, published or unpublished. Choose Update Community post directly on your photo before it expires.",
           tags: ["desktop", "phone"],
         },
       ],
@@ -1201,11 +1217,11 @@ export function faqGroups(config = DEFAULT_CONFIG) {
       items: [
         {
           q: "Where do I save and download my photo?",
-          a: "Drafts save automatically. For a new paid photo or draft, choose Edit & download → Finish → Save photo, then Download. You can skip the other tabs. If your photo is already saved or it’s a free trial, choose Download directly on the result or in My photos.",
+          a: "Choose Download in My photos. New enhancements and saved photos download directly. Drafts save automatically. To keep the current edit, confirm Save & download. You can also choose Finish → Save photo in the editor, then Download.",
         },
         {
-          q: "Why did Download disappear after I made a change?",
-          a: "Changing the crop, adjustments or branding makes the photo a draft again. Return to Finish and choose Save photo. Download and the Community actions will reappear.",
+          q: "Why am I asked to save my draft?",
+          a: "Every change to the crop, adjustments or branding makes your photo a draft again. Save & download confirms this version and gives you a copy. Cancel if you want to keep editing.",
         },
         {
           q: "Where are my original photo and the unedited 8K?",
@@ -1221,15 +1237,15 @@ export function faqGroups(config = DEFAULT_CONFIG) {
         },
         {
           q: "Why can't I edit my free-trial result?",
-          a: "Free trials include a watermarked 8K PNG. Choose Download from the result or My photos. You can use Compare on the result page. To crop, adjust, add branding or share a post, use a paid enhancement. Top up under Account → Tokens & billing.",
+          a: "Free trials include a watermarked 8K PNG. In My photos, choose Download. Open your photo to use Compare before leaving the page. A paid enhancement lets you crop, adjust, add branding and share a post. Top up under Account → Tokens & billing.",
         },
         {
           q: "I can't share my photo with the Community.",
-          a: `On a paid or admin photo, choose Edit & download → Finish → Save photo, then Share with Community. If it’s already saved, choose Edit → Finish. Existing posts show Update Community post. The files must still be within ${days} days of enhancement. Trial photos are ineligible.`,
+          a: `Open My photos and choose Share with Community on a paid or admin photo. Existing posts show Update Community post. Only photos within ${days} days of enhancement are eligible. If a submission is already in progress, keep the tab open and check the status before trying again.`,
         },
         {
           q: "How do I update my Community post?",
-          a: `Choose Edit on your saved photo. If you change the image, go to Finish and choose Save photo. Then choose Update Community post, review the name and caption, confirm consent and submit. Customer updates stay hidden until approved. You can update within ${days} days of enhancement. Updates earn no extra credit.`,
+          a: `In My photos, choose Update Community post. Review the photo, name and caption, confirm consent and submit. Customer updates stay hidden until approved. You can update within ${days} days of enhancement. Updates earn no extra credit.`,
         },
         {
           q: "My image says Expired — can I get it back?",
@@ -1279,7 +1295,7 @@ export function faqGroups(config = DEFAULT_CONFIG) {
         },
         {
           q: "What is the Community, and how do rewards work?",
-          a: "Community shows approved photos newest first. Download gives visitors the creator’s final edit without branding. Other versions offers the Original photo and Enhanced 8K. Use Finish to share or update your own saved paid or admin photo. Each approved customer post earns 0.25 Community credit. Four approvals earn one token. Admin posts and updates earn no extra credit.",
+          a: "Community shows approved photos newest first. Download gives visitors the creator’s final edit without branding. Other versions offers Original photo and Enhanced 8K. Use My photos to share or update your own paid or admin photo. Each approved customer post earns 0.25 Community credit. Four approvals earn one token. Admin posts and updates earn no extra credit.",
         },
         {
           q: "Can I use images from the Community?",
@@ -1307,7 +1323,7 @@ export function faqGroups(config = DEFAULT_CONFIG) {
         },
         {
           q: "What do New photo, My photos and Community cover?",
-          a: "Use New photo to enhance an image. My photos keeps your recent results and drafts so you can edit or download again. Community shows public photos shared by their creators. Find your account settings and billing in the avatar menu or the Account tab on your phone.",
+          a: "New photo starts an enhancement. My photos opens automatically to show progress and keeps your recent results and drafts. Community shows public photos shared by their creators. Find your account settings and billing in the avatar menu or the Account tab on your phone.",
         },
       ],
     },
@@ -1345,12 +1361,12 @@ export const LETTERS = {
   enhance: {
     title: "Enhance a photo",
     intro:
-      "Choose a photo, enhance it and check the result. Free trials download directly. Paid and admin photos let you choose your edits first.",
+      "Start in New photo. Once the upload finishes, My photos opens automatically and shows your progress. Choose what to do when your photo is ready.",
   },
   editor: {
     title: "Inside the editor",
     intro:
-      "The editor has four tabs. Use Crop → Adjust → Brand → Finish, or skip straight to Finish to save the enhancement as it is. The original and the enhanced 8K stay unchanged.",
+      "The editor has four tabs. Use Crop → Adjust → Brand → Finish to make and save changes. The original and enhanced 8K stay unchanged. For an untouched copy, choose Download in My photos.",
   },
   branding: {
     title: "Branding & exact edges",
@@ -1360,7 +1376,7 @@ export const LETTERS = {
   download: {
     title: "Download & My photos",
     intro:
-      "Choose Download to get the version shown in Finish. Once you save a photo, you can download it again directly from My photos. Open Other versions if you need the original or the unedited 8K.",
+      "Choose Download on a photo to keep a full-resolution copy. If it’s a draft, confirm Save & download. Find the original or the unedited 8K under Other versions in the editor.",
   },
   gallery: {
     title: "Community & rewards",

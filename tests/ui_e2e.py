@@ -128,13 +128,113 @@ def photo_action_labels(scope):
     return [label.strip() for label in buttons.all_inner_texts() if label.strip()]
 
 
+def history_card(page, generation_id):
+    return page.locator(
+        f'[data-testid="history-card"][data-generation-id="{generation_id}"]'
+    )
+
+
+def enhance_to_history(page, label, *, trial=False, slow=False, replay=False):
+    """Wait for this upload's card, never a pre-existing photo in the account."""
+    full_files = []
+    dropped = []
+
+    def observe(request):
+        path = urlparse(request.url).path
+        if re.fullmatch(r"/api/generations/[^/]+/(source|file)", path):
+            full_files.append(path)
+
+    def lose_first_response(route):
+        # The real mock server accepts and bills the job. Simulate a connection
+        # drop before the browser hears back to exercise the retry key.
+        dropped.append(route.fetch().json()["generation"]["id"])
+        route.abort("connectionfailed")
+
+    def delay_result(route):
+        # Both endpoints may report success quickly on the disposable server.
+        # Keep the new photo processing long enough to inspect the first screen.
+        response = route.fetch()
+        data = response.json()
+        job = data["items"][0] if "items" in data else data["generation"]
+        job.update(
+            status="processing", file_available=False, file_url=None, thumb_url=None,
+            created_at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 1500)),
+            finished_at=None, duration_seconds=None,
+        )
+        route.fulfill(response=response, json=data)
+
+    history = re.compile(r"/api/(history|generations/[^/?]+)(?:\?.*)?$")
+    if replay:
+        page.route("**/api/enhance*", lose_first_response, times=1)
+    if slow:
+        page.route(history, delay_result)
+    page.on("request", observe)
+    try:
+        with page.expect_response(
+            lambda response: urlparse(response.url).path == "/api/enhance"
+            and response.request.method == "POST",
+            timeout=30000,
+        ) as accepted:
+            page.get_by_role("button", name="Enhance to 8K", exact=True).click()
+        payload = accepted.value.json()
+        gid = payload["generation"]["id"]
+        page.get_by_role("heading", name="My photos", exact=True).wait_for(timeout=10000)
+        card = history_card(page, gid)
+        card.wait_for(timeout=10000)
+        check(
+            f"{label} opens My photos with the accepted generation first",
+            accepted.value.status == 202 and page_location(page)[0] == "/history"
+            and page.get_by_test_id("history-card").first.get_attribute("data-generation-id") == gid
+            and card.count() == 1,
+            page.url,
+        )
+        if replay:
+            check(
+                "retrying a lost upload response returns the same generation",
+                dropped == [gid] and payload.get("idempotent_replay") is True,
+            )
+        if slow:
+            bar = card.get_by_role("progressbar", name="Render progress")
+            card.get_by_text("Taking longer than usual", exact=False).wait_for(timeout=10000)
+            check(
+                "a long-running enhancement stays below 100% in My photos",
+                90 <= int(bar.get_attribute("aria-valuenow")) < 100
+                and "estimated" in bar.get_attribute("aria-valuetext").lower()
+                and "100%" not in card.inner_text()
+                and card.get_by_test_id("history-download-final").count() == 0,
+            )
+            page.unroute(history, delay_result)
+        button = "history-download-8k" if trial else "history-download-final"
+        card.get_by_test_id(button).wait_for(timeout=30000)
+        card.get_by_role("button", name="Maximize image", exact=True).wait_for(timeout=10000)
+        page.wait_for_function(
+            """id => {
+                const image = document.querySelector('[data-generation-id="' + id + '"] img');
+                return image?.complete && image.naturalWidth > 0;
+            }""",
+            arg=gid, timeout=10000,
+        )
+        card.get_by_text("Building preview", exact=False).wait_for(state="hidden", timeout=6000)
+        check(
+            f"{label} becomes usable without refresh or full-resolution fetch",
+            not full_files and card.get_by_role("progressbar").count() == 0
+            and card.get_by_test_id(button).is_enabled(),
+            full_files,
+        )
+        return card, gid
+    finally:
+        page.remove_listener("request", observe)
+
+
 def check_submission_progress(page, modal, label):
     """Hold one request so even a fast local render exercises the waiting state."""
     pending = []
     page.route("**/api/showcase/submissions", lambda route: pending.append(route), times=1)
     page.emulate_media(reduced_motion="no-preference")
     modal.get_by_test_id("showcase-submit").click()
-    bar = modal.get_by_role("progressbar", name=label)
+    modal.wait_for(state="detached", timeout=5000)
+    status = page.get_by_test_id("community-submission")
+    bar = status.get_by_role("progressbar", name=label)
     bar.wait_for(state="visible", timeout=5000)
     measure = """el => {
         const track = el.getBoundingClientRect();
@@ -150,7 +250,7 @@ def check_submission_progress(page, modal, label):
     }"""
     start = bar.evaluate(measure)
     page.keyboard.press("Escape")
-    modal.get_by_role("timer").filter(has_text=re.compile(r"[1-9]\d*s elapsed")).wait_for(
+    status.get_by_role("timer").filter(has_text=re.compile(r"[1-9]\d*s elapsed")).wait_for(
         timeout=5000
     )
     progress = bar.evaluate(measure)
@@ -163,14 +263,16 @@ def check_submission_progress(page, modal, label):
         and 0 <= start["value"] < progress["value"] < 100
         and progress["shimmer"] and progress["transition"]
         and "estimate" in bar.get_attribute("aria-valuetext").lower()
-        and "estimate" in modal.get_by_role("status").inner_text().lower()
+        and re.search(r"About (?:\d+m )?\d+s", status.inner_text())
+        and "keep this tab open" in status.inner_text().lower()
         and bar.evaluate("""el => {
             const rect = el.getBoundingClientRect();
-            return rect.width >= el.closest("form").clientWidth * 0.8
+            const panel = el.closest('[data-testid="community-submission"]');
+            return rect.width >= panel.clientWidth * 0.8
                 && rect.top >= 0 && rect.bottom <= window.innerHeight;
         }""")
-        and modal.get_by_test_id("showcase-caption").is_disabled()
-        and modal.get_by_test_id("showcase-submit").is_hidden(),
+        and not modal.count()
+        and page.get_by_test_id("showcase-submit").count() == 0,
         (start, progress),
     )
     page.emulate_media(reduced_motion="reduce")
@@ -187,6 +289,17 @@ def check_submission_progress(page, modal, label):
     finally:
         page.emulate_media(reduced_motion="no-preference")
     return pending[0]
+
+
+def check_submission_complete(page, message):
+    status = page.get_by_test_id("community-submission")
+    status.get_by_text(message, exact=False).first.wait_for(timeout=40000)
+    check(
+        f"Community confirms {message.lower()} only after the server responds",
+        status.get_by_role("progressbar").get_attribute("aria-valuenow") == "100"
+        and status.get_by_role("timer").count() == 0
+        and not page.get_by_test_id("showcase-submit").count(),
+    )
 
 
 def check_other_versions(scope, surface, *, editor=False):
@@ -2351,7 +2464,9 @@ def test_help_tutorial_page(browser):
         and "drag the ruler" in guide_text
         and "pinch to zoom" in guide_text
         and "press one more time to unlock" not in guide_text
-        and "edit & download" in guide_text
+        and "my photos" in guide_text
+        and "save & download" in guide_text
+        and "share with community" in guide_text
         and "four tabs" in guide_text
         and "aspect ratio" in guide_text
         and "full resolution" in guide_text
@@ -2417,7 +2532,8 @@ def test_help_tutorial_page(browser):
         ]
         == ["Crop", "Adjust", "Brand", "Finish"]
         and "save photo" in editor_tab_text
-        and "edit & download" in editor_tab_text,
+        and "my photos" in editor_tab_text
+        and "edit" in editor_tab_text,
         [page.locator(f"#{sid}").inner_text().split("\n")[:2] for sid in editor_step_ids],
     )
     gallery_help_text = page.locator("#gallery").inner_text().lower()
@@ -2534,7 +2650,7 @@ def test_help_tutorial_page(browser):
 
     # Play a real WebM in the browser, then switch to the GIF fallback.
     page.locator('[aria-label="Choose a demo chapter"]').get_by_role(
-        "button", name=re.compile("New photo")
+        "button", name=re.compile("New photo → My photos")
     ).click()
     page.wait_for_timeout(500)
     article = page.locator('article[data-demo-id="enhance-desktop"]')
@@ -2701,7 +2817,8 @@ def test_help_tutorial_page(browser):
     required_controls = [
         "reset crop and adjustments",
         "close editor (x)",
-        "edit & download",
+        "save & download",
+        "share with community",
         "save photo",
         "download",
         "other versions",
@@ -3450,28 +3567,17 @@ def test_editor_preview_pipeline_and_branding(browser):
         except (TypeError, ValueError):
             return False
 
-    # Serve the deterministic quadrant image as the editor's working image for
-    # every non-download generation file request (the generator's base image,
-    # the editor preview and the auto-saved History thumbnail). The server's
-    # stored result stays the real, orange-free "valley" image so the final
-    # render and public-gallery checks below are unambiguous.
+    # Only the desktop thumbnail/working preview uses the quadrant image.
+    # Leave full-size files alone so private and public exports test real server pixels.
     page.route(
-        "**/api/generations/*/file*",
-        lambda route: route.continue_()
-        if "download=1" in route.request.url
-        else route.fulfill(
-            status=200, content_type="image/png", body=test_png_bytes
-        ),
+        "**/api/generations/*/thumb*",
+        lambda route: route.fulfill(status=200, content_type="image/png", body=test_png_bytes),
     )
 
     page.locator('input[type="file"]').set_input_files(upload_path)
     page.get_by_text("Photo ready", exact=False).wait_for(timeout=15000)
-    page.get_by_role("button", name="Enhance to 8K", exact=True).click()
-    page.locator('img[alt="Enhanced"]').first.wait_for(state="visible", timeout=30000)
-    page.get_by_text("Your 8K photo is ready.", exact=False).first.wait_for(timeout=10000)
-    page.wait_for_timeout(500)
+    card, gid = enhance_to_history(page, "Admin upload")
     hist = page.request.get(BASE + "/api/history").json()["items"]
-    gid = hist[0]["id"]
     master = (hist[0]["result_width"], hist[0]["result_height"])
     check(
         "fresh admin generation matches the preview dimensions and starts with no saved edit",
@@ -3479,26 +3585,24 @@ def test_editor_preview_pipeline_and_branding(browser):
         (master, hist[0].get("edits")),
     )
 
-    actions = page.get_by_test_id("result-actions")
-    actions.wait_for(state="visible", timeout=8000)
+    actions = card.get_by_test_id("history-actions")
     action_labels = photo_action_labels(actions)
     check(
-        "paid/admin result actions are Edit & download + Compare, with no direct download or submit",
-        action_labels == ["Edit & download", "Compare"]
-        and page.get_by_test_id("open-editor").count() == 1
-        and page.get_by_test_id("generator-download-final").count() == 0
-        and page.get_by_test_id("download-unedited").count() == 0
-        and page.get_by_test_id("submit-to-gallery").count() == 0,
+        "an untouched admin result offers Edit, Download and Share with Community",
+        action_labels == ["Edit", "Download", "Share with Community"]
+        and actions.get_by_test_id("history-editing-mode").is_enabled()
+        and actions.get_by_test_id("history-download-final").is_enabled()
+        and actions.get_by_test_id("history-share").is_enabled(),
         action_labels,
     )
 
-    page.get_by_test_id("open-editor").click()
+    actions.get_by_test_id("history-editing-mode").click()
     dialog = page.get_by_role("dialog", name="Edit and crop image")
     dialog.wait_for(state="visible", timeout=8000)
     page.wait_for_timeout(400)
     check(
-        "Edit & download opens the editor with a matching title and Finish tab",
-        dialog.get_by_role("heading", name="Edit & download", exact=True).is_visible()
+        "Edit opens the editor with a matching title and Finish tab",
+        dialog.get_by_role("heading", name="Edit photo", exact=True).is_visible()
         and dialog.get_by_role("tab", name="Finish", exact=True).is_visible(),
     )
     check(
@@ -4317,6 +4421,27 @@ def test_editor_preview_pipeline_and_branding(browser):
     viewport = page.viewport_size
     page.set_viewport_size({"width": 390, "height": 844})
     pending = check_submission_progress(page, submit_modal, "Submitting your photo")
+    status = page.get_by_test_id("community-submission")
+    check(
+        "the submitted photo cannot be edited or submitted twice while sharing",
+        not card.get_by_test_id("history-share").is_enabled()
+        and not card.get_by_test_id("history-editing-mode").is_enabled(),
+    )
+    nav = page.get_by_role("navigation", name="Main navigation")
+    nav.get_by_role("button", name="New photo", exact=True).click()
+    page.get_by_role("heading", name="Enhance a photo").wait_for(timeout=8000)
+    check(
+        "sharing continues while another page is open",
+        status.get_by_role("progressbar").is_visible()
+        and not page.get_by_test_id("showcase-submit").count(),
+    )
+    nav.get_by_role("button", name="My photos", exact=True).click()
+    card.wait_for(timeout=10000)
+    check(
+        "returning to My photos keeps the pending operation and blocks duplicate sharing",
+        status.get_by_role("progressbar").is_visible()
+        and not card.get_by_test_id("history-share").is_enabled(),
+    )
     # Simulate a very slow server without delaying this suite by several minutes.
     # Restore the monotonic clock only after the failed attempt has unmounted.
     page.evaluate("""() => {
@@ -4324,44 +4449,43 @@ def test_editor_preview_pipeline_and_branding(browser):
         performance.now = () => now() + 240000;
     }""")
     try:
-        submit_modal.get_by_text("taking longer than estimated", exact=False).wait_for(timeout=5000)
-        slow_bar = submit_modal.get_by_role("progressbar")
+        status.get_by_text("taking longer than estimated", exact=False).wait_for(timeout=5000)
+        slow_bar = status.get_by_role("progressbar")
         check(
             "an overdue submission cannot report completion or fill the track",
             85 <= int(slow_bar.get_attribute("aria-valuenow")) < 100
             and slow_bar.evaluate("""el => el.firstElementChild.getBoundingClientRect().width
                 < el.getBoundingClientRect().width"""),
         )
-        pending.fulfill(status=503, json={"error": "Please try again."})
-        submit_modal.get_by_role("alert").wait_for(timeout=5000)
+        pending.fulfill(status=429, json={"error": "Please try again.", "code": "rate_limited"})
+        status.get_by_test_id("community-retry").wait_for(timeout=5000)
     finally:
         page.evaluate("() => { delete performance.now; }")
     check(
-        "failed sharing clears progress and preserves the form for retry",
-        submit_modal.get_by_role("progressbar").count() == 0
-        and submit_modal.get_by_role("timer").count() == 0
-        and submit_modal.get_by_test_id("showcase-display-name").input_value() == "E2E Final Edit"
-        and submit_modal.get_by_test_id("showcase-consent").is_checked()
-        and submit_modal.get_by_test_id("showcase-submit").is_enabled(),
+        "rejected submissions clear progress and leave the photo private",
+        status.get_by_role("progressbar").count() == 0
+        and status.get_by_role("timer").count() == 0
+        and not page.request.get(BASE + f"/api/generations/{gid}").json()["generation"]["showcase"]["status"],
     )
+    status.get_by_test_id("community-retry").click()
+    submit_modal.wait_for(timeout=6000)
+    check(
+        "retry keeps the caption and display name but requests consent again",
+        submit_modal.get_by_test_id("showcase-display-name").input_value() == "E2E Final Edit"
+        and submit_modal.get_by_test_id("showcase-caption").input_value()
+        == "Finalized crop, tilt side and branding — public final edit is unbranded."
+        and not submit_modal.get_by_test_id("showcase-consent").is_checked()
+        and submit_modal.get_by_test_id("showcase-submit").is_disabled(),
+    )
+    submit_modal.get_by_test_id("showcase-consent").check()
     page.set_viewport_size(viewport)
     retry = check_submission_progress(page, submit_modal, "Submitting your photo")
     retry.continue_()
-    submit_modal.get_by_text("Your photo is live in the Community", exact=False).wait_for(
-        timeout=40000
-    )
+    check_submission_complete(page, "Your photo is live in the Community")
+    card.get_by_text("Community: published", exact=True).wait_for(timeout=8000)
     check(
-        "retried admin submission completes only with the live confirmation",
-        submit_modal.get_by_role("progressbar").get_attribute("aria-valuenow") == "100"
-        and submit_modal.get_by_role("timer").count() == 0,
-    )
-    submit_modal.wait_for(state="detached", timeout=15000)
-    status_pill = page.get_by_test_id("showcase-status")
-    status_pill.wait_for(state="visible", timeout=8000)
-    check(
-        "generator result shows the published gallery status after submit",
-        "Shared with Community" in status_pill.inner_text(),
-        status_pill.inner_text(),
+        "admin publication replaces Share with Update on the same card",
+        card.get_by_test_id("history-share").inner_text().strip() == "Update Community post",
     )
 
     public_now = page.request.get(BASE + "/api/showcase?limit=100").json()
@@ -4408,7 +4532,7 @@ def test_editor_preview_pipeline_and_branding(browser):
         gen_after.get("showcase"),
     )
 
-    page.unroute("**/api/generations/*/file*")
+    page.unroute("**/api/generations/*/thumb*")
     ui.check_errors("editor preview pipeline and branding")
     ui.close()
 
@@ -4468,34 +4592,19 @@ def test_branding_edge_logo_only_and_touch_sliders(browser):
     admin_email, admin_password = config.admin_credentials()
     ui.login(admin_email, admin_password)
     page.get_by_role("heading", name="Enhance a photo").wait_for(timeout=10000)
-    # The desktop edge test substitutes solid colours for the real photo.
-    # Do not let that artificial preview replace the server's thumbnail.
-    # The phone below must compare the same source as the downloaded PNG.
+    # Override only desktop previews. The second session compares the actual
+    # server-generated thumbnail against its own downloaded PNG.
     page.route(
-        "**/api/generations/*/thumb",
-        lambda route: route.fulfill(status=200, json={"ok": True})
-        if route.request.method == "POST"
-        else route.continue_(),
-    )
-    page.route(
-        "**/api/generations/*/file*",
-        lambda route: route.continue_()
-        if "download=1" in route.request.url
-        else route.fulfill(
-            status=200, content_type="image/png", body=test_png_bytes
-        ),
+        "**/api/generations/*/thumb*",
+        lambda route: route.fulfill(status=200, content_type="image/png", body=test_png_bytes),
     )
     page.locator('input[type="file"]').set_input_files(upload_path)
     page.get_by_text("Photo ready", exact=False).wait_for(timeout=15000)
-    page.get_by_role("button", name="Enhance to 8K", exact=True).click()
-    page.locator('img[alt="Enhanced"]').first.wait_for(state="visible", timeout=30000)
-    page.get_by_text("Your 8K photo is ready.", exact=False).first.wait_for(timeout=10000)
-    page.wait_for_timeout(500)
-    generation = page.request.get(BASE + "/api/history").json()["items"][0]
-    gid = generation["id"]
+    card, gid = enhance_to_history(page, "Logo test upload")
+    generation = page.request.get(BASE + f"/api/generations/{gid}").json()["generation"]
     master = (generation["result_width"], generation["result_height"])
     check("logo preview fixture matches the enhanced master", master == (1200, 1600), master)
-    page.get_by_test_id("open-editor").click()
+    card.get_by_test_id("history-editing-mode").click()
     dialog = page.get_by_role("dialog", name="Edit and crop image")
     dialog.wait_for(state="visible", timeout=15000)
     page.wait_for_timeout(700)
@@ -4736,7 +4845,7 @@ def test_branding_edge_logo_only_and_touch_sliders(browser):
                     wm.get("y"),
                 ),
             )
-    page.unroute("**/api/generations/*/file*")
+    page.unroute("**/api/generations/*/thumb*")
     ui.check_errors("branding edge and logo-only desktop")
     ui.close()
 
@@ -4748,7 +4857,7 @@ def test_branding_edge_logo_only_and_touch_sliders(browser):
     page.get_by_role("heading", name="Enhance a photo").wait_for(timeout=10000)
     page.goto(BASE + "/history", wait_until="domcontentloaded")
     page.get_by_role("heading", name="My photos", exact=True).wait_for(timeout=10000)
-    edit_button = page.get_by_test_id("history-editing-mode").first
+    edit_button = history_card(page, gid).get_by_test_id("history-editing-mode")
     edit_button.tap()
     dialog = page.get_by_role("dialog", name="Edit and crop image")
     dialog.wait_for(state="visible", timeout=15000)
@@ -5172,17 +5281,16 @@ def test_signup_verification_and_free_trial(browser):
         "generator has no watermark toggle on free trial",
         page.get_by_role("switch", name="Toggle watermark").count() == 0,
     )
-    page.get_by_role("button", name="Enhance to 8K", exact=True).click()
-    page.locator('img[alt="Enhanced"]').first.wait_for(state="visible", timeout=30000)
-    page.get_by_text("Your watermarked 8K photo is ready.", exact=False).first.wait_for(timeout=10000)
+    trial_card, trial_id = enhance_to_history(page, "Free-trial upload", trial=True)
+    trial_card.get_by_text("Watermarked", exact=True).first.wait_for(timeout=5000)
     me = page.request.get(BASE + "/api/auth/me").json()
     check("free generation consumes one free credit", me["user"]["free_generations_remaining"] == 1)
     history = page.request.get(BASE + "/api/history").json()
     latest = history["items"][0]
-    check("free generation recorded as free", latest["mode"] == "free")
+    check("free generation recorded as free", latest["id"] == trial_id and latest["mode"] == "free")
     check("free generation forced watermark", latest["watermark"] is True)
     with page.expect_download(timeout=30000) as dl_info:
-        page.get_by_test_id("download-unedited").click()
+        trial_card.get_by_test_id("history-download-8k").click()
     dl = dl_info.value
     target = os.path.join(ROOT, "tools", "ui_screenshots", f"e2e-free-{SUFFIX}.png")
     dl.save_as(target)
@@ -5205,17 +5313,26 @@ def test_signup_verification_and_free_trial(browser):
         (free_chip.get_attribute("aria-label"), free_chip.inner_text()),
     )
     check(
-        "free-trial result offers Download and Compare with no editor or gallery submit",
-        page.get_by_test_id("download-unedited").count() == 1
-        and page.get_by_test_id("download-unedited").inner_text().strip() == "Download"
-        and page.get_by_test_id("compare-button").is_visible()
-        and page.get_by_test_id("generator-download-final").count() == 0
-        and page.get_by_test_id("open-editor").count() == 0
-        and page.get_by_test_id("submit-to-gallery").count() == 0,
+        "the fresh watermarked trial only offers Download on its card",
+        photo_action_labels(trial_card.get_by_test_id("history-actions")) == ["Download"]
+        and not trial_card.get_by_test_id("history-share").count()
+        and not trial_card.get_by_test_id("history-editing-mode").count(),
     )
+    trial_card.get_by_role("button", name="Maximize image", exact=True).click()
+    fresh_preview = page.get_by_role("dialog", name="Image preview", exact=True)
+    fresh_preview.wait_for(timeout=5000)
+    check(
+        "the original is available for comparison only on the fresh trial preview",
+        photo_action_labels(fresh_preview) == ["Download", "Compare"]
+        and fresh_preview.get_by_role("button", name="Compare", exact=True).is_enabled()
+        and not fresh_preview.get_by_test_id("history-lightbox-share").count()
+        and not fresh_preview.get_by_test_id("history-lightbox-edit").count(),
+    )
+    page.keyboard.press("Escape")
+    fresh_preview.wait_for(state="detached", timeout=4000)
 
-    # Free trials have no retained original in My photos.
-    page.locator("header").get_by_role("button", name="My photos", exact=True).click()
+    # A full reload drops the local original. It is never retained for a free trial.
+    page.reload(wait_until="domcontentloaded")
     page.get_by_role("heading", name="My photos", exact=True).wait_for(timeout=10000)
     page.get_by_test_id("history-download-8k").first.wait_for(timeout=10000)
     check(
@@ -5226,7 +5343,7 @@ def test_signup_verification_and_free_trial(browser):
         and page.get_by_role("button", name="Compare", exact=True).count() == 0
         and page.get_by_role("button", name="Help for Download", exact=True).is_visible()
         and page.get_by_test_id("history-editing-mode").count() == 0
-        and page.get_by_test_id("history-submit-gallery").count() == 0,
+        and page.get_by_test_id("history-share").count() == 0,
         {
             "original": page.get_by_test_id("history-download-original").count(),
             "8k": page.get_by_test_id("history-download-8k").count(),
@@ -5242,6 +5359,7 @@ def test_signup_verification_and_free_trial(browser):
     check(
         "free-trial preview has a single Download without Compare or an unavailable original",
         free_lightbox.get_by_test_id("history-lightbox-edit").count() == 0
+        and free_lightbox.get_by_test_id("history-lightbox-share").count() == 0
         and free_lightbox.get_by_test_id("history-lightbox-download-8k").is_enabled()
         and free_lightbox_buttons == ["Download"],
         free_lightbox_buttons,
@@ -5255,7 +5373,7 @@ def test_signup_verification_and_free_trial(browser):
     success.wait_for(state="visible", timeout=8000)
     with Image.open(target) as expected, Image.open(history_dl.value.path()) as actual:
         check(
-            "My photos downloads the same watermarked trial PNG as New photo",
+            "reloading My photos still downloads the same watermarked trial PNG",
             actual.format == "PNG"
             and expected.size == actual.size
             and ImageChops.difference(expected.convert("RGB"), actual.convert("RGB")).getbbox() is None,
@@ -5382,9 +5500,7 @@ def test_paid_generator_editor_and_history(browser):
         page.get_by_role("switch", name="Toggle watermark").count() == 0,
     )
 
-    page.get_by_role("button", name="Enhance to 8K", exact=True).click()
-    page.locator('img[alt="Enhanced"]').first.wait_for(state="visible", timeout=30000)
-    page.get_by_text("Your 8K photo is ready.", exact=False).first.wait_for(timeout=10000)
+    card, gid = enhance_to_history(page, "Paid upload", slow=True)
     me2 = page.request.get(BASE + "/api/auth/me").json()
     check(
         "paid generation consumes one token",
@@ -5392,7 +5508,7 @@ def test_paid_generator_editor_and_history(browser):
         (before_tokens, me2["user"]["token_balance"]),
     )
     hist = page.request.get(BASE + "/api/history").json()
-    gid = hist["items"][0]["id"]
+    check("paid generation is first on the server as well", hist["items"][0]["id"] == gid)
     check("paid generation watermark is off", hist["items"][0]["watermark"] is False)
     check(
         "fresh paid generation has no saved edit and is gallery-eligible",
@@ -5402,29 +5518,47 @@ def test_paid_generator_editor_and_history(browser):
         hist["items"][0].get("showcase"),
     )
 
-    # An unsaved paid result needs Save photo before it can be downloaded or shared.
-    actions = page.get_by_test_id("result-actions")
-    actions.wait_for(state="visible", timeout=8000)
+    actions = card.get_by_test_id("history-actions")
     action_labels = photo_action_labels(actions)
     check(
-        "paid result actions are Edit & download + Compare, with no direct download or submit",
-        action_labels == ["Edit & download", "Compare"]
-        and actions.get_by_role("button", name="Help for Edit & download", exact=True).is_visible()
-        and actions.get_by_role("button", name="Help for Compare", exact=True).is_visible()
-        and page.get_by_test_id("generator-download-final").count() == 0
-        and page.get_by_test_id("download-unedited").count() == 0
-        and page.get_by_test_id("submit-to-gallery").count() == 0
-        and page.get_by_test_id("showcase-status").count() == 0,
+        "fresh paid photos expose Edit, Download and Share with Community with help for each",
+        action_labels == ["Edit", "Download", "Share with Community"]
+        and all(actions.get_by_role("button", name=f"Help for {name}", exact=True).is_visible()
+                for name in action_labels),
         action_labels,
     )
 
-    # Fullscreen compare lightbox and single-image preview are accessible modal
-    # dialogs: role/name, focus moved inside, Tab trapped, Escape restores focus.
-    compare_button = page.get_by_test_id("compare-button")
-    compare_button.click()
-    compare_lightbox = page.get_by_role(
-        "dialog", name="Compare original and enhanced images"
+    # No editor or recipe write is necessary to download the untouched photo.
+    with page.expect_request(f"**/api/generations/{gid}/file*") as raw_file:
+        with page.expect_download(timeout=30000) as raw:
+            actions.get_by_test_id("history-download-final").click()
+    check("untouched download uses the authenticated file route", raw_file.value.method == "GET")
+    success = page.get_by_test_id("download-success")
+    success.wait_for(timeout=8000)
+    reference = page.request.get(BASE + hist["items"][0]["file_url"])
+    with Image.open(io.BytesIO(reference.body())) as expected, Image.open(raw.value.path()) as actual:
+        check(
+            "Download gets the unedited full-resolution PNG with no implicit save",
+            actual.format == "PNG" and actual.size == expected.size == (1200, 1600)
+            and ImageChops.difference(actual.convert("RGB"), expected.convert("RGB")).getbbox() is None
+            and not page.request.get(BASE + f"/api/generations/{gid}").json()["generation"]["edits"],
+        )
+    success.get_by_role("button", name="Done", exact=True).click()
+    success.wait_for(state="detached", timeout=5000)
+
+    # The comparison is available from the full-size preview.
+    maximize_enhanced = card.get_by_role("button", name="Maximize image", exact=True)
+    maximize_enhanced.click()
+    enhanced_lightbox = page.get_by_role("dialog", name="Image preview", exact=True)
+    enhanced_lightbox.wait_for(timeout=5000)
+    check(
+        "fresh paid preview offers the same actions plus Compare and its help",
+        photo_action_labels(enhanced_lightbox) == ["Edit", "Download", "Share with Community", "Compare"]
+        and enhanced_lightbox.get_by_role("button", name="Help for Compare", exact=True).is_visible(),
+        photo_action_labels(enhanced_lightbox),
     )
+    enhanced_lightbox.get_by_role("button", name="Compare", exact=True).click()
+    compare_lightbox = page.get_by_role("dialog", name=re.compile("before and after viewer$"))
     compare_lightbox.wait_for(state="visible", timeout=5000)
     check(
         "Compare opens a modal lightbox with focus moved inside",
@@ -5444,20 +5578,16 @@ def test_paid_generator_editor_and_history(browser):
     page.keyboard.press("Escape")
     compare_lightbox.wait_for(state="detached", timeout=4000)
     check(
-        "Escape closes the compare lightbox and restores focus to Compare",
-        compare_button.evaluate("el => el === document.activeElement"),
-    )
-
-    maximize_enhanced = page.get_by_role(
-        "button", name="Maximize enhanced image", exact=True
+        "Escape returns from the comparison to the photo card",
+        not enhanced_lightbox.count() and maximize_enhanced.is_visible(),
     )
     maximize_enhanced.click()
-    enhanced_lightbox = page.get_by_role("dialog", name="Enhanced preview")
+    enhanced_lightbox = page.get_by_role("dialog", name="Image preview", exact=True)
     enhanced_lightbox.wait_for(state="visible", timeout=5000)
     check(
         "single image lightbox is a labelled modal dialog",
         enhanced_lightbox.get_attribute("aria-modal") == "true"
-        and enhanced_lightbox.get_by_role("button", name="Close maximized image").count() == 1,
+        and enhanced_lightbox.get_by_role("button", name="Close image preview").count() == 1,
     )
     page.keyboard.press("Escape")
     enhanced_lightbox.wait_for(state="detached", timeout=4000)
@@ -5467,13 +5597,13 @@ def test_paid_generator_editor_and_history(browser):
     )
 
     # ── Editor: Crop -> Adjust -> Brand -> Finish ────────────────────────
-    page.get_by_test_id("open-editor").click()
+    actions.get_by_test_id("history-editing-mode").click()
     dialog = page.get_by_role("dialog", name="Edit and crop image")
     dialog.wait_for(state="visible", timeout=5000)
     page.wait_for_timeout(300)
     check(
-        "Edit & download opens the paid editor on Crop with a Finish tab",
-        dialog.get_by_role("heading", name="Edit & download", exact=True).is_visible()
+        "Edit opens the paid editor on Crop with a Finish tab",
+        dialog.get_by_role("heading", name="Edit photo", exact=True).is_visible()
         and dialog.get_by_test_id("editor-tab-crop").get_attribute("aria-selected") == "true"
         and dialog.get_by_role("tab", name="Finish", exact=True).is_visible(),
     )
@@ -5702,21 +5832,21 @@ def test_paid_generator_editor_and_history(browser):
     submit_modal.wait_for(state="detached", timeout=5000)
     check(
         "cancelling the public-gallery modal leaves the result unsubmitted",
-        page.get_by_test_id("showcase-status").count() == 0
-        and page.get_by_test_id("result-actions").is_visible(),
+        actions.is_visible() and actions.get_by_test_id("history-share").is_enabled()
+        and not page.request.get(BASE + f"/api/generations/{gid}").json()["generation"]["showcase"]["status"],
     )
 
     check(
-        "saved generator results offer Download, Edit and Compare",
-        photo_action_labels(actions) == ["Download", "Edit", "Compare"]
+        "saved photos keep the same three card actions",
+        photo_action_labels(actions) == ["Edit", "Download", "Share with Community"]
         and actions.get_by_role("button", name="Help for Download", exact=True).is_visible()
         and actions.get_by_role("button", name="Help for Edit", exact=True).is_visible(),
         photo_action_labels(actions),
     )
-    check_saved_download(page, actions.get_by_test_id("generator-download-final"), gid, export_path, "New photo")
+    check_saved_download(page, actions.get_by_test_id("history-download-final"), gid, export_path, "Saved card")
 
     # Reopen and verify the saved crop and all four adjustment values.
-    page.get_by_test_id("open-editor").click()
+    actions.get_by_test_id("history-editing-mode").click()
     dialog = page.get_by_role("dialog", name="Edit and crop image")
     dialog.wait_for(state="visible", timeout=8000)
     page.wait_for_timeout(500)
@@ -5762,9 +5892,9 @@ def test_paid_generator_editor_and_history(browser):
     dialog.get_by_role("button", name="Close editor", exact=True).click()
     dialog.wait_for(state="detached", timeout=5000)
     check(
-        "closing a revised draft restores Edit & download and removes the saved shortcut",
-        photo_action_labels(actions) == ["Edit & download", "Compare"]
-        and actions.get_by_test_id("generator-download-final").count() == 0,
+        "closing a revised draft keeps the same actions and shows Draft",
+        photo_action_labels(actions) == ["Edit", "Download", "Share with Community"]
+        and card.get_by_text("Draft", exact=True).is_visible(),
         photo_action_labels(actions),
     )
 
@@ -5772,29 +5902,38 @@ def test_paid_generator_editor_and_history(browser):
     draft_page = ui.ctx.new_page()
     try:
         draft_page.goto(BASE + "/history", wait_until="domcontentloaded")
-        draft_card = draft_page.locator("main .rounded-2xl").filter(
-            has=draft_page.get_by_test_id("history-editing-mode")
-        ).first
+        draft_card = history_card(draft_page, gid)
         draft_card.get_by_text("Draft", exact=True).wait_for(timeout=10000)
         check(
-            "the draft card in My photos offers Edit & download without a direct download",
-            draft_card.get_by_test_id("history-editing-mode").inner_text().strip() == "Edit & download"
-            and draft_card.get_by_test_id("history-download-final").count() == 0,
+            "the reloaded draft keeps Edit, Download and Share with Community",
+            photo_action_labels(draft_card.get_by_test_id("history-actions"))
+            == ["Edit", "Download", "Share with Community"],
+        )
+        draft_card.get_by_test_id("history-download-final").click()
+        confirm = draft_page.get_by_role("dialog", name="Save this draft?", exact=True)
+        confirm.get_by_test_id("save-and-download").wait_for(timeout=5000)
+        confirm.get_by_role("button", name="Cancel", exact=True).click()
+        confirm.wait_for(state="detached", timeout=5000)
+        still_draft = draft_page.request.get(BASE + f"/api/generations/{gid}").json()["generation"]["edits"][-1]
+        check(
+            "canceling Save & download leaves an editable draft with the same revision",
+            not still_draft["finalized"] and still_draft["revision"] == refinal_draft["revision"],
         )
         draft_card.get_by_role("button", name="Maximize image", exact=True).click()
         draft_preview = draft_page.get_by_role("dialog", name="Image preview", exact=True)
         draft_preview.wait_for(state="visible", timeout=5000)
         check(
-            "the draft preview offers Edit & download and Compare",
-            photo_action_labels(draft_preview) == ["Edit & download", "Compare"]
-            and draft_preview.get_by_test_id("history-lightbox-download-final").count() == 0,
+            "the draft preview offers the same actions and Compare",
+            photo_action_labels(draft_preview) == ["Edit", "Download", "Share with Community", "Compare"]
+            and draft_preview.get_by_test_id("history-lightbox-download-final").is_enabled()
+            and draft_preview.get_by_test_id("history-lightbox-share").is_enabled(),
             photo_action_labels(draft_preview),
         )
         draft_preview.get_by_test_id("history-lightbox-edit").click()
         draft_editor = draft_page.get_by_role("dialog", name="Edit and crop image")
         draft_editor.get_by_test_id("editor-crop").wait_for(state="visible", timeout=10000)
         check(
-            "Edit & download from a draft in My photos starts on Crop",
+            "Edit from a draft in My photos starts on Crop",
             draft_editor.get_by_test_id("editor-tab-crop").get_attribute("aria-selected") == "true"
             and draft_editor.get_by_test_id("editor-preset").input_value() == "instagram-portrait"
             and same_frame(crop_geometry(draft_editor), portrait),
@@ -5843,7 +5982,7 @@ def test_paid_generator_editor_and_history(browser):
         )
     finally:
         draft_page.close()
-    page.get_by_test_id("open-editor").click()
+    actions.get_by_test_id("history-editing-mode").click()
     dialog.wait_for(state="visible", timeout=8000)
     dialog.get_by_test_id("editor-tab-finalize").click()
     dialog.get_by_test_id("editor-finalize").click()
@@ -5891,11 +6030,9 @@ def test_paid_generator_editor_and_history(browser):
         "request",
         lambda req: requests.append(req.url) if "/api/generations/" in req.url else None,
     )
-    page.locator("header").get_by_role("button", name="My photos", exact=True).click()
+    page.reload(wait_until="domcontentloaded")
     page.get_by_role("heading", name="My photos", exact=True).wait_for(timeout=10000)
-    latest_card = page.locator("main .rounded-2xl").filter(
-        has=page.get_by_test_id("history-editing-mode")
-    ).first
+    latest_card = history_card(page, gid)
     latest_card.get_by_text("Saved", exact=True).wait_for(timeout=10000)
     check(
         "history preview shows the saved photo",
@@ -5936,8 +6073,9 @@ def test_paid_generator_editor_and_history(browser):
     check("history image preview traps Tab focus inside the dialog", trapped)
     paid_lightbox_actions = photo_action_labels(history_lightbox)
     check(
-        "saved preview offers Download, Edit and Compare",
-        paid_lightbox_actions == ["Download", "Edit", "Compare"]
+        "saved preview offers Edit, Download, Share with Community and Compare",
+        paid_lightbox_actions == ["Edit", "Download", "Share with Community", "Compare"]
+        and history_lightbox.get_by_test_id("history-lightbox-share").is_enabled()
         and history_lightbox.get_by_test_id("history-lightbox-edit").is_visible()
         and history_lightbox.get_by_test_id("history-lightbox-download-final").is_enabled(),
         paid_lightbox_actions,
@@ -5994,9 +6132,10 @@ def test_paid_generator_editor_and_history(browser):
 
     main = page.locator("main")
     check(
-        "saved My photos cards offer Download and Edit without extra file or submission actions",
-        photo_action_labels(latest_card) == ["Download", "Edit"]
-        and main.get_by_test_id("history-submit-gallery").count() == 0
+        "saved cards keep the three photo actions with one Download button",
+        photo_action_labels(latest_card.get_by_test_id("history-actions"))
+        == ["Edit", "Download", "Share with Community"]
+        and latest_card.get_by_test_id("history-share").is_enabled()
         and main.get_by_test_id("history-download-original").count() == 0
         and main.get_by_test_id("history-download-8k").count() == 0
         and main.locator('a[download]').count() == 0,
@@ -6049,7 +6188,7 @@ def test_paid_generator_editor_and_history(browser):
     page.wait_for_timeout(450)
     restored = adjustment_values(history_editor)
     check(
-        "history Edit restores the same recipe as the generator editor",
+        "Edit restores the same recipe after reloading My photos",
         restored == {"rotation": 38, "tilt": 12, "tilt-side": 5, "zoom": 1.25},
         restored,
     )
@@ -6099,20 +6238,16 @@ def test_paid_marketing_watermark(browser):
     ui.login("pwuser@example.com", "TestPass1!")
     page.locator('input[type="file"]').set_input_files(SAMPLE_BEFORE)
     page.get_by_text("Photo ready ✓").wait_for(timeout=8000)
-    page.get_by_role("button", name="Enhance to 8K", exact=True).click()
-    page.locator('img[alt="Enhanced"]').first.wait_for(state="visible", timeout=30000)
-    page.get_by_text("Your 8K photo is ready.", exact=False).first.wait_for(timeout=10000)
-    page.wait_for_timeout(300)
+    card, gid = enhance_to_history(page, "Branding upload")
     with tempfile.TemporaryDirectory() as tmp:
-        latest_gen = page.request.get(BASE + "/api/history").json()["items"][0]
-        gid = latest_gen["id"]
+        latest_gen = page.request.get(BASE + f"/api/generations/{gid}").json()["generation"]
         clean_path = os.path.join(tmp, "clean.png")
         clean_resp = page.request.get(BASE + latest_gen["file_url"])
         check("raw generated result downloads for the clean reference", clean_resp.ok, clean_resp.status)
         with open(clean_path, "wb") as fh:
             fh.write(clean_resp.body())
 
-        page.get_by_test_id("open-editor").click()
+        card.get_by_test_id("history-editing-mode").click()
         editor = page.get_by_role("dialog", name="Edit and crop image")
         editor.wait_for(state="visible", timeout=8000)
         editor.get_by_test_id("editor-tab-branding").click()
@@ -6211,7 +6346,7 @@ def test_paid_marketing_watermark(browser):
         editor.get_by_test_id("editor-success-done").click()
         editor.wait_for(state="detached", timeout=8000)
         check_saved_download(
-            page, page.get_by_test_id("generator-download-final"), gid, edited_path, "Branded New photo"
+            page, card.get_by_test_id("history-download-final"), gid, edited_path, "Branded photo card"
         )
         clean = Image.open(clean_path).convert("RGB")
         promo = Image.open(edited_path).convert("RGB")
@@ -6249,7 +6384,7 @@ def test_paid_marketing_watermark(browser):
         )
         page.goto(BASE + "/history", wait_until="networkidle")
         page.wait_for_timeout(700)
-        page.get_by_test_id("history-editing-mode").first.click()
+        history_card(page, gid).get_by_test_id("history-editing-mode").click()
         history_editor = page.get_by_role("dialog", name="Edit and crop image")
         history_editor.wait_for(state="visible", timeout=8000)
         page.wait_for_timeout(400)
@@ -7602,13 +7737,8 @@ def test_public_gallery_updates_and_ordering(browser):
     )
     update_modal.get_by_test_id("showcase-consent").check()
     update_modal.get_by_test_id("showcase-submit").click()
-    update_modal.get_by_text("Community post updated", exact=False).wait_for(timeout=40000)
-    check(
-        "admin update completes and is live immediately",
-        update_modal.get_by_role("progressbar").get_attribute("aria-valuenow") == "100"
-        and update_modal.get_by_role("timer").count() == 0,
-    )
-    update_modal.wait_for(state="detached", timeout=15000)
+    update_modal.wait_for(state="detached", timeout=5000)
+    check_submission_complete(page, "Community post updated")
 
     after_admin = public_items()
     golden_after = next(e for e in after_admin if e["id"] == golden_id)
@@ -7732,13 +7862,7 @@ def test_public_gallery_updates_and_ordering(browser):
     cust_modal.get_by_test_id("showcase-consent").check()
     pending = check_submission_progress(page, cust_modal, "Updating your post")
     pending.continue_()
-    cust_modal.get_by_text("Update submitted for review", exact=False).wait_for(timeout=40000)
-    check(
-        "customer update completes with the review confirmation",
-        cust_modal.get_by_role("progressbar").get_attribute("aria-valuenow") == "100"
-        and cust_modal.get_by_role("timer").count() == 0,
-    )
-    cust_modal.wait_for(state="detached", timeout=15000)
+    check_submission_complete(page, "Update submitted for review")
     page.get_by_role("heading", name="My photos", exact=True).wait_for(timeout=8000)
 
     public_pending = public_items()
@@ -7875,13 +7999,10 @@ def test_admin_promo_watermark_preview_export_parity(browser):
     )
     page.locator('input[type="file"]').set_input_files(SAMPLE_BEFORE)
     page.get_by_text("Photo ready", exact=False).wait_for(timeout=8000)
-    page.get_by_role("button", name="Enhance to 8K", exact=True).click()
-    page.locator('img[alt="Enhanced"]').first.wait_for(state="visible", timeout=30000)
-    page.get_by_text("Your 8K photo is ready.", exact=False).first.wait_for(timeout=10000)
-    page.wait_for_timeout(300)
+    card, gid = enhance_to_history(page, "Admin promo upload")
 
     with tempfile.TemporaryDirectory() as tmp:
-        page.get_by_test_id("open-editor").click()
+        card.get_by_test_id("history-editing-mode").click()
         editor = page.get_by_role("dialog", name="Edit and crop image")
         editor.wait_for(state="visible", timeout=8000)
         editor.get_by_test_id("editor-tab-branding").click()
@@ -7954,7 +8075,7 @@ def test_admin_promo_watermark_preview_export_parity(browser):
         # History's Edit restores the same branding settings.
         page.goto(BASE + "/history", wait_until="networkidle")
         page.wait_for_timeout(900)
-        page.get_by_test_id("history-editing-mode").first.click()
+        history_card(page, gid).get_by_test_id("history-editing-mode").click()
         history_editor = page.get_by_role("dialog", name="Edit and crop image")
         history_editor.wait_for(state="visible", timeout=8000)
         page.wait_for_timeout(400)
@@ -8461,6 +8582,234 @@ def test_mobile_responsive(browser):
     ui.close()
 
 
+def pause_next_read(page, path):
+    """Hold a real GET response in the page until the test releases it."""
+    page.evaluate("""path => {
+        const original = window.fetch;
+        window.fetch = async (...args) => {
+            const response = await original(...args);
+            if (new URL(response.url).pathname === path) {
+                window.fetch = original;
+                await new Promise(resolve => { window.releaseRead = resolve; });
+                delete window.releaseRead;
+            }
+            return response;
+        };
+    }""", path)
+
+
+@section
+def test_my_photos_shortcuts(browser):
+    """A mobile customer can share an untouched photo without entering the editor."""
+    ui = UI(browser, mobile=True)
+    page = ui.page
+    ui.login("pwuser@example.com", "TestPass1!")
+    before = page.request.get(BASE + "/api/auth/me").json()["user"]["token_balance"]
+    page.locator('input[type="file"]').set_input_files(SAMPLE_BEFORE_2)
+    page.get_by_text("Photo ready", exact=False).wait_for(timeout=15000)
+    card, gid = enhance_to_history(page, "Mobile upload retry", replay=True)
+
+    def generation():
+        return page.request.get(BASE + f"/api/generations/{gid}").json()["generation"]
+
+    writes = []
+
+    def observe(request):
+        path = urlparse(request.url).path
+        if request.method == "POST" and path in (
+            f"/api/generations/{gid}/finalize", "/api/showcase/submissions"
+        ):
+            writes.append((path, request.post_data_json))
+
+    page.on("request", observe)
+    actions = card.get_by_test_id("history-actions")
+    share = actions.get_by_test_id("history-share")
+    for w, h in ((320, 568), (480, 320), (844, 390), (390, 844)):
+        page.set_viewport_size({"width": w, "height": h})
+        page.evaluate("window.scrollTo(0,0)")
+        page.wait_for_timeout(120)
+        fits = actions.evaluate("""el => {
+            const buttons = Array.from(el.querySelectorAll('button:not([data-action-help])'));
+            return buttons.length === 3 && buttons.every(b => {
+                const r = b.getBoundingClientRect();
+                return r.left >= 0 && r.right <= innerWidth + 1 && r.height >= 44
+                    && b.scrollWidth <= b.clientWidth + 1;
+            });
+        }""")
+        check(f"{w}×{h} keeps all three paid photo actions tappable", fits)
+
+    share.tap()
+    modal = page.get_by_role("dialog", name="Share with Community")
+    modal.wait_for(timeout=8000)
+    submit = modal.get_by_test_id("showcase-submit")
+    check(
+        "opening Share directly requires explicit consent before saving an untouched photo",
+        submit.inner_text().strip() == "Save & share" and submit.is_disabled()
+        and not modal.get_by_test_id("showcase-consent").is_checked()
+        and not page.get_by_role("dialog", name="Edit and crop image").count(),
+    )
+    modal.get_by_role("button", name="Cancel", exact=True).tap()
+    modal.wait_for(state="detached", timeout=5000)
+    check(
+        "canceling direct sharing does not save or submit the photo",
+        not writes and not generation()["edits"] and generation()["showcase"]["eligible"],
+        writes,
+    )
+
+    card.get_by_role("button", name="Maximize image", exact=True).tap()
+    preview = page.get_by_role("dialog", name="Image preview", exact=True)
+    preview.get_by_test_id("history-lightbox-share").tap()
+    modal.wait_for(timeout=8000)
+    modal.get_by_test_id("showcase-display-name").fill("")
+    modal.get_by_test_id("showcase-caption").fill("Untouched mobile result")
+    modal.get_by_test_id("showcase-consent").check()
+    posting = []
+    page.route("**/api/showcase/submissions", lambda r: posting.append(r), times=1)
+    with page.expect_request("**/api/showcase/submissions"):
+        submit.tap()
+    modal.wait_for(state="detached", timeout=5000)
+    nav = page.get_by_role("navigation", name="Main navigation")
+    nav.get_by_role("button", name="New photo", exact=True).tap()
+    page.get_by_role("heading", name="Enhance a photo").wait_for(timeout=8000)
+    # Start a list read before the POST finishes, then deliver that old snapshot
+    # after dismissing the confirmation. The receipt must outlive the banner.
+    pause_next_read(page, "/api/history")
+    nav.get_by_role("button", name="My photos", exact=True).tap()
+    page.wait_for_function("() => !!window.releaseRead", timeout=6000)
+    posting[0].continue_()
+    check_submission_complete(page, "Photo submitted for review")
+    page.remove_listener("request", observe)
+    page.get_by_role("button", name="Dismiss Community message").click()
+    page.evaluate("() => window.releaseRead()")
+    card.get_by_text("Community: pending review", exact=True).wait_for(timeout=8000)
+    check(
+        "a late photo list after dismissing confirmation keeps the confirmed Community status",
+        share.inner_text().strip() == "Update Community post",
+    )
+    shared = generation()
+    recipe = shared["edits"][-1]
+    check(
+        "direct customer sharing saves the original framing once and submits it once for review",
+        [path for path, _ in writes] == [f"/api/generations/{gid}/finalize", "/api/showcase/submissions"]
+        and writes[0][1].get("save_current") is True
+        and writes[1][1].get("expected_edit_revision") == recipe["revision"]
+        and writes[1][1].get("consent") is True
+        and writes[1][1].get("generation_id") == gid
+        and len(shared["edits"]) == 1 and recipe["finalized"]
+        and native_edit_matches(recipe, (1200, 1600))
+        and shared["showcase"]["status"] == "pending"
+        and shared["showcase"]["caption"] == "Untouched mobile result"
+        and share.inner_text().strip() == "Update Community post",
+        (writes, shared["showcase"]),
+    )
+
+    # The card can save and download a draft without publishing a revision.
+    actions.get_by_test_id("history-editing-mode").tap()
+    editor = page.get_by_role("dialog", name="Edit and crop image")
+    editor.get_by_test_id("editor-preset-instagram-post").tap()
+    draft = wait_for_edit(page, gid, lambda e: not e["finalized"] and e["out_h"] == 1200)
+    editor.get_by_role("button", name="Close editor", exact=True).tap()
+    editor.wait_for(state="detached", timeout=5000)
+    share.tap()
+    update = page.get_by_role("dialog", name="Update Community post")
+    update.wait_for(timeout=8000)
+    check(
+        "updating a pending photo from a draft explains the save and asks for fresh consent",
+        update.get_by_test_id("showcase-submit").inner_text().strip() == "Save & update"
+        and update.get_by_test_id("showcase-submit").is_disabled()
+        and update.get_by_test_id("showcase-caption").input_value() == "Untouched mobile result",
+    )
+    update.get_by_role("button", name="Cancel", exact=True).tap()
+    update.wait_for(state="detached", timeout=5000)
+    actions.get_by_test_id("history-download-final").tap()
+    confirm = page.get_by_role("dialog", name="Save this draft?", exact=True)
+    save = confirm.get_by_test_id("save-and-download")
+    save.wait_for(timeout=5000)
+    check(
+        "canceling the update and opening Download do not finalize a draft",
+        save.inner_text().strip() == "Save & download"
+        and generation()["edits"][-1]["revision"] == draft["revision"],
+    )
+    with page.expect_download(timeout=90000) as ready:
+        save.tap()
+    page.get_by_test_id("download-success").wait_for(timeout=8000)
+    final = generation()
+    with Image.open(ready.value.path()) as png:
+        check(
+            "Save & download renders the current full-resolution crop and leaves the post untouched",
+            png.format == "PNG" and png.size == (1200, 1200)
+            and final["edits"][-1]["finalized"]
+            and final["edits"][-1]["crop"] == draft["crop"]
+            and final["showcase"]["entry_id"] == shared["showcase"]["entry_id"]
+            and final["showcase"]["status"] == "pending",
+            (png.size, final["edits"][-1]),
+        )
+    check(
+        "one upload with a lost response, sharing and saving a new draft costs exactly one token",
+        page.request.get(BASE + "/api/auth/me").json()["user"]["token_balance"] == before - 1,
+    )
+    page.get_by_test_id("download-success").get_by_role("button", name="Done", exact=True).tap()
+    # While an update is in progress, opening a second saved photo should not
+    # turn its Finish tab into a different set of actions.
+    other = next(
+        item for item in page.request.get(BASE + "/api/history").json()["items"]
+        if item["id"] != gid and item["file_available"]
+        and item.get("edits") and item["edits"][-1].get("finalized")
+        and (item["showcase"]["eligible"] or item["showcase"]["can_update"])
+    )
+    pending = []
+    page.route("**/api/showcase/submissions", lambda route: pending.append(route))
+    share.tap()
+    update.get_by_test_id("showcase-consent").check()
+    update.get_by_test_id("showcase-submit").tap()
+    status = page.get_by_test_id("community-submission")
+    status.get_by_role("progressbar").wait_for(timeout=5000)
+    history_card(page, other["id"]).get_by_test_id("history-editing-mode").tap()
+    editor.get_by_test_id("editor-tab-finalize").tap()
+    editor.get_by_text("Another Community post is processing", exact=False).wait_for(timeout=8000)
+    download = editor.get_by_test_id("editor-download")
+    post = editor.get_by_test_id("editor-gallery-submit")
+    check(
+        "another open photo keeps Download and Share visible while the render slot is busy",
+        download.is_visible() and download.is_disabled() and post.is_visible() and post.is_disabled()
+        and len(pending) == 1,
+    )
+    pending[0].fulfill(status=504, json={"error": "Timeout"})
+    status.get_by_role("button", name="Check My photos", exact=True).wait_for(timeout=5000)
+    check(
+        "a gateway timeout releases the editor and does not replay the update",
+        download.is_enabled() and post.is_enabled() and len(pending) == 1,
+    )
+    editor.get_by_role("button", name="Close editor", exact=True).tap()
+    status.get_by_role("button", name="Check My photos", exact=True).tap()
+    actions.get_by_test_id("history-download-final").wait_for(timeout=10000)
+    check(
+        "checking a post after a timeout preserves its existing pending status",
+        len(pending) == 1 and card.get_by_text("Community: pending review", exact=True).is_visible(),
+    )
+    # A refund refresh from a previous session must not sign the visitor back in.
+    page.set_viewport_size({"width": 1366, "height": 768})
+    nav = page.locator('header nav[aria-label="Primary navigation"]')
+    nav.get_by_role("button", name="New photo", exact=True).click()
+    page.get_by_role("heading", name="Enhance a photo").wait_for(timeout=8000)
+    refund_list = page.request.get(BASE + "/api/history").json()
+    refund_list["items"][0].update(status="failed", refunded=True, file_available=False)
+    page.route("**/api/history?*", lambda r: r.fulfill(json=refund_list), times=1)
+    pause_next_read(page, "/api/auth/me")
+    nav.get_by_role("button", name="My photos", exact=True).click()
+    page.wait_for_function("() => !!window.releaseRead", timeout=8000)
+    ui.logout()
+    page.evaluate("() => window.releaseRead()")
+    page.wait_for_timeout(350)
+    check(
+        "a delayed balance refresh for a refunded photo cannot restore a signed-out session",
+        page.locator("header").get_by_role("button", name="Sign in", exact=True).is_visible()
+        and not page.get_by_test_id("history-card").count(),
+    )
+    ui.check_errors("mobile My photos shortcuts")
+    ui.close()
+
+
 @section
 def test_accessibility_basics(browser):
     ui = UI(browser)
@@ -8512,6 +8861,7 @@ def main():
             test_public_gallery_updates_and_ordering,
             test_admin_promo_watermark_preview_export_parity,
             test_mobile_responsive,
+            test_my_photos_shortcuts,
             test_accessibility_basics,
         ]
         only = {

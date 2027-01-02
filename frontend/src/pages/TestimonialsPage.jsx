@@ -684,7 +684,7 @@ export default function TestimonialsPage({ user, auth } = {}) {
             No Community photos yet — be the first
           </h2>
           <p className="mt-1.5 max-w-md text-sm text-muted-foreground">
-            On a paid or admin photo, open Finish and choose Save photo, then Share with Community.
+            In My photos, choose Share with Community under a paid or admin photo.
             We review customer posts before publishing. Everyone can download the original,
             enhanced photo and final edit without added branding.
           </p>
@@ -794,7 +794,7 @@ export default function TestimonialsPage({ user, auth } = {}) {
                 Have an 8image result you want to share with the Community?
               </h2>
               <p className="mt-1 max-w-2xl text-xs leading-relaxed text-muted-foreground">
-                On a paid photo, open Finish and choose <span className="font-medium text-orange-300">Save photo</span>, then Share with Community.
+                In My photos, choose <span className="font-medium text-orange-300">Share with Community</span> under your photo.
                 Each photo earns 0.25 Community credit on first approval. Four approvals earn 1 free token.
                 Only submit photos you own or have the rights to. Anyone can download and reuse
                 published photos permanently.

@@ -153,7 +153,7 @@ export function ShareHelp({ label }) {
 // choosing a file downloads it without changing the saved version.
 export function PhotoDownloads({
   original, raw, edited, onDownload, onChoose, testIds = {}, meta = {},
-  busy = false, downloading = false, brandEnabled = false, viewer = false,
+  busy = false, downloading = false, downloadBlocked = false, brandEnabled = false, viewer = false,
 }) {
   const [expanded, setExpanded] = useState(false);
   const group = useRef(null);
@@ -230,7 +230,7 @@ export function PhotoDownloads({
                 data-testid="editor-download"
                 data-finalized="true"
                 onClick={onDownload}
-                disabled={busy || downloading}
+                disabled={busy || downloading || downloadBlocked}
                 className="min-h-11 flex-1 px-2"
               >
                 <Download className="h-4 w-4" aria-hidden="true" />

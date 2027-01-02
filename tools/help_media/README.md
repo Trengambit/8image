@@ -24,13 +24,13 @@ poster. See [the capture report](capture_report.json) for the latest run.
 
 | Clip | Interaction |
 | --- | --- |
-| `enhance-desktop` | Choose the valley sample, check the selected photo, choose **Enhance to 8K**, and open **Compare** beside **Edit & download**. |
+| `enhance-desktop` | Choose the valley sample, check the selected photo, choose **Enhance to 8K** and follow progress in **My photos**. Open the photo and choose **Compare → Side by side**. |
 | `editor-desktop` | Choose **Square** in **Crop**, check **Full resolution**, drag the photo, try all four **Adjust** tools, place a logo and choose **Finish → Save photo**. |
 | `branding-logo-edge` | Enable the logo, clear **Text**, size and position the mark in **Layout**, drag it to the edge, try a background box in **Style** and preview the saved photo. |
-| `download-history` | Start in **My photos**, skip to **Finish**, choose **Save photo**, hover over **?**, expand **Other versions** and download the saved copy. Choose **Keep editing**, then close with × to show the direct **Download** on the saved card. |
+| `download-history` | Choose **Download** directly on the new photo and return with **Done**. Open **Edit → Finish**, choose **Save photo**, hover over **?**, expand **Other versions** and download the saved copy. Choose **Keep editing**, then close with × to show the direct **Download** on the saved card. |
 | `gallery-desktop` | Browse Community signed out, compare versions, hover over **?**, open **Other versions**, download the creator’s edit, and send an optional **Using this photo?** note. |
 | `mobile-editor` | Pinch to zoom and drag to reframe. Tap the chevron to hide the tools, tap **Adjust** to reopen them and drag the **Rotate** ruler. Swipe with **Horizontal** selected and reposition with **Zoom**. Try fullscreen, place branding and choose **Save photo → Download**. |
-| `submit-gallery` | On a saved photo, choose **Edit → Finish → Share with Community**. Confirm consent, submit and wait for confirmation. Use **Update Community post** to send a new caption for review. |
+| `submit-gallery` | In **My photos**, choose **Share with Community** on the photo. Confirm consent and submit. The form closes and progress appears on the page. After confirmation, use **Update Community post** on the photo to send a new caption for review. |
 
 Each silent clip starts when the visitor presses play and loops inline. The player uses
 `preload="none"` and a poster. It overlays captions from `media-manifest.json` on the
@@ -72,19 +72,19 @@ runs. On a fresh seed, record `enhance-desktop` before `editor-desktop` and
 
 ```powershell
 # All 7 clips: builds frontend, starts an isolated E2E server on :5573,
-# records, encodes WebM/GIF/posters, rewrites media-manifest.json + capture_report.json.
-.\venv\Scripts\python.exe tools\help_media\capture.py
+# records, encodes WebM/GIF/posters and updates metadata and transcripts.
+.\venv\Scripts\python.exe tools\help_media\capture.py --sync-transcripts
 
 # Alternatively, record only the selected clips in order. Other entries are preserved.
-.\venv\Scripts\python.exe tools\help_media\capture.py --only enhance-desktop,editor-desktop
-.\venv\Scripts\python.exe tools\help_media\capture.py --only mobile-editor,submit-gallery
+.\venv\Scripts\python.exe tools\help_media\capture.py --only enhance-desktop,editor-desktop --sync-transcripts
+.\venv\Scripts\python.exe tools\help_media\capture.py --only mobile-editor,submit-gallery --sync-transcripts
 
 # Other options include listing IDs, skipping a current build and using a local E2E server.
 .\venv\Scripts\python.exe tools\help_media\capture.py --list
 .\venv\Scripts\python.exe tools\help_media\capture.py --only download-history --skip-build
 .\venv\Scripts\python.exe tools\help_media\capture.py --base-url http://127.0.0.1:5573 --only gallery-desktop
 
-# Review the clips, then sync helpMedia.js to the recorded captions and times.
+# Review the clips and their steps in helpMedia.js, then refresh the written guide.
 .\venv\Scripts\python.exe tools\help_media\contact_sheet.py
 node tools/help_media/export_guide.mjs
 # CI runs this check on the guide, timestamps, captions and media files.
@@ -101,6 +101,10 @@ $env:E2E_DATA_DIR = Join-Path (Get-Location) "tools\.e2e-data-help"
 .\venv\Scripts\python.exe tools\help_media\screenshots.py --base http://127.0.0.1:5573
 .\venv\Scripts\python.exe tools\help_media\verify_help.py --base http://127.0.0.1:5573
 ```
+
+Use `--sync-transcripts` to update only the duration and transcript fields in
+`helpMedia.js` for successfully recorded clips. The recorder preserves other clips,
+titles, descriptions and step lists. Check the step lists against the recording too.
 
 For quick iterations, `--no-gif` skips GIF encoding. Run again without it before publishing.
 Use `--raw-dir` to change the location of raw recordings and `e2e-server.log`
@@ -124,7 +128,7 @@ The recorder stops its own server when finished unless you pass `--keep-server`.
     `gallery-desktop` runs signed out.
   After a rehearsal, restart with fresh test data before recording the full sequence.
 - **Prepare step.** `prepare_result()` resets the branding profile, uploads
-  `valley-before.webp` on New photo and waits for **Edit & download** on the paid result.
+  `valley-before.webp` on New photo and reads the generation ID from the accepted upload. It waits for the matching **My photos** card, its **Edit** button and a decoded thumbnail.
   The preparation happens before the recording starts.
 - **Help and file choices.** `_show_download_options()` hovers over **Help for Download** and
   waits for the tooltip. It opens **Other versions**, shows **Original photo** and **Enhanced
@@ -151,12 +155,11 @@ The recorder stops its own server when finished unless you pass `--keep-server`.
   `page.expect_download(...)`. In **Using this photo?** it selects **Personal use or
   wallpaper**, enters a note, chooses **Send to photographer** and closes the thank-you
   message. **No thanks** skips the note and leaves the viewer open.
-- **Community submission.** The editor’s accessible dialog name is **Edit and crop image**.
-  `editor-gallery-submit` opens **Share with Community** or **Update Community post**.
-  The scene confirms consent, fills the optional fields and submits. The timer shows
-  elapsed time. The bar estimates progress and reaches 100% only when the server
-  confirms the submission or update. Customer posts still need approval.
-  The recorder waits up to 45 seconds for each confirmation.
+- **Community submission.** On the newest **My photos** card, `history-share` opens
+  **Share with Community** or **Update Community post**. The scene confirms consent,
+  fills the optional fields and submits. The form closes while the progress bar
+  appears on the page. The recorder checks the server response and **Community:
+  pending review** on that photo. It waits up to 180 seconds for each request.
 - **GIF fallback.** Desktop uses 6 fps, a width of 420 pixels and 48 colours. The phone
   clip uses 5 fps, a width of 220 pixels and 40 colours.
 - **Posters.** Extracted from the encoded WebM at `poster_at` and saved as progressive
@@ -165,8 +168,8 @@ The recorder stops its own server when finished unless you pass `--keep-server`.
   the video timeline and writes `start`, `end` and `text` to the manifest. The verifier
   checks the caption text against the transcript.
 - **Durations.** The player, chapter chips and hero badges read `durationSec`
-  from the manifest. After recording, sync the fallback durations and each transcript’s
-  `at` labels in `helpMedia.js` with that manifest.
+  from the manifest. Use `--sync-transcripts` to keep fallback durations and
+  transcript times in `helpMedia.js` in sync with the manifest.
   Check the frame selected by each `poster_at` in `DEMO_SPECS`. If it lands mid-transition,
   adjust the timestamp and repeat that scene with `--only`.
 
@@ -179,9 +182,10 @@ The recorder stops its own server when finished unless you pass `--keep-server`.
    clip and look at the sheets to confirm the beats still match the UI (especially if copy,
    selectors, nav labels, tab order, the Finish panel or the Community modals moved).
    Inspect posters too.
-4. Update `frontend/src/pages/help/helpMedia.js`. Match every caption and timestamp in the
-   manifest, then update the steps and duration. Regenerate the guide with
-   `node tools/help_media/export_guide.mjs` and rebuild so the app serves the new assets.
+4. Review the steps in `frontend/src/pages/help/helpMedia.js`. If you omitted
+   `--sync-transcripts`, update the duration, caption text and timestamps manually.
+   Regenerate the guide with `node tools/help_media/export_guide.mjs`, verify with
+   `node tools/help_media/export_guide.mjs --check` and rebuild the frontend.
 5. Serve the rebuilt app on an isolated E2E server and run `verify_help.py`. It checks
    the current flow copy (105 controls / 10 groups, 26 answers, Community/New photo/My photos
    wording), transcript↔manifest equality, all 7 clips, real playback, deep links, SPA meta,

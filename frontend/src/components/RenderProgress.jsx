@@ -1,18 +1,9 @@
 import { useEffect, useState } from "react";
-import { AlertTriangle } from "lucide-react";
+import { formatDuration } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
-/**
- * Time-based render progress.
- *
- * The backend reports only queued/processing/success, so we estimate progress
- * from a rolling average of the user's recent render durations (falling back to
- * a sensible default). The bar approaches ~90% at the average duration and
- * only reaches 100% when the render is taking noticeably longer than usual,
- * at which point we show a heavy-load message instead of leaving the user
- * staring at a spinner forever.
- */
-
+// The server reports job status, not percent complete. Estimate the fill
+// from completed runs and let the ready photo replace it on confirmation.
 export const DEFAULT_RENDER_SECONDS = 90;
 const STORAGE_KEY = "8image_render_seconds_v1";
 const MAX_SAMPLES = 8;
@@ -60,7 +51,7 @@ export function recordRenderSeconds(seconds) {
   }
 }
 
-/** Returns 0–100; reaches ~78% at the average and 100% only after a long grace window. */
+/** Slow down beyond the average and leave room for the confirmed result. */
 export function progressForElapsed(elapsedSeconds, averageSeconds) {
   const elapsed = Number(elapsedSeconds);
   if (!Number.isFinite(elapsed) || elapsed <= 0) return 0;
@@ -69,9 +60,7 @@ export function progressForElapsed(elapsedSeconds, averageSeconds) {
     const ratio = elapsed / average;
     return Math.min(78, 4 + 74 * Math.pow(ratio, 0.92));
   }
-  const grace = average; // completes at ~2x the average duration
-  const over = (elapsed - average) / grace;
-  return Math.min(100, 78 + 22 * over);
+  return 78 + 18 * (1 - Math.exp(-(elapsed - average) / average));
 }
 
 export function useRenderProgress(startedAt, averageSeconds, active = true) {
@@ -79,12 +68,12 @@ export function useRenderProgress(startedAt, averageSeconds, active = true) {
   useEffect(() => {
     if (!active) return undefined;
     setNow(Date.now());
-    const id = window.setInterval(() => setNow(Date.now()), 500);
+    const id = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(id);
   }, [active, startedAt]);
   const startMs =
     typeof startedAt === "number"
-      ? startedAt
+      ? (startedAt < 1e12 ? startedAt * 1000 : startedAt)
       : startedAt
       ? new Date(startedAt).getTime()
       : NaN;
@@ -96,99 +85,50 @@ export function useRenderProgress(startedAt, averageSeconds, active = true) {
     percent,
     elapsed,
     average,
-    heavy: percent >= 100,
+    heavy: elapsed >= average * 1.5,
   };
 }
 
 export function RenderProgress({
   startedAt,
   averageSeconds = DEFAULT_RENDER_SECONDS,
-  uploadProgress = null,
   compact = false,
-  label,
+  label = "Rendering 8K result",
   className,
 }) {
-  const { percent, elapsed, average, heavy } = useRenderProgress(
-    startedAt,
-    averageSeconds,
-    !!startedAt
-  );
-  const uploading =
-    uploadProgress !== null &&
-    uploadProgress !== undefined &&
-    uploadProgress > 0 &&
-    uploadProgress < 100;
-  const shown = uploading ? Math.max(1, Math.min(100, Math.round(uploadProgress))) : Math.round(percent);
-  const showHeavy = !uploading && heavy;
-  const displayLabel =
-    label ||
-    (uploading ? "Uploading" : showHeavy ? "Still rendering" : "Rendering");
-  const remainingHint =
-    !uploading && !showHeavy && elapsed < average
-      ? `Usually about ${Math.round(average)}s`
-      : null;
+  // A different photo finishing can change the stored average mid-render.
+  const [estimate] = useState(() => clampAverage(averageSeconds));
+  const { percent, elapsed, average, heavy } = useRenderProgress(startedAt, estimate, !!startedAt);
+  const elapsedLabel = formatDuration(Math.floor(elapsed));
 
   return (
     <div className={cn("w-full", compact ? "max-w-[240px]" : "max-w-sm", className)}>
-      <div
-        className={cn(
-          "flex items-center justify-between gap-2 font-display tabular-nums",
-          compact ? "text-[10px] text-muted-foreground" : "text-[11px] text-muted-foreground"
-        )}
-      >
-        <span className="inline-flex items-center gap-1.5">
-          <span
-            className={cn(
-              "inline-block rounded-full",
-              showHeavy ? "bg-amber-400" : "bg-orange-500",
-              compact ? "h-1.5 w-1.5" : "h-2 w-2"
-            )}
-            aria-hidden="true"
-          />
-          {displayLabel}
-        </span>
-        <span className={cn("font-semibold", showHeavy ? "text-amber-300" : "text-orange-300")}>
-          {shown}%
+      <div className="flex items-center justify-between gap-2 font-display text-xs">
+        <span className="font-medium text-white">{label}</span>
+        <span role="timer" className="shrink-0 tabular-nums text-orange-300">
+          {elapsedLabel}
         </span>
       </div>
       <div
         role="progressbar"
-        aria-label={compact ? "Render progress" : "Enhancement progress"}
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={shown}
-        className={cn(
-          "mt-1.5 w-full overflow-hidden rounded-full bg-white/10",
-          compact ? "h-1.5" : "h-2"
-        )}
+        aria-label="Render progress"
+        aria-valuenow={Math.round(percent)}
+        aria-valuetext={`Estimated progress, ${elapsedLabel} elapsed`}
+        className="mt-2 h-2 w-full overflow-hidden rounded-full bg-white/10"
       >
         <div
-          className={cn(
-            "h-full rounded-full transition-[width] duration-500 ease-out",
-            showHeavy
-              ? "animate-pulse bg-gradient-to-r from-amber-500 to-orange-400"
-              : "bg-gradient-to-r from-orange-500 to-orange-300"
-          )}
-          style={{ width: `${shown}%` }}
+          className="h-full rounded-full bg-gradient-to-r from-orange-500 to-orange-300 transition-[width] duration-500 ease-out motion-reduce:transition-none"
+          style={{ width: `${percent}%` }}
         />
       </div>
-      {!compact && showHeavy && (
-        <p
-          role="status"
-          className="mt-2 flex items-start gap-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-2 text-[11px] leading-relaxed text-amber-200"
-        >
-          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-          <span>
-            Taking a bit longer than usual because of heavy load — your render is still
-            running, no need to retry.
-          </span>
-        </p>
-      )}
-      {!compact && !showHeavy && remainingHint && (
-        <p className="mt-1.5 text-[10px] text-muted-foreground/75">
-          {remainingHint} · checking automatically
-        </p>
-      )}
+      <p role="status" className="mt-2 text-xs leading-relaxed text-muted-foreground">
+        {heavy ? (
+          <span className="text-amber-300">Taking longer than usual. No need to retry.</span>
+        ) : (
+          <>Usually about {formatDuration(Math.round(average))}.</>
+        )}{" "}
+        My photos updates automatically.
+      </p>
     </div>
   );
 }

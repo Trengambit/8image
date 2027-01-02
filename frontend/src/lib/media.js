@@ -1,4 +1,4 @@
-import { api } from "@/lib/api";
+import { api, apiBlob, withRequestTimeout } from "@/lib/api";
 import { SAVED_CROP } from "@/lib/editor";
 
 /**
@@ -92,51 +92,53 @@ export function downloadBlob(blob, filename) {
   setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
 
-/**
- * Fetch the full-resolution result bytes. Clean (unwatermarked) results are
- * fetched directly from Kie's Cloudflare CDN using the short-lived URL from
- * /source; watermarked results and fallbacks go through 8image's /file proxy.
- */
-export async function fetchGenerationBytes(gen) {
-  if (!gen) throw new Error("Generation is missing.");
-  if (gen.direct_available) {
-    try {
-      const data = await api(`/api/generations/${gen.id}/source`);
-      if (data?.url) {
-        const direct = await fetch(data.url, { mode: "cors" });
-        if (direct.ok) return await direct.blob();
-      }
-    } catch {
-      // Fall through to the authenticated 8image proxy.
-    }
+async function photoBlob(url, signal, idleMs, credentials = "same-origin") {
+  const { blob } = await withRequestTimeout(signal, idleMs, (requestSignal, onProgress) =>
+    apiBlob(url, { method: "GET", signal: requestSignal, onProgress, credentials })
+  );
+  if (!blob.size || /^(text\/html|application\/json)/i.test(blob.type)) {
+    throw new Error("The photo could not be loaded. Please try again.");
   }
-  const res = await fetch(gen.file_url, { credentials: "same-origin" });
-  if (!res.ok) {
-    let detail = "";
-    try {
-      detail = (await res.json())?.error || "";
-    } catch {
-      // non-JSON error body
-    }
-    if (res.status === 401) {
-      window.dispatchEvent(new Event("8image:unauthorized"));
-    }
-    throw new Error(detail || "Could not download this image from Kie.ai.");
-  }
-  return await res.blob();
+  return blob;
 }
 
-/** Fetch the compact preview for interactive editing, falling back to full bytes. */
-export async function fetchGenerationPreviewBytes(gen) {
-  if (gen?.thumb_url) {
+/** Fetch clean originals directly when possible. Trials always use the watermarked file. */
+export async function fetchGenerationBytes(gen, { signal } = {}) {
+  if (!gen?.file_url) throw new Error("This photo is no longer available.");
+  if (gen.direct_available && gen.mode !== "free" && !gen.watermark) {
     try {
-      const res = await fetch(gen.thumb_url, { credentials: "same-origin" });
-      if (res.ok) return await res.blob();
-    } catch {
-      // Fall through to the full-resolution result.
+      const data = await withRequestTimeout(signal, 12000, (requestSignal) =>
+        api(`/api/generations/${gen.id}/source`, { signal: requestSignal })
+      );
+      if (data?.url) return await photoBlob(data.url, signal, 25000, "omit");
+    } catch (error) {
+      if (signal?.aborted || error.status === 401) throw error;
+      // A stale or unreachable CDN URL can still have a working local file.
     }
   }
-  return fetchGenerationBytes(gen);
+  return photoBlob(gen.file_url, signal, 90000);
+}
+
+// Jobs can finish while the browser is closed, with no uploaded thumbnail.
+export function generationPreviewUrl(gen) {
+  if (!gen?.thumb_url) return "";
+  const [path, query] = gen.thumb_url.split("?");
+  const params = new URLSearchParams(query);
+  params.set("generate", "1");
+  return `${path}?${params}`;
+}
+
+/** Keep interactive previews small and use full bytes only as a fallback. */
+export async function fetchGenerationPreviewBytes(gen, { signal } = {}) {
+  const url = generationPreviewUrl(gen);
+  if (url) {
+    try {
+      return await photoBlob(url, signal, 30000);
+    } catch (error) {
+      if (signal?.aborted || error.status === 401 || error.status === 410) throw error;
+    }
+  }
+  return fetchGenerationBytes(gen, { signal });
 }
 
 /** Load an image blob into an HTMLImageElement for canvas rendering. */

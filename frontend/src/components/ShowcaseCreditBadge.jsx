@@ -1,4 +1,5 @@
 import { Sparkles } from "lucide-react";
+import { ActionHelp } from "@/components/PhotoActions";
 import { cn } from "@/lib/utils";
 
 /**
@@ -28,7 +29,7 @@ export function ShowcaseCreditBadge({ user, className }) {
   return (
     <div
       className={cn(
-        "flex flex-col gap-2 rounded-xl border border-border/70 bg-card/50 px-3.5 py-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-3",
+        "photo-credits flex items-center justify-between gap-2 rounded-xl border border-border/70 bg-card/50 px-3 py-2 sm:gap-3 sm:px-3.5",
         className
       )}
     >
@@ -37,13 +38,13 @@ export function ShowcaseCreditBadge({ user, className }) {
           <Sparkles className="h-3.5 w-3.5" />
         </span>
         <p className="min-w-0 break-words text-xs leading-relaxed text-muted-foreground">
-          <span className="font-medium text-foreground">Community credit: </span>
-          <span className="font-display font-semibold tabular-nums text-orange-300">
+          <span className="font-medium text-foreground">Community credit </span>
+          <span className="whitespace-nowrap font-display font-semibold tabular-nums text-orange-300">
             {credit.toFixed(2)} / 1.00
           </span>{" "}
-          <span className="block sm:inline"><span className="hidden sm:inline"> · </span>4 approved photos earn 1 free token.</span>
+          <span className="credit-info block sm:inline"><span className="hidden sm:inline"> · </span>4 approved photos earn 1 free token.</span>
           {approved > 0 && (
-            <span className="text-zinc-400">
+            <span className="credit-info text-zinc-400">
               {" "}
               {approved} approved so far.
             </span>
@@ -51,7 +52,7 @@ export function ShowcaseCreditBadge({ user, className }) {
         </p>
       </div>
       <div
-        className="flex shrink-0 items-center gap-1.5"
+        className="flex shrink-0 items-center gap-1 sm:gap-1.5"
         role="progressbar"
         aria-label="Community credit progress"
         aria-valuemin={0}
@@ -64,12 +65,15 @@ export function ShowcaseCreditBadge({ user, className }) {
             key={i}
             aria-hidden="true"
             className={cn(
-              "h-1.5 flex-1 rounded-full transition-colors sm:w-6 sm:flex-none",
+              "h-1.5 w-3 rounded-full transition-colors min-[370px]:w-4 sm:w-6",
               i < filled ? "bg-orange-500" : "bg-white/10"
             )}
           />
         ))}
       </div>
+      <ActionHelp label="Community credit" className="credit-help hidden">
+        Four approved Community photos earn one free token. {approved > 0 && `${approved} approved so far.`}
+      </ActionHelp>
     </div>
   );
 }

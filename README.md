@@ -71,17 +71,20 @@ The server renders the download from the clean 8K PNG.
   [verification and trial limits](#token-free-trial--watermark-policy). The free result
   has a direct **Download**. Prepaid packs start at $1 for two tokens. One paid enhancement
   costs one token, with no subscription.
-- **Edit a paid or admin photo.** Choose **Edit & download**. In **Crop**, pick a shape,
+- **Find your photo.** Choose **Enhance to 8K**. Once the upload is accepted, **My photos**
+  opens automatically. The new photo appears first and updates when it’s ready.
+- **Edit a paid or admin photo.** Choose **Edit**. In **Crop**, pick a shape,
   drag the photo under the frame or pinch to zoom. **Full resolution** shows the pixels
   you'll keep. A 6144 × 8192 image gives you a 6144 × 7680 portrait at 4:5. In **Adjust**,
   drag the ruler to straighten the image or correct perspective. **Brand** adds optional
   text or a logo. The [editor guide](#generator--editor) covers gestures and keyboard controls.
-- **Save and download.** Go straight to **Finish → Save photo → Download** to keep the
-  full image. Changes save as a draft. After **Save photo**, the result and **My photos**
-  both offer **Download** and **Edit**. In Finish, **Other versions** offers **Original
-  photo** and **Enhanced 8K**. Tap, hover over or focus a **?** for help with any of these actions.
+- **Download.** Choose **Download** under the photo for the untouched 8K PNG or your
+  saved version. If there’s a draft, review it and choose **Save & download**. In the editor,
+  **Finish → Save photo** also offers **Other versions** for **Original photo** and
+  **Enhanced 8K**. Tap, hover over or focus a **?** for help.
 - **Keep or share.** Private photos are available for [14 days](#my-photos--retention).
-  [Community](#community) sharing is optional. Approved posts make the original, enhanced 8K
+  Choose **Share with Community** directly on an eligible photo, review the terms and
+  confirm only if you want to share. Approved [Community](#community) posts make the original, enhanced 8K
   and unbranded final edit public for reuse. Every four approved customer posts earn one token.
 - **Host it.** Flask and Waitress serve a React app and a SQLite-backed API. Stripe Checkout
   handles prepaid packs. SMTP, social sign-in, Turnstile and pre-upload moderation are optional.
@@ -413,7 +416,10 @@ has its own detailed guides.
 
 Choose a photo on **New photo**. When **Photo ready ✓** appears, tap the thumbnail
 to inspect the photo or choose **Change photo** to replace it. **Enhance to 8K**
-starts the job. Once it is queued, you can check its progress in **My photos**.
+starts the job. When the server accepts the upload, **My photos** opens and shows
+progress on the new card. You can leave the page while 8image renders. The card updates
+automatically, including when you return to the tab or reconnect. A finished render
+appears without waiting for the browser to retrieve the full 8K file.
 
 1. `POST /api/enhance` validates auth, image format/size (JPEG/PNG/WebP/**HEIC/HEIF**, 50 MB
    default) and image dimensions from headers before decoding (max 20,000 px per side and 80 MP,
@@ -456,19 +462,17 @@ starts the job. Once it is queued, you can check its progress in **My photos**.
   saved crop/rotation recipes, and a small preview thumbnail (JPEG, ≤`THUMBNAIL_MAX_DIM` = 1,280
   px) in SQLite. Free-trial media is not kept at full resolution by 8image. Approved Community
   posts use separate `media/showcase` storage and remain public after the private copies expire.
-- **Thumbnails:** after a clean paid/admin generation finishes, the browser generates a 1,280 px
-  JPEG preview and uploads it to `POST /api/generations/<id>/thumb` (stored as a BLOB in
-  `generation_thumbnails`, no EXIF, no disk files); watermarked free-trial previews are generated
-  server-side to preserve the tiled watermark. My photos cards and the lightbox use
-  `/thumb` (`Cache-Control: private, max-age=86400`, ETag/304). If the browser closed before
-  it could upload the thumbnail, My photos retries with `?generate=1` so the server can build
-  and cache one from Kie. Expiry and account deletion remove the stored thumbnails.
+- **Thumbnails.** My photos uses `GET /api/generations/<id>/thumb?generate=1`. On a cache
+  miss the server builds a preview from the local paid or admin master when available.
+  For older results and free trials it can fetch the image from Kie. Trial thumbnails
+  retain the tiled watermark. SQLite stores the EXIF-free preview, which the browser
+  may cache privately for one day. Expiry and account deletion remove the stored thumbnails.
 - **Original & compare:** paid/admin generations also keep the EXIF-stripped source original; the
   owner (or an admin) can view/download it at `GET /api/generations/<id>/original` and My photos'
   **Compare** button opens the before/after viewer with the original and the enhanced result.
 - **Community status & credits:** paid/admin results show a pending/published/unpublished
-  status chip in My photos and on the Generator result. Once a post exists, **Finish** offers
-  **Update Community post** while temporary files remain. My photos also displays
+  status chip in My photos. The card and **Finish** offer **Update Community post**
+  while temporary files remain. My photos also displays
   the owner's quarter-credit progress (`showcase_credit` / `showcase_approved_total`).
 - **Current edit recipe.** `POST /api/generations/<id>/edits` auto-saves one draft
   per paid/admin generation with `{label, preset_id, rotation, zoom, pan_x, pan_y, tilt,
@@ -496,9 +500,9 @@ starts the job. Once it is queued, you can check its progress in **My photos**.
   results cannot be cropped, rotated or edited and do not expose edit recipes.
 - `/history` (**My photos**) lists the last 14 days newest-first with previews, status, mode,
   watermark badge, duration, refunds, Community status and a lightbox. Paid/admin cards and
-  previews show **Edit & download** for new photos or drafts. Saved photos show **Download**
-  and **Edit**. Paid/admin previews also have **Compare**. Free trials offer just **Download**
-  for the watermarked 8K. Processing items auto-refresh with a compact progress bar. Expired
+  previews offer **Edit**, **Download** and, when eligible, **Share with Community** or
+  **Update Community post**. A trial card offers **Download** for the watermarked 8K PNG.
+  Processing items refresh automatically and the estimated progress stays below 100%. Expired
   or unavailable images are excluded; a cleanup task marks old success rows `file_expired=1`,
   deletes their thumbnails, and keeps accounting metadata (`cost_usd`, credits) for admin
   reporting.
@@ -626,11 +630,13 @@ Open **Admin** from the account menu or visit `/admin` with an admin account.
   conversion dependency.
 - **No pre-generation watermark switch:** free-trial generations are always watermarked, while
   paid/admin generations are always clean. Branding is added later inside the editor.
-- The result offers **Compare** to check the original and current preview side by side.
-  **Edit & download** opens a new paid or admin photo or resumes a draft. After **Save photo**,
-  **Download** renders the saved PNG directly and **Edit** reopens the editor.
-  Free trials offer **Download** for the watermarked 8K PNG and **Compare** on the result page.
-  They cannot be edited or submitted to Community.
+- **My photos** opens after upload. Expand a photo and choose **Compare** to view the
+  original and enhancement side by side. For a fresh trial the original is only available
+  for comparison during this visit, from the file already selected on your device.
+- **Edit** opens a paid or admin photo on Crop, including an existing draft. **Download**
+  saves the untouched 8K PNG or the saved edit directly. If you have a draft, choose
+  **Save & download** to confirm the changes. You can cancel and continue editing instead.
+  Free trials cannot be edited or submitted to Community.
 - **Full-screen editor** on phones and computers
   1. **Crop** — choose Original, Square, Portrait, Story or Wide, or open **Aspect ratio**
      for more shapes. Presets set only the aspect ratio. **Full resolution** shows the
@@ -689,12 +695,11 @@ Open **Admin** from the account menu or visit `/admin` with an admin account.
   Drag a slider sideways to adjust it or swipe vertically to scroll. Tap the photo
   or the expand button for fullscreen. Tap the photo again or use the exit button to return.
   On desktop the tabs stay on the left.
-- **My photos** cards render the current edit over the thumbnail. They use the same
-  **Edit & download** or **Download** and **Edit** controls as the result page. In the paid
-  photo preview, **Compare** opens the viewer without download controls. Trial cards and
-  previews offer just **Download** for the watermarked image.
-- **Progress.** Generation and download indicators use recent durations to estimate
-  progress. Actual completion comes from the operation’s result.
+- **My photos** cards show the latest edits on the preview and keep the three photo
+  actions in place. The Community button changes to **Update Community post** once
+  the post exists. The comparison viewer is for checking photos, with downloads on the card.
+- **Progress.** The estimated render bar stops at 96% while the server is working.
+  A delay does not mean you need to upload again. Only the server can confirm success.
 - **Trial verification.** When Turnstile is configured, the generator requests a human
   check for free-trial generations.
 
@@ -780,11 +785,18 @@ deployment; counters reset on restart and are not shared across instances):
   published media does not touch the session, so shared caches can store it (30 days for versioned
   URLs, 1 hour unversioned). Downscaled previews are called out, and full resolution is
   download-only. Deleting a post removes its files, reports and use notes.
-- **Submissions & owner updates:** a result is eligible for submission when it is a successful
-  `paid` or `admin` generation with available temporary full-resolution files **and a finalized
-  current edit** (otherwise `409 edit_not_finalized`). Owners choose **Save photo** in **Finish**
-  and then **Share with Community**. They must confirm consent and can include a display name
-  (60 chars) and caption (240 chars). The timer shows elapsed time. The progress bar
+- **Submissions and updates.** Owners of successful paid or admin generations can choose
+  **Share with Community** directly on the card or large preview while the temporary
+  full-resolution files remain available. Review the unbranded preview, confirm your
+  rights and optionally add a display name (60 characters) and caption (240 characters).
+  **Save & share** or **Save & update** first confirms the exact version you reviewed.
+  Closing the form before submitting leaves the photo unchanged. A saved version can
+  also be shared in the editor’s **Finish** step.
+- **After submitting.** The form closes. Continue using the app, but keep the tab open
+  until you see confirmation. The server prepares a full-size public copy. A second
+  Community submission and edited PNG exports wait for the current one to finish.
+  After a request error you can review the form again. If confirmation is lost, check
+  the photo’s Community status before retrying. The progress bar
   approaches 96% while the request is pending and reaches 100% only when the server
   confirms receipt. New posts and updates have separate estimates based on recent
   successful requests. Each starts at 30 seconds and adapts to the 90th percentile of
@@ -792,7 +804,7 @@ deployment; counters reset on restart and are not shared across instances):
   The server renders a separate **unbranded final edit**
   from the clean 8K master using only the geometry settings. It preserves the original and
   enhanced 8K. Customer submissions enter `pending`. Admin submissions publish immediately.
-  To replace a post while the files remain, choose **Edit → Finish → Update Community post**
+  To replace a post while the files remain, choose **Update Community post** on the photo
   (`update: true` + `entry_id`, with a matching generation). Customer updates
   return to `pending` (hidden until re-approved), admin updates publish immediately, existing
   credit is preserved (never awarded twice), and old edited files are replaced only after the DB
@@ -905,7 +917,7 @@ more processes or hosts.
 ```mermaid
 flowchart LR
     subgraph Browser["React + Vite SPA"]
-      UI[Auth / Generator + Editor / My photos / Account hub / Admin / Community / Legal]
+      UI[Auth / New photo / My photos + Editor / Account hub / Admin / Community / Legal]
     end
     subgraph Flask["Flask + Waitress"]
       AUTH[auth.py<br/>sessions, CSRF, OAuth, passwords, email hooks]
@@ -1342,11 +1354,11 @@ without a local master need dimension hints when saving. The API accepts zoom fr
 | GET | `/api/generations/<id>/file` | Owner/admin image: serves the stored local master when present (applying the tiled watermark on the fly for free trials) or streams from Kie (`?download=1` attachment). `410 image_expired` after 14 days. |
 | GET | `/api/generations/<id>/original` | Owner/admin stored source original (paid/admin only; `?download=1` attachment). Free-trial originals return `404 original_unavailable`. |
 | GET | `/api/generations/<id>/source` | Owner/admin clean (unwatermarked) result: returns Kie CDN URL for direct download; `409 watermark_required` for watermarked results. |
-| GET | `/api/generations/<id>/thumb` | Owner/admin preview JPEG from SQLite; `?generate=1` builds and caches it from Kie if missing. |
+| GET | `/api/generations/<id>/thumb` | Owner/admin preview JPEG from SQLite. `?generate=1` fills a cache miss from the local master or Kie. |
 | POST | `/api/generations/<id>/thumb` | Owner/admin uploads a small JPEG/PNG/WebP preview (≤2 MB); server re-encodes to ≤1,280 px JPEG in SQLite. |
 | POST | `/api/generations/<id>/edits` | Save/update the single current non-destructive **draft** edit recipe `{label, preset_id, rotation, zoom, pan_x, pan_y, tilt, tilt_side, crop{x,y,w,h}, export_mode, out_w, out_h, watermark}` (paid/admin only; branding `watermark` config includes text/font/logo/`logo_side`/etc.). Output dimensions must fit the shared caps (≤10,880 px/side and ≤67,108,864 px total); oversized recipes get `400 invalid_edit`. Saves in place on repeat calls, deletes older legacy rows, and clears any previous finalization. Free-trial results return `403 free_trial_no_edit`. |
-| POST | `/api/generations/<id>/finalize` | **Save photo** in **Finish** validates the recipe and marks the edit finalized (`200 {edit, finalized: true}`, with `finalized_at`). Final downloads and Community submissions/updates require a finalized current edit; ownership, mode and validation guards match `/edits`. |
-| POST | `/api/generations/<id>/render` | **Download** renders the **finalized** current recipe from the enhanced master. The only request field used is `format` (`png`, `jpg` or `webp`). A plain crop copies pixels directly. Adjustments use a single projective transform followed by any branding. The result is an attachment with `Cache-Control: no-store`. Rejects a missing/unfinalized edit with `409 edit_not_finalized`. Uses the user's saved profile logo when `watermark.logo` is on, or the built-in infinity mark when no logo is uploaded, on `logo_side`. Same output caps (`400 invalid_edit`); throttled per user (20/10 min, 1 concurrent/user, 2 global; `429 rate_limited` + `Retry-After`). |
+| POST | `/api/generations/<id>/finalize` | **Save photo** in **Finish** validates the recipe and marks the edit finalized (`200 {edit, finalized: true}`, with `finalized_at`). Alternatively, `{save_current:true, expected_edit_revision}` confirms the existing draft or creates the full-frame edit if the revision is `null` and there is no edit. A stale revision gets `409 edit_changed`. Ownership and trial guards still apply. |
+| POST | `/api/generations/<id>/render` | **Download** renders the **finalized** current recipe from the enhanced master. Accepts `format` (`png`, `jpg` or `webp`) and an optional `expected_edit_revision` guard. Stale versions return `409 edit_changed`. A plain crop copies pixels directly. Adjustments use a single projective transform followed by any branding. The result is an attachment with `Cache-Control: no-store`. Rejects a missing/unfinalized edit with `409 edit_not_finalized`. Uses the user's saved profile logo when `watermark.logo` is on, or the built-in infinity mark when no logo is uploaded, on `logo_side`. Same output caps (`400 invalid_edit`); throttled per user (20/10 min, 1 concurrent/user, 2 global; `429 rate_limited` + `Retry-After`). |
 | DELETE | `/api/generations/<id>/edits/<edit_id>` | Delete a saved edit recipe (compatibility helper). |
 | GET | `/api/history?limit=24&offset=0` | Current user's last-14-days generations newest-first, including `edits`, original/compare URLs and Community eligibility/status. |
 | GET | `/api/account/export` | Download a JSON export of the current user's profile, OAuth links, Community posts (`showcase_entries`), generations, edits, purchases and token ledger. Community use notes are not included — they live with the post and appear in the owner's Community receipts. |
@@ -1371,7 +1383,7 @@ without a local master need dimension hints when saving. The API accepts zoom fr
 | DELETE | `/api/branding/logo` | Remove the user's saved logo. |
 | GET | `/api/branding/logo` | Serve the signed-in user's saved SVG logo (`image/svg+xml`). |
 | POST | `/api/showcase/<id>/report` | Public `{reason: copyright\|privacy\|other, details?}` report; stored in `showcase_reports`, rate-limited (8/hour/IP). Admins resolve reports via the admin endpoint. |
-| POST | `/api/showcase/submissions` | Signed-in owner submits a successful `paid` (or admin-generated) result with available temporary files and a **finalized** current edit: `{generation_id, display_name?, caption?, consent:true}` (display name ≤60 chars, caption ≤240 chars) → `201 {entry, user, message}`. Eligibility is based on generation mode/files, no active-purchase gate; free-trial results are not eligible. The server renders the unbranded geometry-only final edit into new files and keeps the original and raw 8K untouched. Customer submissions are `pending`; admin submissions publish immediately. **Owner update:** send `update: true` plus `entry_id` (or just `generation_id`) to replace an existing entry's final edit and metadata: customer updates go back to `pending`, admin updates publish immediately, no credit is awarded again; returns `200 {entry, user, message}`. Both paths require a finalized edit (`409 edit_not_finalized`) and the usual consent/temp-file checks. |
+| POST | `/api/showcase/submissions` | Signed-in owner submits a successful `paid` (or admin-generated) result with available temporary files and a **finalized** current edit: `{generation_id, display_name?, caption?, consent:true, expected_edit_revision?}` (display name ≤60 chars, caption ≤240 chars) → `201 {entry, user, message}`. Eligibility is based on generation mode/files, no active-purchase gate; free-trial results are not eligible. The server renders the unbranded geometry-only final edit into new files and keeps the original and raw 8K untouched. Customer submissions are `pending`; admin submissions publish immediately. **Owner update:** send `update: true` plus `entry_id` (or just `generation_id`) to replace an existing entry's final edit and metadata: customer updates go back to `pending`, admin updates publish immediately, no credit is awarded again; returns `200 {entry, user, message}`. Both paths require a finalized edit (`409 edit_not_finalized`), reject a stale `expected_edit_revision` with `409 edit_changed` and check consent and temporary files. |
 | POST | `/api/contact` | Public contact / report-abuse form `{name, email, topic, message}`; validated, rate-limited (5/hour/IP), stored in `contact_messages` with IP/timestamp, and emailed to `CONTACT_EMAIL` when SMTP is configured. Returns `{ok, email_sent}` (the UI confirms receipt and shows a direct-email fallback). |
 
 ### Billing

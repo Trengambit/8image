@@ -20,7 +20,9 @@ from urllib.parse import urlparse
 from playwright.sync_api import expect, sync_playwright
 
 os.environ.setdefault("ENV_FILE", os.devnull)
-from ui_e2e import BASE, ROOT, UI, centre_of, mouse_drag, touch_drag  # noqa: E402
+from ui_e2e import (  # noqa: E402
+    BASE, ROOT, UI, centre_of, enhance_to_history, history_card, mouse_drag, touch_drag,
+)
 
 
 SIZES = (
@@ -32,26 +34,48 @@ SAFE_SIZES = ((390, 844), (844, 390), (430, 932), (932, 430))
 PHOTOS = {"portrait": "viewport-portrait.webp", "wide": "street-before.webp"}
 
 
-def fixtures(browser):
+def fixtures(browser, *, measure_only=False):
     """Reuse the seeded landscape and generate one mock 3:4 result, once per server."""
     ui = UI(browser)
     try:
         page = ui.login("pwuser@example.com", "TestPass1!")
 
-        def photos():
-            return {item["original_filename"]: (item["id"], item["result_width"], item["result_height"])
-                    for item in ui.ctx.request.get(BASE + "/api/history").json()["items"]}
-
-        if PHOTOS["portrait"] not in photos():
+        # A previous test may have uploaded another street-before.webp. The
+        # seeded photo is landscape, while new mock enhancements are portrait.
+        items = ui.ctx.request.get(BASE + "/api/history").json()["items"]
+        photos = {}
+        for key, name in PHOTOS.items():
+            for item in items:
+                w, h = item["result_width"], item["result_height"]
+                if (item["original_filename"] == name and item["file_available"]
+                        and w and h and (w > h if key == "wide" else h > w)):
+                    photos[key] = (item["id"], w, h)
+                    break
+        assert "wide" in photos, "Missing landscape fixture. Use a fresh tests/e2e_server.py."
+        if "portrait" not in photos:
             path = Path(ROOT) / "frontend/public/samples/valley-before.webp"
             page.locator('input[type="file"]').first.set_input_files({
                 "name": PHOTOS["portrait"], "mimeType": "image/webp", "buffer": path.read_bytes(),
             })
             page.get_by_text("Photo ready ✓").wait_for()
-            page.get_by_role("button", name="Enhance to 8K", exact=True).click()
-            page.get_by_test_id("open-editor").wait_for(timeout=45000)
-        sizes = photos()
-        return ui.ctx.storage_state(), {key: sizes[name] for key, name in PHOTOS.items()}
+            if measure_only:
+                # The previous build used a separate renderer screen. Keep it
+                # measurable without matching a different, seeded history card.
+                with page.expect_response(
+                    lambda r: r.request.method == "POST" and urlparse(r.url).path == "/api/enhance"
+                ) as accepted:
+                    page.get_by_role("button", name="Enhance to 8K", exact=True).click()
+                gid = accepted.value.json()["generation"]["id"]
+                page.wait_for_function("""async id => {
+                    const res = await fetch('/api/generations/' + id);
+                    return (await res.json()).generation.status !== 'processing';
+                }""", arg=gid, polling=500, timeout=45000)
+            else:
+                _, gid = enhance_to_history(page, "Portrait viewport fixture")
+            item = ui.ctx.request.get(BASE + f"/api/generations/{gid}").json()["generation"]
+            assert item["file_available"] and item["result_height"] > item["result_width"], item["status"]
+            photos["portrait"] = (gid, item["result_width"], item["result_height"])
+        return ui.ctx.storage_state(), {key: photos[key] for key in PHOTOS}
     finally:
         ui.close()
 
@@ -191,9 +215,16 @@ def check_view(page, photo, fixture, touch, options):
     assert reset.ok, f"Could not reset the test photo ({reset.status})"
     insets = safe_area(width, height)
     page.goto(BASE + "/history", wait_until="domcontentloaded")
-    card = page.locator("main .rounded-2xl").filter(has_text=PHOTOS[photo]).filter(
-        has=page.get_by_test_id("history-editing-mode")
-    ).first
+    card = history_card(page, generation)
+    if options.measure_only:
+        # Legacy cards had no generation identifier. Allow only an unambiguous
+        # filename match on those builds instead of selecting the first result.
+        page.get_by_test_id("history-editing-mode").first.wait_for()
+        if not page.get_by_test_id("history-card").count():
+            card = page.locator("main .rounded-2xl").filter(has_text=PHOTOS[photo]).filter(
+                has=page.get_by_test_id("history-editing-mode")
+            )
+    expect(card).to_have_count(1)
     activate(card.get_by_test_id("history-editing-mode"))
     get("editor-crop").wait_for()
     settle(page)
@@ -355,7 +386,7 @@ def main():
     results, failures = [], []
     with sync_playwright() as pw:
         browser = pw.chromium.launch()
-        state, photos = fixtures(browser)
+        state, photos = fixtures(browser, measure_only=options.measure_only)
         for width, height in options.size or (SAFE_SIZES if options.safe_area else SIZES):
             for photo, fixture in photos.items():
                 if options.photo not in ("both", photo):

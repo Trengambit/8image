@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   AlertCircle,
   AlertTriangle,
@@ -6,12 +6,12 @@ import {
   Clock,
   Image as ImageIcon,
   Sparkles,
+  X,
 } from "lucide-react";
 import { ActionHelp } from "@/components/PhotoActions";
 import { Modal } from "@/components/Modal";
 import { Button } from "@/components/ui/button";
-import { api, formatDateTime, formatDuration } from "@/lib/api";
-import { communityMessage } from "@/lib/community";
+import { formatDateTime, formatDuration } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 const CONSENT_TEXT =
@@ -19,8 +19,6 @@ const CONSENT_TEXT =
 
 const UPDATE_CONSENT_TEXT =
   "By updating this Community post, you agree that the original photo, the enhanced 8K result before edits, and your new final edited version (without any branding or watermark) become public: anyone can view, download all three full-resolution files, share, modify and use them for any purpose, including commercially, with no attribution, permanently — even if you delete your account. Only submit photos you own or have the rights to. Customer updates go back through admin review before the post is published again; admin updates go live immediately. Removal via support stops future listing but cannot undo copies already downloaded.";
-
-const AUTO_CLOSE_MS = 2200;
 
 function modeCopy(update) {
   if (update) {
@@ -64,73 +62,10 @@ function modeCopy(update) {
   };
 }
 
-// The server prepares all files in one request. Freeze the estimate for this
-// attempt so a background refresh can never make the bar move backwards.
-function SubmissionProgress({ label, estimateSeconds, complete }) {
-  const [estimate] = useState(() =>
-    Number.isFinite(estimateSeconds) && estimateSeconds > 0 ? estimateSeconds : 30
-  );
-  const [elapsedMs, setElapsedMs] = useState(0);
-
-  useEffect(() => {
-    if (complete) return;
-    const start = performance.now();
-    const timer = window.setInterval(() => {
-      setElapsedMs(performance.now() - start);
-    }, 100);
-    return () => window.clearInterval(timer);
-  }, [complete]);
-
-  const elapsed = Math.floor(elapsedMs / 1000);
-  // Ease toward 96% even if the request runs far beyond the estimate.
-  const fill = complete ? 100 : 96 * (1 - Math.exp(-2 * elapsedMs / (estimate * 1000)));
-
-  return (
-    <div className={complete ? "mb-3" : "space-y-2"}>
-      {!complete && (
-        <div className="flex items-center justify-between gap-2">
-          <p className="text-sm font-medium text-white">{label}</p>
-          <span role="timer" className="shrink-0 text-xs tabular-nums text-orange-300">
-            {formatDuration(elapsed)} elapsed
-          </span>
-        </div>
-      )}
-      <div
-        role="progressbar"
-        aria-label={label}
-        aria-valuenow={Math.round(fill)}
-        aria-valuetext={complete ? "Complete" : `Estimated progress, ${formatDuration(elapsed)} elapsed`}
-        className="relative h-2 w-full overflow-hidden rounded-full bg-white/10"
-      >
-        <div
-          className="submission-fill absolute inset-y-0 left-0 overflow-hidden rounded-full bg-gradient-to-r from-orange-500 to-orange-300"
-          style={{ width: `${fill}%` }}
-        />
-      </div>
-      {!complete && (
-        <p role="status" className="text-xs leading-relaxed text-muted-foreground">
-          {elapsed < estimate
-            ? `We estimate about ${formatDuration(estimate)} to prepare your full-resolution photo.`
-            : "This is taking longer than estimated. We’re still waiting for confirmation."}
-          {" "}Keep this window open.
-        </p>
-      )}
-    </div>
-  );
-}
-
-function SubmitForm({
-  generation,
-  update,
-  initialName,
-  initialCaption,
-  previewSrc: initialPreviewSrc,
-  onClose,
-  onSubmitted,
-  submitting,
-  setSubmitting,
-  onCloseRef,
-}) {
+function SubmitForm({ job, onClose, onSubmit }) {
+  const { generation, update, edit, previewSrc } = job;
+  const initialName = job.displayName ?? (update ? generation.showcase?.display_name : "");
+  const initialCaption = job.caption ?? (update ? generation.showcase?.caption : "");
   const [consent, setConsent] = useState(false);
   const [displayName, setDisplayName] = useState(() =>
     String(initialName || "").slice(0, 60)
@@ -138,108 +73,30 @@ function SubmitForm({
   const [caption, setCaption] = useState(() =>
     String(initialCaption || "").slice(0, 240)
   );
-  const [error, setError] = useState("");
-  const [errorCode, setErrorCode] = useState("");
-  const [result, setResult] = useState(null);
-  const [previewStage, setPreviewStage] = useState(0);
-  const mountedRef = useRef(true);
-  const closeTimerRef = useRef(null);
-
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-      if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
-      setSubmitting(false);
-    };
-  }, [setSubmitting]);
-
+  const [previewFailed, setPreviewFailed] = useState(false);
   const copy = modeCopy(update);
-  // Prefer the caller's unbranded final-edit preview (what will actually be
-  // published); fall back to the generation's result media if it is missing.
-  const previewCandidates = Array.from(
-    new Set(
-      [initialPreviewSrc, generation?.thumb_url, generation?.file_url].filter(Boolean)
-    )
-  );
-  const previewSrc = previewCandidates[previewStage] || "";
-  const expiresAt =
-    generation?.showcase?.expires_at || generation?.expires_at || null;
-  const entryId = generation?.showcase?.entry_id || null;
-  const locked = submitting || !!result;
+  const expiresAt = generation.showcase?.expires_at || generation.expires_at;
+  const label = edit?.finalized ? copy.submitLabel : update ? "Save & update" : "Save & share";
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    if (!consent || submitting || result || !generation?.id) return;
-    setSubmitting(true);
-    setError("");
-    setErrorCode("");
-    try {
-      const body = {
-        generation_id: generation.id,
-        display_name: displayName.trim(),
-        caption: caption.trim(),
-        consent: true,
-      };
-      if (update) {
-        body.update = true;
-        if (entryId) body.entry_id = entryId;
-      }
-      const data = await api("/api/showcase/submissions", {
-        method: "POST",
-        body,
-      });
-      if (!data?.entry?.id) {
-        throw new Error("We couldn’t confirm your submission. Check My photos before retrying.");
-      }
-      onSubmitted?.(data);
-      if (!mountedRef.current) return;
-      setResult(data);
-      setSubmitting(false);
-      closeTimerRef.current = setTimeout(() => {
-        if (mountedRef.current) onCloseRef.current?.();
-      }, AUTO_CLOSE_MS);
-    } catch (err) {
-      if (!mountedRef.current) return;
-      setError(
-        communityMessage(
-          err?.message,
-          update
-            ? "Could not update this Community post. Please try again."
-            : "Could not share this image with the Community. Please try again."
-        )
-      );
-      setErrorCode(err?.code || "");
-      setSubmitting(false);
+  function handleSubmit(event) {
+    event.preventDefault();
+    if (consent && generation.id) {
+      onSubmit({ displayName: displayName.trim(), caption: caption.trim() });
     }
-  };
-
-  const resultPublished = result?.entry?.status === "published";
-  const resultTitle = resultPublished
-    ? update ? "Community post updated." : "Your photo is live in the Community."
-    : update ? "Update submitted for review." : "Photo submitted for review.";
-  const resultNote = resultPublished
-    ? "Anyone can now view and download it."
-    : update
-    ? "Your post stays hidden pending admin review."
-    : "An admin will review it before it appears in the Community.";
+  }
 
   return (
     <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
-      <div aria-busy={submitting} className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
+      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
         {/* Compact final-edit preview + temp-file expiry */}
         <div className="flex items-center gap-3 rounded-xl border border-border/70 bg-black/40 p-2.5">
           <div className="flex h-20 w-24 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-border/60 bg-black/60">
-            {previewSrc ? (
+            {previewSrc && !previewFailed ? (
               <img
                 src={previewSrc}
                 alt={copy.previewAlt}
                 loading="lazy"
-                onError={() => {
-                  if (previewStage < previewCandidates.length) {
-                    setPreviewStage((stage) => stage + 1);
-                  }
-                }}
+                onError={() => setPreviewFailed(true)}
                 className="h-full w-full object-contain"
               />
             ) : (
@@ -248,7 +105,7 @@ function SubmitForm({
           </div>
           <div className="min-w-0 flex-1">
             <p className="font-display text-[10px] font-semibold uppercase tracking-[0.16em] text-orange-400">
-              {copy.previewBadge}
+              {edit ? copy.previewBadge : "Your enhanced photo"}
             </p>
             {expiresAt ? (
               <p className="mt-1 flex items-start gap-1.5 text-xs leading-relaxed text-muted-foreground">
@@ -268,6 +125,14 @@ function SubmitForm({
             )}
           </div>
         </div>
+
+        {!edit?.finalized && (
+          <p className="text-sm leading-relaxed text-zinc-300">
+            {edit
+              ? "Submitting also saves this draft in My photos. Your personal branding stays private."
+              : "Submitting saves this 8K photo as it is. You can still edit it later."}
+          </p>
+        )}
 
         {/* Plain-language Community consent warning */}
         <div className="flex gap-3 rounded-xl border border-orange-500/40 bg-orange-500/[0.07] p-3.5">
@@ -316,7 +181,7 @@ function SubmitForm({
             consent
               ? "border-orange-500/60 bg-orange-500/10"
               : "border-border bg-black/40 hover:border-orange-500/40",
-            locked ? "pointer-events-none opacity-70" : "cursor-pointer"
+            "cursor-pointer"
           )}
         >
           <input
@@ -325,7 +190,6 @@ function SubmitForm({
             data-testid="showcase-consent"
             checked={consent}
             onChange={(e) => setConsent(e.target.checked)}
-            disabled={locked}
             className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer rounded border-border bg-black accent-orange-500"
           />
           <span className="text-sm font-medium leading-snug text-white">
@@ -352,7 +216,6 @@ function SubmitForm({
             value={displayName}
             onChange={(e) => setDisplayName(e.target.value.slice(0, 60))}
             maxLength={60}
-            disabled={locked}
             autoComplete="off"
             placeholder="e.g. Alex R."
             className="mt-1.5 h-10 w-full rounded-xl border border-border bg-black/50 px-3 text-sm text-white placeholder:text-muted-foreground/50 focus:border-orange-500/60 focus:outline-none focus:ring-2 focus:ring-orange-500/30 disabled:opacity-60"
@@ -382,162 +245,158 @@ function SubmitForm({
             onChange={(e) => setCaption(e.target.value.slice(0, 240))}
             maxLength={240}
             rows={3}
-            disabled={locked}
             placeholder="Tell viewers what this photo is or what changed."
             className="mt-1.5 w-full resize-none rounded-xl border border-border bg-black/50 px-3 py-2 text-sm text-white placeholder:text-muted-foreground/50 focus:border-orange-500/60 focus:outline-none focus:ring-2 focus:ring-orange-500/30 disabled:opacity-60"
           />
         </label>
       </div>
 
-      {/* Sticky footer with error / success state and submit action */}
       <div className="submission-footer shrink-0 border-t border-border/70 bg-[#0b0b0c] px-5 py-4">
-        {error && (
-          <div
-            role="alert"
-            className="mb-3 flex items-start gap-2 rounded-xl border border-red-500/35 bg-red-500/[0.07] px-3 py-2.5 text-xs leading-relaxed text-red-200"
-          >
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-400" />
-            <span className="flex-1">
-              {error}
-              {errorCode === "already_submitted" && (
-                <span className="mt-1 block text-red-200/75">
-                  This result has already been shared with the Community, so there is
-                  nothing else to do — you can close this window.
-                </span>
-              )}
-              {errorCode === "edit_not_finalized" && (
-                <span className="mt-1 block text-red-200/75">
-                  Choose Save photo in Finish, then submit again.
-                </span>
-              )}
-              {errorCode === "temp_expired" && (
-                <span className="mt-1 block text-red-200/75">
-                  The full-resolution files for this photo have expired.
-                </span>
-              )}
-              {errorCode === "not_found" && update && (
-                <span className="mt-1 block text-red-200/75">
-                  This Community post could not be found. Reload My photos and try
-                  again.
-                </span>
-              )}
-            </span>
-          </div>
-        )}
-
-        {locked && (
-          <SubmissionProgress
-            label={result ? copy.modalTitle : copy.submittingLabel}
-            estimateSeconds={generation?.showcase?.submission_estimate_seconds?.[update ? "update" : "create"]}
-            complete={!!result}
-          />
-        )}
-        {result ? (
-          <div
-            role="status"
-            className="flex items-start gap-2.5 rounded-xl border border-emerald-500/35 bg-emerald-500/[0.07] px-3.5 py-3 text-sm text-emerald-200"
-          >
-            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
-            <div className="min-w-0 flex-1">
-              <p className="font-medium">{resultTitle}</p>
-              <p className="mt-0.5 text-[11px] leading-relaxed text-emerald-200/70">
-                {resultNote} Closing…
-              </p>
-            </div>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={onClose}
-              className="shrink-0 text-emerald-200 hover:bg-emerald-500/10 hover:text-white"
-            >
-              Close
+        <div className="submission-actions flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-end">
+          <div className="flex items-center">
+            <Button type="button" variant="ghost" size="sm" className="flex-1" onClick={onClose}>
+              Cancel
             </Button>
+            <ActionHelp label="Cancel">Close this form without submitting or changing your photo.</ActionHelp>
           </div>
-        ) : !submitting && (
-          <div className="submission-actions flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-end">
-            <div className="flex items-center">
-              <Button type="button" variant="ghost" size="sm" className="flex-1" onClick={onClose}>
-                Cancel
-              </Button>
-              <ActionHelp label="Cancel">Close this form without submitting. Your saved photo stays in My photos.</ActionHelp>
-            </div>
-            <div className="flex items-center">
-              <Button
-                type="submit"
-                size="sm"
-                data-testid="showcase-submit"
-                disabled={!consent || !generation?.id}
-                className="h-11 flex-1 px-4 sm:h-9"
-              >
-                <Sparkles className="h-3.5 w-3.5" />
-                {copy.submitLabel}
-              </Button>
-              <ActionHelp label={copy.submitLabel}>
-                {consent ? copy.submitTitle : copy.submitTitleBlocked}
-              </ActionHelp>
-            </div>
+          <div className="flex items-center">
+            <Button
+              type="submit"
+              size="sm"
+              data-testid="showcase-submit"
+              disabled={!consent || !generation?.id}
+              className="h-11 flex-1 px-4 sm:h-9"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              {label}
+            </Button>
+            <ActionHelp label={label}>
+              {!consent ? copy.submitTitleBlocked : edit?.finalized
+                ? copy.submitTitle
+                : "Save the current version and send it to Community. Keep this tab open while it processes."}
+            </ActionHelp>
           </div>
-        )}
+        </div>
       </div>
     </form>
   );
 }
 
-export default function ShowcaseSubmitModal({
-  open,
-  generation,
-  update = false,
-  initialName,
-  initialCaption,
-  previewSrc = "",
-  onClose,
-  onSubmitted,
-}) {
-  const [submitting, setSubmitting] = useState(false);
-  const onCloseRef = useRef(onClose);
-  const copy = modeCopy(update);
-
+function SubmissionProgress({ job, label }) {
+  const complete = job.phase === "complete";
+  const [now, setNow] = useState(() => job.startedAt);
   useEffect(() => {
-    onCloseRef.current = onClose;
-  }, [onClose]);
-
-  const isOpen = !!open && !!generation;
-  // Prefer explicit props; fall back to the existing entry's details exposed
-  // on generation.showcase (present for owner updates) so the form can prefill.
-  const resolvedName =
-    initialName !== undefined
-      ? initialName
-      : generation?.showcase?.display_name || "";
-  const resolvedCaption =
-    initialCaption !== undefined
-      ? initialCaption
-      : generation?.showcase?.caption || "";
+    if (complete) return;
+    const timer = window.setInterval(() => setNow(performance.now()), 250);
+    return () => window.clearInterval(timer);
+  }, [complete]);
+  const elapsed = Math.max(0, (now - job.startedAt) / 1000);
+  const estimates = job.generation.showcase?.submission_estimate_seconds;
+  const estimate = Number(estimates?.[job.update ? "update" : "create"]) || 30;
+  const percent = complete ? 100 : 96 * (1 - Math.exp(-2 * elapsed / estimate));
 
   return (
-    <Modal
-      open={isOpen}
-      onClose={submitting ? undefined : onClose}
-      title={copy.modalTitle}
-      subtitle={copy.modalSubtitle}
-      className="flex max-h-[calc(100dvh-2rem)] w-full max-w-lg flex-col"
-      bodyClassName="flex min-h-0 flex-1 flex-col p-0"
-    >
-      {isOpen ? (
-        <SubmitForm
-          key={`${generation.id}:${update ? "update" : "create"}`}
-          generation={generation}
-          update={update}
-          initialName={resolvedName}
-          initialCaption={resolvedCaption}
-          previewSrc={previewSrc}
-          onClose={onClose}
-          onSubmitted={onSubmitted}
-          submitting={submitting}
-          setSubmitting={setSubmitting}
-          onCloseRef={onCloseRef}
+    <div className="min-w-0 flex-1">
+      {!complete && (
+        <div className="flex items-center justify-between gap-2 text-xs">
+          <span className="font-medium text-white">{label}</span>
+          <span role="timer" className="shrink-0 tabular-nums text-orange-300">
+            {formatDuration(Math.floor(elapsed))} elapsed
+          </span>
+        </div>
+      )}
+      <div
+        role="progressbar"
+        aria-label={label}
+        aria-valuenow={Math.round(percent)}
+        aria-valuetext={complete ? "Complete" : `Estimated progress, ${formatDuration(Math.floor(elapsed))} elapsed`}
+        className="relative my-1.5 h-1.5 overflow-hidden rounded-full bg-white/10"
+      >
+        <div
+          className="submission-fill absolute inset-y-0 left-0 overflow-hidden rounded-full bg-gradient-to-r from-orange-500 to-orange-300"
+          style={{ width: `${percent}%` }}
         />
-      ) : null}
-    </Modal>
+      </div>
+      {!complete && (
+        <p className="text-xs leading-relaxed text-zinc-300">
+          {elapsed < estimate
+            ? `About ${formatDuration(estimate)}. Keep this tab open. You can keep using 8image.`
+            : "This is taking longer than estimated. Keep this tab open while we wait for confirmation."}
+        </p>
+      )}
+    </div>
+  );
+}
+
+export default function ShowcaseSubmitModal({ sharing, onCheck }) {
+  const { job, open, submit, dismiss } = sharing;
+  if (!job) return null;
+  const { update, phase, entry } = job;
+  const copy = modeCopy(update);
+  if (phase === "confirm") {
+    return (
+      <Modal
+        open
+        onClose={dismiss}
+        title={copy.modalTitle}
+        subtitle={copy.modalSubtitle}
+        className="flex max-h-[calc(100dvh-2rem)] w-full max-w-lg flex-col"
+        bodyClassName="flex min-h-0 flex-1 flex-col p-0"
+      >
+        <SubmitForm job={job} onClose={dismiss} onSubmit={submit} />
+      </Modal>
+    );
+  }
+
+  const complete = phase === "complete";
+  const failed = phase === "error";
+  const published = entry?.status === "published";
+  const title = published
+    ? update ? "Community post updated." : "Your photo is live in the Community."
+    : update ? "Update submitted for review." : "Photo submitted for review.";
+
+  return (
+    <div className="sticky top-[calc(3.5rem+env(safe-area-inset-top))] z-30 px-3 pt-1.5 sm:top-[calc(4rem+env(safe-area-inset-top))] sm:px-6">
+      <div
+        data-testid="community-submission"
+        role={failed ? "alert" : "status"}
+        className={cn(
+          "mx-auto flex max-w-xl items-center gap-2 rounded-xl border bg-zinc-950 px-3 py-2 shadow-lg",
+          failed ? "border-red-500/45 text-red-100" : complete
+            ? "border-emerald-500/35 text-emerald-200"
+            : "border-orange-500/35"
+        )}
+      >
+        {failed ? (
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            <p className="min-w-[140px] flex-1 break-words text-xs">{job.message}</p>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="min-h-11 shrink-0 px-3"
+              data-testid="community-retry"
+              onClick={() => job.needsRefresh ? onCheck() : open(job)}
+            >
+              {job.needsRefresh ? "Check My photos" : "Review & retry"}
+            </Button>
+          </div>
+        ) : (
+          <>
+            {complete && <CheckCircle2 className="h-4 w-4 shrink-0" />}
+            <div className="min-w-0 flex-1">
+              {complete && <p className="text-sm font-medium">{title}</p>}
+              <SubmissionProgress job={job} label={complete ? copy.modalTitle : copy.submittingLabel} />
+            </div>
+          </>
+        )}
+        {(complete || failed) && (
+          <button type="button" aria-label="Dismiss Community message" className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full hover:bg-white/10" onClick={dismiss}>
+            <X className="h-4 w-4" />
+          </button>
+        )}
+      </div>
+    </div>
   );
 }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
   RefreshCw,
@@ -26,10 +26,11 @@ import { downloadSavedPhoto, PrivatePhotoActions } from "@/components/PrivatePho
 import { DownloadSuccessModal } from "@/components/DownloadSuccessModal";
 import { BusyProgress, InlineProgress } from "@/components/ProgressBar";
 import { RenderProgress, readAverageRenderSeconds } from "@/components/RenderProgress";
-import ShowcaseSubmitModal from "@/components/ShowcaseSubmitModal";
+import { Modal } from "@/components/Modal";
+import { useRenderStatus, readPhotoData } from "@/lib/useRenderStatus";
+import { saveCurrentPhoto } from "@/lib/useCommunitySubmission";
 import ShowcaseCreditBadge from "@/components/ShowcaseCreditBadge";
-import { api, apiBlob, formatBytes, formatDateTime, formatDuration, navigate } from "@/lib/api";
-import { communityMessage, communityPostNotice } from "@/lib/community";
+import { api, withRequestTimeout, formatBytes, formatDateTime, formatDuration, navigate } from "@/lib/api";
 import { defaultEdit, renderEditedCanvas } from "@/lib/editor";
 import { ensureWatermarkFont, normalizeWatermarkConfig } from "@/lib/watermark";
 import { loadImageFromUrl, profileLogoUrl } from "@/lib/branding";
@@ -38,6 +39,7 @@ import {
   editorEditFromSaved,
   downloadBlob,
   fetchGenerationBytes,
+  generationPreviewUrl,
   fetchGenerationPreviewBytes,
   loadImageFromBlob,
 } from "@/lib/media";
@@ -95,11 +97,8 @@ function latestEdit(item) {
   return item.edits[item.edits.length - 1];
 }
 
-/**
- * Paid/admin results can be shared with the Community from the editor's
- * Finish step. Existing Community posts (entry_id + can_update) use update
- * mode; otherwise an eligible upscale can be shared for the first time.
- */
+// Eligibility and update rights come from the server. An unsaved version can
+// enter the consent screen but isn't finalized until the owner confirms.
 function showcaseActionFor(item) {
   if (!item || item.mode === "free") return null;
   const info = item.showcase || {};
@@ -110,6 +109,31 @@ function showcaseActionFor(item) {
     return { update: false, label: "Share with Community" };
   }
   return null;
+}
+
+function mergeSubmission(item, job) {
+  if (!job || job.generation.id !== item.id) return item;
+  const entry = job.entry;
+  const version = latestEdit(item);
+  const oldVersion = latestEdit(job.generation);
+  const applyEdit = job.saved && (!version || version.revision === oldVersion?.revision);
+  if (!entry && !applyEdit) return item;
+  return {
+    ...item,
+    ...(applyEdit ? { edits: [job.edit] } : {}),
+    ...(entry && {
+      showcase: {
+        ...item.showcase,
+        eligible: false,
+        status: entry.status,
+        entry_id: entry.id,
+        can_update: true,
+        reason: "already_submitted",
+        display_name: entry.submitted_name ?? job.displayName,
+        caption: entry.submitted_caption ?? job.caption,
+      },
+    }),
+  };
 }
 
 function buildEditPayload(next) {
@@ -145,7 +169,7 @@ function normalizeLocalEdit(next) {
   };
 }
 
-function StatusPlaceholder({ item, failedToLoad = false, retentionDays = 14 }) {
+function StatusPlaceholder({ item, failedToLoad = false, retentionDays = 14, onRetry }) {
   if (item.status === "processing") {
     return (
       <div className="w-full max-w-[240px] px-4">
@@ -172,7 +196,13 @@ function StatusPlaceholder({ item, failedToLoad = false, retentionDays = 14 }) {
         <ImageIcon className="h-6 w-6 opacity-60" />
         {item.file_expired
           ? `Expired — images are kept for ${retentionDays} days`
-          : "No longer available at Kie.ai"}
+          : "Preview couldn’t load."}
+        {!item.file_expired && (
+          <Button type="button" className="min-h-11" size="sm" variant="outline" onClick={onRetry}>
+            <RefreshCw className="h-3.5 w-3.5" />
+            Retry preview
+          </Button>
+        )}
       </div>
     );
   }
@@ -236,8 +266,14 @@ function HistoryPreview({ src, edit, logoImage, alt, onError, onClick, className
   );
 }
 
-export default function HistoryPage({ config, user, refreshUser }) {
-  const [items, setItems] = useState([]);
+export default function HistoryPage({ config, user, refreshUser, accepted, sharing }) {
+  // A replay of an already-completed upload may have edits. Load the server's
+  // authoritative recipe before exposing any shortcuts for that photo.
+  const [items, setItems] = useState(() => accepted?.generation.status === "processing"
+    ? [accepted.generation] : []);
+  const [trialOriginal, setTrialOriginal] = useState("");
+  const [draftDownload, setDraftDownload] = useState(null);
+  const [openingShare, setOpeningShare] = useState(null);
   const [total, setTotal] = useState(0);
   const [hasMore, setHasMore] = useState(false);
   const [nextOffset, setNextOffset] = useState(0);
@@ -246,16 +282,11 @@ export default function HistoryPage({ config, user, refreshUser }) {
   const [error, setError] = useState("");
   const [lightbox, setLightbox] = useState(null);
   const [brokenIds, setBrokenIds] = useState({});
-  const [thumbRetries, setThumbRetries] = useState({});
   const [activeDownload, setActiveDownload] = useState(null);
   const [failedDownloadId, setFailedDownloadId] = useState(null);
-  const [showcaseTarget, setShowcaseTarget] = useState(null);
-  const [showcaseUpdate, setShowcaseUpdate] = useState(false);
-  // Unbranded final-edit preview from the editor (data URL) for the submit
-  // modal, so the confirmation shows exactly what becomes public.
-  const [showcasePreview, setShowcasePreview] = useState("");
+  const [appendFailed, setAppendFailed] = useState(false);
+  const alertRef = useRef(null);
   const [fetchedUser, setFetchedUser] = useState(null);
-  const [userOverride, setUserOverride] = useState(null);
   const [compareId, setCompareId] = useState(null);
   const [editorOpen, setEditorOpen] = useState(false);
   const [editorTarget, setEditorTarget] = useState(null);
@@ -267,7 +298,12 @@ export default function HistoryPage({ config, user, refreshUser }) {
   const [downloadSuccess, setDownloadSuccess] = useState(null);
   const [profileLogoImage, setProfileLogoImage] = useState(null);
   const availableRef = useRef(true);
-  const pollingRef = useRef(false);
+  const listRequest = useRef(null);
+  const mediaRequest = useRef(null);
+  // Keep receipts for the lifetime of a list request, even if the user
+  // dismisses the confirmation before the older response arrives.
+  const submissionsDuringRead = useRef(null);
+  const observedSubmission = useRef(sharing.job);
   // Serializes draft/finalize requests so a debounced draft save can never
   // land after a later finalize (which would clear finalized_at server-side).
   const editQueueRef = useRef(Promise.resolve());
@@ -275,16 +311,15 @@ export default function HistoryPage({ config, user, refreshUser }) {
   const savedEditsRef = useRef({});
   const lightboxCloseRef = useRef(null);
   const lightboxDialogRef = useRef(null);
-  const refreshUserRef = useRef(refreshUser);
-  refreshUserRef.current = refreshUser;
-
-  const showcaseUser = userOverride || user || fetchedUser;
+  const showcaseUser = user || fetchedUser;
   const isAdminUser = !!(user?.is_admin || showcaseUser?.is_admin);
 
   useEffect(() => {
     availableRef.current = true;
     return () => {
       availableRef.current = false;
+      listRequest.current?.abort();
+      mediaRequest.current?.abort();
     };
   }, []);
 
@@ -320,26 +355,47 @@ export default function HistoryPage({ config, user, refreshUser }) {
   }, []);
 
   useEffect(() => {
-    setUserOverride(null);
-  }, [user]);
+    if (!accepted?.trialFile) return;
+    const url = URL.createObjectURL(accepted.trialFile);
+    setTrialOriginal(url);
+    return () => URL.revokeObjectURL(url);
+  }, [accepted]);
 
   const load = async (offset = 0, append = false, { silent = false } = {}) => {
+    listRequest.current?.abort();
+    const request = new AbortController();
+    listRequest.current = request;
+    const receipts = new Map();
+    submissionsDuringRead.current = receipts;
     if (!silent) {
       if (append) setLoadingMore(true);
       else setLoading(true);
     }
     try {
-      const data = await api(`/api/history?limit=24&offset=${offset}`);
-      if (!availableRef.current) return;
-      const incoming = Array.isArray(data?.items) ? data.items : [];
+      const data = await readPhotoData(`/api/history?limit=24&offset=${offset}`, request);
+      if (!availableRef.current || listRequest.current !== request) return;
+      if (!Array.isArray(data?.items)) throw new Error("Couldn’t load your photos. Please try again.");
+      const incoming = data.items.map((item) => mergeSubmission(item, receipts.get(item.id)));
       setItems((prev) => {
-        if (!append) return incoming;
-        const seen = new Set(prev.map((item) => item.id));
-        return [...prev, ...incoming.filter((item) => !seen.has(item.id))];
+        if (append) {
+          const seen = new Set(prev.map((item) => item.id));
+          return [...prev, ...incoming.filter((item) => !seen.has(item.id))];
+        }
+        // A slow first-page response can be older than a completed poll or share.
+        const existing = new Map(prev.map((item) => [item.id, item]));
+        const photos = incoming.map((item) => {
+          const known = existing.get(item.id);
+          if (item.status === "processing" && known && known.status !== "processing") return known;
+          return item;
+        });
+        const id = accepted?.generation.id;
+        const index = photos.findIndex((photo) => photo.id === id);
+        if (index > 0) photos.unshift(...photos.splice(index, 1));
+        if (index < 0 && existing.get(id)?.status === "processing") photos.unshift(existing.get(id));
+        return photos;
       });
       if (!append) {
         setBrokenIds({});
-        setThumbRetries({});
         savedEditsRef.current = {};
       }
       const offsetUsed = Number.isFinite(Number(data?.offset)) ? Number(data.offset) : offset;
@@ -354,14 +410,17 @@ export default function HistoryPage({ config, user, refreshUser }) {
           : incoming.length >= 24
       );
       setError("");
+      setAppendFailed(false);
     } catch (err) {
-      if (!availableRef.current) return;
+      if (!availableRef.current || listRequest.current !== request) return;
       if (!silent) {
+        setAppendFailed(append);
         setFailedDownloadId(null);
         setError(err.message || "Could not load your photos.");
       }
     } finally {
-      if (!silent && availableRef.current) {
+      if (submissionsDuringRead.current === receipts) submissionsDuringRead.current = null;
+      if (!silent && availableRef.current && listRequest.current === request) {
         setLoading(false);
         setLoadingMore(false);
       }
@@ -373,83 +432,33 @@ export default function HistoryPage({ config, user, refreshUser }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Poll in-flight generations and merge their updates into existing cards.
-  const processingKey = items
-    .filter((item) => item.status === "processing")
-    .map((item) => item.id)
-    .join(",");
+  const delayed = useRenderStatus(items, (generation) => {
+    const merge = (item) => item.id === generation.id ? { ...item, ...generation } : item;
+    setItems((prev) => prev.map(merge));
+  }, refreshUser);
+
   useEffect(() => {
-    if (!processingKey) return undefined;
-    const ids = processingKey.split(",").filter(Boolean);
-    let cancelled = false;
-    let timer = null;
-    let finished = false;
-    const mergeGeneration = (gen) => {
-      if (!gen?.id) return;
-      if (Array.isArray(gen.edits) && gen.edits.length > 0) {
-        savedEditsRef.current[gen.id] = gen.edits[gen.edits.length - 1];
-      }
-      const mergeItem = (item) => {
-        if (item.id !== gen.id) return item;
-        const incomingEdits =
-          Array.isArray(gen.edits) && gen.edits.length > 0 ? gen.edits : item.edits || [];
-        return { ...item, ...gen, edits: incomingEdits };
-      };
-      setItems((prev) => prev.map(mergeItem));
-      setLightbox((prev) => (prev && prev.id === gen.id ? mergeItem(prev) : prev));
-    };
-    const poll = async () => {
-      if (cancelled || document.hidden || pollingRef.current) return;
-      pollingRef.current = true;
-      try {
-        for (const id of ids) {
-          if (cancelled) break;
-          try {
-            const data = await api(`/api/generations/${id}`);
-            if (cancelled) break;
-            const gen = data?.generation;
-            if (!gen) continue;
-            mergeGeneration(gen);
-            if (gen.status !== "processing") finished = true;
-          } catch (err) {
-            if (err?.status === 401) break;
-          }
-        }
-      } finally {
-        pollingRef.current = false;
-      }
-      if (finished && !cancelled) {
-        finished = false;
-        if (typeof refreshUserRef.current === "function") {
-          Promise.resolve(refreshUserRef.current()).catch(() => {});
-        }
-      }
-    };
-    const start = () => {
-      if (cancelled || document.hidden) return;
-      if (!timer) timer = setInterval(poll, 3000);
-      poll();
-    };
-    const stop = () => {
-      if (timer) {
-        clearInterval(timer);
-        timer = null;
-      }
-    };
-    const onVisibilityChange = () => {
-      if (document.hidden) stop();
-      else start();
-    };
-    start();
-    document.addEventListener("visibilitychange", onVisibilityChange);
-    window.addEventListener("focus", start);
-    return () => {
-      cancelled = true;
-      stop();
-      document.removeEventListener("visibilitychange", onVisibilityChange);
-      window.removeEventListener("focus", start);
-    };
-  }, [processingKey]);
+    const job = sharing.job;
+    // On mount a receipt may already be older than a moderation decision.
+    // The list is authoritative until a new save or submission finishes here.
+    if (observedSubmission.current === job) return;
+    observedSubmission.current = job;
+    if (!job || job.phase === "confirm") return;
+    const id = job.generation.id;
+    if (job.entry || job.saved) submissionsDuringRead.current?.set(id, job);
+    const cached = savedEditsRef.current[id];
+    if (job.saved && (!cached || cached.revision === latestEdit(job.generation)?.revision)) {
+      savedEditsRef.current[id] = job.edit;
+    }
+    setItems((prev) => prev.map((item) => mergeSubmission(item, job)));
+    setLightbox((item) => item && mergeSubmission(item, job));
+  }, [sharing.job]);
+
+  useEffect(() => {
+    if (error && !editorOpen && !lightbox) {
+      alertRef.current?.scrollIntoView({ block: "center" });
+    }
+  }, [error, editorOpen, lightbox]);
 
   const lightboxOpen = !!lightbox;
   useDialogA11y({
@@ -460,33 +469,32 @@ export default function HistoryPage({ config, user, refreshUser }) {
   });
 
   const retentionDays = config?.historyRetentionDays ?? 14;
+  const readyEmail = config?.emailEnabled && user?.email &&
+    !String(user.email).toLowerCase().endsWith("@oauth.local");
 
-  const previewSrc = (item) => {
-    if (!item) return "";
-    if (item.thumb_url) {
-      return thumbRetries[item.id] ? `${item.thumb_url}?generate=1` : item.thumb_url;
-    }
-    return item.file_url || "";
-  };
+  const previewSrc = (item) => generationPreviewUrl(item) || item?.file_url || "";
+  const originalSrc = (item) => item.mode === "free"
+    ? (item.id === accepted?.generation.id ? trialOriginal : "")
+    : item.original_url;
 
   const compareEntries = items
-    .filter((item) => item.mode !== "free" && item.file_available && item.original_url)
+    .filter((item) => item.file_available && originalSrc(item))
     .map((item) => ({
       id: item.id,
       title: item.original_filename || "Enhanced photo",
       note: formatDateTime(item.created_at),
       label: "My photos",
-      beforeSrc: item.original_url,
-      afterSrc: item.thumb_url || item.file_url || previewSrc(item),
-      beforeThumb: item.original_url,
+      beforeSrc: originalSrc(item),
+      afterSrc: previewSrc(item),
+      beforeThumb: originalSrc(item),
       afterThumb: previewSrc(item),
-      // Compare shows the unedited pair. Keep downloads with the private photo.
     }));
   const compareIndex = compareId
     ? compareEntries.findIndex((entry) => entry.id === compareId)
     : -1;
 
   const reportError = (message, downloadId = null) => {
+    setAppendFailed(false);
     setFailedDownloadId(downloadId);
     setError(message || "Something went wrong.");
     if (/expired|no longer available/i.test(message || "")) load(0);
@@ -494,26 +502,23 @@ export default function HistoryPage({ config, user, refreshUser }) {
 
   const retryLoad = () => {
     if (loading || loadingMore) return;
-    if (items.length > 0 && hasMore) load(nextOffset, true);
+    if (appendFailed) load(nextOffset, true);
     else load(0);
   };
 
   const handleThumbError = (item) => {
-    if (item.thumb_url && !thumbRetries[item.id]) {
-      setThumbRetries((prev) => ({ ...prev, [item.id]: true }));
-      return;
-    }
     setBrokenIds((prev) => ({ ...prev, [item.id]: true }));
   };
 
   const openCompare = (item) => {
-    if (!item?.file_available || !item?.original_url) return;
+    if (!item?.file_available || !originalSrc(item)) return;
     setLightbox(null);
     setCompareId(item.id);
   };
 
   const updateItemEdit = (genId, savedEdit) => {
     if (!genId || !savedEdit) return;
+    if (sharing.job?.phase === "error" && sharing.job.generation.id === genId) sharing.dismiss();
     savedEditsRef.current[genId] = savedEdit;
     const apply = (entry) =>
       entry && entry.id === genId ? { ...entry, edits: [savedEdit] } : entry;
@@ -537,7 +542,8 @@ export default function HistoryPage({ config, user, refreshUser }) {
     if (!item?.file_available || editorLoadingId || activeDownload || item.mode === "free") return;
     setEditorLoadingId(item.id);
     setSavedNotice("");
-    setShowcasePreview("");
+    const request = new AbortController();
+    mediaRequest.current = request;
     try {
       // Let a draft save that was flushed while closing the editor settle
       // before restoring the saved recipe.
@@ -545,8 +551,10 @@ export default function HistoryPage({ config, user, refreshUser }) {
       // Older results can lack dimensions. Never mistake the thumbnail
       // dimensions for the enhanced photo when saving an Original crop.
       const hasSize = Number(item.result_width) > 0 && Number(item.result_height) > 0;
-      const bytes = await (hasSize ? fetchGenerationPreviewBytes(item) : fetchGenerationBytes(item));
+      const readImage = hasSize ? fetchGenerationPreviewBytes : fetchGenerationBytes;
+      const bytes = await readImage(item, { signal: request.signal });
       const image = await loadImageFromBlob(bytes);
+      if (!availableRef.current) return;
       const outW = hasSize ? Number(item.result_width) : image.naturalWidth;
       const outH = hasSize ? Number(item.result_height) : image.naturalHeight;
       const current = savedEditsRef.current[item.id] || latestEdit(item);
@@ -586,15 +594,14 @@ export default function HistoryPage({ config, user, refreshUser }) {
     const genId = item.id;
     const local = normalizeLocalEdit(nextEdit);
     const body = buildEditPayload(local);
-    // Closing the editor flushes asynchronously. Hide the previous Download
-    // action immediately so it cannot export a newly changed draft.
+    // Closing flushes asynchronously. Show the draft immediately. Shortcuts
+    // wait for its persisted revision before rendering or publishing.
     updateItemEdit(genId, { ...body, watermark_config: body.watermark, finalized: false });
     setSavedNotice("");
     return enqueueEditTask(async () => {
-      const data = await api(`/api/generations/${genId}/edits`, {
-        method: "POST",
-        body,
-      });
+      const data = await withRequestTimeout(null, 30000, (signal) =>
+        api(`/api/generations/${genId}/edits`, { method: "POST", body, signal })
+      );
       const saved = data?.edit || null;
       if (saved) updateItemEdit(genId, saved);
       return saved;
@@ -614,10 +621,9 @@ export default function HistoryPage({ config, user, refreshUser }) {
     setEditorSaving(true);
     try {
       return await enqueueEditTask(async () => {
-        const data = await api(`/api/generations/${genId}/finalize`, {
-          method: "POST",
-          body,
-        });
+        const data = await withRequestTimeout(null, 30000, (signal) =>
+          api(`/api/generations/${genId}/finalize`, { method: "POST", body, signal })
+        );
         const saved = data?.edit
           ? {
               ...data.edit,
@@ -637,7 +643,7 @@ export default function HistoryPage({ config, user, refreshUser }) {
   // NOT re-save: POST /edits would clear finalized_at. /render requires the
   // latest saved edit to already be finalized.
   const handleHistoryEditorDownload = async (nextEdit) => {
-    if (!editorTarget?.item || editorApplying) return;
+    if (!editorTarget?.item || editorApplying || sharing.busy) return;
     const item = editorTarget.item;
     const local = normalizeLocalEdit(nextEdit);
     setEditorApplying(true);
@@ -648,10 +654,13 @@ export default function HistoryPage({ config, user, refreshUser }) {
       startedAt: Date.now(),
       estimateMs: 8000,
     });
+    const request = new AbortController();
+    mediaRequest.current = request;
     try {
-      const { blob, filename } = await apiBlob(`/api/generations/${item.id}/render`, {
-        method: "POST",
-        body: { ...buildEditPayload(local), format: "png" },
+      const current = savedEditsRef.current[item.id] || latestEdit(item);
+      const result = await downloadSavedPhoto(item, current, {
+        signal: request.signal,
+        payload: buildEditPayload(local),
         onProgress: ({ loaded, total }) => {
           setEditorProgress((prev) => ({
             phase: "downloading",
@@ -661,120 +670,104 @@ export default function HistoryPage({ config, user, refreshUser }) {
           }));
         },
       });
-      setEditorProgress((prev) => ({
-        phase: "finishing",
-        loaded: blob.size,
-        total: blob.size,
-        startedAt: prev?.startedAt || Date.now(),
-      }));
-      const base = (item.original_filename || "image").replace(/\.[^.]+$/, "");
-      const finalName = filename || `${base}-8image-edited.png`;
-      downloadBlob(blob, finalName);
       setSavedNotice("Final image saved and downloaded.");
-      return {
-        filename: finalName,
-        size: blob.size,
-        width: local.outW,
-        height: local.outH,
-      };
+      return result;
     } finally {
       setEditorApplying(false);
       setEditorProgress(null);
     }
   };
 
-  // Community share/update is only reachable from the editor's Finish step
-  // (or its post-download view). Close the editor and open the modal in create
-  // or update mode depending on the generation's showcase state.
-  const openShowcaseFromEditor = (payload) => {
-    const baseItem = editorTarget?.item;
-    if (!baseItem) return;
-    const fresh = items.find((entry) => entry.id === baseItem.id) || baseItem;
-    const action = showcaseActionFor(fresh);
-    if (!action) return;
-    // The editor passes the unbranded final-edit preview (1000px data URL);
-    // tolerate a bare string too. Fall back to generation media in the modal.
-    const preview = typeof payload === "string" ? payload : payload?.previewSrc;
-    setShowcasePreview(typeof preview === "string" ? preview : "");
-    setEditorOpen(false);
-    setEditorTarget(null);
-    setEditorProgress(null);
-    setDownloadSuccess(null);
-    setShowcaseUpdate(action.update);
-    setShowcaseTarget(fresh);
-  };
-
-  const closeShowcaseModal = useCallback(() => {
-    setShowcaseTarget(null);
-    setShowcaseUpdate(false);
-    setShowcasePreview("");
-  }, []);
-
-  const handleShowcaseSubmitted = (data) => {
-    const entry = data?.entry;
-    const entryId = entry?.id || null;
-    const status = entry?.status || "pending";
-    const genId = entry?.generation_id || showcaseTarget?.id || null;
-    const applyShowcaseUpdate = (item) =>
-      item && item.id === genId
-        ? {
-            ...item,
-            showcase: {
-              ...(item.showcase || {}),
-              eligible: false,
-              status,
-              entry_id: entryId || item.showcase?.entry_id || null,
-              can_update: true,
-              reason: "already_submitted",
-              display_name:
-                entry?.display_name ?? "",
-              caption: entry?.caption ?? "",
-            },
-          }
-        : item;
-    if (genId) {
-      setItems((prev) => prev.map(applyShowcaseUpdate));
-      setLightbox((prev) => (prev ? applyShowcaseUpdate(prev) : prev));
-    }
-    if (data?.user) {
-      setUserOverride(data.user);
-      if (typeof refreshUser === "function") {
-        Promise.resolve(refreshUser(data.user)).catch(() => {});
+  // Editor and card actions lead to the same explicit consent form. The
+  // preview uses the same geometry as the private edit, without branding.
+  const openCommunity = async (item, captured = "") => {
+    const action = showcaseActionFor(item);
+    if (!action || sharing.busy || openingShare || activeDownload) return;
+    setOpeningShare(item.id);
+    setSavedNotice("");
+    setError("");
+    const request = new AbortController();
+    mediaRequest.current = request;
+    try {
+      await editQueueRef.current;
+      if (!availableRef.current) return;
+      const edit = savedEditsRef.current[item.id] || latestEdit(item);
+      let preview = captured;
+      if (edit && !preview) {
+        const bytes = await fetchGenerationPreviewBytes(item, { signal: request.signal });
+        const image = await loadImageFromBlob(bytes);
+        if (!availableRef.current) return;
+        const canvas = renderEditedCanvas(image, editorEditFromSaved(edit), 1000, null);
+        preview = canvas.toDataURL("image/jpeg", 0.86);
+        canvas.width = canvas.height = 0;
       }
-    }
-    if (entry) {
-      setSavedNotice(communityPostNotice(entry, showcaseUpdate));
-    } else if (data?.message) {
-      setSavedNotice(
-        communityMessage(data.message, "Shared with the Community.")
-      );
+      setEditorOpen(false);
+      setEditorTarget(null);
+      setEditorProgress(null);
+      setDownloadSuccess(null);
+      setLightbox(null);
+      sharing.open({
+        generation: item,
+        edit,
+        previewSrc: preview || previewSrc(item),
+        update: action.update,
+      });
+    } catch (err) {
+      setLightbox(null);
+      reportError(err.message || "Couldn’t open this photo for sharing. Please try again.");
+    } finally {
+      setOpeningShare(null);
     }
   };
 
-  const downloadPhoto = async (item) => {
-    if (!item?.file_available || activeDownload || editorLoadingId || editorApplying || editorSaving) return;
+  const downloadPhoto = async (item, confirmDraft = false) => {
+    if (!item?.file_available || activeDownload || editorLoadingId || openingShare || editorApplying || editorSaving) return;
     const trial = item.mode === "free";
-    if (!trial && !latestEdit(item)?.finalized) return;
+    const current = trial ? null : savedEditsRef.current[item.id] || latestEdit(item);
+    if (current && !current.finalized && !confirmDraft) {
+      setLightbox(null);
+      setDraftDownload({ item, edit: current });
+      return;
+    }
+    setDraftDownload(null);
     setError("");
     setSavedNotice("");
     setFailedDownloadId(null);
     setActiveDownload({
       id: item.id,
-      label: trial ? "Preparing your watermarked 8K photo" : "Preparing your saved photo",
-      estimateMs: trial ? 4800 : 8000,
+      label: trial ? "Preparing your watermarked 8K photo" : "Preparing your photo",
+      estimateMs: current ? 8000 : 4800,
     });
+    const request = new AbortController();
+    mediaRequest.current = request;
     try {
-      if (!trial) {
-        await editQueueRef.current;
+      await editQueueRef.current;
+      if (!availableRef.current) return;
+      let saved = trial ? null : savedEditsRef.current[item.id] || latestEdit(item);
+      if (saved && !saved.finalized) {
+        if (!confirmDraft) {
+          setLightbox(null);
+          setDraftDownload({ item, edit: saved });
+          return;
+        }
+        saved = await saveCurrentPhoto(item, saved, request.signal);
         if (!availableRef.current) return;
-        const saved = savedEditsRef.current[item.id] || latestEdit(item);
-        const result = await downloadSavedPhoto(item, saved);
+        updateItemEdit(item.id, saved);
+      }
+      if (saved) {
+        const result = await downloadSavedPhoto(item, saved, { signal: request.signal });
         setLightbox(null);
         setDownloadSuccess(result);
         return;
       }
+      // An untouched result is already the full PNG. There is no edit to
+      // bake or finalize, and the authenticated /file route has the master.
       const base = (item.original_filename || "image").replace(/\.[^.]+$/, "");
-      const blob = await fetchGenerationBytes(item);
+      const blob = await fetchGenerationBytes(
+        item.result_width ? { ...item, direct_available: false } : item,
+        { signal: request.signal }
+      );
+      if (!availableRef.current) return;
       const filename = `${base}-8image-8k.png`;
       downloadBlob(blob, filename);
       setLightbox(null);
@@ -783,14 +776,14 @@ export default function HistoryPage({ config, user, refreshUser }) {
         size: blob.size,
         width: item.result_width,
         height: item.result_height,
-        message: "Watermarked 8K PNG downloaded.",
+        message: trial ? "Watermarked 8K PNG downloaded." : "Your enhanced 8K PNG was downloaded.",
       });
     } catch (err) {
+      if (!availableRef.current) return;
       setLightbox(null);
-      if (err.code === "edit_not_finalized") {
-        // Another tab may have turned this saved photo back into a draft.
+      if (err.code === "edit_not_finalized" || err.code === "edit_changed") {
         await load(0);
-        setError("Your photo has changed. Open the latest draft and choose Save photo in Finish.");
+        setError("This photo changed. Review the latest version before downloading.");
       } else {
         reportError(err.message || "Could not download your photo.", item.id);
       }
@@ -803,15 +796,17 @@ export default function HistoryPage({ config, user, refreshUser }) {
     <PrivatePhotoActions
       surface={surface}
       trial={item.mode === "free"}
-      saved={!!latestEdit(item)?.finalized}
-      disabled={!!activeDownload || !!editorLoadingId || editorSaving || editorApplying || loading}
+      edit={latestEdit(item)}
+      share={showcaseActionFor(item)}
+      submitting={sharing.busy}
+      targetBusy={sharing.busy && sharing.job.generation.id === item.id}
+      disabled={!!activeDownload || !!editorLoadingId || !!openingShare || editorSaving || editorApplying || loading}
       downloading={activeDownload?.id === item.id}
-      opening={editorLoadingId === item.id}
+      opening={editorLoadingId === item.id ? "edit" : openingShare === item.id ? "share" : null}
       onDownload={() => downloadPhoto(item)}
       onEdit={() => openHistoryEditor(item)}
-      onCompare={surface === "lightbox" && item.mode !== "free" && item.original_url
-        ? () => openCompare(item)
-        : null}
+      onShare={() => openCommunity(item)}
+      onCompare={surface === "lightbox" && originalSrc(item) ? () => openCompare(item) : null}
     />
   );
 
@@ -825,44 +820,53 @@ export default function HistoryPage({ config, user, refreshUser }) {
   const editorShowcaseAction = showcaseActionFor(editorItem);
 
   return (
-    <div className="flex flex-col gap-3.5 sm:gap-6">
-      <PageHeading
-        inlineActions
-        eyebrow="Library"
-        title="My photos"
-        description={
-          <>
-            {total > 0 && `${total} photo${total === 1 ? "" : "s"} · `}
-            Download your photos within {retentionDays} days of enhancement.
-          </>
-        }
-        actions={
-          <>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => load(0)}
-              className="min-h-11 px-2.5 sm:px-3.5"
-              disabled={loading || !!activeDownload || !!editorLoadingId}
-            >
-              {loading ? (
-                <InlineProgress active estimateMs={1600} />
-              ) : (
-                <RefreshCw className="h-3.5 w-3.5" />
-              )}
-              Refresh
-            </Button>
-            <ActionHelp label="Refresh">Check for new photos and your most recent edits.</ActionHelp>
-          </>
-        }
-      />
+    <div className="photo-library flex flex-col gap-2.5 sm:gap-4">
+      <div className="photo-topline flex flex-col gap-2.5 sm:gap-4">
+        <PageHeading
+          inlineActions
+          title="My photos"
+          description={
+            <>
+              {total > 0 && `${total} photo${total === 1 ? "" : "s"} · `}
+              Download within {retentionDays} days.
+            </>
+          }
+          actions={
+            <>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => load(0)}
+                aria-label="Refresh"
+                className="min-h-11 min-w-11 px-2.5 sm:px-3.5"
+                disabled={loading || !!activeDownload || !!editorLoadingId}
+              >
+                {loading ? (
+                  <InlineProgress active estimateMs={1600} />
+                ) : (
+                  <RefreshCw className="h-3.5 w-3.5" />
+                )}
+                <span className="refresh-label">Refresh</span>
+              </Button>
+              <ActionHelp label="Refresh">Check for new photos and your most recent edits.</ActionHelp>
+            </>
+          }
+        />
 
-      <ShowcaseCreditBadge user={showcaseUser} />
+        <ShowcaseCreditBadge user={showcaseUser} />
+      </div>
+
+      {delayed && (
+        <p role="status" className="text-sm text-amber-300">
+          Reconnecting to check your photo. You don’t need to upload it again.
+        </p>
+      )}
 
       {error && (
         <div
           role="alert"
+          ref={alertRef}
           className="flex flex-wrap items-center gap-2 rounded-xl border border-red-500/30 bg-red-500/5 px-3.5 py-2.5 text-sm text-red-300"
         >
           <AlertCircle className="h-4 w-4 shrink-0" />
@@ -874,7 +878,7 @@ export default function HistoryPage({ config, user, refreshUser }) {
             disabled={loading || !!activeDownload}
             onClick={failedDownload ? () => downloadPhoto(failedDownload) : retryLoad}
           >
-            {failedDownload ? "Retry download" : "Reload photos"}
+            {failedDownload ? "Retry download" : appendFailed ? "Retry loading more" : "Reload photos"}
           </Button>
         </div>
       )}
@@ -901,7 +905,7 @@ export default function HistoryPage({ config, user, refreshUser }) {
       )}
 
       {loading && items.length === 0 ? (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        <div className="photo-grid grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {Array.from({ length: 6 }).map((_, i) => (
             <div key={i} className="overflow-hidden rounded-2xl border border-border bg-card/60">
               <div className="w-full animate-pulse bg-white/[0.04] pb-[75%]" />
@@ -930,7 +934,7 @@ export default function HistoryPage({ config, user, refreshUser }) {
         </div>
       ) : (
         <>
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          <div className="photo-grid grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
             {items.map((item) => {
               const meta = modeMeta(item.mode);
               const ModeIcon = meta.icon;
@@ -940,8 +944,8 @@ export default function HistoryPage({ config, user, refreshUser }) {
               const currentEdit = readOnly ? null : latestEdit(item);
               const previewDisplay = previewSrc(item);
               return (
-                <Card key={item.id} className="flex min-w-0 flex-col overflow-hidden rounded-2xl">
-                  <div className="relative w-full shrink-0 overflow-hidden bg-black/60">
+                <Card key={item.id} data-testid="history-card" data-generation-id={item.id} className="flex min-w-0 flex-col overflow-hidden rounded-2xl">
+                  <div className="photo-preview relative w-full shrink-0 overflow-hidden bg-black/60">
                     <div aria-hidden="true" className="w-full pb-[75%]" />
                     <div className="absolute inset-0 flex items-center justify-center">
                       {item.file_available && !brokenIds[item.id] && previewDisplay ? (
@@ -954,11 +958,6 @@ export default function HistoryPage({ config, user, refreshUser }) {
                             onError={() => handleThumbError(item)}
                             onClick={() => setLightbox(item)}
                           />
-                          {thumbRetries[item.id] && !brokenIds[item.id] && (
-                            <span className="pointer-events-none absolute bottom-2 right-2 inline-flex items-center gap-1 rounded-full border border-white/15 bg-black/70 px-2 py-0.5 text-[10px] text-muted-foreground">
-                              <InlineProgress active estimateMs={1800} /> Building preview
-                            </span>
-                          )}
                           <div className="absolute right-2 top-2 flex items-center gap-0.5 rounded-full bg-black/70 pr-1 backdrop-blur-sm">
                             <button
                               type="button"
@@ -973,7 +972,7 @@ export default function HistoryPage({ config, user, refreshUser }) {
                           </div>
                           <span
                             className={cn(
-                              "absolute left-2 top-2 inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium backdrop-blur-sm",
+                              "photo-watermark-badge absolute left-2 top-2 inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium backdrop-blur-sm",
                               item.watermark
                                 ? "border-orange-500/40 bg-black/70 text-orange-300"
                                 : "border-emerald-500/30 bg-black/70 text-emerald-300"
@@ -996,6 +995,7 @@ export default function HistoryPage({ config, user, refreshUser }) {
                       ) : (
                         <StatusPlaceholder
                           item={item}
+                          onRetry={() => setBrokenIds((prev) => ({ ...prev, [item.id]: false }))}
                           failedToLoad={!!brokenIds[item.id]}
                           retentionDays={retentionDays}
                         />
@@ -1003,7 +1003,17 @@ export default function HistoryPage({ config, user, refreshUser }) {
                     </div>
                   </div>
 
-                  <div className="flex flex-1 flex-col gap-2.5 p-3.5">
+                  <div className="flex min-w-0 flex-1 flex-col gap-2 p-3 sm:p-3.5">
+                    {item.status === "success" && item.file_available && (
+                      <>
+                        {photoActions(item, "history")}
+                        {readOnly && (
+                          <p className="text-xs leading-relaxed text-zinc-400">
+                            Free trial photos are download only. Editing and Community sharing are available on paid photos.
+                          </p>
+                        )}
+                      </>
+                    )}
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span
                         className={cn(
@@ -1014,7 +1024,7 @@ export default function HistoryPage({ config, user, refreshUser }) {
                         <ModeIcon className="h-3 w-3" />
                         {meta.label}
                       </span>
-                      {item.status === "success" && item.duration_seconds != null && (
+                      {item.status === "success" && Number(item.duration_seconds) > 0 && (
                         <span className="text-[10px] text-muted-foreground">
                           {formatDuration(item.duration_seconds)}
                         </span>
@@ -1050,24 +1060,16 @@ export default function HistoryPage({ config, user, refreshUser }) {
                         {item.error}
                       </p>
                     )}
-                    {item.status === "success" && item.original_filename && (
+                    {item.original_filename && (
                       <p className="truncate text-[11px] text-muted-foreground">
                         {item.original_filename}
                       </p>
                     )}
 
-                    {item.status === "success" && item.file_available ? (
-                      <div className="mt-auto flex flex-wrap items-center gap-1.5 pt-1">
-                        {photoActions(item, "history")}
-                      </div>
-                    ) : (
-                      <div className="mt-auto pt-1 text-[10px] uppercase tracking-wider text-muted-foreground/60">
-                        {item.status === "processing"
-                          ? "In progress"
-                          : item.file_expired
-                          ? "Expired"
-                          : "No file"}
-                      </div>
+                    {item.status === "processing" && (
+                      <p className="text-xs leading-relaxed text-zinc-400">
+                        You can leave this page.{readyEmail ? " We’ll email you when it’s ready." : " Check back here any time."}
+                      </p>
                     )}
                     <span className="text-[10px] text-muted-foreground/80">
                       {formatDateTime(item.created_at)}
@@ -1159,7 +1161,7 @@ export default function HistoryPage({ config, user, refreshUser }) {
                 </span>
               )}
             </div>
-            <div className="flex w-full flex-wrap items-center justify-center gap-2 sm:w-auto">
+            <div className="w-full max-w-sm">
               {photoActions(lightbox, "lightbox")}
             </div>
           </div>
@@ -1177,18 +1179,21 @@ export default function HistoryPage({ config, user, refreshUser }) {
         user={user || fetchedUser}
         signedIn={!!(user || fetchedUser)}
         onUserUpdated={refreshUser}
-        title="Edit & download"
-        subtitle="Drafts save automatically. In Finish, choose Save photo to download or share."
+        title="Edit photo"
+        subtitle="Drafts save automatically. Choose Finish to save your changes."
         onDraftSave={handleHistoryEditorDraftSave}
         onFinalize={handleHistoryEditorFinalize}
         onDownload={handleHistoryEditorDownload}
+        communityBusy={sharing.busy}
         onCancel={closeHistoryEditor}
         applying={editorApplying}
         applyingProgress={editorProgress}
         applyingLabel="Downloading your photo…"
         applyingProgressLabel="Preparing your PNG"
         errorMessage={editorApplying || editorSaving ? "" : error}
-        onSuccessSubmit={editorShowcaseAction ? openShowcaseFromEditor : null}
+        onSuccessSubmit={editorShowcaseAction
+          ? (payload) => openCommunity(editorItem, payload?.previewSrc)
+          : null}
         successSubmitLabel={editorShowcaseAction?.label || "Share with Community"}
         originalDownloadUrl={editorItem?.original_download_url || undefined}
         rawDownloadUrl={editorItem?.download_url || undefined}
@@ -1227,20 +1232,37 @@ export default function HistoryPage({ config, user, refreshUser }) {
         onClose={() => setDownloadSuccess(null)}
       />
 
-      <ShowcaseSubmitModal
-        open={!!showcaseTarget}
-        generation={showcaseTarget}
-        update={showcaseUpdate}
-        initialName={
-          showcaseUpdate ? showcaseTarget?.showcase?.display_name || "" : ""
-        }
-        initialCaption={
-          showcaseUpdate ? showcaseTarget?.showcase?.caption || "" : ""
-        }
-        previewSrc={showcasePreview}
-        onClose={closeShowcaseModal}
-        onSubmitted={handleShowcaseSubmitted}
-      />
+      <Modal
+        open={!!draftDownload}
+        title="Save this draft?"
+        onClose={() => setDraftDownload(null)}
+        className="max-w-sm"
+      >
+        {draftDownload && (
+          <div className="space-y-4">
+            <HistoryPreview
+              src={previewSrc(draftDownload.item)}
+              edit={draftDownload.edit}
+              logoImage={profileLogoImage}
+              alt="Draft preview"
+              className="max-h-[28dvh] w-full rounded-lg bg-black object-contain"
+            />
+            <p className="text-sm leading-relaxed text-zinc-300">
+              Save your changes in My photos and download the full-resolution PNG. You can edit it again later.
+            </p>
+            <div className="flex flex-wrap items-center justify-end gap-1">
+              <Button variant="ghost" size="sm" className="min-h-11" onClick={() => setDraftDownload(null)}>
+                Cancel
+              </Button>
+              <Button size="sm" className="min-h-11" data-testid="save-and-download"
+                onClick={() => downloadPhoto(draftDownload.item, true)}>
+                Save &amp; download
+              </Button>
+              <ActionHelp label="Save & download">Save this draft and download it with your edits and any branding. No tokens are used.</ActionHelp>
+            </div>
+          </div>
+        )}
+      </Modal>
     </div>
   );
 }

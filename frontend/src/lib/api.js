@@ -14,6 +14,35 @@ export class ApiError extends Error {
   }
 }
 
+// Bound both the connection and the response body. An active 8K transfer
+// renews its idle timer, while an abandoned tab can cancel every fetch.
+export async function withRequestTimeout(signal, idleMs, run) {
+  if (signal?.aborted) throw new DOMException("Cancelled", "AbortError");
+  const controller = new AbortController();
+  const cancel = () => controller.abort();
+  let idleTimer;
+  const onProgress = () => {
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(cancel, idleMs);
+  };
+  signal?.addEventListener("abort", cancel, { once: true });
+  const deadline = setTimeout(cancel, 10 * 60 * 1000);
+  onProgress();
+  try {
+    return await run(controller.signal, onProgress);
+  } catch (error) {
+    if (signal?.aborted) throw new DOMException("Cancelled", "AbortError");
+    if (controller.signal.aborted) {
+      throw new Error("Loading your photo timed out. Check your connection and try again.");
+    }
+    throw error;
+  } finally {
+    clearTimeout(idleTimer);
+    clearTimeout(deadline);
+    signal?.removeEventListener("abort", cancel);
+  }
+}
+
 /**
  * Fetch wrapper: same-origin cookies, JSON encoding for plain objects,
  * automatic X-CSRF-Token header on state-changing calls, and normalized errors.

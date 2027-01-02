@@ -4,9 +4,7 @@ import {
   Upload,
   Sparkles,
   RotateCcw,
-  Crop,
   RefreshCw,
-  CheckCircle2,
   AlertCircle,
   Image as ImageIcon,
   Maximize2,
@@ -20,40 +18,19 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
-import { ImageEditor } from "@/components/ImageEditor";
 import { ActionHelp } from "@/components/PhotoActions";
-import { downloadSavedPhoto, PrivatePhotoActions } from "@/components/PrivatePhotoActions";
-import { DownloadSuccessModal } from "@/components/DownloadSuccessModal";
-import {
-  RenderProgress,
-  readAverageRenderSeconds,
-  recordRenderSeconds,
-} from "@/components/RenderProgress";
-import { BusyProgress, InlineProgress } from "@/components/ProgressBar";
+import { BusyProgress, InlineProgress, ProgressBar } from "@/components/ProgressBar";
 import { CaptchaWidget } from "@/components/CaptchaWidget";
-import ShowcaseSubmitModal from "@/components/ShowcaseSubmitModal";
-import { api, apiBlob, formatBytes, navigate, setCsrfToken, sleep } from "@/lib/api";
+import { api, formatBytes, navigate, setCsrfToken, sleep } from "@/lib/api";
 import { getDeviceToken } from "@/lib/device";
 import {
-  canvasToBlob,
   convertHeicOnServer,
-  downloadBlob,
-  editorEditFromSaved,
   fetchJsonUpload,
-  fetchGenerationBytes,
   materializeUploadFile,
   optimizeImageForUpload,
   xhrUpload,
 } from "@/lib/media";
-import {
-  ORIGINAL_PRESET,
-  defaultEdit,
-  formatUnitPrice,
-  renderEditedCanvas,
-} from "@/lib/editor";
-import { ensureWatermarkFont, normalizeWatermarkConfig } from "@/lib/watermark";
-import { loadImageFromUrl, profileLogoUrl } from "@/lib/branding";
-import { communityMessage, communityPostNotice } from "@/lib/community";
+import { formatUnitPrice } from "@/lib/editor";
 import { useDialogA11y } from "@/lib/dialogA11y";
 import { cn } from "@/lib/utils";
 
@@ -141,87 +118,30 @@ function initialDiag() {
   };
 }
 
-function publicGalleryStatusLabel(status) {
-  switch (status) {
-    case "pending":
-      return "Pending review";
-    case "approved":
-      return "Approved";
-    case "published":
-      return "Published";
-    case "rejected":
-      return "Not selected";
-    case "unpublished":
-      return "Unpublished";
-    default:
-      return status || "";
-  }
-}
-
-async function waitForGeneration(id, aliveRef) {
-  const deadline = Date.now() + 9 * 60 * 1000;
-  while (Date.now() < deadline) {
-    await sleep(2000);
-    if (!aliveRef.current) throw new Error("__cancelled__");
-    const data = await api(`/api/generations/${id}`);
-    const gen = data.generation;
-    if (gen.status === "success" || gen.status === "failed") return gen;
-  }
-  const timeoutErr = new Error(
-    "This is taking longer than expected. Check My photos in a moment — your result will appear there."
-  );
-  timeoutErr.name = "PollTimeoutError";
-  timeoutErr.code = "poll_timeout";
-  // Ambiguous: the generation may still be running server-side, so retries
-  // keep the same idempotency key to resume polling instead of re-generating.
-  timeoutErr.ambiguous = true;
-  throw timeoutErr;
-}
-
-export default function GeneratorPage({ user, refreshUser, config }) {
+export default function GeneratorPage({ user, refreshUser, config, onAccepted }) {
   const fileInputRef = useRef(null);
   const aliveRef = useRef(true);
   const [selectedFile, setSelectedFile] = useState(null);
   const [originalUrl, setOriginalUrl] = useState(null);
-  const [outputBlob, setOutputBlob] = useState(null);
-  const [outputUrl, setOutputUrl] = useState(null);
   const [isConverting, setIsConverting] = useState(false);
 
-  // Editor state (applied to the final generated image)
-  const [baseImage, setBaseImage] = useState(null);
-  const [edit, setEdit] = useState(null);
-  const [editorOpen, setEditorOpen] = useState(false);
-  const [editedPreviewUrl, setEditedPreviewUrl] = useState(null);
-  const [editedDims, setEditedDims] = useState(null);
-  const [isExporting, setIsExporting] = useState(false);
-  const [currentGeneration, setCurrentGeneration] = useState(null);
-  const [savingEdit, setSavingEdit] = useState(false);
-  const [editorApplying, setEditorApplying] = useState(false);
-  const [editorProgress, setEditorProgress] = useState(null);
-  const [downloadSuccess, setDownloadSuccess] = useState(null);
-  const [profileLogoImage, setProfileLogoImage] = useState(null);
   const [captchaToken, setCaptchaToken] = useState("");
   const [captchaKey, setCaptchaKey] = useState(0);
   const [freeBlocked, setFreeBlocked] = useState(false);
-  const uploadedThumbRef = useRef(null);
 
   const [isDragging, setIsDragging] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
-  const [processingStartedAt, setProcessingStartedAt] = useState(null);
-  const [renderAverage, setRenderAverage] = useState(() => readAverageRenderSeconds());
   const [status, setStatus] = useState({ type: "", message: "" });
-  const [lightbox, setLightbox] = useState(null);
+  const [previewOpen, setPreviewOpen] = useState(false);
   const lightboxDialogRef = useRef(null);
   const lightboxCloseRef = useRef(null);
 
   // Photo pick UX, huge-photo handling and diagnostics state.
   const enhanceButtonRef = useRef(null);
-  const enhancedCardRef = useRef(null);
   const processingRef = useRef(false);
   const filePrepRef = useRef(false);
   const selectedFileOwnedRef = useRef(false);
   const originalUrlRef = useRef(null);
-  const outputUrlRef = useRef(null);
   const csrfTokenRef = useRef("");
   const wakeLockRef = useRef(null);
   const wakeLockWantedRef = useRef(false);
@@ -232,24 +152,10 @@ export default function GeneratorPage({ user, refreshUser, config }) {
   const [photoMeta, setPhotoMeta] = useState(null);
   const [isOptimizing, setIsOptimizing] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(null);
+  const hasUploadProgress = uploadProgress > 0 && uploadProgress < 100;
   const [diag, setDiag] = useState(initialDiag);
-  const [showcaseOpen, setShowcaseOpen] = useState(false);
-  const [showcaseUpdate, setShowcaseUpdate] = useState(false);
-  // Unbranded final-edit preview from the editor (data URL) for the submit
-  // modal, so the confirmation shows exactly what becomes public.
-  const [showcasePreview, setShowcasePreview] = useState("");
   const [braveHelp, setBraveHelp] = useState(false);
   const [isPreparingPhoto, setIsPreparingPhoto] = useState(false);
-
-  // Latest generation, readable from async callbacks without stale closures.
-  const currentGenerationRef = useRef(null);
-  // Serializes draft/finalize requests so a debounced draft save can never
-  // land after a later finalize (which would clear finalized_at server-side).
-  const editQueueRef = useRef(Promise.resolve());
-  // Monotonic revision for local edit state: an older queued draft/finalize
-  // response must never overwrite a newer optimistic edit.
-  const editStateSeqRef = useRef(0);
-  currentGenerationRef.current = currentGeneration;
 
   const isAdmin = !!user?.is_admin;
   const tokenBalance = user?.token_balance ?? 0;
@@ -268,7 +174,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
   const freeCaptchaRequired =
     quotaMode === "free" && !freeBlocked && !!captcha.enabled && !!captcha.site_key;
   const isPhotoBusy = isConverting || isOptimizing || isPreparingPhoto;
-  const uploadBusy = isPhotoBusy || isProcessing || isExporting;
+  const uploadBusy = isPhotoBusy || isProcessing;
   const showingSelection = !!(selectedFile && originalUrl && !isPhotoBusy);
   const tokenPacks = Array.isArray(config?.tokenPacks) ? config.tokenPacks : [];
   const entryPack = tokenPacks.reduce((best, pack) => {
@@ -293,17 +199,6 @@ export default function GeneratorPage({ user, refreshUser, config }) {
   // Watermark policy is automatic: free trials always carry the watermark;
   // paid/admin results are always clean. There is no pre-generation switch.
   const watermarkOn = quotaMode === "free";
-  const activeWatermark = edit?.watermark?.enabled ? edit.watermark : null;
-  const promoActive = !!activeWatermark?.enabled;
-  // Free-trial results are watermarked and must not be cropped/rotated
-  // client-side (which could crop the watermark away). Paid and admin results
-  // remain fully editable. Fall back to the watermark flag when mode is
-  // missing on older payloads.
-  const freeTrialResult = !!currentGeneration && !isAdmin && (
-    currentGeneration.mode === "free" ||
-    ((!currentGeneration.mode || currentGeneration.mode === "free") &&
-      !!currentGeneration.watermark)
-  );
 
   useEffect(() => {
     aliveRef.current = true;
@@ -313,20 +208,12 @@ export default function GeneratorPage({ user, refreshUser, config }) {
         URL.revokeObjectURL(originalUrlRef.current);
         originalUrlRef.current = null;
       }
-      if (outputUrlRef.current) {
-        URL.revokeObjectURL(outputUrlRef.current);
-        outputUrlRef.current = null;
-      }
     };
   }, []);
 
   useEffect(() => {
     originalUrlRef.current = originalUrl;
   }, [originalUrl]);
-
-  useEffect(() => {
-    outputUrlRef.current = outputUrl;
-  }, [outputUrl]);
 
   // ── Diagnostics helpers ──────────────────────────────────────────────
   const patchDiag = (patch) => {
@@ -368,14 +255,18 @@ export default function GeneratorPage({ user, refreshUser, config }) {
   // and cache it here (and mirror it into api.js for the other calls).
   async function getCsrfToken({ force = false } = {}) {
     if (!force && csrfTokenRef.current) return csrfTokenRef.current;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 15000);
     try {
-      const data = await api("/api/auth/me");
-      if (data?.csrf_token) {
+      const data = await api("/api/auth/me", { signal: controller.signal });
+      if (aliveRef.current && data?.csrf_token) {
         csrfTokenRef.current = data.csrf_token;
         setCsrfToken(data.csrf_token);
       }
     } catch {
       // Keep the cached token; the upload will surface any real failure.
+    } finally {
+      clearTimeout(timeout);
     }
     return csrfTokenRef.current;
   }
@@ -384,7 +275,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
     getCsrfToken();
   }, []);
 
-  // ── Screen Wake Lock while enhancing ─────────────────────────────────
+  // Keep the screen awake until the server accepts the upload.
   async function acquireWakeLock() {
     wakeLockWantedRef.current = true;
     if (typeof navigator === "undefined" || !navigator.wakeLock?.request) return;
@@ -454,165 +345,16 @@ export default function GeneratorPage({ user, refreshUser, config }) {
     };
   }, []);
 
-  const scrollToEnhanced = () => {
-    const el = enhancedCardRef.current;
-    if (!el) return;
-    try {
-      const reduceMotion =
-        typeof window.matchMedia === "function" &&
-        window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      el.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "start" });
-    } catch {
-      // Older browsers may not support scrollIntoView options.
-    }
-  };
-
   useEffect(() => {
     setFreeBlocked(false);
   }, [user?.id]);
 
-  // Keep the signed-in user's profile logo available for live edited previews.
-  useEffect(() => {
-    const url = profileLogoUrl(user);
-    if (!url) {
-      setProfileLogoImage(null);
-      return undefined;
-    }
-    let cancelled = false;
-    loadImageFromUrl(url)
-      .then((img) => {
-        if (!cancelled) setProfileLogoImage(img);
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, [user?.id, user?.branding?.has_logo, user?.branding?.logo_version]);
-
   useDialogA11y({
-    open: !!lightbox,
-    onClose: () => setLightbox(null),
+    open: previewOpen,
+    onClose: () => setPreviewOpen(false),
     dialogRef: lightboxDialogRef,
     initialFocusRef: lightboxCloseRef,
   });
-
-  // Load the generated image for editing.
-  useEffect(() => {
-    if (!outputUrl) {
-      setBaseImage(null);
-      setEdit(null);
-      setEditorOpen(false);
-      setEditedPreviewUrl(null);
-      setEditedDims(null);
-      return;
-    }
-
-    let cancelled = false;
-    const img = new window.Image();
-    img.onload = () => {
-      if (cancelled) return;
-      setBaseImage(img);
-      const result = currentGenerationRef.current;
-      const restored = result?.edits?.at(-1);
-      setEdit(restored
-        ? editorEditFromSaved(restored)
-        : defaultEdit(result?.result_width || img.naturalWidth, result?.result_height || img.naturalHeight)
-      );
-      setEditorOpen(false);
-    };
-    img.onerror = () => {
-      if (cancelled) return;
-      setStatus({
-        type: "error",
-        message: "Could not load the enhanced image for editing.",
-      });
-    };
-    img.src = outputUrl;
-    return () => {
-      cancelled = true;
-    };
-  }, [outputUrl]);
-
-  // Store a small preview thumbnail for History so the grid never has to
-  // download the full 8K PNG from Kie.ai.
-  useEffect(() => {
-    if (!baseImage || !currentGeneration?.id) return;
-    // Watermarked results get a server-generated preview that already has the
-    // watermark baked in; never accept a client-made thumbnail for them.
-    if (currentGeneration.watermark) return;
-    const genId = currentGeneration.id;
-    if (uploadedThumbRef.current === genId) return;
-    const canvas = renderEditedCanvas(
-      baseImage,
-      defaultEdit(baseImage.naturalWidth, baseImage.naturalHeight),
-      1280
-    );
-    canvasToBlob(canvas, "image/jpeg", 0.82)
-      .then((blob) =>
-        api(`/api/generations/${genId}/thumb`, {
-          method: "POST",
-          body: blob,
-          headers: { "Content-Type": "image/jpeg" },
-        })
-      )
-      .then(() => {
-        uploadedThumbRef.current = genId;
-      })
-      .catch((err) => {
-        clientLog("warn", `thumbnail upload failed: ${err?.message || err}`);
-      });
-  }, [baseImage, currentGeneration]);
-
-  // Edited preview (rotation auto-zoom + crop + optional branding).
-  useEffect(() => {
-    if (!baseImage || !edit) {
-      setEditedPreviewUrl(null);
-      setEditedDims(null);
-      return;
-    }
-    if (freeTrialResult) {
-      // Never re-render a free-trial result: show the full watermarked PNG
-      // exactly as served so the user cannot produce an edited/clean preview.
-      setEditedPreviewUrl(null);
-      setEditedDims({
-        w: Math.max(1, baseImage.naturalWidth),
-        h: Math.max(1, baseImage.naturalHeight),
-      });
-      return undefined;
-    }
-    let cancelled = false;
-    const render = async () => {
-      if (activeWatermark) {
-        await ensureWatermarkFont(activeWatermark.font, activeWatermark.weight);
-      }
-      if (cancelled) return;
-      const canvas = renderEditedCanvas(
-        baseImage,
-        edit,
-        1400,
-        activeWatermark,
-        { logoImage: activeWatermark?.logo ? profileLogoImage : null }
-      );
-      setEditedPreviewUrl(canvas.toDataURL("image/jpeg", 0.92));
-      setEditedDims({
-        w: Math.max(1, Math.round(edit.outW)),
-        h: Math.max(1, Math.round(edit.outH)),
-      });
-    };
-    render();
-    return () => {
-      cancelled = true;
-    };
-  }, [baseImage, edit, activeWatermark, profileLogoImage, freeTrialResult]);
-
-  const resetOutput = () => {
-    if (outputUrlRef.current) {
-      URL.revokeObjectURL(outputUrlRef.current);
-      outputUrlRef.current = null;
-    }
-    setOutputUrl(null);
-    setOutputBlob(null);
-  };
 
   const handleFile = async (file) => {
     if (!file) return;
@@ -779,12 +521,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
       setSelectedFile(readyFile);
       setOriginalUrl(nextUrl);
       setPhotoMeta(meta);
-      setLightbox(null);
-      resetOutput();
-      setCurrentGeneration(null);
-      setShowcaseOpen(false);
-      setShowcaseUpdate(false);
-      setShowcasePreview("");
+      setPreviewOpen(false);
       setUploadProgress(null);
       failedNetworkKeyRef.current = null;
       failedNetworkFileRef.current = null;
@@ -831,7 +568,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
     handleFile(e.dataTransfer.files?.[0]);
   };
 
-  const runEnhance = async (options = {}) => {
+  const runEnhance = async () => {
     if (processingRef.current) return;
     if (!selectedFile) return;
     if (freeUnavailable) return;
@@ -843,16 +580,12 @@ export default function GeneratorPage({ user, refreshUser, config }) {
       return;
     }
 
-    // Idempotency key: one fresh key per user-initiated enhance attempt. After
-    // an ambiguous network failure (or a polling dropout) the same key is kept
-    // for the automatic retry and for a manual retry, so a request that actually
-    // reached the server is never generated/charged twice. Definitive failures
-    // (HTTP errors, generation failed) get a new key on the next attempt.
+    // Keep the same key across ambiguous upload failures. A retry of an
+    // accepted upload returns the original job without charging again.
     const reuseNetworkKey = !!(
       failedNetworkKeyRef.current && failedNetworkFileRef.current === selectedFile
     );
-    const idemKey =
-      options.idemKey || (reuseNetworkKey ? failedNetworkKeyRef.current : newIdempotencyKey());
+    const idemKey = reuseNetworkKey ? failedNetworkKeyRef.current : newIdempotencyKey();
 
     // A network retry replays the same key, which the server dedupes before the
     // single-use captcha check, so it doesn't need a fresh captcha token.
@@ -898,13 +631,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
 
     processingRef.current = true;
     setIsProcessing(true);
-    setProcessingStartedAt(Date.now());
-    setLightbox(null);
-    resetOutput();
-    setCurrentGeneration(null);
-    setShowcaseOpen(false);
-    setShowcaseUpdate(false);
-    setShowcasePreview("");
+    setPreviewOpen(false);
     setUploadProgress(0);
     setBraveHelp(false);
 
@@ -912,12 +639,8 @@ export default function GeneratorPage({ user, refreshUser, config }) {
     const online = typeof navigator !== "undefined" ? navigator.onLine : true;
     lastProgressLogRef.current = -1;
     setStatus({ type: "loading", message: "Preparing upload…" });
-    let braveBrowser = false;
-    try {
-      braveBrowser = await detectBrave();
-    } catch {
-      braveBrowser = false;
-    }
+    const braveBrowser = await detectBrave();
+    if (!aliveRef.current) return;
     const mobileUa =
       typeof navigator !== "undefined" &&
       /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || "");
@@ -944,9 +667,11 @@ export default function GeneratorPage({ user, refreshUser, config }) {
     );
     acquireWakeLock();
     let fileReadError = null;
+    let accepted = null;
 
     try {
       const deviceToken = await getDeviceToken();
+      if (!aliveRef.current) return;
       // Refresh the CSRF token right before uploading (falls back to cache).
       await getCsrfToken({ force: true });
       if (!aliveRef.current) throw new Error("__cancelled__");
@@ -1026,8 +751,9 @@ export default function GeneratorPage({ user, refreshUser, config }) {
             setUploadProgress(percent);
             setStatus({
               type: "loading",
-              message:
-                attempt > 1 ? `Retrying upload — ${percent}%…` : `Uploading ${percent}%…`,
+              message: percent >= 100
+                ? "Waiting for upload confirmation…"
+                : attempt > 1 ? "Retrying upload…" : "Uploading photo…",
             });
             // Throttle progress diagnostics to 25% milestones (plus 100%).
             const milestone = Math.floor(percent / 25) * 25;
@@ -1055,6 +781,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
             bad.name = "ApiError";
             bad.status = result.status;
             bad.code = "bad_response";
+            bad.ambiguous = true;
             throw bad;
           }
           break;
@@ -1120,14 +847,14 @@ export default function GeneratorPage({ user, refreshUser, config }) {
       }
       if (!aliveRef.current) throw new Error("__cancelled__");
 
-      // HTTP 202: the photo is stored and the background worker renders it.
-      // A free-trial captcha token is single-use, so reset it now.
+      // A new job or a replay with an ID is a confirmed upload.
+      // Keep the button locked until the history route takes over.
+      accepted = data;
       if (freeCaptchaRequired) {
         setCaptchaToken("");
         setCaptchaKey((k) => k + 1);
       }
       setUploadProgress(null);
-      if (data.user) refreshUser(data.user);
       failedNetworkKeyRef.current = null;
       failedNetworkFileRef.current = null;
 
@@ -1139,76 +866,9 @@ export default function GeneratorPage({ user, refreshUser, config }) {
           data.idempotent_replay ? 1 : 0
         }`
       );
-      patchDiag({ stage: "polling" });
-      const readyHint = readyEmailEnabled
-        ? "We'll email you when it's ready."
-        : "Your result will appear in My photos.";
-      setStatus({
-        type: "loading",
-        message:
-          "Queued — rendering 8K PNG… this usually takes 30–90 seconds. " +
-          `You can close or refresh this tab; rendering continues on our servers. ${readyHint}`,
-      });
-
-      const gen = await waitForGeneration(data.generation.id, aliveRef);
-      if (!aliveRef.current) throw new Error("__cancelled__");
-      if (gen.status !== "success") {
-        const genErr = new Error(gen.error || "Generation failed.");
-        genErr.name = "GenerationError";
-        genErr.code = "generation_failed";
-        throw genErr;
-      }
-
-      patchDiag({ stage: "fetching" });
-      enhanceLog(
-        "info",
-        "rendered",
-        `gen=${gen.id} duration=${gen.duration_seconds ?? "?"}s watermark=${
-          gen.watermark ? 1 : 0
-        }`
-      );
-      setCurrentGeneration(gen);
-      setStatus({ type: "loading", message: "Fetching your 8K result…" });
-      let blob;
-      try {
-        blob = await fetchGenerationBytes(gen);
-      } catch (fetchErr) {
-        // The generation already succeeded and was charged: keep the key so a
-        // manual Retry replays this generation and only re-fetches the bytes.
-        if (fetchErr && typeof fetchErr === "object") fetchErr.keepKey = true;
-        throw fetchErr;
-      }
-      if (!aliveRef.current) throw new Error("__cancelled__");
-
-      setOutputBlob(blob);
-      const nextOutputUrl = URL.createObjectURL(blob);
-      if (outputUrlRef.current) URL.revokeObjectURL(outputUrlRef.current);
-      outputUrlRef.current = nextOutputUrl;
-      setOutputUrl(nextOutputUrl);
-      const retentionDays = config?.historyRetentionDays ?? 14;
-      const doneElapsed = diagRef.current.startedAt
-        ? (Date.now() - diagRef.current.startedAt) / 1000
-        : 0;
-      patchDiag({ stage: "done", elapsed: doneElapsed, error: null });
-      enhanceLog("info", "success", `gen=${gen.id} bytes=${blob.size}`);
-      recordRenderSeconds(Number(gen.duration_seconds) || doneElapsed);
-      setRenderAverage(readAverageRenderSeconds());
-      const freeRun =
-        !isAdmin && (gen.mode === "free" || (!gen.mode && !!gen.watermark));
-      setStatus({
-        type: "success",
-        message: freeRun
-          ? `Your watermarked 8K photo is ready. Download it within ${retentionDays} days.`
-          : `Your 8K photo is ready. You can edit and download it for ${retentionDays} days.`,
-      });
-      requestAnimationFrame(() => {
-        requestAnimationFrame(() => {
-          if (aliveRef.current) scrollToEnhanced();
-        });
-      });
-      refreshUser();
+      setStatus({ type: "loading", message: "Opening My photos…" });
     } catch (err) {
-      if (err?.message === "__cancelled__") return;
+      if (!aliveRef.current || err?.message === "__cancelled__") return;
       if (freeCaptchaRequired) {
         setCaptchaToken("");
         setCaptchaKey((k) => k + 1);
@@ -1230,11 +890,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
         !fileReadFailed &&
         (!!effectiveErr?.isNetworkError || effectiveErr?.status === 0);
       if (isNetwork && braveBrowser) setBraveHelp(true);
-      // Network errors, poll timeouts and post-generation fetch failures are
-      // ambiguous: the server may already have (or still be) processing this
-      // attempt, so keep the key. Definitive failures get a fresh key next time.
-      if (isNetwork || effectiveErr?.ambiguous || effectiveErr?.keepKey) {
-        // Keep the key so manual Retry replays the same server-side attempt.
+      if (isNetwork || effectiveErr?.ambiguous) {
         failedNetworkKeyRef.current = idemKey;
         failedNetworkFileRef.current = fileForRun;
       } else {
@@ -1280,295 +936,22 @@ export default function GeneratorPage({ user, refreshUser, config }) {
         topup,
       });
     } finally {
-      processingRef.current = false;
       releaseWakeLock();
-      if (aliveRef.current) {
-        setUploadProgress(null);
-        setIsProcessing(false);
-        setProcessingStartedAt(null);
-      }
-    }
-  };
-
-  const openEditor = async () => {
-    if (freeTrialResult || isExporting || savingEdit || editorApplying) return;
-    if (!baseImage || !edit) return;
-    const generationId = currentGenerationRef.current?.id;
-    // Wait for any in-flight draft save first so the editor reopens with the
-    // latest recipe (an older draft must not be restored and re-persisted).
-    // The queue's tail always resolves, even after a failed draft.
-    await editQueueRef.current;
-    if (!aliveRef.current) return;
-    if (generationId && currentGenerationRef.current?.id !== generationId) return;
-    setShowcasePreview("");
-    setEditorOpen(true);
-    patchDiag({ stage: "editing" });
-  };
-
-  const closeEditor = () => {
-    if (savingEdit || editorApplying) return;
-    setEditorOpen(false);
-    if (diagRef.current.stage === "editing") patchDiag({ stage: "done" });
-  };
-
-  // Public submit/update is only reachable from the editor's Finish step
-  // (or its post-download view). Close the editor and open the modal in
-  // create or update mode depending on the generation's showcase state.
-  const openShowcaseFromEditor = (payload) => {
-    const info = currentGenerationRef.current?.showcase || {};
-    const isUpdate = !!(info.entry_id && info.can_update);
-    const canAdd = !!info.eligible && !info.status;
-    if (!isUpdate && !canAdd) return;
-    // The editor passes the unbranded final-edit preview (1000px data URL);
-    // tolerate a bare string too. Fall back to generation media in the modal.
-    const preview = typeof payload === "string" ? payload : payload?.previewSrc;
-    setShowcasePreview(typeof preview === "string" ? preview : "");
-    setEditorOpen(false);
-    setShowcaseUpdate(isUpdate);
-    setDownloadSuccess(null);
-    setShowcaseOpen(true);
-  };
-
-  const buildEditPayload = (next) => ({
-    label: `${next.label || "Edited"}${next.watermark?.enabled ? " + branding" : ""}`,
-    preset_id: next.presetId || "custom",
-    rotation: Number(next.rotation || 0),
-    zoom: Math.max(1, Number(next.zoom || 1)),
-    pan_x: Number(next.panX || 0),
-    pan_y: Number(next.panY || 0),
-    tilt: Number(next.tilt || 0),
-    tilt_side: Number(next.tiltSide || 0),
-    crop: next.crop,
-    export_mode: "max",
-    out_w: Math.max(1, Math.round(next.outW)),
-    out_h: Math.max(1, Math.round(next.outH)),
-    watermark:
-      next.watermark?.enabled ? normalizeWatermarkConfig(next.watermark) : null,
-  });
-
-  const normalizeLocalEdit = (next) => ({
-    ...next,
-    rotation: Number(next.rotation || 0),
-    zoom: Math.max(1, Number(next.zoom || 1)),
-    tilt: Number(next.tilt || 0),
-    tiltSide: Number(next.tiltSide || 0),
-    exportMode: "max",
-    watermark: next.watermark ? normalizeWatermarkConfig(next.watermark) : null,
-    finalized: !!next.finalized,
-    finalizedAt: next.finalizedAt || next.finalized_at || null,
-  });
-
-  // Run edit API calls one at a time. Draft autosaves are enqueued before any
-  // finalize the editor requests, so they always settle first; a stale draft
-  // can never arrive after /finalize cleared/kept finalized_at.
-  const enqueueEditTask = (task) => {
-    const run = editQueueRef.current.then(task, task);
-    editQueueRef.current = run.then(
-      () => undefined,
-      () => undefined
-    );
-    return run;
-  };
-
-  const applySavedEditLocally = (generationId, local, saved, { finalized }) => {
-    const savedFinalized =
-      typeof saved?.finalized === "boolean" ? saved.finalized : !!finalized;
-    const nextLocal = {
-      ...local,
-      outW: saved?.out_w || local.outW,
-      outH: saved?.out_h || local.outH,
-      finalized: savedFinalized,
-      finalizedAt:
-        saved?.finalized_at || (savedFinalized ? local?.finalizedAt || null : null),
-    };
-    if (currentGenerationRef.current?.id !== generationId) return nextLocal;
-    setEdit(nextLocal);
-    if (saved) {
-      setCurrentGeneration((prev) =>
-        prev && prev.id === generationId ? { ...prev, edits: [saved] } : prev
-      );
-    }
-    return nextLocal;
-  };
-
-  // Debounced by the editor (~600ms). Draft autosaves never close the editor
-  // and never show a success toast. Errors propagate so the editor can keep
-  // them non-blocking.
-  const saveEditorDraft = (next) => {
-    const generationId = currentGenerationRef.current?.id;
-    if (!generationId) return Promise.resolve(null);
-    const seq = ++editStateSeqRef.current;
-    const local = normalizeLocalEdit(next);
-    // Optimistically keep local state in step so closing/reopening the editor
-    // before the save resolves never restores an older recipe.
-    setEdit((prev) =>
-      prev ? { ...local, finalized: false, finalizedAt: null } : prev
-    );
-    const body = buildEditPayload(local);
-    return enqueueEditTask(async () => {
-      const data = await api(`/api/generations/${generationId}/edits`, {
-        method: "POST",
-        body,
-      });
-      const saved = data?.edit || null;
-      // Only the latest edit action may write local state: an older queued
-      // response must not overwrite a newer optimistic recipe. The server
-      // queue order still holds, so this response's save itself is kept.
-      if (seq === editStateSeqRef.current) {
-        // A draft always clears server-side finalization.
-        applySavedEditLocally(generationId, local, saved, { finalized: false });
-      }
-      return saved;
-    });
-  };
-
-  // Finalize commits the edit and unlocks the final download + public gallery
-  // actions inside the editor. Returns the saved API edit (finalized: true).
-  const finalizeEditorEdit = (next) => {
-    const generationId = currentGenerationRef.current?.id;
-    if (!generationId) {
-      return Promise.reject(new Error("The generation is not ready yet."));
-    }
-    if (freeTrialResult) {
-      return Promise.reject(new Error("Free-trial images can't be edited."));
-    }
-    const seq = ++editStateSeqRef.current;
-    const local = normalizeLocalEdit(next);
-    const body = buildEditPayload(local);
-    setSavingEdit(true);
-    return enqueueEditTask(async () => {
-      try {
-        const data = await api(`/api/generations/${generationId}/finalize`, {
-          method: "POST",
-          body,
-        });
-        const saved = data?.edit
-          ? {
-              ...data.edit,
-              finalized: data.edit.finalized ?? data?.finalized ?? true,
-            }
-          : null;
-        if (seq === editStateSeqRef.current) {
-          applySavedEditLocally(generationId, local, saved, { finalized: true });
+      if (!accepted) {
+        processingRef.current = false;
+        if (aliveRef.current) {
+          setUploadProgress(null);
+          setIsProcessing(false);
         }
-        return saved || { ...local, finalized: true };
-      } finally {
-        setSavingEdit(false);
       }
-    });
-  };
-
-  // Only called by the editor after the edit is finalized. Deliberately does
-  // NOT re-save: POST /edits would clear finalized_at. /render requires the
-  // latest saved edit to already be finalized.
-  const downloadFinalImage = async (next) => {
-    if (freeTrialResult) throw new Error("Free-trial images can't be edited.");
-    const generation = currentGenerationRef.current;
-    if (!generation?.id) throw new Error("The generation is not ready yet.");
-    const local = normalizeLocalEdit(next);
-    setEditorApplying(true);
-    setEditorProgress({
-      phase: "preparing",
-      loaded: 0,
-      total: 0,
-      startedAt: Date.now(),
-      estimateMs: 8000,
-    });
-    try {
-      const { blob, filename } = await apiBlob(
-        `/api/generations/${generation.id}/render`,
-        {
-          method: "POST",
-          body: { ...buildEditPayload(local), format: "png" },
-          onProgress: ({ loaded, total }) => {
-            setEditorProgress((prev) => ({
-              phase: "downloading",
-              loaded: Number(loaded) || 0,
-              total: Number(total) || 0,
-              startedAt: prev?.startedAt || Date.now(),
-            }));
-          },
-        }
-      );
-      setEditorProgress((prev) => ({
-        phase: "finishing",
-        loaded: blob.size,
-        total: blob.size,
-        startedAt: prev?.startedAt || Date.now(),
-      }));
-      const base = (selectedFile?.name || generation.original_filename || "image").replace(
-        /\.[^.]+$/,
-        ""
-      );
-      const finalName = filename || `${base}-8image-edited.png`;
-      downloadBlob(blob, finalName);
-      setStatus({
-        type: "success",
-        message: `Downloaded final image · ${local.outW}×${local.outH} px · ${formatBytes(blob.size)}.`,
-      });
-      return {
-        filename: finalName,
-        size: blob.size,
-        width: local.outW,
-        height: local.outH,
-      };
-    } finally {
-      setEditorApplying(false);
-      setEditorProgress(null);
     }
-  };
 
-  const handleResultDownload = async () => {
-    if (!currentGeneration || isExporting || savingEdit || editorApplying) return;
-    if (!freeTrialResult && !edit?.finalized) return;
-    setIsExporting(true);
-    try {
-      if (!freeTrialResult) {
-        await editQueueRef.current;
-        const item = currentGenerationRef.current;
-        if (!aliveRef.current || item?.id !== currentGeneration.id) return;
-        const result = await downloadSavedPhoto(item, item.edits?.at(-1));
-        setDownloadSuccess(result);
-        setStatus({ type: "success", message: result.message });
-        return;
-      }
-      const blob = await fetchGenerationBytes(currentGeneration);
-      const base = (selectedFile?.name || currentGeneration.original_filename || "image").replace(
-        /\.[^.]+$/,
-        ""
-      );
-      const filename = `${base}-8image-8k-watermarked.png`;
-      downloadBlob(blob, filename);
-      setDownloadSuccess({
-        filename,
-        size: blob.size,
-        width: currentGeneration.result_width,
-        height: currentGeneration.result_height,
-        message: "Your watermarked 8K photo was downloaded as a PNG.",
-      });
-      setStatus({
-        type: "success",
-        message: `Watermarked 8K PNG downloaded (${formatBytes(blob.size)}).`,
-      });
-    } catch (err) {
-      if (err.code === "edit_not_finalized") {
-        // Another tab saved a draft. Restore its actual settings before the
-        // editor can open again, so we never overwrite it with an older edit.
-        const data = await api(`/api/generations/${currentGeneration.id}`).catch(() => null);
-        if (!aliveRef.current || currentGenerationRef.current?.id !== currentGeneration.id) return;
-        const latest = data?.generation?.edits?.at(-1);
-        if (!latest) {
-          navigate("/history");
-          return;
-        }
-        setCurrentGeneration(data.generation);
-        setEdit(editorEditFromSaved(latest));
-        setStatus({ type: "error", message: "This photo changed in another tab. Review the latest edit before downloading." });
-      } else {
-        setStatus({ type: "error", message: err.message || "Could not download your photo." });
-      }
-    } finally {
-      setIsExporting(false);
+    // An accepted job belongs to My photos. Never offer an upload retry for
+    // navigation problems or wait for the full-resolution image on this page.
+    if (accepted && aliveRef.current) {
+      if (accepted.user) refreshUser(accepted.user);
+      const gen = accepted.generation;
+      onAccepted(gen, gen.mode === "free" ? fileForRun : null);
     }
   };
 
@@ -1577,17 +960,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
       URL.revokeObjectURL(originalUrlRef.current);
       originalUrlRef.current = null;
     }
-    setLightbox(null);
-    resetOutput();
-    setCurrentGeneration(null);
-    setShowcaseOpen(false);
-    setShowcaseUpdate(false);
-    setShowcasePreview("");
-    setEditorOpen(false);
-    setSavingEdit(false);
-    setEditorApplying(false);
-    setEditorProgress(null);
-    setDownloadSuccess(null);
+    setPreviewOpen(false);
     setSelectedFile(null);
     selectedFileOwnedRef.current = false;
     setOriginalUrl(null);
@@ -1602,48 +975,6 @@ export default function GeneratorPage({ user, refreshUser, config }) {
     if (fileInputRef.current) fileInputRef.current.value = "";
   };
 
-  const enhancedSrc = editedPreviewUrl || outputUrl;
-  const hasEdits = !freeTrialResult && !!edit && !!baseImage && (
-    edit.rotation !== 0 ||
-    Number(edit.zoom || 1) !== 1 ||
-    Number(edit.tilt || 0) !== 0 ||
-    Number(edit.tiltSide || 0) !== 0 ||
-    edit.presetId !== ORIGINAL_PRESET ||
-    edit.crop.x !== 0 ||
-    edit.crop.y !== 0 ||
-    edit.crop.w !== 1 ||
-    edit.crop.h !== 1 ||
-    promoActive
-  );
-  const showcaseInfo = currentGeneration?.showcase || null;
-  const showcaseSubmitted = !!showcaseInfo?.status;
-  const showcaseReady =
-    !!currentGeneration &&
-    !isProcessing &&
-    !!outputUrl &&
-    !freeTrialResult;
-  const showcaseCanUpdate = !!(
-    showcaseReady &&
-    showcaseInfo?.entry_id &&
-    showcaseInfo?.can_update
-  );
-  const showcaseCanAdd = !!(
-    showcaseReady &&
-    showcaseInfo?.eligible &&
-    !showcaseSubmitted
-  );
-  const showcaseSubmitLabel = showcaseCanUpdate
-    ? "Update Community post"
-    : showcaseCanAdd
-    ? "Share with Community"
-    : null;
-  const showcaseStatusText = showcaseInfo?.status
-    ? showcaseInfo.status === "published"
-      ? "Shared with Community"
-      : showcaseInfo.status === "pending"
-      ? "Community — pending review"
-      : publicGalleryStatusLabel(showcaseInfo.status) || "Submitted"
-    : "";
   const diagStageLabel =
     diag.error?.stage && diag.error.stage !== diag.stage
       ? `${diag.error.stage} → ${diag.stage}`
@@ -1780,7 +1111,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
                 type="button"
                 aria-label="View photo"
                 title="View photo"
-                onClick={() => setLightbox({ mode: "single", src: originalUrl, label: "Original" })}
+                onClick={() => setPreviewOpen(true)}
                 className="relative h-16 w-16 cursor-zoom-in overflow-hidden rounded-xl border border-border focus-visible:outline focus-visible:outline-orange-400 sm:h-20 sm:w-20"
               >
                 <img
@@ -1813,7 +1144,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
                 size="sm"
                 onClick={() => fileInputRef.current?.click()}
                 disabled={uploadBusy}
-                title={isProcessing ? "Wait for the current enhancement to finish before changing the photo." : undefined}
+                title={isProcessing ? "Wait for the upload to finish." : undefined}
                 className="col-span-2 min-h-11 px-2.5 min-[410px]:col-span-1 sm:px-3.5"
               >
                 <ImagePlus className="h-3.5 w-3.5" />
@@ -1844,7 +1175,7 @@ export default function GeneratorPage({ user, refreshUser, config }) {
               <p className="mx-auto mt-3 flex max-w-md items-start justify-center gap-1.5 text-[11px] leading-relaxed text-muted-foreground/90">
                 <Clock className="mt-0.5 h-3 w-3 shrink-0 text-orange-400/80" />
                 <span>
-                  Once processing starts, you can leave. Find the result in My photos.
+                  After upload, we’ll open My photos. You can leave while we enhance your photo.
                   {readyEmailEnabled && " We’ll also email you when it’s ready."}
                 </span>
               </p>
@@ -1979,17 +1310,15 @@ export default function GeneratorPage({ user, refreshUser, config }) {
       <div className="upload-actions grid grid-cols-1 gap-2.5 sm:flex sm:flex-wrap sm:items-center sm:gap-3">
         <Button
           ref={enhanceButtonRef}
-          onClick={() => runEnhance()}
+          onClick={runEnhance}
           disabled={
             !selectedFile ||
             isProcessing ||
             isPhotoBusy ||
-            isExporting ||
             quotaMode === "none" ||
             freeUnavailable
           }
           size="lg"
-          variant={baseImage ? "outline" : "default"}
           className="w-full scroll-mt-2 scroll-mb-1 sm:w-auto lg:scroll-mb-6"
           title={
             freeUnavailable
@@ -2004,34 +1333,32 @@ export default function GeneratorPage({ user, refreshUser, config }) {
           }
         >
           {isProcessing ? (
-            <InlineProgress active estimateMs={2600} />
+            hasUploadProgress ? (
+              <><Upload className="h-4 w-4" /> Uploading {uploadProgress}%</>
+            ) : (
+              <><InlineProgress active estimateMs={2600} /> {uploadProgress >= 100 ? "Starting…" : "Uploading…"}</>
+            )
           ) : (
-            <Sparkles className="h-4 w-4" />
+            <><Sparkles className="h-4 w-4" /> Enhance to 8K</>
           )}
-          {isProcessing
-            ? uploadProgress !== null && uploadProgress > 0 && uploadProgress < 100
-              ? `Enhancing ${uploadProgress}%…`
-              : "Enhancing…"
-            : baseImage
-            ? quotaMode === "paid"
-              ? "Enhance again — 1 token"
-              : quotaMode === "free"
-              ? "Enhance again — 1 free credit"
-              : "Enhance again"
-            : "Enhance to 8K"}
         </Button>
 
-        {(selectedFile || baseImage) && (
+        {selectedFile && (
           <Button
             variant="ghost"
             size="sm"
             onClick={handleReset}
-            disabled={uploadBusy || isExporting}
+            disabled={uploadBusy}
             className="min-h-11 w-full text-red-300/80 hover:bg-red-500/10 hover:text-red-200 sm:w-auto"
           >
             <RotateCcw className="h-4 w-4" />
             Reset
           </Button>
+        )}
+        {showingSelection && !isProcessing && quotaMode !== "none" && !freeUnavailable && (
+          <p className="text-center text-xs text-muted-foreground">
+            After upload, track progress in <strong className="font-medium text-foreground">My photos</strong>.
+          </p>
         )}
       </div>
 
@@ -2048,72 +1375,71 @@ export default function GeneratorPage({ user, refreshUser, config }) {
               "flex flex-col gap-2 text-sm rounded-xl px-3 sm:px-4 py-2.5 border",
               status.type === "error" &&
                 "border-red-500/30 bg-red-500/5 text-red-400",
-              status.type === "success" &&
-                "border-orange-500/30 bg-orange-500/5 text-orange-400",
               status.type === "loading" &&
                 "border-border bg-card/60 text-muted-foreground"
             )}
           >
-            <div className="flex items-start gap-2">
-              {status.type === "loading" && (
-                <span className="mt-1 shrink-0">
-                  <InlineProgress active estimateMs={2400} />
-                </span>
-              )}
-              {status.type === "success" && (
-                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
-              )}
-              {status.type === "error" && (
-                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-              )}
-              <span className="min-w-0 flex-1 break-words">{status.message}</span>
-              {status.type === "error" && status.topup && (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() => navigate("/account?tab=tokens")}
-                  className="shrink-0 border-red-500/30 bg-transparent text-red-300 hover:border-red-400/60 hover:bg-red-500/10 hover:text-red-200"
-                >
-                  Top up tokens
-                  <ArrowRight className="h-3.5 w-3.5" />
-                </Button>
-              )}
-              {status.type === "error" && status.reselect && (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() => fileInputRef.current?.click()}
-                  disabled={uploadBusy}
-                  className="shrink-0 border-red-500/30 bg-transparent text-red-300 hover:border-red-400/60 hover:bg-red-500/10 hover:text-red-200"
-                >
-                  <ImagePlus className="h-3.5 w-3.5" />
-                  Pick another photo
-                </Button>
-              )}
-              {status.type === "error" &&
-                status.retry &&
-                selectedFile &&
-                !status.topup &&
-                !status.reselect && (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() => runEnhance({ manualRetry: true })}
-                  disabled={isProcessing || quotaMode === "none" || freeUnavailable}
-                  className="shrink-0 border-red-500/30 bg-transparent text-red-300 hover:border-red-400/60 hover:bg-red-500/10 hover:text-red-200"
-                >
-                  {isProcessing ? (
-                    <InlineProgress active estimateMs={1800} />
-                  ) : (
-                    <RefreshCw className="h-3.5 w-3.5" />
-                  )}
-                  Retry
-                </Button>
-              )}
-            </div>
+            {isProcessing && hasUploadProgress ? (
+              <ProgressBar value={uploadProgress} label="Keep this tab open until My photos opens." showPercent={false} />
+            ) : (
+              <div className="flex items-start gap-2">
+                {status.type === "loading" && !isProcessing && (
+                  <span className="mt-1 shrink-0">
+                    <InlineProgress active estimateMs={2400} />
+                  </span>
+                )}
+                {status.type === "error" && (
+                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                )}
+                <span className="min-w-0 flex-1 break-words">{status.message}</span>
+                {status.type === "error" && status.topup && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => navigate("/account?tab=tokens")}
+                    className="shrink-0 border-red-500/30 bg-transparent text-red-300 hover:border-red-400/60 hover:bg-red-500/10 hover:text-red-200"
+                  >
+                    Top up tokens
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </Button>
+                )}
+                {status.type === "error" && status.reselect && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => fileInputRef.current?.click()}
+                    disabled={uploadBusy}
+                    className="shrink-0 border-red-500/30 bg-transparent text-red-300 hover:border-red-400/60 hover:bg-red-500/10 hover:text-red-200"
+                  >
+                    <ImagePlus className="h-3.5 w-3.5" />
+                    Pick another photo
+                  </Button>
+                )}
+                {status.type === "error" &&
+                  status.retry &&
+                  selectedFile &&
+                  !status.topup &&
+                  !status.reselect && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={runEnhance}
+                    disabled={isProcessing || quotaMode === "none" || freeUnavailable}
+                    className="shrink-0 border-red-500/30 bg-transparent text-red-300 hover:border-red-400/60 hover:bg-red-500/10 hover:text-red-200"
+                  >
+                    {isProcessing ? (
+                      <InlineProgress active estimateMs={1800} />
+                    ) : (
+                      <RefreshCw className="h-3.5 w-3.5" />
+                    )}
+                    Retry
+                  </Button>
+                )}
+              </div>
+            )}
             {status.type === "error" && status.diag && (
               <div className="select-all rounded-lg border border-red-500/20 bg-black/30 px-2.5 py-2 font-mono text-[10px] leading-relaxed text-red-200/80">
                 <p className="break-words">{diagSummary}</p>
@@ -2135,75 +1461,22 @@ export default function GeneratorPage({ user, refreshUser, config }) {
         )}
       </AnimatePresence>
 
-      {!isProcessing && outputUrl && currentGeneration && (
-        <div
-          data-testid="result-actions"
-          className="flex flex-col gap-2.5 rounded-2xl border border-orange-500/25 bg-orange-500/[0.04] px-3.5 py-3"
-        >
-          <div className="flex flex-wrap items-center gap-2">
-            <PrivatePhotoActions
-              surface="generator"
-              trial={freeTrialResult}
-              saved={!!edit?.finalized}
-              disabled={isExporting || savingEdit || editorApplying || (!freeTrialResult && (!baseImage || !edit))}
-              downloading={isExporting}
-              onDownload={handleResultDownload}
-              onEdit={openEditor}
-              onCompare={originalUrl && enhancedSrc ? () => setLightbox({ mode: "compare" }) : null}
-            />
-            {showcaseSubmitted && (
-              <span
-                data-testid="showcase-status"
-                title={
-                  showcaseCanUpdate
-                    ? "Open Finish, save any changes and choose Update Community post."
-                    : undefined
-                }
-                className="inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded-lg border border-orange-500/30 bg-orange-500/10 px-3 py-2 text-[11px] font-medium text-orange-300 sm:w-auto"
-              >
-                <Clock className="h-3 w-3" />
-                {showcaseStatusText}
-              </span>
-            )}
-          </div>
-          {isExporting && (
-            <BusyProgress
-              active
-              label={freeTrialResult ? "Preparing your watermarked 8K photo" : "Preparing your saved photo"}
-              estimateMs={freeTrialResult ? 5200 : 8000}
-              size="sm"
-            />
-          )}
-        </div>
-      )}
-
-      {selectedFile && (
-      <div className="grid grid-cols-1 gap-4 sm:gap-5 md:grid-cols-2">
+      {selectedFile && originalUrl && (
         <Card>
           <CardHeader className="flex-wrap gap-1">
             <CardTitle className="flex items-center gap-2">
               <ImageIcon className="h-3.5 w-3.5" /> Original
             </CardTitle>
             <div className="flex items-center gap-1.5">
-              <span className="text-xs text-muted-foreground">
-                {selectedFile ? formatBytes(selectedFile.size) : "—"}
-              </span>
+              <span className="text-xs text-muted-foreground">{formatBytes(selectedFile.size)}</span>
               <Button
                 type="button"
                 variant="ghost"
                 size="sm"
-                onClick={() =>
-                  originalUrl &&
-                  setLightbox({
-                    mode: "single",
-                    src: originalUrl,
-                    label: "Original",
-                  })
-                }
-                disabled={!originalUrl}
+                onClick={() => setPreviewOpen(true)}
                 aria-label="Maximize original image"
                 title="Maximize"
-                className="h-10 w-10 p-0 sm:h-9 sm:w-9"
+                className="h-11 w-11 p-0"
               >
                 <Maximize2 className="h-3.5 w-3.5" />
               </Button>
@@ -2211,179 +1484,29 @@ export default function GeneratorPage({ user, refreshUser, config }) {
             </div>
           </CardHeader>
           <CardContent className="flex min-h-[200px] items-center justify-center rounded-b-2xl bg-black/40 sm:min-h-[260px]">
-            {originalUrl ? (
-              <motion.img
-                key={originalUrl}
-                initial={{ opacity: 0, scale: 0.985 }}
-                animate={{ opacity: 1, scale: 1 }}
-                src={originalUrl}
-                alt="Original"
-                onLoad={(e) => {
-                  const w = e.currentTarget.naturalWidth;
-                  const h = e.currentTarget.naturalHeight;
-                  if (!w || !h) return;
-                  setPhotoMeta((prev) =>
-                    prev && (!prev.width || !prev.height) ? { ...prev, width: w, height: h } : prev
-                  );
-                }}
-                onClick={() =>
-                  setLightbox({
-                    mode: "single",
-                    src: originalUrl,
-                    label: "Original",
-                  })
-                }
-                className="max-h-[48vh] w-auto max-w-full cursor-zoom-in rounded-lg object-contain sm:max-h-[64vh] lg:max-h-[70vh]"
-              />
-            ) : (
-              <p className="text-sm text-muted-foreground">
-                No image selected yet
-              </p>
-            )}
+            <motion.img
+              key={originalUrl}
+              initial={{ opacity: 0, scale: 0.985 }}
+              animate={{ opacity: 1, scale: 1 }}
+              src={originalUrl}
+              alt="Original"
+              onLoad={(e) => {
+                const w = e.currentTarget.naturalWidth;
+                const h = e.currentTarget.naturalHeight;
+                if (!w || !h) return;
+                setPhotoMeta((prev) =>
+                  prev && (!prev.width || !prev.height) ? { ...prev, width: w, height: h } : prev
+                );
+              }}
+              onClick={() => setPreviewOpen(true)}
+              className="max-h-[48vh] w-auto max-w-full cursor-zoom-in rounded-lg object-contain sm:max-h-[64vh] lg:max-h-[70vh]"
+            />
           </CardContent>
         </Card>
-
-        <Card ref={enhancedCardRef} style={{ scrollMarginTop: "72px" }}>
-          <CardHeader className="flex-wrap gap-1">
-            <CardTitle className="flex items-center gap-2">
-              <Sparkles className="h-3.5 w-3.5 text-orange-500" /> Enhanced
-              {edit?.crop?.w < 1 || edit?.crop?.h < 1 ? "(PNG)" : "(8K PNG)"}
-            </CardTitle>
-            <div className="flex items-center gap-1.5">
-              <span className="text-xs text-muted-foreground">
-                {editedDims
-                  ? `${editedDims.w}×${editedDims.h}`
-                  : outputBlob
-                  ? `${(outputBlob.size / 1024).toFixed(0)} KB`
-                  : "—"}
-              </span>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={() =>
-                  enhancedSrc &&
-                  setLightbox({
-                    mode: "single",
-                    src: enhancedSrc,
-                    label: "Enhanced",
-                  })
-                }
-                disabled={!enhancedSrc || isProcessing}
-                aria-label="Maximize enhanced image"
-                title="Maximize"
-                className="h-10 w-10 p-0 sm:h-9 sm:w-9"
-              >
-                <Maximize2 className="h-3.5 w-3.5" />
-              </Button>
-              <ActionHelp label="Maximize enhanced image">See the enhanced photo and your edits in a larger preview.</ActionHelp>
-            </div>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-3 rounded-b-2xl">
-            <div className="flex min-h-[200px] items-center justify-center overflow-hidden rounded-xl bg-black/40 sm:min-h-[260px]">
-              <AnimatePresence mode="wait">
-                {isProcessing ? (
-                  <motion.div
-                    key="loading"
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    exit={{ opacity: 0 }}
-                    className="flex w-full flex-col items-center gap-3 px-4 py-10"
-                  >
-                    <RenderProgress
-                      startedAt={processingStartedAt}
-                      averageSeconds={renderAverage}
-                      uploadProgress={uploadProgress}
-                    />
-                    <span className="max-w-[260px] px-4 text-center text-xs text-muted-foreground">
-                      {status.type === "loading" && status.message
-                        ? status.message
-                        : "Processing 8K output…"}
-                    </span>
-                    <span className="max-w-[280px] px-4 text-center text-[11px] leading-relaxed text-muted-foreground/80">
-                      You can close or refresh this tab — rendering continues on our servers.
-                      {readyEmailEnabled
-                        ? " We'll email you when it's ready."
-                        : " Your result will appear in My photos."}
-                    </span>
-                  </motion.div>
-                ) : outputUrl ? (
-                  <motion.img
-                    key={enhancedSrc || outputUrl}
-                    initial={{ opacity: 0, scale: 0.985 }}
-                    animate={{ opacity: 1, scale: 1 }}
-                    transition={{ duration: 0.35 }}
-                    src={enhancedSrc || outputUrl}
-                    alt="Enhanced"
-                    onClick={() =>
-                      setLightbox({
-                        mode: "single",
-                        src: enhancedSrc || outputUrl,
-                        label: "Enhanced",
-                      })
-                    }
-                    className="max-h-[48vh] w-auto max-w-full cursor-zoom-in rounded-lg object-contain sm:max-h-[64vh] lg:max-h-[70vh]"
-                  />
-                ) : (
-                  <motion.p
-                    key="empty"
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    className="text-sm text-muted-foreground"
-                  >
-                    Enhanced image will appear here
-                  </motion.p>
-                )}
-              </AnimatePresence>
-            </div>
-
-            {!isProcessing && baseImage && edit && freeTrialResult && (
-              <div className="flex flex-col gap-2.5 rounded-xl border border-orange-500/30 bg-orange-500/[0.06] p-3 text-xs leading-relaxed text-orange-100 sm:flex-row sm:items-center sm:justify-between">
-                <p className="min-w-0 flex-1">
-                  <span className="font-semibold text-orange-200">
-                    Free trial images are watermarked and can&apos;t be edited.
-                  </span>{" "}
-                  Upgrade for clean 8K images you can crop, straighten and brand.
-                </p>
-                <Button
-                  type="button"
-                  size="sm"
-                  onClick={() => navigate("/account?tab=tokens")}
-                  disabled={isExporting}
-                  className="w-full shrink-0 sm:w-auto"
-                >
-                  Upgrade for clean 8K
-                  <ArrowRight className="h-3.5 w-3.5" />
-                </Button>
-              </div>
-            )}
-            {!isProcessing && baseImage && edit && !freeTrialResult && editedDims && (
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/60 bg-black/30 px-3 py-2 text-[11px] text-muted-foreground">
-                <span className="font-display font-medium text-foreground/90">
-                  {edit.label || "Original"}
-                </span>
-                <span className="font-display tabular-nums text-orange-300">
-                  {editedDims.w} × {editedDims.h} px
-                </span>
-                <span className="inline-flex flex-wrap items-center gap-1.5">
-                  {edit.rotation ? `Rotate ${Number(edit.rotation).toFixed(1)}°` : null}
-                  {Number(edit.zoom || 1) !== 1 ? `Zoom ${Number(edit.zoom).toFixed(2)}×` : null}
-                  {Number(edit.tilt || 0) !== 0 ? `Vertical ${Number(edit.tilt).toFixed(1)}°` : null}
-                  {Number(edit.tiltSide || 0) !== 0
-                    ? `Horizontal ${Number(edit.tiltSide).toFixed(1)}°`
-                    : null}
-                  {promoActive ? "Branding on" : null}
-                  {edit.finalized ? "Saved" : hasEdits || currentGeneration?.edits?.length ? "Draft" : "No edits yet"}
-                </span>
-              </div>
-            )}
-          </CardContent>
-        </Card>
-      </div>
       )}
 
       <AnimatePresence>
-        {lightbox && (
+        {previewOpen && originalUrl && (
           <motion.div
             key="lightbox"
             ref={lightboxDialogRef}
@@ -2391,172 +1514,35 @@ export default function GeneratorPage({ user, refreshUser, config }) {
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            onClick={() => setLightbox(null)}
+            onClick={() => setPreviewOpen(false)}
             role="dialog"
             aria-modal="true"
-            aria-label={
-              lightbox.mode === "compare"
-                ? "Compare original and enhanced images"
-                : `${lightbox.label || "Image"} preview`
-            }
+            aria-label="Original preview"
             className="fixed inset-0 z-50 flex items-center justify-center bg-black/95 p-3 sm:p-6 backdrop-blur-sm"
           >
             <button
               ref={lightboxCloseRef}
               type="button"
-              onClick={() => setLightbox(null)}
+              onClick={() => setPreviewOpen(false)}
               aria-label="Close maximized image"
-              className="absolute right-3 top-3 sm:right-4 sm:top-4 z-10 flex h-10 w-10 items-center justify-center rounded-full border border-white/15 bg-black/70 text-white transition-colors hover:border-orange-500/60 hover:text-orange-400"
+              className="absolute right-3 top-3 sm:right-4 sm:top-4 z-10 flex h-11 w-11 items-center justify-center rounded-full border border-white/15 bg-black/70 text-white transition-colors hover:border-orange-500/60 hover:text-orange-400"
             >
               <X className="h-5 w-5" />
             </button>
 
-            {lightbox.mode === "compare" ? (
-              <motion.div
-                initial={{ opacity: 0, scale: 0.97 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 0.97 }}
-                transition={{ duration: 0.18 }}
-                onClick={(e) => e.stopPropagation()}
-                className="flex h-full w-full flex-col md:flex-row items-center justify-center gap-3 md:gap-4 pt-8 md:pt-0"
-              >
-                <div className="flex min-h-0 min-w-0 w-full flex-1 flex-col items-center justify-center gap-1.5">
-                  <span className="font-display text-[10px] uppercase tracking-[0.2em] text-muted-foreground">
-                    Original
-                  </span>
-                  <img
-                    src={originalUrl}
-                    alt="Original"
-                    className="max-h-[40vh] md:max-h-[86vh] w-auto max-w-full object-contain rounded-lg shadow-2xl"
-                  />
-                </div>
-                <div className="flex min-h-0 min-w-0 w-full flex-1 flex-col items-center justify-center gap-1.5">
-                  <span className="font-display text-[10px] uppercase tracking-[0.2em] text-orange-400">
-                    Enhanced
-                  </span>
-                  <img
-                    src={enhancedSrc}
-                    alt="Enhanced"
-                    className="max-h-[40vh] md:max-h-[86vh] w-auto max-w-full object-contain rounded-lg shadow-2xl"
-                  />
-                </div>
-              </motion.div>
-            ) : (
-              <motion.img
-                initial={{ opacity: 0, scale: 0.97 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 0.97 }}
-                transition={{ duration: 0.18 }}
-                src={lightbox.src}
-                alt={lightbox.label}
-                onClick={(e) => e.stopPropagation()}
-                className="max-h-[92vh] max-w-[96vw] w-auto h-auto rounded-lg object-contain shadow-2xl"
-              />
-            )}
+            <motion.img
+              initial={{ opacity: 0, scale: 0.97 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.97 }}
+              transition={{ duration: 0.18 }}
+              src={originalUrl}
+              alt="Original"
+              onClick={(e) => e.stopPropagation()}
+              className="max-h-[92vh] max-w-[96vw] w-auto h-auto rounded-lg object-contain shadow-2xl"
+            />
           </motion.div>
         )}
       </AnimatePresence>
-
-      <ImageEditor
-        open={editorOpen && !freeTrialResult}
-        image={baseImage}
-        value={edit}
-        sourceWidth={currentGeneration?.result_width || baseImage?.naturalWidth}
-        sourceHeight={currentGeneration?.result_height || baseImage?.naturalHeight}
-        isAdmin={isAdmin}
-        allowBranding
-        user={user}
-        signedIn={!!user}
-        onUserUpdated={refreshUser}
-        title="Edit & download"
-        subtitle="Drafts save automatically. In Finish, choose Save photo to download or share."
-        onDraftSave={saveEditorDraft}
-        onFinalize={finalizeEditorEdit}
-        onDownload={downloadFinalImage}
-        onCancel={closeEditor}
-        applying={editorApplying}
-        applyingProgress={editorProgress}
-        applyingLabel="Downloading your photo…"
-        applyingProgressLabel="Preparing your PNG"
-        onSuccessSubmit={showcaseSubmitLabel ? openShowcaseFromEditor : null}
-        successSubmitLabel={showcaseSubmitLabel || "Share with Community"}
-        originalDownloadUrl={currentGeneration?.original_download_url || undefined}
-        rawDownloadUrl={currentGeneration?.download_url || undefined}
-      />
-
-      <DownloadSuccessModal
-        open={!!downloadSuccess}
-        title="Download complete"
-        message={downloadSuccess?.message || ""}
-        filename={downloadSuccess?.filename || ""}
-        meta={
-          downloadSuccess
-            ? [
-                downloadSuccess.width && downloadSuccess.height
-                  ? `${downloadSuccess.width} × ${downloadSuccess.height} px`
-                  : null,
-                downloadSuccess.size ? formatBytes(downloadSuccess.size) : null,
-              ]
-                .filter(Boolean)
-                .join(" · ")
-            : ""
-        }
-        onClose={() => setDownloadSuccess(null)}
-      />
-
-      <ShowcaseSubmitModal
-        open={showcaseOpen}
-        generation={currentGeneration}
-        update={showcaseUpdate}
-        previewSrc={showcasePreview}
-        initialName={
-          showcaseUpdate ? currentGeneration?.showcase?.display_name || "" : ""
-        }
-        initialCaption={
-          showcaseUpdate ? currentGeneration?.showcase?.caption || "" : ""
-        }
-        onClose={() => {
-          setShowcaseOpen(false);
-          setShowcasePreview("");
-        }}
-        onSubmitted={(data) => {
-          if (data?.user) refreshUser(data.user);
-          const entry = data?.entry;
-          if (entry) {
-            setCurrentGeneration((prev) =>
-              prev
-                ? {
-                    ...prev,
-                    showcase: {
-                      ...(prev.showcase || {}),
-                      eligible: false,
-                      status: entry.status || prev.showcase?.status || null,
-                      entry_id: entry.id ?? prev.showcase?.entry_id ?? null,
-                      can_update: true,
-                      reason: "already_submitted",
-                      display_name: entry.display_name ?? "",
-                      caption: entry.caption ?? "",
-                    },
-                  }
-                : prev
-            );
-          }
-          if (entry) {
-            setStatus({
-              type: "success",
-              message: communityPostNotice(entry, showcaseUpdate),
-            });
-          } else if (data?.message) {
-            setStatus({
-              type: "success",
-              message: communityMessage(
-                data.message,
-                "Shared with the Community."
-              ),
-            });
-          }
-        }}
-      />
     </div>
   );
 }

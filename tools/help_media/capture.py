@@ -32,6 +32,8 @@ media-manifest.json are preserved. To regenerate the written guide instead:
 The per-clip chapter/timing metadata shown on the page lives in
 frontend/src/pages/help/helpMedia.js; the manifest adds real durations, file
 sizes and the short live-caption lines produced while recording.
+Use --sync-transcripts to copy the recorded captions and times for the
+completed scenes into helpMedia.js, preserving all other steps and clips.
 """
 
 from __future__ import annotations
@@ -413,6 +415,35 @@ def reset_branding(ctx, base: str) -> None:
         raise RuntimeError(f"could not reset branding profile: {res.status} {res.text()[:200]}")
 
 
+def _enhance_into_history(page):
+    """Wait for the actual upload's card, never a pre-existing result."""
+    with page.expect_response(
+        lambda r: r.request.method == "POST" and urlparse(r.url).path == "/api/enhance",
+        timeout=45000,
+    ) as upload:
+        page.get_by_role("button", name="Enhance to 8K", exact=True).click()
+    response = upload.value
+    if not response.ok:
+        raise RuntimeError(f"Enhancement request failed (HTTP {response.status})")
+    generation_id = response.json()["generation"]["id"]
+    page.get_by_role("heading", name="My photos", exact=True).wait_for(timeout=20000)
+    card = page.locator(f'[data-testid="history-card"][data-generation-id="{generation_id}"]')
+    card.wait_for(state="visible", timeout=20000)
+    return card
+
+
+def _wait_for_ready(card):
+    card.get_by_test_id("history-editing-mode").wait_for(state="visible", timeout=60000)
+    card.page.wait_for_function(
+        """id => {
+            const img = document.querySelector('[data-generation-id="' + id + '"] img');
+            return img?.complete && img.naturalWidth > 0;
+        }""",
+        arg=card.get_attribute("data-generation-id"),
+        timeout=20000,
+    )
+
+
 def prepare_result(browser, base: str, state: dict) -> None:
     """Create a fresh paid result through the real UI (not recorded), so the
     History clip that follows starts on a clean, newest card with a thumbnail."""
@@ -424,10 +455,7 @@ def prepare_result(browser, base: str, state: dict) -> None:
         page.get_by_role("heading", name="Enhance a photo").wait_for(timeout=20000)
         page.locator('input[type="file"]').set_input_files(str(SAMPLE))
         page.get_by_text("Photo ready ✓").wait_for(timeout=15000)
-        page.get_by_role("button", name="Enhance to 8K", exact=True).click()
-        page.locator('img[alt="Enhanced"]').first.wait_for(timeout=45000)
-        page.get_by_test_id("result-actions").get_by_test_id("open-editor").wait_for(timeout=15000)
-        page.wait_for_timeout(1900)  # let thumbnail PATCH + history row settle
+        _wait_for_ready(_enhance_into_history(page))
     finally:
         ctx.close()
     print("[capture] prepared a fresh paid result for the History clip", flush=True)
@@ -544,11 +572,16 @@ def drag_ruler(page, selector: str, distance: int, *, touch: bool = False) -> No
 # follow the clip. Captions are emitted with rec.beat() at the right moments.
 
 
-def _open_history_editor(page, base: str) -> object:
+def _newest_history_card(page, base: str):
     page.goto(base + "/history", wait_until="domcontentloaded")
     page.get_by_role("heading", name="My photos", exact=True).wait_for(timeout=20000)
-    edit_btn = page.get_by_test_id("history-editing-mode").first
-    edit_btn.wait_for(state="visible", timeout=20000)
+    card = page.get_by_test_id("history-card").first
+    _wait_for_ready(card)
+    return card
+
+
+def _open_history_editor(page, base: str) -> object:
+    edit_btn = _newest_history_card(page, base).get_by_test_id("history-editing-mode")
     edit_btn.scroll_into_view_if_needed()
     pause(page, 700)
     return edit_btn
@@ -588,20 +621,27 @@ def rec_enhance_desktop(page, base: str, rec: Recorder) -> None:
     page.get_by_text("Photo ready ✓").wait_for(timeout=20000)
     rec.beat("Choose a photo and check the thumbnail. Change photo lets you pick a different file.")
     pause(page, 3600)
-    page.get_by_role("button", name="Enhance to 8K", exact=True).click()
-    rec.beat("Click Enhance to 8K. If the enhancement fails, you get your token back.")
-    page.locator('img[alt="Enhanced"]').first.wait_for(timeout=40000)
-    page.get_by_test_id("result-actions").get_by_test_id("open-editor").wait_for(timeout=15000)
-    pause(page, 600)
-    page.get_by_test_id("result-actions").scroll_into_view_if_needed()
-    pause(page, 800)
-    rec.beat("Choose Edit & download or Compare.")
-    pause(page, 2100)
-    page.get_by_test_id("compare-button").click()
-    compare = page.get_by_role("dialog", name="Compare original and enhanced images")
-    compare.wait_for(state="visible", timeout=6000)
-    rec.beat("Compare shows both images side by side. Press Esc to return.")
+    rec.beat("Choose Enhance to 8K and wait for the upload to finish.")
+    card = _enhance_into_history(page)
+    pause(page, 1150)
+    rec.beat("My photos opens automatically. Your photo updates when it’s ready.")
+    _wait_for_ready(card)
+    card.get_by_test_id("history-actions").scroll_into_view_if_needed()
     pause(page, 2000)
+    rec.beat("Choose Edit, Download or Share with Community directly on the photo.")
+    pause(page, 2450)
+    card.get_by_role("button", name="Maximize image", exact=True).click()
+    preview = page.get_by_role("dialog", name="Image preview", exact=True)
+    preview.wait_for(state="visible", timeout=6000)
+    rec.beat("Open the photo and choose Compare to check the enhancement.")
+    pause(page, 1900)
+    preview.get_by_role("button", name="Compare", exact=True).click()
+    compare = page.get_by_role("dialog", name=re.compile("before and after viewer$"))
+    compare.wait_for(state="visible", timeout=6000)
+    pause(page, 1300)
+    compare.get_by_role("button", name="Side by side", exact=True).click()
+    rec.beat("Side by side shows the original and the enhancement together. Press Esc to return.")
+    pause(page, 2700)
     page.keyboard.press("Escape")
     compare.wait_for(state="detached", timeout=5000)
     pause(page, 1000)
@@ -634,7 +674,7 @@ def choose_square(editor, *, touch: bool = False) -> None:
 
 def rec_editor_desktop(page, base: str, rec: Recorder) -> None:
     edit_btn = _open_history_editor(page, base)
-    rec.beat("Open My photos and choose Edit & download on a new paid result.")
+    rec.beat("Open My photos and choose Edit.")
     pause(page, 1000)
     edit_btn.click()
     dialog = page.get_by_role("dialog", name="Edit and crop image")
@@ -712,7 +752,7 @@ def rec_editor_desktop(page, base: str, rec: Recorder) -> None:
 
 def rec_branding_logo_edge(page, base: str, rec: Recorder) -> None:
     edit_btn = _open_history_editor(page, base)
-    rec.beat("From My photos, choose Edit & download.")
+    rec.beat("From My photos, choose Edit.")
     pause(page, 850)
     edit_btn.click()
     dialog = page.get_by_role("dialog", name="Edit and crop image")
@@ -798,16 +838,30 @@ def rec_branding_logo_edge(page, base: str, rec: Recorder) -> None:
 
 
 def rec_download_history(page, base: str, rec: Recorder) -> None:
-    edit_btn = _open_history_editor(page, base)
-    rec.beat("In My photos, choose Edit & download on a new paid photo.")
-    pause(page, 1000)
-    edit_btn.click()
+    card = _newest_history_card(page, base)
+    download = card.get_by_test_id("history-download-final")
+    download.scroll_into_view_if_needed()
+    download.hover()
+    rec.beat("Choose Download in My photos for the enhanced 8K PNG.")
+    pause(page, 2200)
+    with page.expect_download(timeout=90000) as info:
+        download.click()
+    info.value
+    confirmation = page.get_by_test_id("download-success")
+    confirmation.wait_for(state="visible", timeout=30000)
+    rec.beat("Choose Done to return to your photo.")
+    pause(page, 1900)
+    confirmation.get_by_role("button", name="Done", exact=True).click()
+    pause(page, 900)
+    rec.beat("For the original or another version, choose Edit.")
+    pause(page, 1700)
+    card.get_by_test_id("history-editing-mode").click()
     dialog = page.get_by_role("dialog", name="Edit and crop image")
     dialog.wait_for(state="visible", timeout=25000)
     pause(page, 1000)
     dialog.get_by_test_id("editor-tab-finalize").click()
     pause(page, 900)
-    rec.beat("To skip editing, choose Finish → Save photo.")
+    rec.beat("Open Finish and choose Save photo.")
     pause(page, 1500)
     _save_photo_and_wait(page, dialog)
     pause(page, 700)
@@ -827,10 +881,10 @@ def rec_download_history(page, base: str, rec: Recorder) -> None:
     pause(page, 1700)
     dialog.get_by_role("button", name="Close editor", exact=True).click()
     dialog.wait_for(state="detached", timeout=10000)
-    saved_download = page.get_by_test_id("history-download-final").first
+    saved_download = card.get_by_test_id("history-download-final")
     saved_download.wait_for(state="visible", timeout=10000)
     saved_download.hover()
-    rec.beat("Now choose Download or Edit in My photos.")
+    rec.beat("Choose Download for another copy of your saved photo.")
     pause(page, 2600)
 
 
@@ -920,7 +974,7 @@ def rec_gallery_desktop(page, base: str, rec: Recorder) -> None:
 
 def rec_mobile_editor(page, base: str, rec: Recorder) -> None:
     edit_btn = _open_history_editor(page, base)
-    rec.beat("On a phone, open My photos and tap Edit & download.")
+    rec.beat("On a phone, open My photos and tap Edit.")
     pause(page, 900)
     edit_btn.tap()
     editor = page.get_by_role("dialog", name="Edit and crop image")
@@ -1028,22 +1082,33 @@ def rec_mobile_editor(page, base: str, rec: Recorder) -> None:
     pause(page, 1900)
 
 
+def _submit_and_wait(page, modal, rec: Recorder):
+    with page.expect_response(
+        lambda r: r.request.method == "POST" and urlparse(r.url).path == "/api/showcase/submissions",
+        timeout=180000,
+    ) as post:
+        modal.get_by_test_id("showcase-submit").click()
+        modal.wait_for(state="hidden", timeout=8000)
+        progress = page.get_by_test_id("community-submission").get_by_role("progressbar")
+        progress.wait_for(state="visible", timeout=8000)
+        progress.scroll_into_view_if_needed()
+        rec.beat("Keep this tab open. You can use the rest of 8image while your post is prepared.")
+    response = post.value
+    if not response.ok or response.json()["entry"]["status"] != "pending":
+        raise RuntimeError(f"Expected a post pending review (HTTP {response.status})")
+    page.get_by_test_id("community-submission").locator(
+        '[role="progressbar"][aria-valuenow="100"]'
+    ).wait_for(state="visible", timeout=10000)
+
+
 def rec_submit_gallery(page, base: str, rec: Recorder) -> None:
-    edit_btn = _open_history_editor(page, base)
-    rec.beat("To share a saved photo, open My photos and choose Edit.")
-    pause(page, 950)
-    edit_btn.click()
-    dialog = page.get_by_role("dialog", name="Edit and crop image")
-    dialog.wait_for(state="visible", timeout=20000)
-    pause(page, 900)
-    dialog.get_by_test_id("editor-tab-finalize").click()
-    pause(page, 800)
-    rec.beat("Open Finish, then choose Share with Community.")
-    pause(page, 1500)
-    if dialog.get_by_test_id("editor-final-actions").count() == 0:
-        _save_photo_and_wait(page, dialog)
-    pause(page, 800)
-    dialog.get_by_test_id("editor-gallery-submit").click()
+    card = _newest_history_card(page, base)
+    share = card.get_by_test_id("history-share")
+    share.scroll_into_view_if_needed()
+    share.hover()
+    rec.beat("Open My photos and choose Share with Community on the photo.")
+    pause(page, 2200)
+    share.click()
     modal = page.get_by_role("dialog", name="Share with Community")
     modal.wait_for(state="visible", timeout=10000)
     pause(page, 1400)
@@ -1062,31 +1127,15 @@ def rec_submit_gallery(page, base: str, rec: Recorder) -> None:
     rec.beat("Confirm consent and submit.")
     pause(page, 1300)
 
-    modal.get_by_test_id("showcase-submit").click()
-    modal.get_by_role("progressbar").wait_for(state="visible", timeout=5000)
-    rec.beat("Keep the window open. The timer shows elapsed time. The bar fills completely when the server confirms receipt.")
-    # Rendering full-size files while recording can exceed a minute on a laptop.
-    page.get_by_text("An admin will review it", exact=False).first.wait_for(timeout=180000)
+    _submit_and_wait(page, modal, rec)
+    card.get_by_text("Community: pending review", exact=True).wait_for(timeout=10000)
     rec.beat("An admin reviews each customer post. Four approved posts earn one token.")
-    pause(page, 1400)
-    pause(page, 1300)
-    modal.wait_for(state="detached", timeout=20000)
-    pause(page, 900)
-
-    # Owner update path: the same result now has a post, so Finish offers
-    # "Update Community post"; customer updates return to review.
-    rec.beat("To update your post, choose Edit, then Finish and Update Community post.")
-    edit_btn = page.get_by_test_id("history-editing-mode").first
-    edit_btn.wait_for(state="visible", timeout=20000)
-    edit_btn.click()
-    dialog = page.get_by_role("dialog", name="Edit and crop image")
-    dialog.wait_for(state="visible", timeout=20000)
-    pause(page, 1000)
-    dialog.get_by_test_id("editor-tab-finalize").click()
-    pause(page, 900)
-    update_btn = dialog.get_by_test_id("editor-gallery-submit")
-    print(f"    update button label: {update_btn.inner_text()!r}", flush=True)
-    pause(page, 650)
+    pause(page, 3100)
+    update_btn = card.get_by_test_id("history-share")
+    update_btn.scroll_into_view_if_needed()
+    update_btn.hover()
+    rec.beat("Choose Update Community post on the same photo.")
+    pause(page, 2200)
     update_btn.click()
     modal2 = page.get_by_role("dialog", name="Update Community post")
     modal2.wait_for(state="visible", timeout=10000)
@@ -1103,16 +1152,10 @@ def rec_submit_gallery(page, base: str, rec: Recorder) -> None:
     pause(page, 250)
     consent2.click()
     pause(page, 550)
-    modal2.get_by_test_id("showcase-submit").click()
-    page.get_by_text("pending admin review", exact=False).first.wait_for(timeout=180000)
-    pause(page, 1600)
+    _submit_and_wait(page, modal2, rec)
+    card.get_by_text("Community: pending review", exact=True).wait_for(timeout=10000)
     rec.beat("Updates stay hidden during review and earn no extra credit.")
-    pause(page, 1500)
-    try:
-        modal2.wait_for(state="detached", timeout=20000)
-    except Exception:
-        pass
-    pause(page, 1400)
+    pause(page, 2900)
 
 
 SCENES = {
@@ -1197,6 +1240,40 @@ def load_manifest() -> dict:
     return {"generatedAt": None, "demos": {}}
 
 
+def sync_transcripts(manifest: dict, completed: list[str]) -> None:
+    """Update only the selected recordings' duration and transcript fields."""
+    def clock(value: float) -> str:
+        mins, secs = divmod(int(value + 0.5), 60)  # Match JS Math.round.
+        return f"{mins}:{secs:02}"
+
+    source = FRONTEND / "src" / "pages" / "help" / "helpMedia.js"
+    raw = source.read_bytes()
+    text = raw.decode("utf-8").replace("\r\n", "\n")
+    for demo_id in completed:
+        clip = manifest["demos"][demo_id]
+        marker = f'    id: "{demo_id}",\n'
+        if text.count(marker) != 1 or not clip["captions"]:
+            raise ValueError(f"Missing unique demo or recording for {demo_id}")
+        start = text.index(marker)
+        end = text.index("\n  },", start)
+        part = text[start:end]
+        duration = clock(clip["durationSec"])
+        part, count = re.subn(r'(?m)^    duration: "[0-9]+:[0-9]+",$', f'    duration: "{duration}",', part)
+        if count != 1 or part.count("    transcript: [\n") != 1:
+            raise ValueError(f"Check the metadata format for {demo_id}")
+        lines = [
+            f'      {{ at: "{clock(cue["start"])}", text: {json.dumps(cue["text"], ensure_ascii=False)} }},'
+            for cue in clip["captions"]
+        ]
+        first = part.index("    transcript: [\n") + len("    transcript: [\n")
+        last = part.index("\n    ],", first)
+        part = part[:first] + "\n".join(lines) + part[last:]
+        text = text[:start] + part + text[end:]
+    if b"\r\n" in raw:
+        text = text.replace("\n", "\r\n")
+    source.write_bytes(text.encode("utf-8"))
+
+
 def postprocess(demo_id: str, raw_path: Path, rec: Recorder, raw_dir: Path, out_dir: Path, ffmpeg: str, want_gif: bool) -> dict:
     spec = DEMO_SPECS[demo_id]
     platform = spec["platform"]
@@ -1266,6 +1343,7 @@ def main() -> None:
     parser.add_argument("--raw-dir", default="", help="where raw recordings/frames go (default: %%TEMP%%/8image-help-capture/raw)")
     parser.add_argument("--skip-build", action="store_true", help="do not run npm run build before recording")
     parser.add_argument("--no-gif", action="store_true", help="skip GIF fallbacks (WebM + poster only)")
+    parser.add_argument("--sync-transcripts", action="store_true", help="sync successful clips’ durations and captions to helpMedia.js")
     parser.add_argument("--keep-server", action="store_true", help="leave a self-started E2E server running (debug only)")
     args = parser.parse_args()
 
@@ -1379,6 +1457,10 @@ def main() -> None:
         report["totals"]["webmBytes"] + report["totals"]["gifBytes"] + report["totals"]["posterBytes"]
     )
     REPORT.write_text(json.dumps(report, indent=2), encoding="utf-8")
+
+    if args.sync_transcripts and completed:
+        sync_transcripts(manifest, completed)
+        print(f"[capture] synced {len(completed)} transcript(s) to helpMedia.js", flush=True)
 
     print("\n[capture] summary", flush=True)
     for demo_id in DEMO_ORDER:

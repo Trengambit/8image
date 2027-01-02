@@ -37,6 +37,7 @@ export function FinalizePanel({
   onFinalize,
   onDownload,
   onSuccessSubmit,
+  communityBusy = false,
   successSubmitLabel,
   originalDownloadUrl,
   rawDownloadUrl,
@@ -96,7 +97,9 @@ export function FinalizePanel({
             {finalized && <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />}
             {finalized ? "Saved" : "Draft"}
           </span>
-          <span>{finalized ? "Ready to download" : draftText}</span>
+          <span>{!finalized ? draftText : communityBusy
+            ? "Another Community post is processing. Download and sharing will be available when it finishes."
+            : "Ready to download"}</span>
         </div>
 
         {!finalized ? (
@@ -130,6 +133,7 @@ export function FinalizePanel({
               brandEnabled={brandEnabled}
               busy={busy}
               downloading={downloading}
+              downloadBlocked={communityBusy}
               testIds={{ original: "editor-download-original", raw: "editor-download-raw" }}
             />
             {onSuccessSubmit && (
@@ -139,7 +143,7 @@ export function FinalizePanel({
                   variant="outline"
                   data-testid="editor-gallery-submit"
                   onClick={onSuccessSubmit}
-                  disabled={busy}
+                  disabled={busy || communityBusy}
                   className="min-h-11 flex-1 px-2 text-xs sm:text-sm"
                 >
                   <Sparkles className="h-4 w-4" aria-hidden="true" />

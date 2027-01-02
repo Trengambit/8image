@@ -8,6 +8,7 @@ import LandingPage from "@/pages/LandingPage";
 import { Logo } from "@/components/Logo";
 import { api, setCsrfToken, navigate } from "@/lib/api";
 import { track } from "@/lib/analytics";
+import { useCommunitySubmission } from "@/lib/useCommunitySubmission";
 import { captureAttribution } from "@/lib/attribution";
 import { applyRouteMeta } from "@/lib/routeMeta";
 
@@ -15,6 +16,7 @@ import { applyRouteMeta } from "@/lib/routeMeta";
 // every other route is split into its own chunk and loaded on demand.
 const AuthPage = lazy(() => import("@/pages/AuthPage"));
 const GeneratorPage = lazy(() => import("@/pages/GeneratorPage"));
+const CommunitySubmission = lazy(() => import("@/components/ShowcaseSubmitModal"));
 const HistoryPage = lazy(() => import("@/pages/HistoryPage"));
 const AdminPage = lazy(() => import("@/pages/AdminPage"));
 const AccountPage = lazy(() => import("@/pages/AccountPage"));
@@ -157,14 +159,49 @@ function InlineLoading({ label = "Loading…" }) {
 export default function App() {
   const [auth, setAuth] = useState(INITIAL_AUTH);
   const [path, setPath] = useState(() => resolveAppPath());
+  const acceptedRef = useRef(null);
+  const [historyVersion, setHistoryVersion] = useState(0);
+  const sharing = useCommunitySubmission(auth.user?.id, path);
+
+  // The free-trial original is available for comparison on this visit only.
+  // Never put it in browser storage, the URL or the navigation history.
+  useEffect(() => {
+    if (path !== "/history" || auth.user?.id !== acceptedRef.current?.owner) {
+      acceptedRef.current = null;
+    }
+  }, [path, auth.user?.id]);
+
+  function showAcceptedPhoto(generation, trialFile) {
+    // popstate can update the route before a batched React state write lands.
+    acceptedRef.current = { generation, trialFile, owner: auth.user.id };
+    navigate("/history");
+  }
+
+  const submission = sharing.job && (
+    <Suspense fallback={null}>
+      <CommunitySubmission
+        sharing={sharing}
+        onCheck={() => {
+          sharing.dismiss();
+          acceptedRef.current = null;
+          setHistoryVersion((version) => version + 1);
+          navigate("/history");
+        }}
+      />
+    </Suspense>
+  );
   const [notice, setNotice] = useState(null);
   const checkoutHandledRef = useRef(false);
   const lastPageViewRef = useRef("");
   const lastMetaPathRef = useRef(path);
   const authRequestRef = useRef(false);
+  // A refund refresh from My photos may finish after a new charge, another
+  // account update or logout. Only apply the newest account snapshot.
+  const accountVersion = useRef(0);
   const lastAuthAttemptRef = useRef(0);
 
   const applyAuthData = useCallback((data) => {
+    accountVersion.current++;
     if (data?.csrf_token) setCsrfToken(data.csrf_token);
     setAuth((prev) => {
       const autoShutdown =
@@ -211,12 +248,15 @@ export default function App() {
     const silent = !!(options && typeof options === "object" && options.silent);
     if (authRequestRef.current) return null;
     authRequestRef.current = true;
+    const version = ++accountVersion.current;
     lastAuthAttemptRef.current = Date.now();
     try {
       const data = await api("/api/auth/me");
+      if (version !== accountVersion.current) return null;
       applyAuthData(data);
       return data;
     } catch {
+      if (version !== accountVersion.current) return null;
       setAuth((prev) => ({ ...prev, loading: false, meFailed: true }));
       if (!silent) {
         setNotice((prev) => {
@@ -237,13 +277,14 @@ export default function App() {
 
   const refreshUser = useCallback(
     async (immediateUser) => {
+      const version = ++accountVersion.current;
       if (immediateUser) {
         setAuth((prev) => ({ ...prev, user: immediateUser }));
         return;
       }
       try {
         const data = await api("/api/auth/me");
-        applyAuthData(data);
+        if (version === accountVersion.current) applyAuthData(data);
       } catch {
         // Keep the current user state; the next action will surface errors.
       }
@@ -270,6 +311,7 @@ export default function App() {
     };
     window.addEventListener("vite:preloadError", onPreloadError);
     const onUnauthorized = () => {
+      accountVersion.current++;
       setNotice({
         type: "error",
         source: "session_expired",
@@ -441,6 +483,7 @@ export default function App() {
             method: "POST",
             body: { session_id: sessionId },
           });
+          if (data.user) accountVersion.current++;
           if (data.paid) {
             setAuth((prev) => ({ ...prev, user: data.user }));
             setNotice({
@@ -535,12 +578,14 @@ export default function App() {
   };
 
   const handleLogout = async () => {
+    accountVersion.current++;
     try {
       const data = await api("/api/auth/logout", { method: "POST" });
       if (data?.csrf_token) setCsrfToken(data.csrf_token);
     } catch {
       // Even if the request fails, clear local auth state below.
     }
+    accountVersion.current++;
     setAuth((prev) => ({
       ...INITIAL_AUTH,
       loading: false,
@@ -768,6 +813,7 @@ export default function App() {
     return (
       <>
         <Notice notice={notice} onDismiss={() => setNotice(null)} />
+        {submission}
         <LandingPage auth={auth} />
       </>
     );
@@ -777,6 +823,7 @@ export default function App() {
     <div className="flex min-h-dvh flex-col pb-[calc(4.5rem+env(safe-area-inset-bottom))] lg:pb-0">
       <Notice notice={notice} onDismiss={() => setNotice(null)} />
       <Header user={auth.user} path={path} onLogout={handleLogout} />
+      {submission}
       {auth.emailVerificationRequired &&
         !auth.user.email_verified &&
         !auth.user.is_admin && (
@@ -792,10 +839,18 @@ export default function App() {
         <main className="w-full flex-1 px-4 py-5 sm:px-6 sm:py-8 lg:px-8">
           <Suspense fallback={<InlineLoading />}>
             {path === "/" && (
-              <GeneratorPage user={auth.user} refreshUser={refreshUser} config={config} />
+              <GeneratorPage
+                user={auth.user}
+                refreshUser={refreshUser}
+                config={config}
+                onAccepted={showAcceptedPhoto}
+              />
             )}
             {path === "/history" && (
               <HistoryPage
+                key={`${auth.user.id}:${historyVersion}`}
+                accepted={acceptedRef.current?.owner === auth.user.id ? acceptedRef.current : null}
+                sharing={sharing}
                 config={config}
                 user={auth.user}
                 refreshUser={refreshUser}

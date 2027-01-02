@@ -47,7 +47,7 @@ OG_TITLE = "Help & tutorials — How to use 8image"
 OG_DESC_PREFIX = "Watch real desktop and phone demos, follow the written steps and look up every button"
 
 DEMOS = [
-    ("enhance-desktop", "desktop", "New photo → Edit & download"),
+    ("enhance-desktop", "desktop", "New photo → My photos"),
     ("editor-desktop", "desktop", "Four-tab editor"),
     ("branding-logo-edge", "desktop", "Logo-only & exact edge"),
     ("download-history", "desktop", "Save & download"),
@@ -234,7 +234,9 @@ def run_http(base: str) -> None:
                 "EVERY BUTTON, EXPLAINED",
                 "TROUBLESHOOTING",
                 "Save photo",
-                "Edit & download",
+                "Save & download",
+                "Save & share",
+                "Save & update",
                 "Other versions",
                 "Original photo",
                 "Enhanced 8K",
@@ -368,7 +370,9 @@ def run_browsers(base: str) -> None:
                 "Update Community post",
                 "Community credit",
                 "Four approvals reach 1.00 credit and add 1 token automatically",
-                "Edit & download",
+                "Save & download",
+                "Save & share",
+                "Save & update",
                 "Finish",
                 "Save photo",
                 "Other versions",
@@ -574,7 +578,7 @@ def run_browsers(base: str) -> None:
         group = page.get_by_role("group", name="Filter demos by device")
         group.get_by_role("button", name=re.compile("^Desktop")).click()
         page.wait_for_timeout(200)
-        page.get_by_role("group", name="Choose a demo chapter").get_by_role("button", name=re.compile("New photo → Edit & download")).click()
+        page.get_by_role("group", name="Choose a demo chapter").get_by_role("button", name=re.compile("New photo → My photos")).click()
         article = page.locator("#demo-enhance-desktop")
         article.wait_for(state="visible", timeout=8000)
         page.wait_for_timeout(400)
@@ -760,7 +764,9 @@ def run_browsers(base: str) -> None:
             faq_groups.first.locator("details.help-faq-item p").first.is_visible()
             and "Save photo" in first_answer_text
             and "Download" in first_answer_text
-            and "Drafts save automatically" in first_answer_text,
+            and "Drafts save automatically" in first_answer_text
+            and "Save & download" in first_answer_text
+            and "My photos" in first_answer_text,
             first_answer_text[:200],
         )
         faq_groups.first.locator("details.help-faq-item summary").nth(3).click()

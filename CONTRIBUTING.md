@@ -193,13 +193,16 @@ These behaviors affect customers, data retention and billing.
   branding can reach (but never leave) the image edge, and visible background
   boxes stay fully inside. Admins can save a separate
   admin-only Edited copy without changing the Community post.
-- **Downloading and saving are separate actions.** Paid/admin drafts open with
-  **Edit & download**. In **Finish**, **Save photo** calls `/finalize`. The
-  editor, the result and My photos all download the confirmed recipe via
-  `/render`. The server reads geometry and branding from the saved edit and
-  resolves the current profile logo. A later edit returns the photo to draft. Keep **Original photo** and
-  **Enhanced 8K** under **Other versions** in Finish and Community. Check the
-  adjacent help controls with mouse, keyboard and touch.
+- **My photos owns the result.** After a successful upload, show the matching card
+  immediately and poll for readiness. An untouched paid result downloads from the
+  full file. Editable cards always show **Edit** and **Download**. Eligible cards
+  also show **Share with Community** or **Update Community post**. A draft download
+  requires confirmation. Opening or canceling the share form must never save an edit
+  or publish a post. After explicit consent, save the reviewed version if needed and
+  pass its revision to the submission request. The signed-in app owns progress across
+  routes. Keep the tab open and verify confirmation before offering another attempt.
+  The editor’s **Finish → Save photo** remains available. Edited downloads use
+  `/render` with the confirmed recipe. Test the help controls with mouse, keyboard and touch.
 - **Community recognition stays owner-facing.** `showcase_entries.download_count`
   counts each served public file separately, including the creator’s unbranded
   edit. Pending or unpublished posts, failed responses and 304 responses never

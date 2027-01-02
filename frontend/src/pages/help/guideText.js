@@ -169,9 +169,9 @@ export function buildGuideText(config = DEFAULT_CONFIG) {
   out.push("");
   out.push(numbered(enhanceSteps(c).map((step) => `${step.title} — ${step.text}`)));
   out.push("");
-  out.push(subheading("The result actions"));
-  RESULT_ACTIONS.forEach((action, index) => {
-    out.push(withPrefix(`${index + 1}. `, `${action.label} — ${action.summary}`));
+  out.push(subheading("What can I do in My photos?"));
+  RESULT_ACTIONS.forEach((action) => {
+    out.push(withPrefix("• ", `${action.label} — ${action.summary}`));
     out.push(wrap(action.detail, "   "));
   });
   out.push("");
@@ -189,8 +189,8 @@ export function buildGuideText(config = DEFAULT_CONFIG) {
   out.push(subheading("How to open the editor"));
   out.push(
     bullets([
-      "Choose Edit & download on a new paid or admin result or in My photos to start editing or continue a draft.",
-      "On a saved photo, choose Edit to reopen the settings or Download to get another copy.",
+      "In My photos, choose Edit to start editing a paid or admin photo, resume a draft or change a saved edit.",
+      "Choose Download directly on the photo if you don’t need to make changes.",
       "Visitors can view and download Community photos. To edit your own image, open it in My photos.",
     ])
   );

@@ -165,6 +165,7 @@ export function ImageEditor({
   signedIn = false,
   onUserUpdated = null,
   onSuccessSubmit = null,
+  communityBusy = false,
   successSubmitLabel = "Share with Community",
   originalDownloadUrl = null,
   rawDownloadUrl = null,
@@ -1151,7 +1152,7 @@ export function ImageEditor({
     }
   };
 
-  const modalTitle = title || (cropOnly ? "Crop image" : "Edit & download");
+  const modalTitle = title || (cropOnly ? "Crop image" : "Edit photo");
   const modalSubtitle =
     subtitle ||
     (cropOnly
@@ -1321,6 +1322,7 @@ export function ImageEditor({
             finalizing={finalizingLocal}
             downloading={downloadingLocal}
             busy={busy}
+            communityBusy={communityBusy}
             onFinalize={handleFinalize}
             onDownload={onDownload ? handleDownload : null}
             onSuccessSubmit={onSuccessSubmit ? handleSuccessSubmit : null}

@@ -36,10 +36,11 @@ Your first photo in four steps
    or computer.
 2. Enhance to 8K — Use one token or an available free trial. Wait for the
    upload to finish.
-3. Edit & download — For paid photos, make any changes or go straight to
-   Finish → Save photo. On a free trial, skip this step.
-4. Download your copy — Choose Download for your saved photo or watermarked
-   free trial. Sharing is optional.
+3. Find it in My photos — My photos opens automatically. Follow progress
+   there. When the photo is ready, you can download it or edit a paid photo
+   first.
+4. Download your copy — Choose Download in My photos. On a draft, confirm Save
+   & download. Free trials include a watermark. Sharing is optional.
 
 Quick facts
 ------------------------------------------------------------------------------
@@ -69,7 +70,7 @@ Watermark
 Editing
     Free trial: Choose Download for a watermarked 8K copy. Trial photos are
                 read-only.
-    Paid tokens: Choose Edit & download to open Crop → Adjust → Brand →
+    Paid tokens: Choose Edit in My photos to open Crop → Adjust → Brand →
                  Finish. Drafts save automatically.
 Files kept
     Free trial: Download your watermarked copy promptly. 8image does not keep
@@ -78,8 +79,8 @@ Files kept
                  for 14 days after enhancement.
 Community
     Free trial: Not eligible to share.
-    Paid tokens: From Finish, share or update a saved photo. Four approved
-                 customer posts earn one token.
+    Paid tokens: Share or update a post from My photos. Four approved customer
+                 posts earn one token.
 
 Create an account
 ------------------------------------------------------------------------------
@@ -100,10 +101,10 @@ What makes a good upload?
 - AI can change fine details. Check faces, lettering and other important
   features in Compare.
 
-Wait for the upload to finish. Once you see Queued, you can close the tab.
-Rendering usually takes 30–90 seconds and can take longer. Check My photos for
-the result. If the enhancement fails, your token or free trial is restored
-automatically.
+Wait for the upload to finish. My photos opens automatically and shows the
+progress of your enhancement. Rendering usually takes 30–90 seconds and can
+take longer. You can leave and return later. If the enhancement fails, your
+token or free trial is restored automatically.
 
 02  WATCH THE DEMOS
 ==============================================================================
@@ -114,33 +115,37 @@ transcript below it.
 Times refer to the recordings. Your own uploads and enhancements may take
 longer. If a video won’t play, choose GIF or follow the steps here.
 
-Enhance a photo and compare the result  (Desktop · 0:20)
+Enhance a photo and compare the result  (Desktop · 0:22)
 ------------------------------------------------------------------------------
-Follow a phone photo from upload to an 8K result. Compare the two images
-before deciding what to edit.
+Follow a photo from New photo to My photos. Compare it with the original and
+choose what to do next.
 Steps:
 1. Sign in and select New photo to open Enhance a photo. Choose a picture from
    your device. This demo uses a valley landscape.
 2. When “Photo ready ✓” appears, check the thumbnail and choose Enhance to 8K.
-3. Wait for the enhanced photo to appear.
-4. Choose Edit & download to prepare your copy, or Compare to check the result
-   first.
-5. Open Compare to see both images side by side. Press Esc to return.
+3. Wait for the upload to finish. My photos opens automatically and shows
+   progress until the photo is ready.
+4. Choose Download on the card, or choose Edit or Share with Community on an
+   eligible photo.
+5. Open the photo and choose Compare. Choose Side by side to see the original
+   and the enhancement together. Press Esc to return.
 Transcript:
   0:00  Open New photo to get started.
-  0:04  Choose a photo and check the thumbnail. Change photo lets you pick a
+  0:02  Choose a photo and check the thumbnail. Change photo lets you pick a
         different file.
-  0:07  Click Enhance to 8K. If the enhancement fails, you get your token
-        back.
-  0:14  Choose Edit & download or Compare.
-  0:16  Compare shows both images side by side. Press Esc to return.
+  0:06  Choose Enhance to 8K and wait for the upload to finish.
+  0:07  My photos opens automatically. Your photo updates when it’s ready.
+  0:13  Choose Edit, Download or Share with Community directly on the photo.
+  0:15  Open the photo and choose Compare to check the enhancement.
+  0:19  Side by side shows the original and the enhancement together. Press
+        Esc to return.
 
-The four editor tabs from Crop to Finish  (Desktop · 0:41)
+The four editor tabs from Crop to Finish  (Desktop · 0:36)
 ------------------------------------------------------------------------------
 Prepare a square photo for Instagram, adjust its perspective, place your logo
 and save the result.
 Steps:
-1. In My photos, choose Edit & download on a new paid photo.
+1. In My photos, choose Edit on a paid photo.
 2. In Crop, choose Square for a 1:1 frame. Check Full resolution and drag the
    photo into position.
 3. Open Adjust, choose Rotate and drag the ruler. Use Vertical and Horizontal
@@ -151,24 +156,24 @@ Steps:
 6. In Finish, check the preview and choose Save photo.
 7. Choose Download for a private copy. Sharing with Community is optional.
 Transcript:
-  0:00  Open My photos and choose Edit & download on a new paid result.
-  0:05  In Crop, choose an aspect ratio.
-  0:07  Choose Square for a 1:1 crop at full resolution.
-  0:09  Drag the photo under the frame. Use the grid to line up your shot.
-  0:13  In Adjust, choose Rotate and drag the ruler to straighten the photo.
-  0:17  Try Vertical and Horizontal. Use the angle buttons to fine-tune.
-  0:22  Choose Zoom and drag the ruler for a closer view.
-  0:27  In Brand, add your logo. Open Layout to place it at the bottom left.
-  0:34  Check the preview in Finish.
-  0:36  Choose Save photo to confirm your edits.
-  0:39  Choose Download. Sharing is optional.
+  0:00  Open My photos and choose Edit.
+  0:04  In Crop, choose an aspect ratio.
+  0:05  Choose Square for a 1:1 crop at full resolution.
+  0:08  Drag the photo under the frame. Use the grid to line up your shot.
+  0:12  In Adjust, choose Rotate and drag the ruler to straighten the photo.
+  0:15  Try Vertical and Horizontal. Use the angle buttons to fine-tune.
+  0:19  Choose Zoom and drag the ruler for a closer view.
+  0:23  In Brand, add your logo. Open Layout to place it at the bottom left.
+  0:30  Check the preview in Finish.
+  0:32  Choose Save photo to confirm your edits.
+  0:34  Choose Download. Sharing is optional.
 
-Logo-only branding & exact edges  (Desktop · 0:29)
+Logo-only branding & exact edges  (Desktop · 0:26)
 ------------------------------------------------------------------------------
 Make a logo-only mark, drag it to the edge of the photo and see how a
 background box changes its position.
 Steps:
-1. Choose My photos → Edit & download → Brand → Add branding.
+1. Choose My photos → Edit → Brand → Add branding.
 2. Turn on Show logo in Logo. Open Text and clear the wording to keep only the
    logo.
 3. Under Layout, reduce Size to about 24%.
@@ -181,41 +186,44 @@ Steps:
 7. Open Finish and choose Save photo. Only your own Download includes the
    branding.
 Transcript:
-  0:00  From My photos, choose Edit & download.
+  0:00  From My photos, choose Edit.
   0:04  Open Brand and click Add branding.
   0:05  In Logo, turn on Show logo for the infinity mark.
-  0:08  Open Text and clear the wording to keep just the logo.
+  0:07  Open Text and clear the wording to keep just the logo.
   0:10  Open Layout and reduce Size to make the logo smaller.
-  0:14  Choose the bottom left.
-  0:15  Drag the logo until its edge touches the corner of the photo.
-  0:18  Try a Background box. The whole box stays inside the photo.
-  0:23  Open Finish to preview the logo and choose Save photo.
-  0:27  Only your Download includes branding.
+  0:13  Choose the bottom left.
+  0:14  Drag the logo until its edge touches the corner of the photo.
+  0:17  Try a Background box. The whole box stays inside the photo.
+  0:21  Open Finish to preview the logo and choose Save photo.
+  0:24  Only your Download includes branding.
 
-Save a photo and download it again  (Desktop · 0:39)
+Save a photo and download it again  (Desktop · 0:36)
 ------------------------------------------------------------------------------
-See how to save a photo without making any edits, find the original and
-download the saved version directly from My photos.
+Download a photo directly from My photos. See where to find the original, the
+enhanced 8K and the saved edit.
 Steps:
-1. In My photos, choose Edit & download on a new paid result.
-2. Go straight to Finish and choose Save photo to keep the current settings.
+1. Choose Download on a new photo in My photos to get the full 8K PNG. Choose
+   Done to return.
+2. For other versions, choose Edit, then Finish → Save photo.
 3. Hover over the question mark next to Download to see which version you’ll
    get.
 4. Open Other versions to find Original photo and Enhanced 8K. Close it to
    return to the main action.
 5. Choose Download. The confirmation shows the file name, dimensions and size.
-6. Choose Keep editing, then close the editor with ×. Your saved photo now has
-   a Download button in My photos.
+6. Choose Keep editing, then close the editor with ×. Use Download in My
+   photos for another copy of the saved version.
 Transcript:
-  0:00  In My photos, choose Edit & download on a new paid photo.
-  0:05  To skip editing, choose Finish → Save photo.
-  0:08  Hover over or tap the ? beside Download for help.
-  0:11  Open Other versions for Original photo or Enhanced 8K.
-  0:14  Choose Download for your saved photo, including any edits and
+  0:00  Choose Download in My photos for the enhanced 8K PNG.
+  0:03  Choose Done to return to your photo.
+  0:06  For the original or another version, choose Edit.
+  0:10  Open Finish and choose Save photo.
+  0:13  Hover over or tap the ? beside Download for help.
+  0:15  Open Other versions for Original photo or Enhanced 8K.
+  0:18  Choose Download for your saved photo, including any edits and
         branding.
-  0:31  Check the file details. Choose Keep editing to return.
-  0:34  Use a tab to edit or × to close.
-  0:36  Now choose Download or Edit in My photos.
+  0:28  Check the file details. Choose Keep editing to return.
+  0:32  Use a tab to edit or × to close.
+  0:33  Choose Download for another copy of your saved photo.
 
 Download photos from the Community  (Desktop · 0:38)
 ------------------------------------------------------------------------------
@@ -244,13 +252,13 @@ Transcript:
   0:29  In “Using this photo?”, send a note or skip with No thanks.
   0:35  Use the arrows to browse. Press Esc to return to the grid.
 
-Pinch, swipe and drag in the phone editor  (Phone · 0:58)
+Pinch, swipe and drag in the phone editor  (Phone · 0:49)
 ------------------------------------------------------------------------------
 Frame a square photo, straighten it and place a logo with your fingers. Check
 the preview in fullscreen, then save and download your photo.
 Steps:
-1. In My photos, tap Edit & download. The four tabs appear down the left or
-   along the bottom, depending on how the photo fits.
+1. In My photos, tap Edit. The four tabs appear down the left or along the
+   bottom, depending on how the photo fits.
 2. In Crop, tap Square for a 1:1 frame. Check Full resolution for the pixel
    dimensions. Pinch to zoom and drag to line up the photo.
 3. Tap the chevron above the tools to hide them, then tap Adjust to reopen
@@ -263,57 +271,58 @@ Steps:
    and drag the mark to the edge.
 8. In Finish, check the preview, choose Save photo and tap Download.
 Transcript:
-  0:00  On a phone, open My photos and tap Edit & download.
+  0:00  On a phone, open My photos and tap Edit.
   0:04  In Crop, tap Square for a full-resolution 1:1 crop.
   0:06  Pinch to zoom. Spread two fingers to get closer, then drag the photo
         under the frame.
-  0:11  Tap the chevron, then tap Adjust.
+  0:10  Tap the chevron, then tap Adjust.
   0:13  Choose Rotate and drag the ruler. Tap −0.1° to fine-tune.
-  0:17  Choose Horizontal and swipe across the photo.
-  0:20  Choose Zoom and drag the photo to reframe it.
-  0:23  Tap the preview for fullscreen. Tap again to return.
+  0:16  Choose Horizontal and swipe across the photo.
+  0:19  Choose Zoom and drag the photo to reframe it.
+  0:22  Tap the preview for fullscreen. Tap again to return.
   0:25  In Brand, turn on Show logo. Pick a corner in Layout, then drag the
         mark to the edge.
-  0:33  Open Finish, review the preview and tap Save photo.
+  0:32  Open Finish, review the preview and tap Save photo.
   0:36  Tap Download for the saved photo with your edits and branding.
-  0:56  Tap Done to close.
+  0:47  Tap Done to close.
 
-Share & update a Community post  (Desktop · 1:29)
+Share & update a Community post  (Desktop · 0:58)
 ------------------------------------------------------------------------------
 Start from a saved photo, review which files will be public and send the post
 for review. Then update the caption on the same post.
 Steps:
-1. Choose Edit on your saved photo, then Finish → Share with Community.
-2. Read the terms. The original, enhanced 8K and your edit without branding
+1. In My photos, choose Share with Community on your paid photo.
+2. Read the terms. The original, enhanced 8K and final edit without branding
    become public when approved.
 3. Confirm consent, add an optional display name and caption, then submit.
-   Keep the window open. The timer shows elapsed time and the bar estimates
-   progress. At 100%, the server has received your post for review.
-4. Each approved customer post earns 0.25 Community credit. Four approvals
+   Save & share also saves the current version.
+4. The form closes. Keep the tab open while your post is prepared. You can
+   keep using 8image. Look for confirmation in My photos.
+5. Each approved customer post earns 0.25 Community credit. Four approvals
    earn one token.
-5. To update the same post, choose Edit → Finish → Update Community post.
-6. Change your caption, confirm consent and submit again. Wait for
-   confirmation. Customer updates return to review without earning extra
-   credit.
+6. To update the same post, choose Update Community post directly on your
+   photo.
+7. Change your caption, confirm consent and submit again. Customer updates
+   return to review without earning extra credit.
 Transcript:
-  0:00  To share a saved photo, open My photos and choose Edit.
-  0:06  Open Finish, then choose Share with Community.
-  0:09  On approval, the original, enhanced 8K and unbranded edit become
+  0:00  Open My photos and choose Share with Community on the photo.
+  0:05  On approval, the original, enhanced 8K and unbranded edit become
         public.
-  0:13  Confirm consent and submit.
-  0:15  Keep the window open. The timer shows elapsed time. The bar fills
-        completely when the server confirms receipt.
-  0:53  An admin reviews each customer post. Four approved posts earn one
+  0:08  Confirm consent and submit.
+  0:10  Keep this tab open. You can use the rest of 8image while your post is
+        prepared.
+  0:31  An admin reviews each customer post. Four approved posts earn one
         token.
-  0:57  To update your post, choose Edit, then Finish and Update Community
-        post.
-  1:01  Change your caption, confirm the terms and send the update for review.
-  1:26  Updates stay hidden during review and earn no extra credit.
+  0:34  Choose Update Community post on the same photo.
+  0:38  Change your caption, confirm the terms and send the update for review.
+  0:41  Keep this tab open. You can use the rest of 8image while your post is
+        prepared.
+  0:55  Updates stay hidden during review and earn no extra credit.
 
 03  ENHANCE A PHOTO
 ==============================================================================
-Choose a photo, enhance it and check the result. Free trials download
-directly. Paid and admin photos let you choose your edits first.
+Start in New photo. Once the upload finishes, My photos opens automatically
+and shows your progress. Choose what to do when your photo is ready.
 
 1. Open New photo — Sign in or create an account. Choose New photo to open
    Enhance a photo.
@@ -322,25 +331,31 @@ directly. Paid and admin photos let you choose your edits first.
 3. Check “Photo ready ✓” — Check the name and dimensions. Tap the thumbnail
    for a larger preview or use Change photo to pick another file before you
    spend a token.
-4. Click Enhance to 8K — Wait for the upload to finish. Once you see Queued,
-   you can close the tab and check My photos later. If the enhancement fails,
-   your token or free trial is restored.
-5. Prepare a paid or admin photo — Choose Edit & download. To use the result
-   as it is, go straight to Finish and choose Save photo, then Download. You
-   can also adjust it first.
-6. Download a free trial — Choose Download for the watermarked 8K PNG. Use
-   Compare on the result page to see the original and the enhancement
-   together.
+4. Click Enhance to 8K — Keep this tab open until My photos appears. Your
+   photo will update automatically when it’s ready, even if you leave and come
+   back. If enhancement fails, your token or free trial is restored.
+5. Choose what to do in My photos — On a paid or admin photo, choose Download
+   for the 8K PNG or Edit to crop, adjust or add branding. Choose Share with
+   Community to review the terms before posting.
+6. Download a free trial — Choose Download to keep your watermarked 8K PNG. To
+   compare it with your original, open the photo and choose Compare before
+   leaving My photos.
 
-The result actions
+What can I do in My photos?
 ------------------------------------------------------------------------------
-1. Edit & download — Open a new paid photo or continue a draft.
-   Start in Crop and visit any tabs you need. Finish → Save photo confirms the
-   version you want. Next time you’ll see Download and a separate Edit button.
-2. Compare — Check the enhancement before saving.
-   Compare the original and enhanced images side by side. In My photos, open a
-   paid photo and choose Compare to switch between Before, After and Both.
-   Press Esc or choose × to return.
+• Edit — Open a paid photo or continue a draft.
+   Start in Crop and use any tabs you need. Finish → Save photo confirms your
+   settings. Choose Edit again any time before the photo expires.
+• Download — Keep a full-resolution PNG.
+   Get your enhanced 8K image or your saved edit. If you have a draft, confirm
+   Save & download first. Free trials include a watermark.
+• Share with Community — Choose whether to make a photo public.
+   Review the files and terms, then confirm consent to submit. If you’ve
+   already shared the photo, choose Update Community post instead.
+• Compare — Check the enhancement before saving.
+   Open the photo in My photos and choose Compare. Switch between Before,
+   After and Both. To see the photos together, choose Both → Side by side.
+   Close with × or Esc.
 
 For help with a photo action, hover over the question mark next to it, focus
 it with your keyboard or tap it. You’ll see what the button does before you
@@ -348,16 +363,15 @@ choose it.
 
 04  INSIDE THE EDITOR
 ==============================================================================
-The editor has four tabs. Use Crop → Adjust → Brand → Finish, or skip straight
-to Finish to save the enhancement as it is. The original and the enhanced 8K
-stay unchanged.
+The editor has four tabs. Use Crop → Adjust → Brand → Finish to make and save
+changes. The original and enhanced 8K stay unchanged. For an untouched copy,
+choose Download in My photos.
 
 How to open the editor
 ------------------------------------------------------------------------------
-- Choose Edit & download on a new paid or admin result or in My photos to
-  start editing or continue a draft.
-- On a saved photo, choose Edit to reopen the settings or Download to get
-  another copy.
+- In My photos, choose Edit to start editing a paid or admin photo, resume a
+  draft or change a saved edit.
+- Choose Download directly on the photo if you don’t need to make changes.
 - Visitors can view and download Community photos. To edit your own image,
   open it in My photos.
 
@@ -445,8 +459,7 @@ edge.
 
 Put a logo-only mark in the exact corner — step by step
 ------------------------------------------------------------------------------
-1. Choose Edit & download on a new photo or Edit on a saved one. Open Brand →
-   Add branding.
+1. In My photos, choose Edit, then Brand → Add branding.
 2. Turn on Show logo in Logo. Open Text and clear the wording so only the mark
    remains.
 3. Open Layout, reduce Size to about 24% and choose the bottom-left Quick
@@ -462,18 +475,18 @@ branding.
 
 06  DOWNLOAD & MY PHOTOS
 ==============================================================================
-Choose Download to get the version shown in Finish. Once you save a photo, you
-can download it again directly from My photos. Open Other versions if you need
-the original or the unedited 8K.
+Choose Download on a photo to keep a full-resolution copy. If it’s a draft,
+confirm Save & download. Find the original or the unedited 8K under Other
+versions in the editor.
 
 Which download do I want?
 ------------------------------------------------------------------------------
-- Your first copy of a paid photo or an updated draft
-    Edit & download → Finish → Save photo → Download
-- Another copy with your saved edits and branding
-    Result or My photos → Download
+- The enhanced 8K or your saved edit with branding
+    My photos → Download
+- The changes in your current draft
+    My photos → Download → Save & download
 - A watermarked free-trial image
-    Result or My photos → Download
+    My photos → Download
 - The creator’s final edit without branding
     Community card or viewer → Download
 - The full-resolution photo before enhancement
@@ -481,18 +494,17 @@ Which download do I want?
 - The full 8K PNG before cropping, adjustments or branding
     Other versions → Enhanced 8K
 
-Save once, download again
+Download from My photos
 ------------------------------------------------------------------------------
-For a new paid or admin photo, choose Edit & download → Finish → Save photo.
-Choose Download to save a copy on your device. Next time, use Download
-directly from the result or My photos.
+Choose Download on the photo. A new enhancement or a saved edit downloads
+directly. If you have a draft, choose Save & download to keep your changes and
+get the file.
 
 Which version will I get?
 ------------------------------------------------------------------------------
-Download gives you the full-resolution crop with your adjustments and
-branding. For the source photo with location data removed, open Other versions
-→ Original photo. Enhanced 8K gives you the unedited 8K PNG. Hover over, focus
-or tap the ? next to an action for help.
+A saved edit includes your crop, adjustments and branding. For other files,
+open Edit → Finish and choose Save photo if needed. Other versions offers
+Original photo with location data removed and Enhanced 8K before your edits.
 
 Find your file
 ------------------------------------------------------------------------------
@@ -502,9 +514,9 @@ downloading from the editor, choose Done to close or Keep editing to return.
 
 Pick up where you left off
 ------------------------------------------------------------------------------
-Choose Edit on a saved result to change it. Once you make a change, your work
-becomes a draft. Close with × or Esc and use Edit & download to reopen it.
-Choose Save photo again when you’re ready to download or share.
+Changes save as a draft while you edit. Close with × or Esc and choose Edit in
+My photos to continue. Only choose Save photo in Finish when you’re happy with
+your changes.
 
 Keep a copy before expiry
 ------------------------------------------------------------------------------
@@ -567,17 +579,18 @@ Share a photo and earn Community credit
 ------------------------------------------------------------------------------
 1. Choose a paid or admin photo before its expiry date in My photos. Free
    trials cannot be shared.
-2. Choose Edit & download, make any changes and select Finish → Save photo.
-   For an already saved photo, choose Edit → Finish.
-3. Choose Share with Community or, if you already have a post, Update
-   Community post.
-4. Read the terms. On approval, the original, enhanced 8K and your edit
-   without branding become public. Add an optional display name and caption,
-   then confirm consent.
-5. Choose Share with Community or Update Community post and keep the window
-   open. The timer shows how long you’ve waited. Progress is an estimate until
-   the server confirms receipt and the bar reaches 100%.
-6. Customer posts and updates stay hidden until an admin approves them.
+2. Choose Share with Community directly on the photo. If you already have a
+   post, choose Update Community post.
+3. Read the terms. The original photo, enhanced 8K and final edit without
+   branding will all be public on approval. Add an optional display name and
+   caption.
+4. Tick the consent box and submit. If the button says Save & share or Save &
+   update, it also saves your current version.
+5. The form closes. Keep this tab open until you see confirmation. You can
+   keep using 8image while the post is prepared. Check My photos before
+   retrying if you lose your connection.
+6. Customer posts and updates stay hidden until an admin approves them. Admin
+   posts go live immediately.
 7. Each new customer post earns 0.25 Community credit on approval. Four
    approvals earn one token. Updates earn no extra credit.
 
@@ -706,11 +719,11 @@ Navigation & upload
 ------------------------------------------------------------------------------
 Find your photos, account settings and upload controls.
 - New photo [Header / bottom navigation] (desktop + phone)
-    Opens Enhance a photo — upload a new photo and see your latest result.
+    Opens Enhance a photo so you can upload another image.
 - My photos [Header / bottom navigation] (desktop + phone)
-    Your recent photos, drafts, expiry dates and Community status. Choose Edit
-    & download on new paid photos or Download on saved photos and free trials.
-    Community receipts live on the Community page.
+    Follow the progress of an enhancement. When it’s ready, use Download or,
+    on eligible photos, Edit and Share with Community. Check expiry dates and
+    post status here.
 - Community [Header / bottom navigation / footer] (desktop + phone)
     Browse approved photos, newest first. Download the creator’s edit or open
     Other versions. You can copy a byline or tell the photographer how you’ll
@@ -736,48 +749,49 @@ Find your photos, account settings and upload controls.
     JPEG, PNG, WebP, HEIC/HEIF up to 50 MB. Change photo swaps the file before
     you enhance.
 - Enhance to 8K [Enhance a photo] (desktop + phone)
-    Starts the upload and enhancement. A paid photo uses one token. A free
-    trial uses one trial credit. A failed enhancement restores the token or
-    credit.
+    Starts the upload. Once accepted, it opens My photos and continues
+    rendering there. A failed enhancement restores your token or trial credit.
 - Photo ready ✓ [Enhance a photo — upload panel] (desktop + phone)
     Check the file name, size and dimensions before enhancing. Tap the
     thumbnail for a larger view or choose Change photo to replace it. Large
     photos may be optimised before upload.
 - My photos → Refresh / Load more [My photos page] (desktop + phone)
-    Refresh reloads results from the server. Load more appears when there are
-    more results than the page has loaded.
+    Progress updates automatically. If you lose your connection, use Refresh
+    to check the status before starting over. Load more shows older photos.
 
 Result actions & downloads
 ------------------------------------------------------------------------------
-Prepare your first download, get another copy or check which version a button
-gives you.
-- Edit & download [Result actions / My photos card / My photos preview]
-  (desktop + phone)
-    Opens a new paid or admin photo or restores a draft. Edit if you like,
-    then choose Finish → Save photo → Download.
-- Compare [Result actions / My photos preview] (desktop + phone)
-    On the result page, see the original and the enhancement together. Paid
-    and admin previews in My photos also offer Before / After / Both. Close
-    the comparison to get back to the photo actions.
+Choose what to do with a photo in My photos. You can download an enhancement
+without opening the editor.
+- Download / Save & download [My photos card or preview] (desktop + phone)
+    On a new paid photo, Download gives you the enhanced 8K PNG. Saved edits
+    include any branding. If you have a draft, review it and choose Save &
+    download to confirm.
+- Compare [My photos → open a photo] (desktop + phone)
+    Compare your original and enhanced photos. Select Before, After or Both.
+    For a free trial, compare during the first visit to My photos while your
+    original is still open.
 - ? (action help) [Next to photo actions and editor controls] (desktop +
   phone)
     Hover over the question mark, focus it with the keyboard or tap it. Each
     tip explains the nearby control, from the shape of a crop to the version
     you’ll download.
-- Download (free trial) [Result actions / My photos card / My photos preview]
-  (desktop + phone)
+- Download (free trial) [My photos card or preview] (desktop + phone)
     Downloads the watermarked 8K PNG directly. Free trials are read-only and
     have no other versions or Community sharing options.
-- Maximize enhanced image [Result preview] (desktop + phone)
-    Opens the enhanced image in a large preview. Close with X or Esc.
+- Enhancement progress [My photos → photo being enhanced] (desktop + phone)
+    The bar estimates progress. If rendering takes longer than usual, let it
+    continue. You can leave and come back. Check the same photo before
+    starting again.
 - Download complete dialog [After a download] (desktop + phone)
     Shows the file details. In the editor, choose Done to close or Keep
     editing to return. You can also choose Share with Community or Update
     Community post when available.
-- Community status pill [Result actions / My photos] (desktop + phone)
-    Shows whether your photo is pending review, published or unpublished. Open
-    Finish and choose Update Community post to change an existing post while
-    its files are available.
+- Community submission progress [After confirming a Community submission]
+  (desktop + phone)
+    Keep the tab open. You can use other parts of 8image while the post is
+    prepared. At 100%, the server has confirmed your submission. If a
+    submission fails, choose Check My photos or Review & retry as shown.
 
 Editor tabs, saving & downloads
 ------------------------------------------------------------------------------
@@ -787,8 +801,8 @@ Choose the edits you want, save your changes and pick a file.
     selected tab to hide or show its tools. With a tab focused, use the arrow
     keys to switch tabs. Home and End take you to the first and last tabs.
 - Close editor (X) [Top or right side of the editor] (desktop + phone)
-    Closes the editor and keeps your draft. Choose Edit & download to resume.
-    Esc also closes the editor unless you’re typing in a field.
+    Closes the editor and keeps your draft. Choose Edit in My photos to
+    resume. Esc also closes the editor unless you’re typing in a field.
 - Reset crop and adjustments (↺) [Top or right side of the editor] (desktop +
   phone)
     Restores the full photo and 1× zoom, and resets rotation and both
@@ -798,19 +812,18 @@ Choose the edits you want, save your changes and pick a file.
     Check the width and height of your saved PNG before downloading. To keep
     more pixels, return to Crop and enlarge the frame.
 - Draft auto-save [While editing] (desktop + phone)
-    Changes save as a draft shortly after you stop adjusting. Reopen the draft
-    with Edit & download. Confirm it with Finish → Save photo when you want to
-    download or share.
+    Changes save as a draft shortly after you stop adjusting. Choose Edit to
+    continue, or Download → Save & download to confirm the draft and get a
+    copy.
 - Save photo [Finish] (desktop + phone)
     Confirms your current edit. When the status reads Saved, you can download
     a copy, find Other versions or share the photo. Saving alone doesn’t
     publish or update a Community post.
 - Preview and summary [Finish] (desktop + phone)
-    Review the crop, adjustments and branding. If you change a saved photo, it
-    returns to Draft until you choose Save photo again.
-- Download [Finish, the result or My photos after Save photo] (desktop +
-  phone)
-    Creates a PNG at the full resolution of your crop with the saved tilt,
+    Review the crop, adjustments and branding. Editing a saved photo makes it
+    a draft again.
+- Download [My photos, or Finish after Save photo] (desktop + phone)
+    Downloads a full-resolution PNG. A saved edit includes the crop, tilt,
     rotation, zoom and branding. From My photos, you can download again
     without opening the editor.
 - Original photo [Finish → Other versions] (desktop + phone)
@@ -834,12 +847,12 @@ Choose the edits you want, save your changes and pick a file.
   (phone)
     Tap the photo or the expand button to hide the controls. Tap again or
     choose Exit fullscreen preview to return.
-- Share with Community / Update Community post [Finish or Download complete in
-  the editor] (desktop + phone)
-    Review the three files that will be public. Confirm consent, add an
-    optional display name and caption, then submit. At 100% the server has
-    received your submission. Customer posts and updates stay hidden during
-    review.
+- Share with Community / Update Community post [My photos card or preview, or
+  Finish in the editor] (desktop + phone)
+    Review which files will be public, confirm consent and submit. Save &
+    share or Save & update also saves your current version. You can keep using
+    8image while the tab stays open. Customer posts and updates stay hidden
+    during review.
 
 Crop — aspect ratio and resolution
 ------------------------------------------------------------------------------
@@ -990,31 +1003,32 @@ My photos
 Your photo library, drafts and saved edits. Community download counts and use
 notes live in Community → Your Community posts.
 - My photos card [My photos] (desktop + phone)
-    Shows a preview, file name, status and expiry date. Download paid files
-    within 14 days of enhancement. Save trial copies promptly.
-- Edit [Saved paid/admin result or My photos card / preview] (desktop + phone)
-    Reopens your saved settings. You can go to Finish to find Other versions
-    or share the photo. If you make changes, choose Save photo again before
-    downloading.
+    Follow progress as your photo renders. When it’s ready, choose an action
+    under the preview. Download paid files within 14 days of enhancement. Save
+    trial copies promptly.
+- Edit [My photos → paid or admin photo] (desktop + phone)
+    Opens Crop or resumes your latest edits. Use Finish to review and save
+    your changes. You can also download or share directly from My photos.
 - Maximize image (My photos preview) [My photos card preview] (desktop +
   phone)
     Opens the photo and its details. Paid and admin previews include Compare
     and the same actions as the card. Trial previews offer Download. Press Esc
     to close.
 - Draft and saved photos [My photos card / Editor] (desktop + phone)
-    A draft opens with Edit & download. After Save photo, Download gives you a
-    copy immediately and Edit reopens the settings.
+    Choose Edit to continue a draft. Choose Download to save a copy of the
+    photo. If it’s a draft, confirm Save & download or cancel to keep editing.
 - Free-trial card [My photos card / preview] (desktop + phone)
-    Download gives you a watermarked 8K copy. Compare is available on the
-    original result page. Trial cards in My photos offer Download only.
+    Choose Download to get your watermarked 8K copy. Open the photo before
+    leaving My photos to compare it with the original. Trial photos cannot be
+    edited or shared with the Community.
 - Expired / refunded states [My photos card] (desktop + phone)
     After 14 days, paid photos expire and their files are no longer available
     from My photos. A failed enhancement may show “Token refunded” or “Free
     credit restored”.
 - Community status pill [My photos card / preview] (desktop + phone)
     Shows whether your Community post is pending review, published or
-    unpublished. To update a saved photo, choose Edit → Finish → Update
-    Community post before it expires.
+    unpublished. Choose Update Community post directly on your photo before it
+    expires.
 
 Community
 ------------------------------------------------------------------------------
@@ -1131,15 +1145,15 @@ the Community.
 Troubleshooting
 ------------------------------------------------------------------------------
 Q: Where do I save and download my photo?
-A: Drafts save automatically. For a new paid photo or draft, choose Edit &
-   download → Finish → Save photo, then Download. You can skip the other tabs.
-   If your photo is already saved or it’s a free trial, choose Download
-   directly on the result or in My photos.
+A: Choose Download in My photos. New enhancements and saved photos download
+   directly. Drafts save automatically. To keep the current edit, confirm Save
+   & download. You can also choose Finish → Save photo in the editor, then
+   Download.
 
-Q: Why did Download disappear after I made a change?
-A: Changing the crop, adjustments or branding makes the photo a draft again.
-   Return to Finish and choose Save photo. Download and the Community actions
-   will reappear.
+Q: Why am I asked to save my draft?
+A: Every change to the crop, adjustments or branding makes your photo a draft
+   again. Save & download confirms this version and gives you a copy. Cancel
+   if you want to keep editing.
 
 Q: Where are my original photo and the unedited 8K?
 A: On a saved paid or admin photo, choose Edit → Finish → Other versions.
@@ -1160,20 +1174,19 @@ A: Check the format (JPEG, PNG, WebP or HEIC/HEIF) and size (up to 50 MB). If
    Firefox.
 
 Q: Why can't I edit my free-trial result?
-A: Free trials include a watermarked 8K PNG. Choose Download from the result
-   or My photos. You can use Compare on the result page. To crop, adjust, add
-   branding or share a post, use a paid enhancement. Top up under Account →
-   Tokens & billing.
+A: Free trials include a watermarked 8K PNG. In My photos, choose Download.
+   Open your photo to use Compare before leaving the page. A paid enhancement
+   lets you crop, adjust, add branding and share a post. Top up under Account
+   → Tokens & billing.
 
 Q: I can't share my photo with the Community.
-A: On a paid or admin photo, choose Edit & download → Finish → Save photo,
-   then Share with Community. If it’s already saved, choose Edit → Finish.
-   Existing posts show Update Community post. The files must still be within
-   14 days of enhancement. Trial photos are ineligible.
+A: Open My photos and choose Share with Community on a paid or admin photo.
+   Existing posts show Update Community post. Only photos within 14 days of
+   enhancement are eligible. If a submission is already in progress, keep the
+   tab open and check the status before trying again.
 
 Q: How do I update my Community post?
-A: Choose Edit on your saved photo. If you change the image, go to Finish and
-   choose Save photo. Then choose Update Community post, review the name and
+A: In My photos, choose Update Community post. Review the photo, name and
    caption, confirm consent and submit. Customer updates stay hidden until
    approved. You can update within 14 days of enhancement. Updates earn no
    extra credit.
@@ -1244,9 +1257,9 @@ A: It can. The enhancement aims to preserve faces, objects, text and
 
 Q: What is the Community, and how do rewards work?
 A: Community shows approved photos newest first. Download gives visitors the
-   creator’s final edit without branding. Other versions offers the Original
-   photo and Enhanced 8K. Use Finish to share or update your own saved paid or
-   admin photo. Each approved customer post earns 0.25 Community credit. Four
+   creator’s final edit without branding. Other versions offers Original photo
+   and Enhanced 8K. Use My photos to share or update your own paid or admin
+   photo. Each approved customer post earns 0.25 Community credit. Four
    approvals earn one token. Admin posts and updates earn no extra credit.
 
 Q: Can I use images from the Community?
@@ -1291,10 +1304,10 @@ A: Sign in and open Community → Your Community posts → View receipts. For ea
    your account or the post is deleted.
 
 Q: What do New photo, My photos and Community cover?
-A: Use New photo to enhance an image. My photos keeps your recent results and
-   drafts so you can edit or download again. Community shows public photos
-   shared by their creators. Find your account settings and billing in the
-   avatar menu or the Account tab on your phone.
+A: New photo starts an enhancement. My photos opens automatically to show
+   progress and keeps your recent results and drafts. Community shows public
+   photos shared by their creators. Find your account settings and billing in
+   the avatar menu or the Account tab on your phone.
 
 12  GETTING HELP
 ==============================================================================

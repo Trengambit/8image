@@ -24,6 +24,7 @@ import {
   Pencil,
   Play,
   ReceiptText,
+  Share2,
   ShieldCheck,
   Smartphone,
   Sparkles,
@@ -73,6 +74,7 @@ const ICONS = {
   smartphone: Smartphone,
   lifebuoy: LifeBuoy,
   download: Download,
+  share: Share2,
   pencil: Pencil,
   columns: Columns2,
   move: Move,
@@ -88,7 +90,7 @@ const ICONS = {
 };
 
 const DEMO_TOC_LABEL = {
-  "enhance-desktop": "New photo → Edit & download",
+  "enhance-desktop": "New photo → My photos",
   "editor-desktop": "Four-tab editor",
   "branding-logo-edge": "Logo-only & exact edge",
   "download-history": "Save & download",
@@ -1086,14 +1088,14 @@ function EnhanceSection({ config, number }) {
       </ol>
 
       <h3 className="mt-6 font-display text-base font-bold tracking-tight text-white sm:text-lg">
-        The result actions
+        What can I do in My photos?
       </h3>
       <p className="mt-1 max-w-2xl text-[12px] leading-relaxed text-muted-foreground">
-        New paid photos and drafts show Edit &amp; download. Saved photos show Download and
-        Edit. On a free trial, Download gives you a watermarked 8K copy.
+        On a paid photo, choose Edit, Download or Share with Community. You can skip the
+        editor. On a free trial, choose Download to keep a watermarked 8K copy.
       </p>
       <div className="mt-3 grid grid-cols-1 gap-2 md:grid-cols-2">
-        {RESULT_ACTIONS.map((action, index) => (
+        {RESULT_ACTIONS.map((action) => (
           <div key={action.id} className="rounded-2xl border border-border/70 bg-black/30 p-3">
             <div className="flex items-start gap-2">
               <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-orange-500/30 bg-orange-500/10 text-orange-400">
@@ -1101,7 +1103,7 @@ function EnhanceSection({ config, number }) {
               </span>
               <div className="min-w-0">
                 <h4 className="font-display text-[13px] font-bold text-white">
-                  {index + 1}. {action.label}
+                  {action.label}
                 </h4>
                 <p className="mt-0.5 text-[11px] font-medium text-orange-200/85">
                   {action.summary}
@@ -1166,10 +1168,10 @@ function EditorSection({ number }) {
       </div>
 
       <Callout className="mt-3.5" icon="info">
-        Choose <strong className="font-semibold text-foreground">Edit &amp; download</strong> on
-        your result or in <strong className="font-semibold text-foreground">My photos</strong> to
-        start a new edit or resume a draft. On a saved photo, choose{" "}
-        <strong className="font-semibold text-foreground">Edit</strong> instead.
+        In <strong className="font-semibold text-foreground">My photos</strong>, choose{" "}
+        <strong className="font-semibold text-foreground">Edit</strong> to start editing a paid
+        photo, resume a draft or change a saved edit. Choose Download directly on the photo
+        if you don’t need to make changes.
       </Callout>
 
       <div className="mt-4 space-y-2.5">
