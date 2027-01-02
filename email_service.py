@@ -386,9 +386,9 @@ def send_generation_ready_email(
         "Open My photos and choose Download to save your watermarked 8K PNG. "
         "Free trial photos can’t be edited."
         if mode == "free" or watermarked
-        else "In My photos, choose Edit & download. To keep the whole photo, go straight "
-        "to Finish. Choose Save photo, then Download. If you already saved your edits, "
-        "choose Download in My photos."
+        else "Open My photos and choose Download to save your full-resolution PNG. "
+        "You can also choose Edit to adjust the photo or Share with Community "
+        "to review what will be public before you submit."
     )
     window = f"{retention} day" if retention == 1 else f"{retention} days"
     deadline = f"Download your PNG within {window} of enhancement, before the link expires."

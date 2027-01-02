@@ -3144,6 +3144,13 @@ class SaasBackendTest(unittest.TestCase):
                 )
                 self.assertEqual(r.status_code, 403, r.get_json())
                 self.assertEqual(r.get_json()["code"], "free_trial_no_edit")
+                r = self.client.post(
+                    f"/api/generations/{gen['id']}/finalize",
+                    json={"save_current": True, "expected_edit_revision": None},
+                    headers=self.headers(),
+                )
+                self.assertEqual(r.status_code, 403, r.get_json())
+                self.assertEqual(r.get_json()["code"], "free_trial_no_edit")
 
                 # Paid clean generation (via admin-granted token): direct CDN
                 # URL, thumbnail fallback and saved edits.
@@ -3164,11 +3171,16 @@ class SaasBackendTest(unittest.TestCase):
                 self.assertEqual(r.status_code, 200, r.get_json())
                 self.assertTrue(r.get_json()["url"].startswith("https://kie.test/results/"))
                 self.assertGreaterEqual(calls["streams"], before_streams)
-                # No uploaded thumbnail -> ?generate=1 builds one from Kie.
+                # The local paid master must work without fetching a second
+                # copy from Kie. A bare GET never triggers an expensive decode.
+                before_streams = calls["streams"]
+                self.assertEqual(self.client.get(gen2["thumb_url"]).status_code, 404)
                 r = self.client.get(f"{gen2['thumb_url']}?generate=1")
                 self.assertEqual(r.status_code, 200, r.get_json())
                 self.assertEqual(r.mimetype, "image/jpeg")
-                self.assertGreater(calls["streams"], before_streams)
+                self.assertEqual(calls["streams"], before_streams)
+                self.assertEqual(r.data, generation._make_thumbnail_jpeg(make_png(size=(400, 300))))
+                self.assertEqual(self.client.get(gen2["thumb_url"]).data, r.data)
 
                 r = self.client.post(
                     f"/api/generations/{gen2['id']}/edits",
@@ -3250,8 +3262,111 @@ class SaasBackendTest(unittest.TestCase):
                 self.assertEqual(r.status_code, 200)
                 hist = self.client.get("/api/history").get_json()
                 self.assertEqual(hist["items"][0]["edits"], [])
+                with db.db_connection() as conn:
+                    conn.execute("UPDATE generations SET file_expired = 1 WHERE id = ?", (gen2["id"],))
+                r = self.client.get(f"{gen2['thumb_url']}?generate=1")
+                self.assertEqual(r.status_code, 410)
+                self.assertEqual(r.get_json()["code"], "image_expired")
             finally:
                 generation.MAX_EDITS_PER_GENERATION = old_limit
+
+    def test_local_thumbnail_keeps_portrait_orientation_after_downsampling(self):
+        source = Image.new("RGB", (1600, 1200), (80, 120, 45))
+        exif = Image.Exif()
+        exif[274] = 6
+        with tempfile.TemporaryDirectory() as tmp, self.patched_attr(config, "THUMBNAIL_MAX_DIM", 200):
+            path = os.path.join(tmp, "master.jpg")
+            source.save(path, format="JPEG", exif=exif)
+            thumbnail = generation._make_thumbnail_jpeg(path)
+            with Image.open(io.BytesIO(thumbnail)) as preview:
+                self.assertEqual(preview.size, (150, 200))
+                self.assertFalse(preview.getexif())
+
+    def test_my_photos_confirm_current_and_check_revisions(self):
+        client = self.app.test_client()
+        uid = self.register("confirm-edit@example.com", client=client)["user"]["id"]
+        admin = self.app.test_client()
+        self.login_admin(client=admin)
+        grant = admin.post(
+            f"/api/admin/users/{uid}/tokens", json={"delta": 1}, headers=self.headers(admin)
+        )
+        self.assertEqual(grant.status_code, 200, grant.get_json())
+        with self.mock_kie(result_bytes=make_gradient_png((400, 300))):
+            accepted = self.enhance(client=client)
+            self.assertEqual(accepted.status_code, 202, accepted.get_json())
+            gen = self.wait_generation(accepted.get_json()["generation"]["id"], client=client)
+            self.assertEqual(gen["mode"], "paid")
+            gid = gen["id"]
+            base = f"/api/generations/{gid}"
+            share = "/api/showcase/submissions"
+            headers = self.headers(client)
+
+            def post(path, payload, expected=200):
+                response = client.post(path, headers=headers, json=payload)
+                self.assertEqual(response.status_code, expected, response.get_json())
+                if expected == 409:
+                    self.assertEqual(response.get_json()["code"], "edit_changed")
+                return response
+
+            first = {"save_current": True, "expected_edit_revision": None}
+            post(base + "/finalize", {"save_current": True}, 400)
+            post(base + "/edits", first, 400)
+            post(base + "/finalize", {**first, "save_current": "true"}, 400)
+            with self.patched_attr(rate_limit, "EDIT_MAX_OUTPUT_PIXELS", 70_000):
+                post(base + "/finalize", {**first, "out_w": 320, "out_h": 180}, 400)
+            untouched = post(base + "/finalize", first).get_json()["edit"]
+            self.assertTrue(untouched["finalized"])
+            self.assertTrue(untouched["revision"])
+            self.assertEqual(untouched["crop"], {"x": 0, "y": 0, "w": 1, "h": 1})
+            self.assertEqual((untouched["out_w"], untouched["out_h"]), (400, 300))
+            self.assertEqual(untouched["preset_id"], "original")
+            post(base + "/finalize", first, 409)
+
+            # Two writes reuse the edit ID, even within a single second.
+            previous = {"expected_edit_revision": untouched["revision"]}
+            draft_payload = {
+                "crop": {"x": 0.1, "y": 0.25, "w": 0.8, "h": 0.5},
+                "rotation": 10, "zoom": 1.2, "pan_x": 0.1, "tilt_side": 4,
+                "watermark": {"enabled": True, "text": "My brand"},
+            }
+            draft = post(base + "/edits", draft_payload, 201).get_json()["edit"]
+            self.assertEqual(draft["id"], untouched["id"])
+            self.assertNotEqual(draft["revision"], untouched["revision"])
+            self.assertFalse(draft["finalized"])
+            post(base + "/finalize", {**first, **previous}, 409)
+            self.assertEqual(client.get(base).get_json()["generation"]["edits"], [draft])
+            self.assertEqual(client.get("/api/history").get_json()["items"][0]["edits"], [draft])
+
+            # A quick confirmation only uses the server recipe, ignoring
+            # any geometry or branding supplied alongside it.
+            quick = {**first, "expected_edit_revision": draft["revision"], "crop": {}, "watermark": None}
+            saved = post(base + "/finalize", quick).get_json()["edit"]
+            self.assertTrue(saved["finalized"])
+            self.assertNotEqual(saved["revision"], draft["revision"])
+            self.assertEqual((saved["out_w"], saved["out_h"]), (320, 150))
+            self.assertEqual(saved["watermark_config"]["text"], "My brand")
+            for key in ("crop", "rotation", "zoom", "pan_x", "tilt_side", "watermark_config"):
+                self.assertEqual(saved[key], draft[key])
+            current = {"expected_edit_revision": saved["revision"]}
+            self.assertEqual(post(base + "/finalize", {**first, **current}).get_json()["edit"], saved)
+            post(base + "/render", previous, 409)
+            with post(base + "/render", current) as rendered:
+                with Image.open(io.BytesIO(rendered.data)) as image:
+                    self.assertEqual(image.size, (320, 150))
+
+            submission = {"generation_id": gid, "consent": True, "caption": "First caption"}
+            post(share, {**submission, **previous}, 409)
+            self.assertTrue(client.get(base).get_json()["generation"]["showcase"]["eligible"])
+            entry = post(share, {**submission, **current}, 201).get_json()["entry"]
+            self.assertEqual(entry["status"], "pending")
+            try:
+                update = {**submission, "entry_id": entry["id"], "update": True, "caption": "New"}
+                post(share, {**update, **previous}, 409)
+                info = client.get(base).get_json()["generation"]["showcase"]
+                self.assertEqual(info["caption"], "First caption")
+                self.assertEqual(post(share, {**update, **current}).get_json()["entry"]["id"], entry["id"])
+            finally:
+                admin.delete(f"/api/admin/showcase/{entry['id']}", headers=self.headers(admin))
 
     # ── account export / self-service deletion ────────────────────────
     def test_account_export_and_self_delete(self):
@@ -7699,14 +7814,16 @@ class SaasBackendTest(unittest.TestCase):
                     self.assertIn("/history", body)
                     self.assertIn("7 days", body)
                     self.assertIn("Download", body)
+                    self.assertNotIn("Edit & download", body)
                     if mode == "free":
                         self.assertIn("watermarked", body)
-                        self.assertNotIn("Edit & download", body)
+                        self.assertNotIn("Share with Community", body)
                         self.assertNotIn("Save photo", body)
                     else:
-                        self.assertIn("Edit & download", body)
-                        self.assertIn("Finish", body)
-                        self.assertIn("Save photo", body)
+                        self.assertIn("choose Download", body)
+                        self.assertIn("choose Edit", body)
+                        self.assertIn("Share with Community", body)
+                        self.assertNotIn("Finish", body)
                         self.assertNotIn("watermarked", body)
             email_service.send_expiry_reminder_email(
                 "test@example.com", hours_left=1, retention_days=7,
@@ -10493,7 +10610,7 @@ class SaasBackendTest(unittest.TestCase):
         self.login_admin()
         master = make_gradient_png(size=(400, 300))
         try:
-            with self.mock_kie(result_bytes=master):
+            with self.mock_kie(result_bytes=master) as (calls, _):
                 r = self.enhance()
                 self.assertEqual(r.status_code, 202, r.get_json())
                 gen = self.wait_generation(r.get_json()["generation"]["id"])
@@ -10560,6 +10677,11 @@ class SaasBackendTest(unittest.TestCase):
                             "UPDATE generations SET result_media_path = NULL WHERE id = ?",
                             (gid,),
                         )
+                # Without a local master, uncached thumbnails still use Kie.
+                before_streams = calls["streams"]
+                r = self.client.get(f"{gen['thumb_url']}?generate=1")
+                self.assertEqual(r.status_code, 200, r.get_json())
+                self.assertEqual(calls["streams"], before_streams + 1)
                 r = self.client.post(
                     f"/api/generations/{gid}/finalize", json=payload, headers=self.headers()
                 )

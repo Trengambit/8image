@@ -610,11 +610,10 @@ def faq_items() -> list[tuple[str, str]]:
         ("Is the free trial limited?", limits),
         (
             "What resolution and file format do I get?",
-            "You get an 8K PNG. Free trials include a watermark. For a paid or admin "
-            "photo, choose Edit & download. Keep the whole photo or choose a crop ratio. "
-            "A cropped PNG keeps the resolution of the selected area. In Finish, choose "
-            f"Save photo, then Download. For {window} after enhancement, you can download "
-            "the saved version directly from My photos or choose Edit to make changes.",
+            "You get an 8K PNG. Choose Download in My photos to keep it as it is. "
+            "Free trials include a watermark. On paid or admin photos, choose Edit to crop "
+            "or adjust the image. A cropped PNG keeps the resolution of the selected area. "
+            f"You can download your photo for {window} after enhancement.",
         ),
         (
             "Are the images displayed on the website full resolution?",

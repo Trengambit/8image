@@ -1656,9 +1656,18 @@ def _edit_recipe_from_row(edit_row) -> dict:
     return recipe
 
 
-def _finalized_edit_for_generation(conn, generation_id: str) -> dict:
-    """Return the normalized recipe of the generation's finalized current edit."""
-    edit_row = conn.execute(
+_UNCHECKED_REVISION = object()
+EDIT_CHANGED_MESSAGE = "This photo changed. Reopen it in My photos and check the latest edit."
+
+
+def edit_revision(row) -> str | None:
+    """The edit ID is reused on every save. Its full-precision timestamp changes."""
+    return f"{row['id']}:{row['created_ts']}" if row is not None else None
+
+
+def current_edit(conn, generation_id: str):
+    """Fetch one snapshot for the version check and the operation that uses it."""
+    return conn.execute(
         """
         SELECT * FROM generation_edits
         WHERE generation_id = ?
@@ -1666,6 +1675,18 @@ def _finalized_edit_for_generation(conn, generation_id: str) -> dict:
         """,
         (str(generation_id),),
     ).fetchone()
+
+
+def _finalized_edit_for_generation(
+    conn, generation_id: str, expected_edit_revision=_UNCHECKED_REVISION
+) -> dict:
+    """Return the normalized recipe of the generation's finalized current edit."""
+    edit_row = current_edit(conn, generation_id)
+    if (
+        expected_edit_revision is not _UNCHECKED_REVISION
+        and expected_edit_revision != edit_revision(edit_row)
+    ):
+        raise ShowcaseError(EDIT_CHANGED_MESSAGE, "edit_changed", 409)
     if edit_row is None or edit_row["finalized_at"] is None:
         raise ShowcaseError(
             "Choose Save photo in Finish before sharing with the Community.",
@@ -1737,6 +1758,7 @@ def submit_entry(
     display_name: str | None = None,
     caption: str | None = None,
     consent: bool = False,
+    expected_edit_revision=_UNCHECKED_REVISION,
 ):
     if consent is not True:
         raise ShowcaseError(
@@ -1780,7 +1802,7 @@ def submit_entry(
         )
     # A finalized edit is required for new public-gallery entries. Its
     # geometry-only recipe is rendered unbranded from the clean 8K master.
-    edit_recipe = _finalized_edit_for_generation(conn, gen_id)
+    edit_recipe = _finalized_edit_for_generation(conn, gen_id, expected_edit_revision)
 
     before_abs = safe_media_path(row["original_media_path"])
     after_master_abs = safe_media_path(row["result_media_path"])
@@ -1907,6 +1929,7 @@ def update_entry(
     display_name: str | None = None,
     caption: str | None = None,
     consent: bool = False,
+    expected_edit_revision=_UNCHECKED_REVISION,
 ):
     """Replace an existing gallery entry's final edit and metadata (owner only).
 
@@ -1960,7 +1983,7 @@ def update_entry(
         )
     # Same finalized-edit requirement as a new submission: the updated public
     # image is the unbranded render of the generation's current saved recipe.
-    edit_recipe = _finalized_edit_for_generation(conn, gen_id)
+    edit_recipe = _finalized_edit_for_generation(conn, gen_id, expected_edit_revision)
     master_abs = safe_media_path(row["result_media_path"])
     if not master_abs or not os.path.isfile(master_abs):
         raise ShowcaseError(
@@ -3133,6 +3156,7 @@ def showcase_admin_resolve_report(report_id: int):
 
 def _handle_submission_request(conn, user, data):
     """Create or update a public-gallery entry from a parsed JSON body."""
+    expected = data.get("expected_edit_revision", _UNCHECKED_REVISION)
     if data.get("update") is True:
         generation_id = str(data.get("generation_id") or "").strip()
         entry_id = str(data.get("entry_id") or "").strip()
@@ -3163,6 +3187,7 @@ def _handle_submission_request(conn, user, data):
                 display_name=data.get("display_name"),
                 caption=data.get("caption"),
                 consent=data.get("consent") is True,
+                expected_edit_revision=expected,
             )
         except ShowcaseError as exc:
             return jsonify({"error": str(exc), "code": exc.code}), exc.status
@@ -3194,6 +3219,7 @@ def _handle_submission_request(conn, user, data):
             display_name=data.get("display_name"),
             caption=data.get("caption"),
             consent=data.get("consent") is True,
+            expected_edit_revision=expected,
         )
     except ShowcaseError as exc:
         return jsonify({"error": str(exc), "code": exc.code}), exc.status

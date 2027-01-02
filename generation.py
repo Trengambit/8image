@@ -29,6 +29,7 @@ import threading
 import time
 import uuid
 import warnings
+import weakref
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 
@@ -900,6 +901,7 @@ def serialize_edit(row, *, master=None) -> dict:
     return {
         "id": row["id"],
         "generation_id": row["generation_id"],
+        "revision": showcase.edit_revision(row),
         "label": row["label"],
         "preset_id": row["preset_id"],
         "rotation": float(row["rotation"]),
@@ -2168,14 +2170,23 @@ def _generation_available_error(conn, row, gen_id: str):
     return None
 
 
-def _make_thumbnail_jpeg(raw: bytes, *, watermark: bool = False) -> bytes:
+# A page of uncached photos can otherwise trigger many simultaneous 8K decodes.
+# Limit only the image work, never the network or database operations.
+_thumb_decoders = threading.BoundedSemaphore(2)
+
+
+def _make_thumbnail_jpeg(raw: bytes | str, *, watermark: bool = False) -> bytes:
     """Decode an image and return a small JPEG preview (no EXIF).
 
     Watermarked generations get the watermark baked into the preview so the
     thumbnail endpoint can never leak a clean copy of a free-trial result.
     """
-    with Image.open(io.BytesIO(raw)) as src:
-        src.load()
+    source = raw if isinstance(raw, str) else io.BytesIO(raw)
+    with _thumb_decoders, Image.open(source) as src:
+        # Resize before copying or rotating pixels. Pillow can also ask JPEG
+        # decoders for a smaller image when thumbnail runs before load().
+        limit = max(64, int(config.THUMBNAIL_MAX_DIM))
+        src.thumbnail((limit, limit), Image.Resampling.LANCZOS)
         img = ImageOps.exif_transpose(src)
         if img.mode in ("RGBA", "LA") or (
             img.mode == "P" and "transparency" in img.info
@@ -2186,8 +2197,6 @@ def _make_thumbnail_jpeg(raw: bytes, *, watermark: bool = False) -> bytes:
             img = background
         elif img.mode != "RGB":
             img = img.convert("RGB")
-        limit = max(64, int(config.THUMBNAIL_MAX_DIM))
-        img.thumbnail((limit, limit), Image.Resampling.LANCZOS)
         if watermark:
             img = _watermarked(img)
             if img.mode != "RGB":
@@ -2216,7 +2225,8 @@ def _store_thumbnail(conn: sqlite3.Connection, gen_id: str, data: bytes) -> None
 
 
 _thumb_locks_guard = threading.Lock()
-_thumb_locks: dict[str, threading.Lock] = {}
+# Retain a lock only while one or more requests are using that photo.
+_thumb_locks = weakref.WeakValueDictionary()
 
 
 def _thumbnail_lock(gen_id: str) -> threading.Lock:
@@ -2253,6 +2263,25 @@ def _generate_thumbnail_from_kie(task_id: str, *, watermark: bool = False) -> by
     return _make_thumbnail_jpeg(raw, watermark=watermark)
 
 
+def _generation_thumbnail(row) -> bytes:
+    """Prefer the retained master. Trials and legacy results still use Kie."""
+    watermark = bool(row["watermark"])
+    expires = row["media_expires_ts"]
+    if (
+        row["mode"] in ("paid", "admin")
+        and not row["media_deleted"]
+        and (expires is None or expires > time.time())
+    ):
+        master = showcase.safe_media_path(row["result_media_path"])
+        if master and os.path.isfile(master):
+            try:
+                return _make_thumbnail_jpeg(master, watermark=watermark)
+            except FileNotFoundError:
+                # Retention cleanup may have removed it after the lookup.
+                pass
+    return _generate_thumbnail_from_kie(row["task_id"], watermark=watermark)
+
+
 @generation_bp.get("/generations/<gen_id>/thumb")
 def generation_thumb(gen_id: str):
     user, error = _require_user()
@@ -2283,9 +2312,7 @@ def generation_thumb(gen_id: str):
             ).fetchone()
             if thumb is None:
                 try:
-                    jpeg = _generate_thumbnail_from_kie(
-                        row["task_id"], watermark=bool(row["watermark"])
-                    )
+                    jpeg = _generation_thumbnail(row)
                 except ResultUnavailableError as exc:
                     if exc.expired:
                         _forget_result_url(row["task_id"])
@@ -2467,6 +2494,13 @@ def _parse_edit_payload(data: dict, *, allow_watermark: bool = False) -> dict:
     }
 
 
+def _edit_changed(data, current) -> bool:
+    return (
+        "expected_edit_revision" in data
+        and data["expected_edit_revision"] != showcase.edit_revision(current)
+    )
+
+
 def _save_generation_edit(gen_id: str, *, finalize: bool):
     """Upsert the current edit recipe (draft or finalized).
 
@@ -2492,36 +2526,57 @@ def _save_generation_edit(gen_id: str, *, finalize: bool):
             ),
             "code": "free_trial_no_edit",
         }), 403
+    data = request.get_json(silent=True) or {}
     try:
-        parsed = _parse_edit_payload(
-            request.get_json(silent=True) or {},
-            allow_watermark=True,
-        )
-        # Read only the header, never decode an 8K photo during auto-save.
-        # For older provider-only results the UI supplies a provisional hint.
-        # The actual renderer always derives the size from the retrieved file.
-        master_path = showcase.safe_media_path(row["result_media_path"])
-        width, height = showcase.image_dimensions(master_path) if master_path else (0, 0)
-        if width and height:
-            parsed["out_w"], parsed["out_h"] = showcase.native_crop_dimensions(
-                width, height, {"w": parsed["crop_w"], "h": parsed["crop_h"]}
-            )
-        elif not (parsed["out_w"] and parsed["out_h"]):
-            raise ValueError("The photo dimensions are missing. Reopen the photo and try again.")
+        if not isinstance(data, dict) or not isinstance(data.get("save_current", False), bool):
+            raise ValueError("Invalid edit payload.")
+        save_current = data.get("save_current", False)
+        if save_current:
+            if not finalize or "expected_edit_revision" not in data:
+                raise ValueError("Open My photos and confirm the current version.")
+        else:
+            parsed = _parse_edit_payload(data, allow_watermark=True)
     except ValueError as exc:
         return jsonify({"error": str(exc), "code": "invalid_edit"}), 400
-    current = conn.execute(
-        """
-        SELECT id FROM generation_edits
-        WHERE generation_id = ?
-        ORDER BY created_ts DESC, id DESC LIMIT 1
-        """,
-        (gen_id,),
-    ).fetchone()
-    ts = time.time()
-    finalized_at = db.now_iso(ts) if finalize else None
-    finalized_ts = ts if finalize else None
+
+    # Read only the header, never decode an 8K photo while saving.
+    master_path = showcase.safe_media_path(row["result_media_path"])
+    width, height = showcase.image_dimensions(master_path) if master_path else (0, 0)
     with db.transaction(conn):
+        # A draft autosave from another tab must not slip between the version
+        # check and the save. Read the resulting row under the same lock.
+        current = showcase.current_edit(conn, gen_id)
+        if _edit_changed(data, current):
+            return jsonify({"error": showcase.EDIT_CHANGED_MESSAGE, "code": "edit_changed"}), 409
+        if save_current:
+            if current is not None and current["finalized_at"] is not None:
+                # An already saved recipe needs no new revision.
+                master = {"result_width": width, "result_height": height}
+                return jsonify({"edit": serialize_edit(current, master=master), "finalized": True})
+            # The shortcut confirms the exact stored draft (including its
+            # branding), or the untouched master when there was no draft.
+            parsed = dict(current) if current is not None else _parse_edit_payload(
+                {"crop": {}, "label": "Original", "preset_id": "original"}
+            )
+        try:
+            if width and height:
+                parsed["out_w"], parsed["out_h"] = showcase.native_crop_dimensions(
+                    width, height, {"w": parsed["crop_w"], "h": parsed["crop_h"]}
+                )
+            elif not (parsed["out_w"] and parsed["out_h"]):
+                raise ValueError("The photo dimensions are missing. Reopen the photo and try again.")
+            else:
+                # Legacy provider-only rows use provisional dimensions. The
+                # renderer always derives final dimensions from the source.
+                rate_limit.validate_edit_output_dimensions(parsed["out_w"], parsed["out_h"])
+        except ValueError as exc:
+            return jsonify({"error": str(exc), "code": "invalid_edit"}), 400
+
+        ts = time.time()
+        if current is not None and ts <= current["created_ts"]:
+            ts = math.nextafter(current["created_ts"], math.inf)
+        finalized_at = db.now_iso(ts) if finalize else None
+        finalized_ts = ts if finalize else None
         if current is not None:
             edit_id = current["id"]
             conn.execute(
@@ -2599,7 +2654,7 @@ def _save_generation_edit(gen_id: str, *, finalize: bool):
                     ts,
                 ),
             )
-    edit = conn.execute("SELECT * FROM generation_edits WHERE id = ?", (edit_id,)).fetchone()
+        edit = conn.execute("SELECT * FROM generation_edits WHERE id = ?", (edit_id,)).fetchone()
     logger.info(
         "%s edit: id=%s generation=%s user=%s",
         "Finalized" if finalize else "Saved",
@@ -2650,7 +2705,7 @@ def delete_generation_edit(gen_id: str, edit_id: str):
 def render_generation_edit(gen_id: str):
     """Render the finalized saved edit recipe from the clean master.
 
-    Only ``format`` is read from the request. Both private downloads and fresh
+    Read only ``format`` and the optional edit revision. Private downloads and
     Community submissions crop the master at its native resolution, using the
     finalized geometry. Only private downloads include personal branding.
     """
@@ -2687,14 +2742,9 @@ def render_generation_edit(gen_id: str):
     # The creator's own final download is only unlocked by Finalize. Draft
     # auto-saves clear the flag again, so editing after Finalize requires a
     # fresh confirmation. Rate-limit/auth/ownership checks already ran above.
-    latest_edit = conn.execute(
-        """
-        SELECT * FROM generation_edits
-        WHERE generation_id = ?
-        ORDER BY created_ts DESC, id DESC LIMIT 1
-        """,
-        (gen_id,),
-    ).fetchone()
+    latest_edit = showcase.current_edit(conn, gen_id)
+    if _edit_changed(data, latest_edit):
+        return jsonify({"error": showcase.EDIT_CHANGED_MESSAGE, "code": "edit_changed"}), 409
     if latest_edit is None or latest_edit["finalized_at"] is None:
         return jsonify({
             "error": (
@@ -2702,10 +2752,7 @@ def render_generation_edit(gen_id: str):
             ),
             "code": "edit_not_finalized",
         }), 409
-    # Render the finalized saved recipe; the request body is ignored except
-    # for ``format`` (a caller may send the editor's current payload, but the
-    # final download must match what was finalized and, unbranded, the public
-    # gallery's "final edit" version).
+    # Ignore any client-supplied geometry. Use the same snapshot we checked.
     edit_obj = _saved_edit_bake_payload(latest_edit)
     wm_cfg = edit_obj.get("watermark")
     fmt = str(data.get("format") or "png").lower()
